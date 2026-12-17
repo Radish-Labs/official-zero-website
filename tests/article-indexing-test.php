@@ -35,6 +35,7 @@ check($response['status'] === 200, 'Published articles must return 200.');
 check($doc->evaluate('string(//meta[@name="robots"]/@content)') === 'index, follow, max-image-preview:large', 'Published HTML must be indexable before JavaScript.');
 check($doc->evaluate('string(//link[@rel="canonical"]/@href)') === ZERO_ARTICLE_ORIGIN . '/articles/healthy-eating/food-health/', 'Canonical must identify this article.');
 check($doc->evaluate('string(//title)') === $post['title'] . ' | ZERO Foods Indonesia', 'Article title must be escaped without corruption.');
+check($doc->query('//main//h1')->length === 1 && $doc->query('//main/section[@data-topic-bento]')->length === 0, 'The article must have one primary heading without the archive hero.');
 check($doc->evaluate('string(//article/header/h1)') === $post['title'], 'Article heading must be present in source HTML.');
 check(str_contains($response['html'], 'Readable without JavaScript.'), 'Body must be server-rendered.');
 check($doc->query('//main/section[@data-results]/article//section/p')->length === 1, 'Nested article sections must preserve the template structure.');
@@ -45,11 +46,15 @@ check($schema['@type'] === 'Article' && $schema['headline'] === $post['title'], 
 
 $library = zero_article_response($template, '/articles/', $payload);
 $doc = document($library['html']);
+check($doc->query('//main//h1')->length === 1 && $doc->query('//main/section[@data-topic-bento]')->length === 1, 'The archive keeps its own heading and topic navigation.');
 check($doc->query('//a[@class="article-card is-visible"]')->length === 1, 'Library must expose crawlable links to published stories only.');
 check(!str_contains($library['html'], 'future-story') && !str_contains($library['html'], 'draft-story'), 'Future and draft content must not leak into the public library.');
 $topic = zero_article_response($template, '/articles/healthy-eating/', $payload);
 check($topic['status'] === 200 && str_contains($topic['html'], 'href="/articles/healthy-eating/food-health/"'), 'Topic pages must link to their articles.');
 
+$topicDoc = document($topic['html']);
+check($topicDoc->query('//main//h1')->length === 1 && $topicDoc->evaluate('string(//main//h1)') === 'Healthy Eating', 'Topic pages have a primary topic heading.');
+check($topicDoc->query('//a[@class="article-card is-visible"]/h2')->length === 1, 'Topic cards are subordinate to the topic heading.');
 foreach (['/articles/healthy-eating/future-story/', '/articles/healthy-eating/draft-story/', '/articles/healthy-eating/missing/', '/articles/unknown/', '/articles/healthy-eating/food-health/extra/'] as $path) {
     $missing = zero_article_response($template, $path, $payload);
     check($missing['status'] === 404 && str_starts_with($missing['robots'], 'noindex'), 'Missing, future, and invalid routes need an actual 404.');

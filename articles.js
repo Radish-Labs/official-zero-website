@@ -41,7 +41,6 @@ if (app) {
   const youtubeFrame = document.querySelector('[data-youtube-player-frame]');
   const youtubeLink = document.querySelector('[data-youtube-player-link]');
   const bento = document.querySelector('[data-topic-bento]');
-  const libraryHero = document.querySelector('[data-library-hero]');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
 
@@ -162,14 +161,14 @@ if (app) {
     });
   };
 
-  const card = (post) => {
+  const card = (post, headingTag) => {
     const topic = topicDetails[post.topic] || topicDetails['healthy-eating'];
     const image = post.featured_image_url || topic.image;
     const date = safeDate(post.scheduled_at_utc || post.updated_at);
     return `<a class="article-card" href="${articlePath(post)}">
       <span class="article-card-image"><img src="${escapeHtml(image)}" alt="${escapeHtml(post.title)}" loading="lazy"></span>
       <span class="article-card-meta"><span>${escapeHtml(topic.label)}</span><span>${escapeHtml(date || `${post.reading_minutes || 1} min read`)}</span></span>
-      <h3>${escapeHtml(post.title)}</h3>
+      <${headingTag}>${escapeHtml(post.title)}</${headingTag}>
       <p>${escapeHtml(post.excerpt)}</p>
     </a>`;
   };
@@ -177,15 +176,16 @@ if (app) {
   const renderLibrary = (posts) => {
     const filtered = selectedTopic ? posts.filter((post) => post.topic === selectedTopic) : posts;
     const topic = selectedTopic ? topicDetails[selectedTopic] : null;
-    bento.hidden = Boolean(topic);
+    if (topic) bento.remove();
     results.classList.toggle('is-topic-view', Boolean(topic));
     const heading = topic ? topic.label : 'Latest stories';
+    const headingTag = topic ? 'h1' : 'h2';
     const eyebrow = topic ? 'EXPLORE THE TOPIC' : 'NEW FROM ZERO';
     results.innerHTML = `<div class="articles-results-head">
-      <div><p>${eyebrow}</p><h2>${escapeHtml(heading)}</h2></div>
+      <div><p>${eyebrow}</p><${headingTag}>${escapeHtml(heading)}</${headingTag}></div>
       ${topic ? `<a class="articles-back" href="${routeBase}/">← All four topics</a>` : ''}
     </div>
-    ${filtered.length ? `<div class="article-grid">${filtered.map(card).join('')}</div>` : `<div class="articles-empty"><strong>No published stories here yet.</strong><p>${escapeHtml(topic?.description || 'The ZERO editorial team is preparing practical new guides. Check back soon.')}</p></div>`}`;
+    ${filtered.length ? `<div class="article-grid">${filtered.map((post) => card(post, topic ? 'h2' : 'h3')).join('')}</div>` : `<div class="articles-empty"><strong>No published stories here yet.</strong><p>${escapeHtml(topic?.description || 'The ZERO editorial team is preparing practical new guides. Check back soon.')}</p></div>`}`;
 
     const title = topic ? `${topic.label} Articles | ZERO Foods Indonesia` : 'ZERO Articles | Practical Guides for Healthier Daily Habits';
     const description = topic?.description || 'Explore practical ZERO Foods Indonesia guides on healthy eating, fitness, sustainable weight loss, and diabetes remission.';
@@ -220,8 +220,7 @@ if (app) {
     const image = post.featured_image_url || topic.image;
     const published = safeDate(post.scheduled_at_utc || post.created_at);
     const updated = safeDate(post.updated_at);
-    libraryHero.hidden = true;
-    bento.hidden = true;
+    bento.remove();
     results.classList.add('is-topic-view');
     results.innerHTML = `<article class="article-view">
       <header class="article-view-header">
@@ -269,8 +268,8 @@ if (app) {
   };
 
   const renderUnavailable = (message = '') => {
-    bento.hidden = true;
-    results.innerHTML = `<section class="articles-unavailable"><h2>Articles are not public yet.</h2><p>${escapeHtml(message || 'The ZERO editorial library is currently in private preparation mode.')}</p><a href="/">Return to ZERO</a></section>`;
+    bento.remove();
+    results.innerHTML = `<section class="articles-unavailable"><h1>Articles are not public yet.</h1><p>${escapeHtml(message || 'The ZERO editorial library is currently in private preparation mode.')}</p><a href="/">Return to ZERO</a></section>`;
     setMeta({
       title: 'Articles unavailable | ZERO Foods Indonesia',
       description: 'The ZERO editorial library is currently unavailable.',
