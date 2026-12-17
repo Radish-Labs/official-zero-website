@@ -1,4 +1,4 @@
-import { ZERO_PRODUCTS, applyCatalogToProduct, catalogSelectionPrice, formatPrice, initProductPage, loadZeroCatalog } from './zero-products.js';
+import { ZERO_PRODUCTS, applyCatalogToProduct, catalogSelectionPrice, formatPrice, initProductPage, loadZeroCatalog, syncSyrupOfferSchema } from './zero-products.js';
 import { ZERO_PRODUCT_GALLERIES } from './product-galleries.js';
 import './catalog.css';
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -43,7 +43,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const schemaNode = document.querySelector('script[type="application/ld+json"]');
         if (schemaNode) {
             const schema = JSON.parse(schemaNode.textContent);
+            syncSyrupOfferSchema(schema, catalog);
             for (const definition of Object.values(ZERO_PRODUCTS)) {
+                if (definition.slug === 'syrup') continue;
                 const rows = catalog.filter(row => row.product_slug === definition.slug && row.status !== 'inactive');
                 const node = schema['@graph']?.find(entry => entry['@type'] === 'Product' && entry.name === definition.name);
                 if (node?.offers && rows.length) {
