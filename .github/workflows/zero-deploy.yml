@@ -1,0 +1,39 @@
+name: Deploy ZERO
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: zerofoods-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'Radish-Labs/official-zero-website' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: zero-production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Validate and prepare exact master revision
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+        run: bash scripts/zero-production.sh prepare
+      - name: Record validation-only mode
+        if: vars.ZERO_AUTO_DEPLOY != 'true'
+        run: echo 'Build validated. This repository is not yet enabled for live deployment.'
+      - name: Install pinned Hostinger CLI
+        if: vars.ZERO_AUTO_DEPLOY == 'true'
+        run: bash scripts/zero-production.sh install
+      - name: Upload and verify ZERO production
+        if: vars.ZERO_AUTO_DEPLOY == 'true'
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          HOSTINGER_API_TOKEN: ${{ secrets.ZERO_HOSTINGER_API_TOKEN }}
+        run: bash scripts/zero-production.sh release
