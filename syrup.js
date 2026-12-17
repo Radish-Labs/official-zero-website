@@ -1,5 +1,5 @@
 import { ZERO_PRODUCT_GALLERIES } from './product-galleries.js';
-import { ZERO_PRODUCTS, applyCatalogToProduct, initProductPage, loadZeroCatalog } from './zero-products.js';
+import { ZERO_PRODUCTS, applyCatalogToProduct, initProductPage, loadZeroCatalog, syncSyrupOfferSchema } from './zero-products.js';
 
 const SYRUP_IMAGE_MODE = 'carousel';
 
@@ -206,6 +206,12 @@ const initProofNumberReels = () => {
 document.addEventListener('DOMContentLoaded', async () => {
     const cartApi = window.zeroCartApi;
     const catalog = await loadZeroCatalog();
+    const schemaNode = document.querySelector('script[type="application/ld+json"]');
+    if (schemaNode && Array.isArray(catalog)) {
+        const schema = JSON.parse(schemaNode.textContent);
+        syncSyrupOfferSchema(schema, catalog);
+        schemaNode.textContent = JSON.stringify(schema);
+    }
     const product = withSyrupCarouselImages(applyCatalogToProduct(ZERO_PRODUCTS.syrup, catalog));
 
     initProductPage({

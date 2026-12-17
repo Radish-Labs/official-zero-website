@@ -290,6 +290,27 @@ export const catalogSelectionPrice = (row, fallback = 0) => {
     return Number(fallback) || 0;
 };
 
+// Publish offer values only when the same catalog that powers the chooser loaded.
+export const syncSyrupOfferSchema = (schema, rows) => {
+    const node = schema['@graph']?.find(entry => entry['@type'] === 'Product' && entry.name === 'ZERO Syrup');
+    if (!node) return;
+    const prices = (rows || [])
+        .filter(row => row.product_slug === 'syrup' && row.status !== 'inactive' && row.available !== false)
+        .filter(row => [row.sale_price, row.price].some(value => value != null && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0))
+        .map(row => catalogSelectionPrice(row))
+        .filter(price => price >= 0);
+    if (prices.length) {
+        node.offers = {
+            '@type': 'AggregateOffer',
+            url: 'https://zerofoods.id/zero-syrup/',
+            priceCurrency: 'IDR',
+            lowPrice: Math.min(...prices),
+            highPrice: Math.max(...prices),
+            offerCount: prices.length,
+        };
+    }
+};
+
 export const loadCart = () => {
     try {
         return JSON.parse(localStorage.getItem(CART_KEY) || '[]');

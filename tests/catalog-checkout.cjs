@@ -21,9 +21,25 @@ const row = (option,size,price,extra={}) => ({item_key:`syrup:${option}:${size}`
   }
   return route.fulfill({json:{data:[],visibility:'hidden'}});
  });
+ const staticContext=await browser.newContext({javaScriptEnabled:false});
+ const staticPage=await staticContext.newPage();
+ for (const path of ['catalog','zero-syrup']) {
+  await staticPage.goto(`${base}/${path}/`);
+  const schema=JSON.parse(await staticPage.locator('script[type="application/ld+json"]').first().textContent());
+  assert.equal(schema['@graph'].find(node=>node.name==='ZERO Syrup'&&node['@type']==='Product').offers,undefined,'static schema must not advertise stale Syrup offers');
+  if(path==='catalog'){
+   const card=staticPage.locator('[data-catalog-product="syrup"]');
+   assert.match(await card.innerText(),/60 ml, 250 ml, and 550 ml, depending on flavor/);
+   assert.doesNotMatch(await card.innerText(),/50ml sample|16 flavors|Rp10K to Rp69K/);
+  }
+ }
+ await staticContext.close();
  const page=await context.newPage(), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${base}/catalog/`);
  await page.locator('[data-product=syrup]:not([disabled])').waitFor();
+ const liveSchema=JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent());
+ assert.deepEqual(liveSchema['@graph'].find(node=>node.name==='ZERO Syrup'&&node['@type']==='Product').offers,
+  {'@type':'AggregateOffer',url:'https://zerofoods.id/zero-syrup/',priceCurrency:'IDR',lowPrice:9000,highPrice:72000,offerCount:4});
  const models=await page.evaluate(async()=>{
   const m=await import('/zero-products.js');
   const source={product_slug:'syrup',option_id:'new-flavor',option_name:'Added in dashboard',size_id:'750ml',size_label:'750ml',price:80000,sale_price:0,status:'active',available:true};
