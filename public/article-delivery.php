@@ -159,13 +159,15 @@ function zero_article_response(string $template, string $path, array $payload, b
     } else {
         $filtered = array_values(array_filter($posts, static fn ($item) => !$topic || $item['topic'] === $topic));
         $heading = $topics[$topic]['label'] ?? 'Latest stories';
-        $content = '<div class="articles-results-head"><div><p>' . ($topic ? 'EXPLORE THE TOPIC' : 'NEW FROM ZERO') . '</p><h2>' . $e($heading) . '</h2></div>'
+        $headingTag = $topic ? 'h1' : 'h2';
+        $cardHeadingTag = $topic ? 'h2' : 'h3';
+        $content = '<div class="articles-results-head"><div><p>' . ($topic ? 'EXPLORE THE TOPIC' : 'NEW FROM ZERO') . '</p><' . $headingTag . '>' . $e($heading) . '</' . $headingTag . '></div>'
             . ($topic ? '<a class="articles-back" href="' . $e($base) . '/">← All four topics</a>' : '') . '</div><div class="article-grid">';
         foreach ($filtered as $item) {
             $content .= '<a class="article-card is-visible" href="' . $e(zero_article_path($item, $sandbox)) . '">'
                 . '<span class="article-card-image"><img src="' . $e(zero_article_image($item)) . '" alt="' . $e($item['title']) . '" loading="lazy"></span>'
                 . '<span class="article-card-meta"><span>' . $e($topics[$item['topic']]['label']) . '</span><span>' . $e(zero_article_date($item['scheduled_at_utc'] ?? $item['updated_at'] ?? null)) . '</span></span>'
-                . '<h3>' . $e($item['title']) . '</h3><p>' . $e($item['excerpt']) . '</p></a>';
+                . '<' . $cardHeadingTag . '>' . $e($item['title']) . '</' . $cardHeadingTag . '><p>' . $e($item['excerpt']) . '</p></a>';
         }
         $content .= '</div>' . (!$filtered ? '<div class="articles-empty"><strong>No published stories here yet.</strong><p>Check back soon.</p></div>' : '');
         $schema = ['@context' => 'https://schema.org', '@type' => 'CollectionPage', 'name' => $heading, 'description' => $description, 'url' => $canonical,
@@ -191,7 +193,8 @@ function zero_article_response(string $template, string $path, array $payload, b
     $html = str_replace('data-articles-app ', 'data-articles-app data-server-rendered="true" ', $html);
     $html = str_replace('articles-page site-loading', 'articles-page site-loaded', $html);
     if ($topic || $status !== 200) {
-        $html = str_replace('data-topic-bento>', 'data-topic-bento hidden>', $html);
+        // Detail, topic, and error routes already have a heading of their own.
+        $html = preg_replace('~<section\b[^>]*data-topic-bento[^>]*>.*?</section>~s', '', $html, 1);
         $html = str_replace('class="articles-results"', 'class="articles-results is-topic-view"', $html);
     }
     foreach ($topics as $key => $_) {

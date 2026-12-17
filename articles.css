@@ -136,7 +136,7 @@
 .articles-results-head { display: flex; align-items: end; justify-content: space-between; gap: 2rem; padding-top: 5rem; border-top: 1px solid rgba(17,24,39,.1); }
 .articles-results-head p { margin-bottom: .8rem; color: var(--articles-accent-deep); font-size: .68rem; font-weight: 800; letter-spacing: .15em; }
 .articles-results-head h1,
-.articles-results-head h2 { max-width: 900px; color: var(--articles-ink); font-size: clamp(3rem, 6.5vw, 6rem); font-weight: 700; letter-spacing: -.05em; line-height: .94; }
+.articles-results-head :is(h1, h2) { max-width: 900px; color: var(--articles-ink); font-size: clamp(3rem, 6.5vw, 6rem); font-weight: 700; letter-spacing: -.05em; line-height: .94; }
 .articles-back { flex: 0 0 auto; padding: .68rem 1rem; border: 1px solid rgba(17,24,39,.1); border-radius: 999px; background: rgba(255,255,255,.72); font-size: .75rem; font-weight: 800; text-decoration: none; transition: transform .2s ease, box-shadow .2s ease; }
 .articles-back:hover { transform: translateY(-2px); box-shadow: var(--shadow-soft); }
 .article-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1.2rem; margin-top: 3rem; }
@@ -149,7 +149,7 @@
 .article-card:hover .article-card-image img { filter: none; transform: scale(1.06); }
 .article-card:hover .article-card-image::after { opacity: 0; }
 .article-card-meta { display: flex; justify-content: space-between; gap: 1rem; margin: 1.2rem .6rem .7rem; color: var(--articles-accent-deep); font-size: .62rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-.article-card h3 { margin-inline: .6rem; color: var(--articles-ink); font-size: clamp(1.4rem, 2vw, 2rem); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
+.article-card :is(h2, h3) { margin-inline: .6rem; color: var(--articles-ink); font-size: clamp(1.4rem, 2vw, 2rem); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
 .article-card p { margin: .9rem .6rem 0; color: var(--articles-muted); font-size: .84rem; line-height: 1.62; }
 
 .articles-empty,
