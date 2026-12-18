@@ -1,6 +1,6 @@
 import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
-import { ZERO_RELEASES, initUniversalCartDrawer, isDropsFruit5mlLive } from './zero-products.js';
+import { initUniversalCartDrawer } from './zero-products.js';
 import { initZeroAnalytics } from './zero-analytics.js';
 import { initZeroI18n } from './zero-i18n.js';
 
@@ -518,18 +518,6 @@ const initArticleNavigation = async () => {
     }
 };
 
-const syncScheduledDropsCopy = () => {
-    const release = ZERO_RELEASES.dropsFruit5ml;
-    const isLive = isDropsFruit5mlLive();
-
-    document.querySelectorAll('[data-drops-size-copy]').forEach((element) => {
-        const isShort = element.dataset.dropsSizeCopy === 'short';
-        element.textContent = isLive
-            ? (isShort ? release.liveShortCopy : release.liveCopy)
-            : (isShort ? release.upcomingShortCopy : release.upcomingCopy);
-    });
-};
-
 const initFooterSocialLinks = () => {
     document.querySelectorAll('[data-footer-socials]').forEach((container) => {
         container.innerHTML = SOCIAL_LINKS.map((social) => `
@@ -657,7 +645,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initZeroI18n();
     normalizeNavigation();
     initArticleNavigation();
-    syncScheduledDropsCopy();
     initSalesProofCounter();
     initFooterSocialLinks();
     initLegalReveals();

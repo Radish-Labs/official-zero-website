@@ -12,11 +12,6 @@ const DROPS_FRUIT_5ML_START_ISO = '2026-06-15T00:00:00+07:00';
 export const ZERO_RELEASES = {
     dropsFruit5ml: {
         startsAt: new Date(DROPS_FRUIT_5ML_START_ISO),
-        label: 'June 15',
-        upcomingCopy: '5ml currently covers coffee flavors; fruit flavors unlock in 5ml on June 15. 10ml stays plain only, and 30ml carries the full range.',
-        liveCopy: '5ml is now available for every flavor. 10ml stays plain only, and 30ml carries the full range.',
-        upcomingShortCopy: '5ml coffee flavors now; fruit flavors join 5ml on June 15.',
-        liveShortCopy: '5ml and 30ml carry the full flavor range; 10ml stays plain only.',
     },
 };
 
