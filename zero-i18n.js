@@ -123,6 +123,7 @@ const ID_TRANSLATIONS = {
     'Co-founder': 'Co-founder',
     'Co-founder & R&D Specialist': 'Co-founder & Spesialis R&D',
     'Coffee classics and fruit-forward flavors in one consistent zero-calorie syrup system.': 'Rasa klasik untuk kopi dan pilihan buah dalam satu sistem sirup nol kalori yang konsisten.',
+    'The 5 ml and 30 ml bottles come in coffee and fruit flavors. The 10 ml bottle is Plain only. Choose a flavor to check availability.': 'Ukuran 5 ml dan 30 ml punya pilihan rasa kopi dan buah. Ukuran 10 ml khusus Plain. Pilih rasa untuk melihat ketersediaan.',
     'Coffee classics plus fruit-forward options.': 'Rasa klasik kopi plus pilihan rasa buah.',
     'Coffee Flavors': 'Rasa Kopi',
     'Coffee flavors only': 'Khusus rasa kopi',

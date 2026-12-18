@@ -33,6 +33,13 @@ const row = (option,size,price,extra={}) => ({item_key:`syrup:${option}:${size}`
    assert.doesNotMatch(await card.innerText(),/50ml sample|16 flavors|Rp10K to Rp69K/);
   }
  }
+ // Crawlers and browsers with scripts disabled get the same accurate Drops size rules.
+ for (const path of ['catalog', 'zero-drops']) {
+  await staticPage.goto(`${base}/${path}/`);
+  const copy=await staticPage.locator('main').textContent();
+  assert.match(copy,/The 5 ml and 30 ml bottles come in coffee and fruit flavors\. The 10 ml bottle is Plain only\./);
+  assert.doesNotMatch(copy,/June 15|fruit flavors unlock/);
+ }
  await staticContext.close();
  const page=await context.newPage(), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${base}/catalog/`);
