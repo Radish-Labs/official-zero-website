@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {existsSync,readFileSync} from 'node:fs';
+import {matchingVideos,watchPath} from '../video-catalog.mjs';
+const read=path=>readFileSync(path,'utf8');
+const data=JSON.parse(read('data/zero-videos.json'));
+const library=read('dist/zero-social/index.html');
+const sitemap=read('dist/sitemap-videos.xml');
+const index=read('dist/sitemap.xml');
+assert.equal(data.videos.length,data.sourceCount);
+assert.equal(new Set([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1])).size,data.sourceCount);
+assert.equal((sitemap.match(/<video:video>/g)||[]).length,data.sourceCount);
+assert(index.includes('/sitemap-videos.xml') && index.includes('/sitemap-articles.xml') && index.includes('/sitemap-pages.xml'));
+assert.equal((library.match(/<li lang="id"><a href="\/videos\//g)||[]).length,data.sourceCount);
+assert(!library.includes('<iframe'), 'The catalog must not load players before a watch page is opened');
+assert(!existsSync('dist/video-watch.html'),'Never publish the placeholder template');
+for(const v of data.videos){
+ const path=watchPath(v), page=read('dist'+path+'index.html');
+ assert(library.includes(`href="${path}"`), 'Every video is linkable in raw HTML');
+ assert(sitemap.includes(`<loc>https://zerofoods.id${path}</loc>`), 'Every watch URL is in the sitemap');
+ assert(page.includes(`rel="canonical" href="https://zerofoods.id${path}"`), 'Self-canonical watch URL');
+ assert.equal((page.match(/<h1>/g)||[]).length,1);
+ assert.equal((page.match(/<iframe /g)||[]).length,1);
+ assert(page.includes(`youtube-nocookie.com/embed/${v.id}`) && page.includes(`youtube.com/watch?v=${v.id}`));
+ assert(!page.includes('@@TITLE@@') && !page.includes('noindex'));
+ assert.equal(page.includes('"@type":"VideoObject"'),!!v.published);
+}
+assert.deepEqual(matchingVideos(data.videos,{}),data.videos);
+assert.equal(matchingVideos(data.videos,{sort:'popular'})[0].views,Math.max(...data.videos.map(v=>v.views??-1)));
+assert(matchingVideos(data.videos,{topic:'recipes',query:'strawberry tea'}).some(v=>v.id==='6qMTgKvtpsA'));
+assert.equal(matchingVideos(data.videos,{topic:'recipes',query:'hba1c nonmatching'}).length,0);
+console.log(`${data.sourceCount} watch pages: raw links, unique canonicals, video sitemap and real metadata verified.`);

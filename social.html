@@ -161,76 +161,26 @@
     </header>
 
     <section class="zero-video-library container" aria-label="ZERO video library">
-        <nav class="zero-video-topics" aria-label="Video topics">
-            <a href="#resep">Drink recipes</a><a href="#tes">Food tests</a>
-        </nav>
-            <section class="zero-video-group" id="resep" aria-labelledby="heading-resep">
-                <h2 id="heading-resep">Drink recipes</h2>
-                <div class="zero-video-grid">
-                    <article class="zero-video-card" lang="id">
-                        <a class="zero-video-trigger" href="https://www.youtube.com/watch?v=q31ZNvUymoA" data-zero-video="q31ZNvUymoA" aria-label="Tonton Mint Lemonade Tea">
-                            <img src="/video-thumbnails/q31ZNvUymoA.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">
-                            <span class="zero-video-play" aria-hidden="true"></span>
-                        </a>
-                        <h3>Mint Lemonade Tea</h3>
-                        <p>Teh, lemon, dan mint dalam satu gelas.</p>
-                    </article>
-                    <article class="zero-video-card" lang="id">
-                        <a class="zero-video-trigger" href="https://www.youtube.com/watch?v=6qMTgKvtpsA" data-zero-video="6qMTgKvtpsA" aria-label="Tonton Strawberry Fiber Tea">
-                            <img src="/video-thumbnails/6qMTgKvtpsA.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">
-                            <span class="zero-video-play" aria-hidden="true"></span>
-                        </a>
-                        <h3>Strawberry Fiber Tea</h3>
-                        <p>Racikan es teh stroberi dari Bang Zero.</p>
-                    </article>
-                    <article class="zero-video-card" lang="id">
-                        <a class="zero-video-trigger" href="https://www.youtube.com/watch?v=nLtZ5mroPCE" data-zero-video="nLtZ5mroPCE" aria-label="Tonton Mocktail Fiber">
-                            <img src="/video-thumbnails/nLtZ5mroPCE.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">
-                            <span class="zero-video-play" aria-hidden="true"></span>
-                        </a>
-                        <h3>Mocktail Fiber</h3>
-                        <p>Cara Bang Zero meracik mocktail dengan sirup serat.</p>
-                    </article>
-                </div>
-            </section>
-            <section class="zero-video-group" id="tes" aria-labelledby="heading-tes">
-                <h2 id="heading-tes">Food tests</h2>
-                <div class="zero-video-grid">
-                    <article class="zero-video-card" lang="id">
-                        <a class="zero-video-trigger" href="https://www.youtube.com/watch?v=bfbs8nuAeLM" data-zero-video="bfbs8nuAeLM" aria-label="Tonton Makan 5 Rambutan">
-                            <img src="/video-thumbnails/bfbs8nuAeLM.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">
-                            <span class="zero-video-play" aria-hidden="true"></span>
-                        </a>
-                        <h3>Makan 5 Rambutan</h3>
-                        <p>Lima buah, satu sensor, dan apa yang terlihat setelah makan.</p>
-                    </article>
-                    <article class="zero-video-card" lang="id">
-                        <a class="zero-video-trigger" href="https://www.youtube.com/watch?v=j4u_tEgGz0I" data-zero-video="j4u_tEgGz0I" aria-label="Tonton Kopi Kapal Api">
-                            <img src="/video-thumbnails/j4u_tEgGz0I.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">
-                            <span class="zero-video-play" aria-hidden="true"></span>
-                        </a>
-                        <h3>Kopi Kapal Api</h3>
-                        <p>Bang Zero mencatat respons sensornya setelah minum kopi.</p>
-                    </article>
-                    <article class="zero-video-card" lang="id">
-                        <a class="zero-video-trigger" href="https://www.youtube.com/watch?v=nFG5mGrHT6c" data-zero-video="nFG5mGrHT6c" aria-label="Tonton Chocolatos dan Gula Darah">
-                            <img src="/video-thumbnails/nFG5mGrHT6c.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">
-                            <span class="zero-video-play" aria-hidden="true"></span>
-                        </a>
-                        <h3>Chocolatos dan Gula Darah</h3>
-                        <p>Bang Zero membaca hasil sensornya setelah minum Chocolatos.</p>
-                    </article>
-                </div>
-            </section>
+        <h2>Browse videos</h2>
+        <form id="zero-video-controls" class="zero-video-controls" role="search" hidden>
+            <label>Search videos <input type="search" name="q" autocomplete="off" placeholder="Try rambutan, coffee, or CGM"></label>
+            <label>Topic
+                <select name="topic"><option value="">All topics</option><option value="recipes">Recipes</option><option value="food-tests">Food tests</option><option value="drink-tests">Drink tests</option><option value="education">Health &amp; CGM</option><option value="products">ZERO products</option><option value="behind">Behind the scenes</option><option value="other">Other videos</option></select>
+            </label>
+            <label>Sort
+                <select name="sort"><option value="newest">Newest</option><option value="popular">Popular</option></select>
+            </label>
+            <button type="button" id="zero-video-reset" hidden>Clear filters</button>
+        </form>
+        <p id="zero-video-status" role="status" aria-live="polite"></p>
+        <div id="zero-video-results" class="zero-video-grid"><!-- ZERO_VIDEO_CARDS --></div>
+        <button type="button" id="zero-video-more" class="zero-video-more" hidden>Show more</button>
+        <p class="zero-video-note">Popular sorts by YouTube views from the catalog’s latest update.</p>
+        <details class="zero-video-directory">
+            <summary>All video links</summary>
+            <ul><!-- ZERO_VIDEO_LINKS --></ul>
+        </details>
         <p class="zero-video-note">Bang Zero’s food tests show his own sensor readings on that day. They are not medical advice.</p>
-        <dialog id="zero-video-player" class="zero-video-player" aria-labelledby="zero-video-player-title">
-            <div class="zero-video-player-head">
-                <h2 id="zero-video-player-title">ZERO video</h2>
-                <form method="dialog"><button type="submit" aria-label="Close video">×</button></form>
-            </div>
-            <div class="zero-video-player-screen"></div>
-            <a class="zero-video-original" href="https://www.youtube.com/@zerofoods.id.official/shorts" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>
-        </dialog>
     </section>
 
     <section class="zero-video-follow" aria-labelledby="zero-follow-title">

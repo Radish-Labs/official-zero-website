@@ -22,6 +22,7 @@ export default defineConfig({
         zfit: resolve(__dirname, 'zfit.html'),
         about: resolve(__dirname, 'about.html'),
         social: resolve(__dirname, 'social.html'),
+        videoWatch: resolve(__dirname, 'video-watch.html'),
         legal: resolve(__dirname, 'legal.html'),
         labTests: resolve(__dirname, 'lab-tests.html'),
         articles: resolve(__dirname, 'articles.html'),

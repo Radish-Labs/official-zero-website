@@ -19,6 +19,7 @@ case "${1:-}" in
     npm run test:articles
     npm run test:article-indexing
     npm run build
+    npm run test:video-pages
     for f in .htaccess articles.php article-delivery.php sitemap-articles.php; do
       test -s "dist/$f" && cmp "public/$f" "$release/public/$f"
     done
