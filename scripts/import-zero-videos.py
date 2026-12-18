@@ -23,7 +23,7 @@ assert all(item.get('channel_id') == CHANNEL and re.fullmatch(r'[A-Za-z0-9_-]{11
 counts_source = json.loads(Path(sys.argv[2]).read_text())
 assert counts_source['id'] == PLAYLIST and counts_source['channel_id'] == CHANNEL
 assert ids == [row['id'] for row in counts_source['entries']], 'Localized snapshots disagree on the uploads'
-counts = {row['id']: row.get('view_count') for row in counts_source['entries']}
+metrics = {row['id']: row for row in counts_source['entries']}
 
 def compact(text):
     return re.sub(r'\s+', ' ', text).strip()
@@ -83,15 +83,20 @@ for e in entries:
     title = strip_tags(e['title']) or compact(e['title'])
     date, exact, caption = rss.get(vid, (None,None,''))
     try:
-        views = int(exact) if exact is not None else int(counts[vid])
+        views = int(exact) if exact is not None else int(metrics[vid]['view_count'])
     except (TypeError, ValueError, KeyError):
         views = None
     desc = editorial.get(vid) or strip_tags(caption)
     # Keep metadata to a useful excerpt; never make up upload dates or quote tags as a synopsis.
     if len(desc) > 300:
         desc = desc[:299].rsplit(' ',1)[0] + '…'
+    # Localized clocks use a period, and some extractors misread 1.46 as a decimal.
+    # The second snapshot's standard clock is already parsed to integer seconds.
+    duration = metrics[vid].get('duration')
+    if type(duration) is not int or duration <= 0:
+        duration = None
     v={'id':vid, 'title':title, 'topic':categorize(title,e['title'],vid),
-       'views': views, 'duration':e.get('duration')}
+       'views': views, 'duration':duration}
     if vid in shorts:
         v['short']=True
     if desc:
