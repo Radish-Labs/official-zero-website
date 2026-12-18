@@ -9,10 +9,11 @@
     "generate:sitemaps": "node scripts/generate-sitemaps.mjs",
     "test:articles": "node tests/articles-ui-test.cjs",
     "test:article-indexing": "php tests/article-indexing-test.php",
-    "build": "node scripts/generate-sitemaps.mjs && node scripts/sync-root-routes.mjs && vite build && node scripts/clean-routes.mjs",
+    "build": "node scripts/generate-sitemaps.mjs && node scripts/sync-root-routes.mjs && vite build && node scripts/clean-routes.mjs && node scripts/build-video-pages.mjs",
     "preview": "vite preview",
     "start": "vite",
-    "test:catalog": "node tests/catalog-checkout.cjs"
+    "test:catalog": "node tests/catalog-checkout.cjs",
+    "test:video-pages": "node tests/video-pages-test.mjs"
   },
   "devDependencies": {
     "playwright": "^1.63.0",

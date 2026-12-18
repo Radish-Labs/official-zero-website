@@ -8,7 +8,7 @@ const PRIMARY_NAV_ITEMS = [
     { label: 'Catalog', href: '/catalog' },
     { label: 'ZFit', href: '/zfit' },
     { label: 'About', href: '/about-zero' },
-    { label: 'Social', href: '/zero-social' },
+    { label: 'Videos', href: '/zero-social' },
 ];
 
 const PRODUCT_MENU_ITEMS = [
@@ -23,7 +23,7 @@ const MOBILE_MENU_ITEMS = [
     ...PRODUCT_MENU_ITEMS,
     { label: 'ZFit', href: '/zfit', mobileOnly: true },
     { label: 'About', href: '/about-zero', mobileOnly: true },
-    { label: 'Social', href: '/zero-social', mobileOnly: true },
+    { label: 'Videos', href: '/zero-social', mobileOnly: true },
 ];
 
 const SOCIAL_LINKS = [
@@ -136,10 +136,10 @@ const SEARCH_ITEMS = [
         keywords: ['about', 'company', 'team', 'yogyakarta', 'sleman', 'address', 'zero foods indonesia', 'tentang', 'perusahaan', 'tim', 'alamat', 'lokasi'],
     },
     {
-        title: 'ZERO Social',
+        title: 'ZERO Videos',
         category: 'Company',
         href: '/zero-social',
-        description: 'Watch Bang ZERO test real foods with a CGM and explain blood glucose spikes.',
+        description: 'Watch Bang Zero mix drinks and test everyday foods with a CGM.',
         keywords: ['social', 'cgm', 'blood sugar', 'glucose', 'food tests', 'spike', 'bang zero', 'chart', 'sosial', 'gula darah', 'glukosa', 'tes makanan', 'lonjakan', 'grafik'],
     },
     {
