@@ -47,8 +47,11 @@ for(const video of videos){
         PLAYER_CLASS:video.short?'zero-watch-short':'',
         PLAYER:`<iframe src="${esc(player)}" title="${title}" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`,
         YOUTUBE:esc(youtubeURL(video)), BODY:video.description?`<p class="zero-watch-description">${esc(video.description)}</p>`:'',
+        // Use the article's exact configured YouTube upload, not the same-title Short.
+        GUIDE:video.id==='TSZtQo9YELs'?'<p class="zero-watch-description"><a href="/articles/healthy-eating/makronutrisi-vs-mikronutrisi/">Baca panduan makronutrisi dan mikronutrisi</a></p>':'',
         RELATED:related.length?`<section class="zero-watch-related"><h2>Video terkait</h2><ul>${related.map(v=>`<li><a href="${watchPath(v)}">${esc(v.title)}</a></li>`).join('')}</ul></section>`:'',
     };
+    val.BODY+=val.GUIDE;
     let html=template.replace(/@@([A-Z_]+)@@/g,(_,key)=>{
         if(!(key in val))throw new Error(`Unknown watch page token ${key}`);
         return val[key];
