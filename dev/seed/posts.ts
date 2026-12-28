@@ -11,8 +11,8 @@ import * as posts from '../../server/modules/posts/service.ts'
 type State = 'draft' | 'review' | 'sent_back' | 'changed' | 'hold' | 'approved' | 'proposed'
 type Idea = {
   title: string
-  /** One line per account: network, format, time. A day without a time belongs to no date yet. */
-  on: [Platform, Format, string][]
+  /** One line per account: network, format, time, and the account when it is not the first one of its network. A day without a time belongs to no date yet. */
+  on: [Platform, Format, string, string?][]
   /** Days from today, or null for something without a date. */
   day: number | null
   files: string[]
@@ -31,6 +31,9 @@ type Idea = {
   /** Words in the name of the campaign that this belongs to. */
   campaign?: string
 }
+
+/** ZERO has a second account on Instagram, as real brands do, so everybody can see that each post says where it goes. */
+export const RECIPES = 'ac_zero_resep'
 
 const ZERO: Idea[] = [
   /* ---- Live ---- */
@@ -54,6 +57,8 @@ const ZERO: Idea[] = [
     caption: 'Kopi hitam punya tiga teman baik: vanila, hazelnut, dan karamel.\n\nPilih satu, lalu ceritakan alasannya di komentar.\n\n#KopiHitam #ZEROSyrup' },
   { title: 'Mangga atau stroberi?', day: -9, on: [['tiktok', 'carousel', '12:00'], ['instagram', 'carousel', '19:00']], files: ['zero-fruit', 'zero-slide-2', 'zero-group'], campaign: 'segar',
     caption: 'Geser, lalu jawab jujur: tim mangga atau tim stroberi?\n\n#EsBuah #ZEROSyrup #MinumanSegar' },
+  { title: 'Resep es teh lemon', day: -8, on: [['instagram', 'carousel', '12:30', RECIPES]], files: ['zero-fruit', 'zero-slide-2'], campaign: 'segar',
+    caption: 'Teh hitam, setengah lemon, es batu, satu tuang ZERO Syrup.\n\nTakarannya ada di gambar kedua. Simpan, lalu bikin nanti siang.\n\n#ResepMinuman #EsTeh' },
   { title: 'Kopi susu rasa karamel', day: -6, on: [['instagram', 'reel', '19:00']], files: ['zero-reel'], campaign: 'kopi',
     caption: 'Suara es batunya dulu, baru kopinya.\n\nKaramel tanpa gula untuk sore yang panjang ☕\n\n#KopiSusu #ResepKopi' },
   { title: 'Stok akhir bulan sudah aman', day: -4, on: [['facebook', 'feed', '10:00']], files: ['zero-group'],
@@ -83,6 +88,8 @@ const ZERO: Idea[] = [
   { title: 'Mini atau botol besar?', day: 4, on: [['instagram', 'feed', '19:00']], files: ['zero-mini'], state: 'sent_back', campaign: 'mini',
     note: 'Fotonya sudah bagus. Kalimat pertama masih terlalu umum. Mulai dari momennya, misalnya saat packing koper.',
     caption: 'ZERO Mini hadir untuk melengkapi hari Anda.\n\nPilih Mini untuk dibawa, botol besar untuk di rumah.\n\n#ZEROMini' },
+  { title: 'Resep es kopi untuk akhir pekan', day: 4, on: [['instagram', 'reel', '12:30', RECIPES]], files: ['zero-reel'], state: 'review', campaign: 'kopi',
+    caption: 'Satu teko untuk berempat: 4 shot espresso, 600 ml susu, 8 pompa ZERO Syrup rasa hazelnut.\n\nSimpan resepnya untuk akhir pekan ini.\n\n#ResepKopi #AkhirPekan' },
   { title: 'Empat rasa untuk es batu warna-warni', day: 5, on: [['tiktok', 'carousel', '12:00']], files: ['zero-fruit', 'zero-group', 'zero-slide-2'], state: 'changed', campaign: 'segar',
     was: 'Es batu warna-warni pakai ZERO Syrup. Yuk bikin!',
     note: 'Langkahnya belum jelas. Tulis urutannya supaya orang bisa langsung ikut.',
@@ -105,6 +112,8 @@ const ZERO: Idea[] = [
     note: 'Ajakannya terlalu memaksa. Buat lebih santai.',
     reply: 'Ajakan di akhir saya ganti dengan pertanyaan.',
     caption: 'Teh di bawah, susu di tengah, vanila di atas. Jangan diaduk dulu, foto dulu.\n\nTim aduk atau tim lapis?\n\n#EsTeh #ZEROSyrup' },
+  { title: 'Resep puding karamel', day: 12, on: [['instagram', 'feed', '12:30', RECIPES]], files: ['zero-maple'], state: 'draft',
+    caption: 'Tiga bahan dan satu kulkas. Takarannya sedang kami coba sekali lagi.' },
   { title: 'Isi kulkas tim ZERO', day: 15, on: [['instagram', 'carousel', '19:00']], files: ['zero-slide-1', 'zero-group', 'zero-drops', 'zero-maple'], state: 'review', by: 'claude',
     caption: 'Kami buka kulkas kantor. Ternyata isinya bisa ditebak.\n\nBotol mana yang selalu ada di kulkas Anda?\n\n#DiBalikLayar #ZEROSyrup' },
   { title: 'Kopi tubruk rasa hazelnut', day: 17, on: [['instagram', 'feed', '11:30']], files: ['zero-coffee'], state: 'approved', campaign: 'kopi',
@@ -239,6 +248,7 @@ const LIVE_AT: Partial<Record<Platform, string>> = { instagram: 'instagram', tik
 export async function seed(kit: Seed) {
   const today = dayOf(kit.now)
   let live = 0
+  kit.app.db.run("INSERT OR IGNORE INTO accounts (id, brand_id, platform, handle, name, slots, sort, created_at) VALUES (?, 'zero', 'instagram', 'zeroresep.demo', 'ZERO Resep', '[\"12:30\"]', 1, ?)", RECIPES, kit.now - 120 * DAY)
   for (const [brand, ideas] of [['zero', ZERO], ['jenang-gemi', JENANG], ['zfit', ZFIT]] as [BrandId, Idea[]][]) {
     const campaigns = kit.app.db.all<{ id: string; name: string; status: string }>('SELECT id, name, status FROM campaigns WHERE brand_id=? AND archived_at IS NULL ORDER BY seq', brand)
     /** Campaigns are another part of the demo. A word in the name decides, otherwise the same word always gets the same one. */
@@ -266,8 +276,8 @@ export async function seed(kit: Seed) {
         campaignId: campaignOf(idea),
         submit: state !== 'draft',
         note: idea.by === 'claude' ? 'Draf dari rencana minggu ini. Silakan diperiksa.' : undefined,
-        posts: idea.on.map(([platform, format, clock]) => ({
-          accountId: kit.account(brand, platform),
+        posts: idea.on.map(([platform, format, clock, account]) => ({
+          accountId: account ?? kit.account(brand, platform),
           format,
           title: idea.title,
           caption: idea.was ?? idea.caption,

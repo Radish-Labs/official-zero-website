@@ -196,7 +196,8 @@ export function AccountFilter({ calendar: { accounts, found, filters, setFilters
     const own = accounts.filter((account) => account.platform === platform)
     const { name } = PLATFORMS[platform]
     if (own.length === 1) return [{ value: own[0].id, label: `${name} · ${own[0].handle}` }]
-    return [{ value: platform as string, label: t('All of {platform}', { platform: name }) }, ...own.map((account) => ({ value: account.id, label: `${name} · ${account.handle}` }))]
+    // Several of one network stand under its name, so that their own names are readable in the small field.
+    return [{ value: platform as string, label: t('All of {platform}', { platform: name }), group: name }, ...own.map((account) => ({ value: account.id, label: account.handle, group: name }))]
   })
   // The overview leads to the posts of an account that somebody removed. It is in no list any more, but its posts know its name.
   const removed = accounts.length > 0 && !accounts.some((account) => account.id === filters.account) && found.find((post) => post.accountId === filters.account)

@@ -6,11 +6,11 @@ import { Dot } from '../../ui/data.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { STATUS } from '../../ui/status.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
+import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { clockOf } from '../../../shared/time.ts'
 import { noteWords } from '../connections/words.ts'
-import { isHanded, isLate, isSettled, momentOf } from './plan.ts'
+import { inTwo, isHanded, isLate, isSettled, momentOf } from './plan.ts'
 import { formatWords, momentWords, shortMoment, statusWords, whenWords } from './words.ts'
 
 /** A dot and a word. The word is always there, so nobody has to know the colours. */
@@ -34,6 +34,18 @@ export function Cover({ post, words, name }: { post: PostCard; words?: boolean; 
   return <Thumb media={post.cover} count={post.mediaCount} durationMs={post.cover?.durationMs} style={style} />
 }
 
+/** The network and the account by name. In little room the name keeps what tells it from `others`, the other accounts of this network. */
+export function Account({ of, others }: { of: { platform: Platform; handle: string }; others: string[] }) {
+  const [head, tail] = inTwo(of.handle, others)
+  return (
+    <span className="pl-account">
+      <PlatformIcon platform={of.platform} />
+      <span>{head}</span>
+      {tail && <span>{tail}</span>}
+    </span>
+  )
+}
+
 export type Look = 'cell' | 'tall' | 'row'
 type Props = {
   post: PostCard
@@ -41,8 +53,8 @@ type Props = {
   look: Look
   now: number
   href: string
-  /** More than one account on this network, so the mark alone does not say which one. */
-  named: boolean
+  /** The names of the other accounts on its network. */
+  others: string[]
   waits?: boolean
   held?: boolean
   traded?: boolean
@@ -70,10 +82,11 @@ export function sentence(post: PostCard, now: number): string {
     .join(', ')
 }
 
-export function Item({ post, look, now, href, named, waits, held, traded, from, onOpen, onMenu, tabIndex }: Props) {
+export function Item({ post, look, now, href, others, waits, held, traded, from, onOpen, onMenu, tabIndex }: Props) {
   const moment = momentOf(post)
   const late = isLate(post, now)
   const fixed = isSettled(post)
+  const account = <Account of={post} others={others} />
   return (
     <div
       className={cx('pl-post', `is-${look}`, held && 'is-held', traded && 'is-traded', waits && 'is-waiting', fixed && 'is-fixed')}
@@ -99,12 +112,13 @@ export function Item({ post, look, now, href, named, waits, held, traded, from, 
       >
         <Cover post={post} words={look !== 'cell'} name={from ? 'post-media' : undefined} />
         <span className="pl-text">
-          <span className={cx('pl-when', late && 'is-late')}>
-            <PlatformIcon platform={post.platform} />
-            {moment !== null && <b>{clockOf(moment)}</b>}
-            {(named || look !== 'cell' || moment === null) && <span className="pl-handle clip">{post.handle}</span>}
-            {waits && <span className="spin" />}
-          </span>
+          {(moment !== null || look === 'row') && (
+            <span className={cx('pl-when', late && 'is-late')}>
+              {moment !== null && <b>{clockOf(moment)}</b>}
+              {look === 'row' && account}
+              {waits && <span className="spin" />}
+            </span>
+          )}
           <span className="pl-title">{post.title}</span>
           <span className="pl-foot">
             {/* A small cell has room for one of the two, and a changed post always waits for a review. */}
@@ -113,6 +127,8 @@ export function Item({ post, look, now, href, named, waits, held, traded, from, 
             {post.campaign && <span className="pl-code">{post.campaign.code}</span>}
           </span>
         </span>
+        {/* In a day the account has a line of its own, so that its name has the whole width. */}
+        {look !== 'row' && account}
         {post.proposal && (
           <span className="pl-ask">
             <Icon name="clock" />

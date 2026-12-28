@@ -107,7 +107,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
   }, [c.days, today])
   const undated = c.days.get('') ?? []
 
-  const row = (post: PostCard) => <Item key={post.id} post={post} look="row" now={c.now} href={tools.link(post)} named waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
+  const row = (post: PostCard) => <Item key={post.id} post={post} look="row" now={c.now} href={tools.link(post)} others={tools.others(post)} waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
   const section = (date: Day, posts: PostCard[], all = false) => {
     const streams = c.streams.get(date) ?? []
     const shown = all || posts.length <= FIT ? posts : posts.slice(0, FIT - 1)
@@ -124,7 +124,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
         {(shown.length > 0 || streams.length > 0) && (
           <div className="pl-list">
             {streams.map((stream) => (
-              <StreamItem key={stream.id} stream={stream} link={c.dayTools.streamLink(stream)} wide />
+              <StreamItem key={stream.id} stream={stream} link={c.dayTools.streamLink(stream)} others={tools.others(stream)} wide />
             ))}
             {shown.map(row)}
             {posts.length > shown.length && (

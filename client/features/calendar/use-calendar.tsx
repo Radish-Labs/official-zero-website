@@ -315,17 +315,12 @@ export function useCalendar() {
     for (const part of ['/board', '/posts', '/counts']) refresh(at(part))
   }
 
-  const many = useMemo(() => {
-    const seen = new Map<string, number>()
-    for (const account of accounts) seen.set(account.platform, (seen.get(account.platform) ?? 0) + 1)
-    return new Set([...seen].filter(([, n]) => n > 1).map(([platform]) => platform))
-  }, [accounts])
   const tools: PostTools = {
     now,
     link,
     open,
     menu: onMenu,
-    named: (post) => many.has(post.platform),
+    others: ({ platform, handle }) => accounts.filter((one) => one.platform === platform && one.handle !== handle).map((one) => one.handle),
     waits: moves.waits,
     held: carry.held?.post.id ?? '',
     traded: carry.held?.goal?.kind === 'trade' ? carry.held.goal.other.id : '',
