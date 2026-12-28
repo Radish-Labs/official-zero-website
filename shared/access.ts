@@ -42,7 +42,7 @@ export const SCOPES: { id: Scope; label: string; about: string; need: Need }[] =
   { id: 'campaigns.write', label: 'Create campaigns and tracking links', about: 'Budgets are plans. Nothing is bought', need: 'create' },
   { id: 'pages.write', label: 'Write landing pages and articles', about: 'A person approves before anything goes online', need: 'create' },
   { id: 'live.write', label: 'Plan live streams', about: 'It cannot start or stop a broadcast', need: 'create' },
-  { id: 'metrics.write', label: 'Save custom metrics', about: 'Formulas over numbers you already have', need: 'create' },
+  { id: 'metrics.write', label: 'Save own numbers and formulas', about: 'Numbers you read out to it, and formulas over what is there', need: 'create' },
   { id: 'profit.read', label: 'Read campaign profit', about: 'Only for brands where you can see profit yourself', need: 'profit' },
 ]
 export const isScope = (value: unknown): value is Scope => SCOPES.some((s) => s.id === value)

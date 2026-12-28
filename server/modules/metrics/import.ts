@@ -1,0 +1,349 @@
+import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
+import { check, fail } from '../../core/errors.ts'
+import { json, type Row } from '../../core/db.ts'
+import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
+import { ACCOUNT_KEYS, POST_KEYS } from '../../../shared/analytics.ts'
+import { dateOrder, dayIn, decimalMark, decodeText, isBlank, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../../shared/csv.ts'
+import type { ImportPreview, ImportResult, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
+import { addDays, clockOf, dayOf, daysFrom, isDay, type Day } from '../../../shared/time.ts'
+import { savePoints, saveCoverage, type Point } from './facade.ts'
+import { reports } from './grid.ts'
+import { finder } from './match.ts'
+import { accountsOf, type AccountRow } from './scope.ts'
+import { isZip, readXlsx } from './xlsx.ts'
+import { word } from './words.ts'
+
+/**
+ * Numbers from a file that somebody downloaded at a network. Nothing is saved before a person saw the preview, a cell without a
+ * number stays unknown, and importing the same file twice changes nothing.
+ */
+export const LARGEST = 8 * 1024 * 1024
+const MOST_ROWS = 20_000
+
+const simple = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[^a-z0-9%]+/g, ' ').trim()
+
+/** Names of columns in the exports of the networks and in our own template, in English and Indonesian. */
+const NAMES: [Role, RegExp][] = [
+  ['day', /^(date|day|tanggal|tgl|hari|tanggal data|data date)$/],
+  ['link', /^(permalink|link|url|video link|post link|tautan|link posting|tautan video|link video|tautan posting|permalink url)$/],
+  ['id', /^(post id|video id|id posting|content id|id konten|id video|content|konten|media id)$/],
+  ['posted', /^(publish time|post time|video publish time|posted|publish date|waktu publikasi|waktu terbit|waktu posting|tanggal posting|tanggal publikasi|created time|time posted|live since|tayang sejak|waktu publikasi video)$/],
+  ['title', /^(title|video title|description|caption|judul|judul video|keterangan|deskripsi|post|posting|name|nama)$/],
+  ['account', /^(account username|username|account|akun|nama pengguna akun|account name|page name|nama halaman|nama akun)$/],
+  ['reach', /^(reach|jangkauan|accounts reached|akun yang dijangkau|unique viewers|unique video viewers|penonton unik|viewers|penonton|reached audience|(facebook|instagram|page|content) (reach|viewers)|jangkauan (facebook|instagram|halaman))$/],
+  ['views', /^((total |video |content |reels |facebook |instagram |page |post )?views|tayangan( video)?|total tayangan|penayangan( video)?|total penayangan|jumlah tayangan|jumlah penayangan|3 second views)$/],
+  ['plays', /^(plays|engaged views|initial plays|pemutaran|penayangan aktif|video starts)$/],
+  ['impressions', /^(impressions|impresi|total impressions|total impresi|tayangan thumbnail|impressions total)$/],
+  ['likes', /^((total |post )?(likes|reactions|suka|reaksi)|likes and reactions|suka dan reaksi|jumlah suka)$/],
+  ['comments', /^((total |post )?(comments|komentar)|comments added|jumlah komentar|replies|balasan)$/],
+  ['shares', /^((total |post )?(shares|dibagikan|bagikan)|berbagi|jumlah dibagikan|reposts|kali dibagikan)$/],
+  ['saves', /^((total |post )?(saves|saved|favorites|favorit|simpan|disimpan)|jumlah disimpan|kali disimpan)$/],
+  ['interactions', /^((total |content |post )?(interactions|engagements|engagement|interaksi)|interaksi konten|reactions comments and shares|content interactions)$/],
+  ['clicks', /^((total )?(link clicks|clicks|klik link|klik tautan|klik)|facebook link clicks|instagram link clicks|website clicks)$/],
+  ['watch_ms', /^((total )?(watch time|play time|time watched)|(total )?waktu (tonton|menonton|tayang)( video)?|total time watched|minutes viewed)$/],
+  ['completions', /^(completions|completed views|watched to the end|ditonton sampai selesai|full video views)$/],
+  ['retention', /^(average percentage viewed %?|average percentage viewed|persentase rata rata ditonton|rata rata persentase ditonton|average share watched|rata rata bagian yang ditonton)$/],
+  ['follows', /^(new followers|follows|pengikut baru|subscribers gained|new subscribers|subscriber baru|(facebook|instagram|page) follows|daily new followers|mengikuti)$/],
+  ['unfollows', /^(unfollows|unfollowed|lost followers|subscribers lost|berhenti mengikuti|pengikut hilang|daily lost followers)$/],
+  ['growth', /^(net followers|follower growth|net follows|difference in followers from previous day|pertumbuhan pengikut|net new followers|selisih pengikut dari hari sebelumnya)$/],
+  ['followers', /^((total |lifetime )?(followers|pengikut|subscribers|subscriber)|jumlah pengikut|total pengikut)$/],
+  ['profile_visits', /^((instagram |facebook |page )?(profile visits|profile views|page visits|visits)|facebook visits|kunjungan profil|kunjungan halaman|tampilan profil|profile and page visits)$/],
+]
+
+export function guessRole(name: string, platform: string): Role {
+  const clean = simple(name)
+  if (!clean) return 'skip'
+  // In the files of YouTube Studio this column holds the difference and not the number of subscribers.
+  if (platform === 'youtube' && /^(subscribers|subscriber)$/.test(clean)) return 'growth'
+  return NAMES.find(([, pattern]) => pattern.test(clean))?.[0] ?? 'skip'
+}
+const guessUnit = (name: string): TimeUnit => (/hour|jam|\bh\b/i.test(name) ? 'h' : /minute|menit|\bmin\b/i.test(name) ? 'min' : /milli|\bms\b/i.test(name) ? 'ms' : 's')
+
+/* ---- From a file to a table ---- */
+
+/**
+ * Meta writes one small table per number under each other: a title, then "Date, Primary", then the days. They are put side by side
+ * here, so that such a file looks like every other one.
+ */
+export function unstack(rows: string[][]): string[][] {
+  const heads = rows.map((r, i) => (i > 0 && simple(r[0] ?? '') === 'date' && r.filter(Boolean).length === 2 && rows[i - 1].filter(Boolean).length === 1 ? i : -1)).filter((i) => i > 0)
+  if (heads.length < 2) return rows
+  const names = heads.map((i) => rows[i - 1].find(Boolean)!)
+  const byDay = new Map<string, string[]>()
+  heads.forEach((head, n) => {
+    const end = n + 1 < heads.length ? heads[n + 1] - 1 : rows.length
+    for (const row of rows.slice(head + 1, end)) {
+      if (!row[0]) continue
+      if (!byDay.has(row[0])) byDay.set(row[0], Array(heads.length).fill(''))
+      byDay.get(row[0])![n] = row[1] ?? ''
+    }
+  })
+  return [['Date', ...names], ...[...byDay].map(([day, values]) => [day, ...values])]
+}
+
+function tableOf(bytes: Buffer, sheet: string): { sheets: string[]; sheet: string; rows: string[][] } {
+  check(bytes.length > 0, 'This file is empty.')
+  check(bytes.length <= LARGEST, 'This file is too large. Export a shorter period.', 413)
+  if (isZip(bytes)) {
+    const book = readXlsx(bytes)
+    const name = book.sheets.includes(sheet) ? sheet : (book.sheets.find((s) => unstack(book.read(s)).length > 1) ?? book.sheets[0])
+    return { sheets: book.sheets, sheet: name, rows: unstack(book.read(name)) }
+  }
+  check(bytes.readUInt32BE(0) !== 0xd0cf11e0, 'This is an old Excel file. Save it as .xlsx or as CSV first.')
+  check(!bytes.subarray(0, 4).equals(Buffer.from('%PDF')), 'This is a PDF. Export the numbers as CSV or Excel.')
+  return { sheets: [], sheet: '', rows: unstack(readCsv(decodeText(bytes))) }
+}
+
+/** The first row in which several cells are names that we know. A report often starts with a title and a period. */
+function headerOf(rows: string[][], platform: string): number {
+  let best = 0
+  let points = 0
+  rows.slice(0, 30).forEach((row, i) => {
+    const known = row.filter((c) => guessRole(c, platform) !== 'skip').length
+    if (known > points) (best = i), (points = known)
+  })
+  if (points) return best
+  // No name is known. The header is then the first row with as many cells as most rows.
+  const width = Math.max(...rows.slice(0, 30).map((r) => r.filter(Boolean).length))
+  return Math.max(0, rows.findIndex((r) => r.filter(Boolean).length === width))
+}
+
+/** The live posts of an account, ready to be found by what a row says about them. */
+function postFinder(ctx: Ctx, account: AccountRow, settings: ImportSettings) {
+  const find = finder(
+    ctx.db
+      .all<Row>("SELECT id, title, caption, live_at, live_url, external_id FROM posts WHERE brand_id=? AND account_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL", ctx.brand, account.id)
+      .map((p) => ({ id: p.id as string, url: p.live_url as string, externalId: (p.external_id ?? '') as string, bornAt: p.live_at as number, title: p.title as string, caption: p.caption as string })),
+  )
+  return (cells: { link: string; id: string; title: string; posted: string }) => {
+    const when = cells.posted ? readDate(cells.posted, settings.order, dayOf(ctx.now)) : null
+    return find({ url: cells.link, id: cells.id, text: cells.title, at: when?.clock ? momentIn(settings.zone, when.day, when.clock, when.zone) : null })
+  }
+}
+
+/* ---- Reading, looking and saving ---- */
+
+type Ready = ImportPreview & { points: Point[]; days: Day[] }
+
+function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings>): Ready {
+  const accounts = accountsOf(ctx).filter((a) => !a.archived_at)
+  check(accounts.length, 'Add a social account first. The numbers need a place to go.')
+  const today = dayOf(ctx.now)
+  const table = tableOf(bytes, wish.sheet ?? '')
+  check(table.rows.length > 1, 'There are no rows in this file.')
+  check(table.rows.length <= MOST_ROWS, 'This file is too large. Export a shorter period.', 413)
+  const unsure: ImportPreview['unsure'] = []
+
+  let account = accounts.find((a) => a.id === wish.accountId)
+  check(!wish.accountId || account, 'This account does not belong to this brand.', 404, {}, 'missing')
+  const hint = account?.platform ?? guessPlatform(name, table.rows, accounts)
+  const header = wish.header !== undefined && wish.header >= 0 && wish.header < table.rows.length ? wish.header : headerOf(table.rows, hint)
+  const heads = table.rows[header]
+  const body = table.rows.slice(header + 1).filter((r) => r.length > 1 || !!r[0])
+  const width = Math.min(60, Math.max(heads.length, ...body.slice(0, 50).map((r) => r.length)))
+  const guessed = Array.from({ length: width }, (_, i) => guessRole(heads[i] ?? '', hint))
+  // Two columns can have the same meaning in a file. The first one counts until a person says otherwise.
+  guessed.forEach((role, i) => role !== 'skip' && guessed.indexOf(role) !== i && (guessed[i] = 'skip'))
+  const kind = wish.kind ?? (guessed.some((r) => ['link', 'id', 'posted'].includes(r)) || (!guessed.includes('day') && guessed.includes('title')) ? 'posts' : 'days')
+  const allowed = new Set<Role>(['skip', 'day', 'link', 'id', 'title', 'posted', 'account', ...(kind === 'days' ? ACCOUNT_KEYS : POST_KEYS)])
+  const roles: Record<string, Role> = {}
+  for (let i = 0; i < width; i++) {
+    const role = (wish.roles?.[i] ?? guessed[i]) as Role
+    check(role === 'skip' || allowed.has(role) || isMetric(role), 'This column cannot be used here.')
+    roles[i] = allowed.has(role) ? role : 'skip'
+  }
+  const used = Object.values(roles).filter((r) => r !== 'skip')
+  check(new Set(used).size === used.length, 'Two columns have the same meaning. Leave one of them out.')
+  const column = (role: Role) => Number(Object.keys(roles).find((i) => roles[i] === role) ?? -1)
+  const cell = (row: string[], role: Role) => (column(role) < 0 ? '' : (row[column(role)] ?? ''))
+  const metrics = Object.keys(roles).filter((i) => isMetric(roles[i])).map(Number)
+
+  if (!account) {
+    // A column with the name of the account decides, then the network that the file looks like.
+    const names = new Set(body.map((r) => cell(r, 'account').replace(/^@/, '').toLowerCase()).filter(Boolean))
+    account = names.size === 1 ? accounts.find((a) => a.handle.replace(/^@/, '').toLowerCase() === [...names][0]) : undefined
+    const sames = accounts.filter((a) => a.platform === hint)
+    if (!account && sames.length === 1) account = sames[0]
+    if (!account && accounts.length === 1) account = accounts[0]
+    if (!account) unsure.push('account')
+  }
+  const dates = body.map((r) => cell(r, kind === 'days' ? 'day' : 'posted')).filter((v) => !isBlank(v))
+  const guess = dateOrder(dates)
+  if (!guess.sure && !wish.order) unsure.push('order')
+  const settings: ImportSettings = {
+    accountId: account?.id ?? '',
+    kind,
+    sheet: table.sheet,
+    header,
+    roles,
+    units: Object.fromEntries(metrics.filter((i) => METRICS[roles[i] as MetricKey].unit === 'ms').map((i) => [i, ['ms', 's', 'min', 'h'].includes(wish.units?.[i] ?? '') ? wish.units![i] : guessUnit(heads[i] ?? '')])),
+    order: wish.order ?? guess.order,
+    zone: wish.zone ?? 'Asia/Jakarta',
+    decimal: wish.decimal ?? decimalMark(body.flatMap((r) => metrics.map((i) => r[i] ?? ''))),
+    asOf: wish.asOf && isDay(wish.asOf) && wish.asOf <= today ? wish.asOf : today,
+  }
+  const problems = new Map<string, { text: string; vars?: Record<string, string | number>; n: number }>()
+  const problem = (text: string, vars?: Record<string, string | number>) => {
+    const key = text + JSON.stringify(vars ?? '')
+    const found = problems.get(key)
+    if (found) found.n++
+    else problems.set(key, { text, ...(vars ? { vars } : {}), n: 1 })
+    return text
+  }
+  if (!metrics.length || (kind === 'days' ? column('day') < 0 : ['link', 'id', 'title', 'posted'].every((r) => column(r as Role) < 0))) unsure.push('columns')
+
+  const finder = account && kind === 'posts' ? postFinder(ctx, account, settings) : null
+  const points = new Map<string, Point>()
+  const days = new Set<Day>()
+  const seen = new Set<string>()
+  const rows: ImportPreview['rows'] = []
+  const counts = { rows: 0, ready: 0, values: 0, left: 0, replaced: 0, same: 0, twice: 0 }
+  body.forEach((row, i) => {
+    const text = kind === 'days' ? cell(row, 'day') : cell(row, 'title') || cell(row, 'link') || cell(row, 'id') || cell(row, 'posted')
+    // A line with totals under the table is not a row of the table.
+    if (/^(total|totals|jumlah|grand total)$/i.test((row.find(Boolean) ?? '').trim())) return
+    counts.rows++
+    const out: ImportPreview['rows'][number] = { line: header + 2 + i, label: text, day: null, postId: null, values: {}, problem: '' }
+    let subjectId = ''
+    if (kind === 'days') {
+      const read = column('day') < 0 ? null : readDate(text, settings.order, today)
+      // A day is the day of the network. Only a moment with its own offset has to be placed on the calendar first.
+      out.day = read && (read.zone !== null && read.clock ? dayIn(settings.zone, momentIn(settings.zone, read.day, read.clock, read.zone)) : read.day)
+      if (!out.day) out.problem = problem('This is not a date.')
+      else if (out.day > today) out.problem = problem('This day is in the future.')
+      else if (out.day < '2015-01-01') out.problem = problem('This day is too long ago.')
+      subjectId = settings.accountId
+    } else {
+      const own = cell(row, 'day')
+      const read = isBlank(own) || /^(lifetime|selamanya|sepanjang waktu)$/i.test(own) ? null : readDate(own, settings.order, today)
+      out.day = read && read.day <= today ? read.day : settings.asOf
+      const post = finder?.({ link: cell(row, 'link'), id: cell(row, 'id'), title: cell(row, 'title'), posted: cell(row, 'posted') })
+      if (post) (subjectId = post.id), (out.postId = post.id), (out.label = post.title)
+      else if (account) out.problem = problem('This post is not in the dashboard.')
+    }
+    let values = 0
+    for (const index of metrics) {
+      const metric = roles[index] as MetricKey
+      const raw = row[index] ?? ''
+      if (isBlank(raw)) continue
+      const unit = METRICS[metric].unit
+      let value = unit === 'ms' ? readDuration(raw, settings.units[index], settings.decimal) : readNumber(raw, settings.decimal)
+      if (value === null) {
+        problem('{column}: “{value}” is not a number.', { column: heads[index] || word(METRICS[metric].label, 'en'), value: raw.slice(0, 40) })
+        continue
+      }
+      if (unit === 'percent' && !raw.includes('%')) value /= 100
+      if (value < 0 && metric !== 'growth') {
+        problem('{column}: a number below zero cannot be right.', { column: heads[index] ?? '' })
+        continue
+      }
+      out.values[metric] = value
+      values++
+      if (out.problem || !subjectId) continue
+      const level = kind === 'posts' || METRICS[metric].sum === 'last'
+      const point: Point = { subject: kind === 'days' ? 'account' : 'post', subjectId, accountId: settings.accountId, metric, kind: level ? 'total' : 'day', day: out.day!, value }
+      points.set(`${subjectId} ${metric} ${out.day}`, point)
+    }
+    if (!out.problem && !values) out.problem = problem('There is no number in this row.')
+    if (!out.problem && subjectId) {
+      const key = `${subjectId} ${out.day}`
+      if (seen.has(key)) counts.twice++
+      seen.add(key)
+      counts.ready++
+      if (kind === 'days') days.add(out.day!)
+    } else counts.left++
+    if (rows.length < 40) rows.push(out)
+  })
+  for (const p of points.values()) {
+    const old = ctx.db.get<{ value: number }>('SELECT value FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND day=? AND brand_id=?', p.subject, p.subjectId, p.metric, p.kind, p.day, ctx.brand)
+    if (old) Math.abs(old.value - p.value) < 1e-6 ? counts.same++ : counts.replaced++
+  }
+  counts.values = points.size
+  const all = [...points.values()].map((p) => p.day).sort()
+  const silent = account ? metrics.map((i) => roles[i] as MetricKey).filter((m) => !reports(account!.platform, m)) : []
+  if (silent.length) problem('This network does not usually report {names}. Check that you chose the right account.', { names: silent.map((m) => METRICS[m].label).join(', ') })
+  return {
+    file: { name, sheets: table.sheets, rows: body.length },
+    settings,
+    unsure,
+    columns: Array.from({ length: width }, (_, i) => ({ index: i, name: heads[i] ?? '', samples: body.map((r) => r[i] ?? '').filter((v) => !isBlank(v)).slice(0, 3), role: roles[i] })),
+    rows,
+    counts,
+    problems: [...problems.values()].sort((a, b) => b.n - a.n).slice(0, 12),
+    span: all.length ? { from: all[0], to: all.at(-1)! } : null,
+    points: [...points.values()],
+    days: [...days].sort(),
+  }
+}
+
+function guessPlatform(name: string, rows: string[][], accounts: AccountRow[]): string {
+  const text = (name + ' ' + rows.slice(0, 12).flat().join(' ')).toLowerCase()
+  const marks: [string, RegExp][] = [['youtube', /youtu|table data|chart data|subscribers|average view duration/], ['tiktok', /tiktok|video views|total play time/], ['instagram', /instagram|permalink.*saves|ig reel/], ['facebook', /facebook|fb\.com|page name/], ['shopee', /shopee/], ['threads', /threads/], ['linkedin', /linkedin/]]
+  return marks.find(([platform, pattern]) => pattern.test(text) && accounts.some((a) => a.platform === platform))?.[0] ?? ''
+}
+
+export function previewImport(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings> = {}): ImportPreview {
+  guard(ctx, 'create', 'metrics.write')
+  const { points, days, ...preview } = work(ctx, bytes, name.slice(0, 120), wish)
+  void points, days
+  return preview
+}
+
+export function saveImport(ctx: Ctx, bytes: Buffer, name: string, settings: ImportSettings): ImportResult {
+  guard(ctx, 'create', 'metrics.write')
+  const ready = work(ctx, bytes, name.slice(0, 120), settings)
+  check(ready.settings.accountId, 'Choose the account that these numbers belong to.')
+  check(ready.points.length, 'There is nothing to import in this file.')
+  const account = accountsOf(ctx).find((a) => a.id === ready.settings.accountId)!
+  const { counts, span } = ready
+  let run = 0
+  ctx.db.tx(() => {
+    ctx.db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, note, counts) VALUES ('file', ?, ?, ?, ?, ?, ?, ?)", account.id, ctx.brand, ctx.now, ctx.now, counts.left ? 'part' : 'ok', ready.file.name, JSON.stringify({ values: counts.values, replaced: counts.replaced, rows: counts.ready, left: counts.left, kind: ready.settings.kind, ...span, by: ctx.actor.name }))
+    run = ctx.db.get<{ id: number }>('SELECT max(id) AS id FROM sync_runs WHERE brand_id=?', ctx.brand)!.id
+    savePoints(ctx, `file:${run}`, ready.points)
+    if (ready.settings.kind === 'days') saveCoverage(ctx, account.id, `file:${run}`, ready.days.map((day) => ({ day, part: day >= dayOf(ctx.now) })))
+    audit(ctx, 'metrics.imported', { type: 'account', id: account.id, name: account.handle }, ready.file.name, { values: counts.values, replaced: counts.replaced })
+    touch(ctx, 'metrics')
+  })
+  return { run, values: counts.values, replaced: counts.replaced, rows: counts.ready, span }
+}
+
+/** The last files, so that a mistake is easy to find and to take back. */
+export function listImports(ctx: Ctx) {
+  guard(ctx, 'view', 'read')
+  return ctx.db
+    .all<Row>("SELECT r.*, a.platform, a.handle, (SELECT count(*) FROM metric_points p WHERE p.source='file:'||r.id AND p.brand_id=r.brand_id) AS left FROM sync_runs r LEFT JOIN accounts a ON a.id=r.scope WHERE r.source='file' AND r.brand_id=? ORDER BY r.id DESC LIMIT 30", ctx.brand)
+    .map((r) => ({ id: r.id as number, name: r.note as string, at: r.started_at as number, platform: r.platform as string, handle: r.handle as string, left: r.left as number, ...json<{ values?: number; replaced?: number; from?: Day; to?: Day; by?: string; kind?: string; undone?: number }>(r.counts, {}) }))
+}
+
+/** Removes what a file brought in. Numbers that it replaced do not come back by themselves; the next reading or file fills them. */
+export function undoImport(ctx: Ctx, id: number): { removed: number } {
+  guard(ctx, 'create', 'metrics.write')
+  const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source='file' AND brand_id=?", id, ctx.brand) ?? fail(404, '{what} is not here any more.', { what: 'This import' }, 'missing')
+  let removed = 0
+  ctx.db.tx(() => {
+    removed = ctx.db.run('DELETE FROM metric_points WHERE brand_id=? AND source=?', ctx.brand, `file:${id}`)
+    ctx.db.run('DELETE FROM metric_coverage WHERE brand_id=? AND source=?', ctx.brand, `file:${id}`)
+    ctx.db.run('UPDATE sync_runs SET counts=? WHERE id=?', JSON.stringify({ ...json(run.counts, {}), undone: ctx.now }), id)
+    audit(ctx, 'metrics.import_undone', { type: 'account', id: run.scope, name: run.note }, '', { removed })
+    touch(ctx, 'metrics')
+  })
+  return { removed }
+}
+
+/** An empty file with the right columns. Days or posts are filled in already, so only the numbers have to be typed or pasted. */
+export function template(ctx: Ctx, input: { accountId: string; kind: 'days' | 'posts'; lang: 'en' | 'id' }): { name: string; csv: string } {
+  guard(ctx, 'view', 'read')
+  const account = accountsOf(ctx).find((a) => a.id === input.accountId) ?? fail(404, 'This account does not belong to this brand.', {}, 'missing')
+  const w = (text: string) => word(text, input.lang)
+  const known = (keys: MetricKey[]) => keys.filter((k) => METRICS[k].sum !== 'ratio' && reports(account.platform, k) && !['interactions', 'growth'].includes(k))
+  const title = (k: MetricKey) => w(METRICS[k].label) + (METRICS[k].unit === 'ms' ? ` (${w('hours')})` : METRICS[k].unit === 'percent' ? ' (%)' : '')
+  const today = dayOf(ctx.now)
+  if (input.kind === 'days') {
+    const keys = known(ACCOUNT_KEYS)
+    return { name: `${account.handle}-${w('per day')}.csv`, csv: toCsv([[w('Date'), ...keys.map(title)], ...daysFrom(addDays(today, -28), addDays(today, -1)).map((d) => [d, ...keys.map(() => null)])]) }
+  }
+  const keys = known(POST_KEYS)
+  const posts = ctx.db.all<Row>("SELECT title, live_at, live_url FROM posts WHERE brand_id=? AND account_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL ORDER BY live_at DESC LIMIT 200", ctx.brand, account.id)
+  return { name: `${account.handle}-${w('posts')}.csv`, csv: toCsv([[w('Link'), w('Title'), w('Live since'), ...keys.map(title)], ...posts.map((p) => [p.live_url, p.title, `${dayOf(p.live_at)} ${clockOf(p.live_at)}`, ...keys.map(() => null)])]) }
+}

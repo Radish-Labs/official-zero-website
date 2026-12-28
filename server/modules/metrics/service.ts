@@ -1,0 +1,278 @@
+import { guard, type Ctx } from '../../core/ctx.ts'
+import { check } from '../../core/errors.ts'
+import { json } from '../../core/db.ts'
+import { METRICS, isMetric, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { ACCOUNT_KEYS, COUNTING_CHANGES, DEFAULT_STRIP, STRIP_MAX, lengthOf, type Cell, type Note, type Period, type Report, type ReportAccount, type SeriesReport } from '../../../shared/analytics.ts'
+import { daysFrom, type Day } from '../../../shared/time.ts'
+import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
+import { freshness } from '../profit/facade.ts'
+import { cellOf, loadGrid, type Grid } from './grid.ts'
+import { accountsOf, belongsToBrand, brandCells, linksOf, moneyDays, readScope, seesProfit, siteByDay, type AccountRow, type Ask, type Scope } from './scope.ts'
+import { customCell, listCustom, valuesOf } from './custom.ts'
+import { countedSince } from './facade.ts'
+
+export const PLATFORM_KEYS = [...ACCOUNT_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]
+export const nameOf = (platform: string) => PLATFORMS[platform as Platform]?.name ?? platform
+
+/** Every number for one part of the brand and one period. */
+export function totalsFor(ctx: Ctx, scope: Scope) {
+  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts)
+  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts)
+  const totals: Record<string, Cell> = {}
+  for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, scope.accounts)
+  const brand = brandCells(ctx, scope)
+  Object.assign(totals, brand.cells)
+  const custom = listCustom(ctx).filter((m) => !m.archived)
+  for (const metric of custom) totals[metric.id] = customCell(metric.formula, { scope, now, old, brand })
+  return { totals, custom, now, old, brand }
+}
+
+/** Everything about a period at once: the strip of numbers, the table of accounts and the steps from a visit to a paid order. */
+export function report(ctx: Ctx, ask: Ask): Report {
+  guard(ctx, 'view', 'read')
+  const scope = readScope(ctx, ask)
+  const { period, before } = scope
+  const { totals, custom, now, old, brand } = totalsFor(ctx, scope)
+  const coverage = coverageOf(ctx, period, scope.all)
+  const counts = postCounts(ctx, scope)
+  const accounts = scope.all
+    .map((a): ReportAccount => {
+      const known = coverage.get(a.id)
+      const chosen = scope.accounts.includes(a)
+      return {
+        id: a.id,
+        platform: a.platform as Platform,
+        handle: a.handle,
+        place: a.place,
+        archived: !!a.archived_at,
+        provider: a.provider,
+        connection: a.provider ? (a.linked ? a.state! : '') : '',
+        known: known?.days ?? 0,
+        of: lengthOf(period),
+        newest: known?.newest ?? null,
+        readAt: known?.readAt ?? null,
+        sources: known?.sources ?? [],
+        posts: counts.get(a.id) ?? 0,
+        cells: chosen ? Object.fromEntries(PLATFORM_KEYS.map((key) => [key, cellOf(key, now, old, [a])])) : {},
+      }
+    })
+    .filter((a) => !a.archived || a.known > 0 || scope.accounts.some((c) => c.id === a.id && scope.filtered))
+  const fresh = freshness(ctx)
+  const any = ctx.db.get("SELECT 1 FROM metric_points WHERE brand_id=? AND subject IN ('account','post') LIMIT 1", ctx.brand)
+  return {
+    period,
+    before,
+    days: lengthOf(period),
+    today: scope.today,
+    accounts,
+    totals,
+    custom,
+    posts: [...counts.values()].reduce((s, n) => s + n, 0),
+    basis: scope.posts ? 'posts' : 'accounts',
+    notes: notesFor(scope, totals, accounts),
+    strip: stripOf(ctx),
+    readAt: Math.max(0, ...accounts.filter((a) => scope.accounts.some((c) => c.id === a.id)).map((a) => a.readAt ?? 0)) || null,
+    money: { ...fresh, complete: brand.now.complete, notes: brand.now.notes },
+    site: { counted: !!countedSince(ctx) },
+    options: optionsOf(ctx),
+    empty: !accountsOf(ctx).some((a) => !a.archived_at) ? 'accounts' : !any && !countedSince(ctx) && !Object.values(brand.now.values).some((v) => v != null) ? 'numbers' : null,
+  }
+}
+
+/** Which days of the period each account has numbers for. */
+export function coverageOf(ctx: Pick<Ctx, 'db' | 'brand'>, period: Period, accounts: { id: string }[]) {
+  const out = new Map<string, { days: number; newest: Day | null; readAt: number | null; sources: string[] }>()
+  const days = new Map<string, Set<Day>>()
+  const add = (id: string, day: Day) => {
+    if (!days.has(id)) days.set(id, new Set())
+    days.get(id)!.add(day)
+  }
+  const last = new Map<string, { newest: Day; readAt: number; sources: Set<string> }>()
+  for (const row of ctx.db.all<{ account_id: string; source: string; newest: Day; read_at: number }>('SELECT account_id, source, max(day) AS newest, max(read_at) AS read_at FROM metric_coverage WHERE brand_id=? GROUP BY account_id, source', ctx.brand)) {
+    const entry = last.get(row.account_id)
+    if (!entry) last.set(row.account_id, { newest: row.newest, readAt: row.read_at, sources: new Set([row.source]) })
+    else {
+      if (row.newest > entry.newest) entry.newest = row.newest
+      entry.readAt = Math.max(entry.readAt, row.read_at)
+      entry.sources.add(row.source)
+    }
+  }
+  for (const row of ctx.db.all<{ account_id: string; day: Day }>('SELECT DISTINCT account_id, day FROM metric_coverage WHERE brand_id=? AND day>=? AND day<=?', ctx.brand, period.from, period.to)) add(row.account_id, row.day)
+  for (const { id } of accounts) {
+    const found = last.get(id)
+    out.set(id, { days: days.get(id)?.size ?? 0, newest: found?.newest ?? null, readAt: found?.readAt ?? null, sources: [...(found?.sources ?? [])] })
+  }
+  return out
+}
+
+function postCounts(ctx: Ctx, scope: Scope): Map<string, number> {
+  const only = scope.posts && new Set(scope.posts)
+  const out = new Map<string, number>()
+  const [from, end] = [Date.parse(scope.period.from + 'T00:00:00+07:00'), Date.parse(scope.period.to + 'T00:00:00+07:00') + 86_400_000]
+  for (const row of ctx.db.all<{ id: string; account_id: string }>("SELECT id, account_id FROM posts WHERE brand_id=? AND delivery='live' AND deleted_at IS NULL AND live_at>=? AND live_at<?", ctx.brand, from, end))
+    if ((!only || only.has(row.id)) && scope.accounts.some((a) => a.id === row.account_id)) out.set(row.account_id, (out.get(row.account_id) ?? 0) + 1)
+  return out
+}
+
+/** What a careful reader should know about these numbers. The most important one comes first. */
+function notesFor(scope: Scope, totals: Record<string, Cell>, accounts: ReportAccount[]): Note[] {
+  const notes: Note[] = []
+  const inUse = accounts.filter((a) => scope.accounts.some((c) => c.id === a.id))
+  const talking = inUse.filter((a) => a.known > 0)
+  const quiet = inUse.filter((a) => !a.known && !a.archived)
+  if (quiet.length && talking.length) notes.push({ level: 'amber', text: quiet.length === 1 ? '{names} has no numbers for this period, so it is missing in every total.' : '{names} have no numbers for this period, so they are missing in every total.', vars: { names: quiet.map((a) => `${nameOf(a.platform)} ${a.handle}`).join(', ') } })
+  if (scope.posts) notes.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
+  if (talking.length > 1) {
+    notes.push({ text: 'The same person can follow you on several networks. That is why reach is never added up: you see the highest single number.' })
+    if (totals.views?.from.length > 1) notes.push({ text: 'Each network counts views in its own way. The sum is good for seeing a trend, not for comparing networks.' })
+  }
+  for (const change of changesIn(scope)) notes.push({ text: change.text })
+  return notes
+}
+const changesIn = (scope: Scope) =>
+  COUNTING_CHANGES.filter((c) => scope.accounts.some((a) => a.platform === c.platform) && c.day > (scope.before?.from ?? scope.period.from) && c.day <= scope.period.to)
+
+export function optionsOf(ctx: Pick<Ctx, 'db' | 'brand'>): Report['options'] {
+  return {
+    formats: ctx.db.all<{ format: string }>("SELECT DISTINCT format FROM posts WHERE brand_id=? AND delivery='live' AND deleted_at IS NULL ORDER BY format", ctx.brand).map((r) => r.format),
+    campaigns: ctx.db.all<{ id: string; code: string; name: string }>("SELECT id, code, name FROM campaigns WHERE brand_id=? AND archived_at IS NULL AND status<>'draft' ORDER BY coalesce(starts_on, '') DESC, seq DESC LIMIT 200", ctx.brand),
+  }
+}
+
+/* ---- The numbers that somebody wants to see on top ---- */
+
+const stripName = (ctx: Ctx) => 'strip:' + (ctx.actor.type === 'agent' ? ctx.actor.userId : ctx.actor.id)
+function stripOf(ctx: Ctx): string[] {
+  const saved = json<string[] | null>(ctx.db.get<{ value: string }>('SELECT value FROM settings WHERE brand_id=? AND name=?', ctx.brand, stripName(ctx))?.value, null)
+  const known = new Set(listCustom(ctx).filter((m) => !m.archived).map((m) => m.id))
+  const keep = (saved ?? DEFAULT_STRIP).filter((k) => known.has(k) || (isMetric(k) && (!METRICS[k].profit || seesProfit(ctx))))
+  return keep.length ? keep : DEFAULT_STRIP
+}
+export function saveStrip(ctx: Ctx, keys: string[]): { strip: string[] } {
+  guard(ctx, 'view', 'read')
+  const clean = [...new Set(keys)]
+  check(clean.length >= 1, 'Choose at least one number.')
+  check(clean.length <= STRIP_MAX, 'Choose {n} numbers at most.', 400, { n: STRIP_MAX })
+  const custom = new Set(listCustom(ctx).map((m) => m.id))
+  check(clean.every((k) => isMetric(k) || custom.has(k)), 'This number does not exist any more.')
+  ctx.db.run('INSERT INTO settings (brand_id, name, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (brand_id, name) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', ctx.brand, stripName(ctx), JSON.stringify(clean), ctx.now)
+  return { strip: stripOf(ctx) }
+}
+
+/* ---- One number over time ---- */
+
+/** One value per day for one number: each account, all together, and the period before. */
+export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
+  guard(ctx, 'view', 'read')
+  const scope = readScope(ctx, ask)
+  const { period, before } = scope
+  const custom = listCustom(ctx).find((m) => m.id === metric)
+  check(custom || isMetric(metric), 'This number does not exist any more.', 404)
+  if (!custom && METRICS[metric as MetricKey].profit) guard(ctx, 'profit', 'profit.read')
+  const days = daysFrom(period.from, period.to)
+  const out: SeriesReport = { metric, unit: custom ? custom.unit : METRICS[metric as MetricKey].unit, days, accounts: [], together: null, before: null, missing: {}, marks: [] }
+
+  if (custom || belongsToBrand(metric as MetricKey)) {
+    const values = brandSeries(ctx, scope, period, metric, custom?.formula)
+    // The website and Executive count today as well, so only today is open.
+    out.together = { account: null, values, openFrom: period.to === scope.today && values.at(-1) != null ? days.length - 1 : null }
+    if (before) out.before = { days: daysFrom(before.from, before.to), values: brandSeries(ctx, scope, before, metric, custom?.formula) }
+    return out
+  }
+  const key = metric as MetricKey
+  const now = loadGrid(ctx, period, scope.accounts, basics(key), scope.posts)
+  for (const a of scope.accounts) {
+    const values = dayValues(now, [a], key)
+    if (!values.some((v) => v !== null)) continue
+    const stay = openOf(now, a, key)
+    const closed = values.findLastIndex((v, i) => v !== null && !stay[i])
+    out.accounts.push({ account: a.id, values, openFrom: closed + 1 < days.length && values.slice(closed + 1).some((v) => v !== null) ? closed + 1 : null })
+  }
+  if (METRICS[key].sum !== 'never') {
+    const joined = joinDays(now, scope.accounts, key)
+    out.together = { account: null, values: joined.values, openFrom: joined.openFrom }
+    out.missing = joined.missing
+  }
+  if (before) {
+    const old = loadGrid(ctx, before, scope.accounts, basics(key), scope.posts)
+    const alone = out.accounts.length === 1 ? scope.accounts.filter((a) => a.id === out.accounts[0].account) : null
+    if (METRICS[key].sum !== 'never') out.before = { days: old.days, values: joinDays(old, scope.accounts.filter((a) => out.accounts.some((o) => o.account === a.id)), key).values }
+    else if (alone) out.before = { days: old.days, values: dayValues(old, alone, key) }
+    if (out.before && !out.before.values.some((v) => v !== null)) out.before = null
+  }
+  out.marks = COUNTING_CHANGES.filter((c) => c.metrics.includes(key) && c.day >= period.from && c.day <= period.to && scope.accounts.some((a) => a.platform === c.platform)).map((c) => ({ day: c.day, platform: c.platform, text: c.text }))
+  return out
+}
+export const basics = (key: MetricKey): MetricKey[] => (METRICS[key].parts ? [...METRICS[key].parts!.top, METRICS[key].parts!.bottom] : [key])
+
+const openOf = (grid: Grid, a: AccountRow, key: MetricKey): boolean[] => grid.lines.get(a.id)?.get(basics(key).at(-1)!)?.open ?? grid.days.map(() => false)
+
+/** One value per day for a few accounts. A day on which one of them is missing has no value. */
+function dayValues(grid: Grid, accounts: { id: string }[], key: MetricKey): (number | null)[] {
+  const parts = basics(key)
+  return grid.days.map((_, i) => {
+    const values: Values = {}
+    for (const part of parts) {
+      let sum: number | null = null
+      for (const { id } of accounts) {
+        const v = grid.lines.get(id)?.get(part)?.values[i]
+        if (v == null) return null
+        sum = (sum ?? 0) + v
+      }
+      values[part] = sum
+    }
+    return METRICS[key].parts ? ratio(key, values) : (values[key] ?? null)
+  })
+}
+
+/**
+ * All accounts in one line. A gap in the middle stays a gap, because a sum without one account would look like a drop. The newest
+ * days, on which some networks are always late, are shown as not complete. An account with less than half of the days stays out.
+ */
+export function joinDays(grid: Grid, accounts: AccountRow[], key: MetricKey): { values: (number | null)[]; openFrom: number | null; missing: Record<Day, string[]>; left: string[] } {
+  const size = grid.days.length
+  const lines = accounts
+    .map((a) => ({ a, values: dayValues(grid, [a], key), open: openOf(grid, a, key) }))
+    .filter((l) => l.values.some((v) => v !== null))
+  const enough = lines.filter((l) => l.values.filter((v) => v !== null).length * 2 >= Math.min(size, 28))
+  const used = enough.length ? enough : lines
+  const left = lines.filter((l) => !used.includes(l)).map((l) => nameOf(l.a.platform))
+  const missing: Record<Day, string[]> = {}
+  if (!used.length) return { values: Array(size).fill(null), openFrom: null, missing, left }
+  let closed = -1
+  for (let i = 0; i < size; i++) if (used.every((l) => l.values[i] !== null && !l.open[i])) closed = i
+  const parts = METRICS[key].parts
+  const values = grid.days.map((day, i) => {
+    const here = used.filter((l) => l.values[i] !== null)
+    if (here.length < used.length || left.length) missing[day] = [...used.filter((l) => l.values[i] === null).map((l) => nameOf(l.a.platform)), ...left]
+    if (!missing[day]?.length) delete missing[day]
+    if (!here.length || (here.length < used.length && i <= closed)) return null
+    return parts ? dayValues(grid, here.map((l) => l.a), key)[i] : here.reduce((s, l) => s + l.values[i]!, 0)
+  })
+  const openFrom = closed + 1 < size && values.slice(closed + 1).some((v) => v !== null) ? closed + 1 : null
+  return { values, openFrom, missing, left }
+}
+
+/** Numbers of the website, of Executive and own formulas, day by day. */
+function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, formula?: string): (number | null)[] {
+  const days = daysFrom(period.from, period.to)
+  const links = linksOf(ctx, scope)
+  const site = scope.formats.length ? {} : siteByDay(ctx, period, links && new Set(links.map((l) => l.code)))
+  const money = moneyDays(ctx, period, scope) ?? {}
+  const brandAt = (i: number): Values => Object.fromEntries([...Object.entries(site), ...Object.entries(money)].map(([k, list]) => [k, list[i]]))
+  if (formula) {
+    const names = valuesOf(formula)
+    const grid = names.platform.length ? loadGrid(ctx, period, scope.accounts, names.platform, scope.posts) : null
+    const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k))) : []
+    return days.map((_, i) => {
+      const values = brandAt(i)
+      for (const key of names.platform) {
+        const parts = used.map((a) => grid!.lines.get(a.id)!.get(key)!.values[i])
+        values[key] = METRICS[key].sum === 'never' && used.length !== 1 ? null : parts.length && parts.every((v) => v !== null) ? parts.reduce<number>((s, v) => s + v!, 0) : null
+      }
+      return names.run(values)
+    })
+  }
+  return days.map((_, i) => ratio(metric as MetricKey, brandAt(i)))
+}
+
