@@ -190,6 +190,7 @@ html[data-device='phone'] .range { min-height: 44px; font-size: 14px; }
 .scrim { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; overflow: hidden auto; background: var(--so-scrim); animation: so-fade 0.35s var(--so-ease) both; }
 .scrim.is-leaving { opacity: 0; transition: opacity 0.25s; }
 .dialog { position: relative; display: flex; flex-direction: column; gap: 16px; width: min(480px, 100%); max-height: calc(100svh - 48px); padding: 26px; overflow: hidden auto; border-radius: 30px; background: var(--so-panel); box-shadow: var(--so-sh2); animation: so-rise 0.5s var(--so-ease) both; }
+:is(.dialog, .sheet, .menu, .popover):focus-visible { outline: none; }
 .dialog.is-wide { width: min(760px, 100%); }
 .dialog.is-huge { width: min(1120px, 100%); }
 .dialog > header { display: flex; align-items: flex-start; gap: 16px; }

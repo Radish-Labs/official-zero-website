@@ -27,7 +27,7 @@ const NAMES: [Role, RegExp][] = [
   ['day', /^(date|day|tanggal|tgl|hari|tanggal data|data date)$/],
   ['link', /^(permalink|link|url|video link|post link|tautan|link posting|tautan video|link video|tautan posting|permalink url)$/],
   ['id', /^(post id|video id|id posting|content id|id konten|id video|content|konten|media id)$/],
-  ['posted', /^(publish time|post time|video publish time|posted|publish date|waktu publikasi|waktu terbit|waktu posting|tanggal posting|tanggal publikasi|created time|time posted|live since|tayang sejak|waktu publikasi video)$/],
+  ['posted', /^(publish time|post time|video publish time|posted|publish date|waktu publikasi|waktu terbit|waktu posting|tanggal (posting|publikasi|tayang|terbit|unggah|upload)|created time|time posted|live since|tayang sejak|waktu publikasi video)$/],
   ['title', /^(title|video title|description|caption|judul|judul video|keterangan|deskripsi|post|posting|name|nama)$/],
   ['account', /^(account username|username|account|akun|nama pengguna akun|account name|page name|nama halaman|nama akun)$/],
   ['reach', /^(reach|jangkauan|accounts reached|akun yang dijangkau|unique viewers|unique video viewers|penonton unik|viewers|penonton|reached audience|(facebook|instagram|page|content) (reach|viewers)|jangkauan (facebook|instagram|halaman))$/],
@@ -63,12 +63,12 @@ const guessUnit = (name: string): TimeUnit => (/hour|jam|\bh\b/i.test(name) ? 'h
 
 /**
  * Meta writes one small table per number under each other: a title, then "Date, Primary", then the days. They are put side by side
- * here, so that such a file looks like every other one.
+ * here, so that such a file looks like every other one. The title names the number, unless the column has a name that says more.
  */
 export function unstack(rows: string[][]): string[][] {
-  const heads = rows.map((r, i) => (i > 0 && simple(r[0] ?? '') === 'date' && r.filter(Boolean).length === 2 && rows[i - 1].filter(Boolean).length === 1 ? i : -1)).filter((i) => i > 0)
-  if (heads.length < 2) return rows
-  const names = heads.map((i) => rows[i - 1].find(Boolean)!)
+  const heads = rows.map((r, i) => (i > 0 && guessRole(r[0] ?? '', '') === 'day' && r.filter(Boolean).length === 2 && rows[i - 1].filter(Boolean).length === 1 ? i : -1)).filter((i) => i > 0)
+  if (!heads.length) return rows
+  const names = heads.map((i) => (guessRole(rows[i][1] ?? '', '') === 'skip' ? rows[i - 1].find(Boolean)! : rows[i][1]))
   const byDay = new Map<string, string[]>()
   heads.forEach((head, n) => {
     const end = n + 1 < heads.length ? heads[n + 1] - 1 : rows.length
@@ -86,12 +86,21 @@ function tableOf(bytes: Buffer, sheet: string): { sheets: string[]; sheet: strin
   check(bytes.length <= LARGEST, 'This file is too large. Export a shorter period.', 413)
   if (isZip(bytes)) {
     const book = readXlsx(bytes)
-    const name = book.sheets.includes(sheet) ? sheet : (book.sheets.find((s) => unstack(book.read(s)).length > 1) ?? book.sheets[0])
+    const name = book.sheets.includes(sheet) ? sheet : bestSheet(book)
     return { sheets: book.sheets, sheet: name, rows: unstack(book.read(name)) }
   }
   check(bytes.readUInt32BE(0) !== 0xd0cf11e0, 'This is an old Excel file. Save it as .xlsx or as CSV first.')
   check(!bytes.subarray(0, 4).equals(Buffer.from('%PDF')), 'This is a PDF. Export the numbers as CSV or Excel.')
   return { sheets: [], sheet: '', rows: unstack(readCsv(decodeText(bytes))) }
+}
+
+/** Workbooks often start with a page of notes. The sheet with the most columns that we know wins, then the longest one. */
+function bestSheet(book: { sheets: string[]; read: (name: string) => string[][] }): string {
+  const [first] = book.sheets.slice(0, 20).map((name) => {
+    const rows = unstack(book.read(name))
+    return { name, known: rows.length > 1 ? rows[headerOf(rows, '')].filter((c) => guessRole(c, '') !== 'skip').length : -1, size: rows.length }
+  }).sort((a, b) => b.known - a.known || b.size - a.size)
+  return first?.name ?? ''
 }
 
 /** The first row in which several cells are names that we know. A report often starts with a title and a period. */
@@ -123,7 +132,8 @@ function postFinder(ctx: Ctx, account: AccountRow, settings: ImportSettings) {
 
 /* ---- Reading, looking and saving ---- */
 
-type Ready = ImportPreview & { points: Point[]; days: Day[] }
+/** `points` are the numbers that are new or different, `old` the rows that they replace. */
+type Ready = ImportPreview & { points: Point[]; old: Row[]; days: Day[] }
 
 function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings>): Ready {
   const accounts = accountsOf(ctx).filter((a) => !a.archived_at)
@@ -163,9 +173,8 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
     const names = new Set(body.map((r) => cell(r, 'account').replace(/^@/, '').toLowerCase()).filter(Boolean))
     account = names.size === 1 ? accounts.find((a) => a.handle.replace(/^@/, '').toLowerCase() === [...names][0]) : undefined
     const sames = accounts.filter((a) => a.platform === hint)
-    if (!account && sames.length === 1) account = sames[0]
+    account ??= sames.length === 1 ? sames[0] : sames.find((a) => name.toLowerCase().includes(plainHandle(a)))
     if (!account && accounts.length === 1) account = accounts[0]
-    if (!account) unsure.push('account')
   }
   const dates = body.map((r) => cell(r, kind === 'days' ? 'day' : 'posted')).filter((v) => !isBlank(v))
   const guess = dateOrder(dates)
@@ -182,6 +191,15 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
     decimal: wish.decimal ?? decimalMark(body.flatMap((r) => metrics.map((i) => r[i] ?? ''))),
     asOf: wish.asOf && isDay(wish.asOf) && wish.asOf <= today ? wish.asOf : today,
   }
+  const about = (row: string[]) => ({ link: cell(row, 'link'), id: cell(row, 'id'), title: cell(row, 'title'), posted: cell(row, 'posted') })
+  if (!account && kind === 'posts') {
+    // The account on which most of these posts went live.
+    const found = accounts.map((a) => ({ a, find: postFinder(ctx, a, settings) })).map(({ a, find }) => ({ a, n: body.slice(0, 40).filter((r) => find(about(r))).length }))
+    const most = Math.max(...found.map((f) => f.n))
+    const winners = found.filter((f) => f.n === most)
+    if (most > 0 && winners.length === 1) settings.accountId = (account = winners[0].a).id
+  }
+  if (!account) unsure.push('account')
   const problems = new Map<string, { text: string; vars?: Record<string, string | number>; n: number }>()
   const problem = (text: string, vars?: Record<string, string | number>) => {
     const key = text + JSON.stringify(vars ?? '')
@@ -209,7 +227,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
       const read = column('day') < 0 ? null : readDate(text, settings.order, today)
       // A day is the day of the network. Only a moment with its own offset has to be placed on the calendar first.
       out.day = read && (read.zone !== null && read.clock ? dayIn(settings.zone, momentIn(settings.zone, read.day, read.clock, read.zone)) : read.day)
-      if (!out.day) out.problem = problem('This is not a date.')
+      if (!out.day) out.problem = problem(column('day') < 0 ? 'No column has the day yet.' : 'This is not a date.')
       else if (out.day > today) out.problem = problem('This day is in the future.')
       else if (out.day < '2015-01-01') out.problem = problem('This day is too long ago.')
       subjectId = settings.accountId
@@ -217,7 +235,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
       const own = cell(row, 'day')
       const read = isBlank(own) || /^(lifetime|selamanya|sepanjang waktu)$/i.test(own) ? null : readDate(own, settings.order, today)
       out.day = read && read.day <= today ? read.day : settings.asOf
-      const post = finder?.({ link: cell(row, 'link'), id: cell(row, 'id'), title: cell(row, 'title'), posted: cell(row, 'posted') })
+      const post = finder?.(about(row))
       if (post) (subjectId = post.id), (out.postId = post.id), (out.label = post.title)
       else if (account) out.problem = problem('This post is not in the dashboard.')
     }
@@ -254,10 +272,15 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
     } else counts.left++
     if (rows.length < 40) rows.push(out)
   })
-  for (const p of points.values()) {
-    const old = ctx.db.get<{ value: number }>('SELECT value FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND day=? AND brand_id=?', p.subject, p.subjectId, p.metric, p.kind, p.day, ctx.brand)
-    if (old) Math.abs(old.value - p.value) < 1e-6 ? counts.same++ : counts.replaced++
-  }
+  const old: Row[] = []
+  const news = [...points.values()].filter((p) => {
+    const row = ctx.db.get<Row>('SELECT subject, subject_id, account_id, metric, kind, day, value, source, read_at FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND day=? AND brand_id=?', p.subject, p.subjectId, p.metric, p.kind, p.day, ctx.brand)
+    if (!row) return true
+    if (Math.abs(row.value - p.value) < 1e-6) return counts.same++, false
+    counts.replaced++
+    old.push(row)
+    return true
+  })
   counts.values = points.size
   const all = [...points.values()].map((p) => p.day).sort()
   const silent = account ? metrics.map((i) => roles[i] as MetricKey).filter((m) => !reports(account!.platform, m)) : []
@@ -271,11 +294,13 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
     counts,
     problems: [...problems.values()].sort((a, b) => b.n - a.n).slice(0, 12),
     span: all.length ? { from: all[0], to: all.at(-1)! } : null,
-    points: [...points.values()],
+    points: news,
+    old,
     days: [...days].sort(),
   }
 }
 
+const plainHandle = (a: AccountRow) => a.handle.replace(/^@/, '').toLowerCase()
 function guessPlatform(name: string, rows: string[][], accounts: AccountRow[]): string {
   const text = (name + ' ' + rows.slice(0, 12).flat().join(' ')).toLowerCase()
   const marks: [string, RegExp][] = [['youtube', /youtu|table data|chart data|subscribers|average view duration/], ['tiktok', /tiktok|video views|total play time/], ['instagram', /instagram|permalink.*saves|ig reel/], ['facebook', /facebook|fb\.com|page name/], ['shopee', /shopee/], ['threads', /threads/], ['linkedin', /linkedin/]]
@@ -284,8 +309,7 @@ function guessPlatform(name: string, rows: string[][], accounts: AccountRow[]): 
 
 export function previewImport(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings> = {}): ImportPreview {
   guard(ctx, 'create', 'metrics.write')
-  const { points, days, ...preview } = work(ctx, bytes, name.slice(0, 120), wish)
-  void points, days
+  const { points: _points, old: _old, days: _days, ...preview } = work(ctx, bytes, name.slice(0, 120), wish)
   return preview
 }
 
@@ -293,19 +317,28 @@ export function saveImport(ctx: Ctx, bytes: Buffer, name: string, settings: Impo
   guard(ctx, 'create', 'metrics.write')
   const ready = work(ctx, bytes, name.slice(0, 120), settings)
   check(ready.settings.accountId, 'Choose the account that these numbers belong to.')
-  check(ready.points.length, 'There is nothing to import in this file.')
+  check(ready.counts.values, 'There is nothing to import in this file.')
+  check(ready.points.length, 'All of these numbers are already here.')
   const account = accountsOf(ctx).find((a) => a.id === ready.settings.accountId)!
   const { counts, span } = ready
   let run = 0
   ctx.db.tx(() => {
-    ctx.db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, note, counts) VALUES ('file', ?, ?, ?, ?, ?, ?, ?)", account.id, ctx.brand, ctx.now, ctx.now, counts.left ? 'part' : 'ok', ready.file.name, JSON.stringify({ values: counts.values, replaced: counts.replaced, rows: counts.ready, left: counts.left, kind: ready.settings.kind, ...span, by: ctx.actor.name }))
+    ctx.db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, note, counts) VALUES ('file', ?, ?, ?, ?, ?, ?, ?)", account.id, ctx.brand, ctx.now, ctx.now, counts.left ? 'part' : 'ok', ready.file.name, JSON.stringify({ values: ready.points.length, replaced: counts.replaced, rows: counts.ready, left: counts.left, kind: ready.settings.kind, ...span, by: ctx.actor.name }))
     run = ctx.db.get<{ id: number }>('SELECT max(id) AS id FROM sync_runs WHERE brand_id=?', ctx.brand)!.id
     savePoints(ctx, `file:${run}`, ready.points)
+    remember(ctx, run, ready.old)
     if (ready.settings.kind === 'days') saveCoverage(ctx, account.id, `file:${run}`, ready.days.map((day) => ({ day, part: day >= dayOf(ctx.now) })))
-    audit(ctx, 'metrics.imported', { type: 'account', id: account.id, name: account.handle }, ready.file.name, { values: counts.values, replaced: counts.replaced })
+    audit(ctx, 'metrics.imported', { type: 'account', id: account.id, name: account.handle }, ready.file.name, { values: ready.points.length, replaced: counts.replaced })
     touch(ctx, 'metrics')
   })
-  return { run, values: counts.values, replaced: counts.replaced, rows: counts.ready, span }
+  return { run, values: ready.points.length, replaced: counts.replaced, rows: counts.ready, span }
+}
+
+/* What a file replaced is kept for 90 days, so that undoing it brings the older numbers back. */
+const memory = (run: number) => `undo:${run}`
+const remember = (ctx: Ctx, run: number, rows: Row[]) => {
+  ctx.db.run("DELETE FROM settings WHERE brand_id=? AND name GLOB 'undo:*' AND updated_at<?", ctx.brand, ctx.now - 90 * 86_400_000)
+  if (rows.length) ctx.db.run('INSERT INTO settings (brand_id, name, value, updated_at) VALUES (?, ?, ?, ?)', ctx.brand, memory(run), JSON.stringify(rows), ctx.now)
 }
 
 /** The last files, so that a mistake is easy to find and to take back. */
@@ -313,22 +346,36 @@ export function listImports(ctx: Ctx) {
   guard(ctx, 'view', 'read')
   return ctx.db
     .all<Row>("SELECT r.*, a.platform, a.handle, (SELECT count(*) FROM metric_points p WHERE p.source='file:'||r.id AND p.brand_id=r.brand_id) AS left FROM sync_runs r LEFT JOIN accounts a ON a.id=r.scope WHERE r.source='file' AND r.brand_id=? ORDER BY r.id DESC LIMIT 30", ctx.brand)
-    .map((r) => ({ id: r.id as number, name: r.note as string, at: r.started_at as number, platform: r.platform as string, handle: r.handle as string, left: r.left as number, ...json<{ values?: number; replaced?: number; from?: Day; to?: Day; by?: string; kind?: string; undone?: number }>(r.counts, {}) }))
+    .map((r) => ({ id: r.id as number, name: r.note as string, at: r.started_at as number, platform: r.platform as string, handle: r.handle as string, ...json<{ values?: number; replaced?: number; from?: Day; to?: Day; by?: string; kind?: string; undone?: number }>(r.counts, {}), left: r.left as number }))
 }
 
-/** Removes what a file brought in. Numbers that it replaced do not come back by themselves; the next reading or file fills them. */
-export function undoImport(ctx: Ctx, id: number): { removed: number } {
+/** Takes back what a file brought in. Numbers that it replaced return, unless something newer was read or typed since then. */
+export function undoImport(ctx: Ctx, id: number): { removed: number; restored: number } {
   guard(ctx, 'create', 'metrics.write')
   const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source='file' AND brand_id=?", id, ctx.brand) ?? fail(404, '{what} is not here any more.', { what: 'This import' }, 'missing')
+  const source = `file:${id}`
+  const spot = (r: Row) => [r.subject, r.subject_id, r.metric, r.kind, r.day].join(' ')
   let removed = 0
+  let restored = 0
   ctx.db.tx(() => {
-    removed = ctx.db.run('DELETE FROM metric_points WHERE brand_id=? AND source=?', ctx.brand, `file:${id}`)
-    ctx.db.run('DELETE FROM metric_coverage WHERE brand_id=? AND source=?', ctx.brand, `file:${id}`)
+    const all = ctx.db.all<{ name: string; value: string }>("SELECT name, value FROM settings WHERE brand_id=? AND name GLOB 'undo:*'", ctx.brand)
+    const mine = json<Row[]>(all.find((m) => m.name === memory(id))?.value, [])
+    removed = ctx.db.run('DELETE FROM metric_points WHERE brand_id=? AND source=?', ctx.brand, source)
+    for (const r of mine)
+      restored += ctx.db.run('INSERT OR IGNORE INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ctx.brand, r.subject, r.subject_id, r.account_id, r.metric, r.kind, r.day, r.value, r.source, r.read_at)
+    ctx.db.run('DELETE FROM settings WHERE brand_id=? AND name=?', ctx.brand, memory(id))
+    // A later file may have replaced numbers of this one. When that file is undone too, the numbers from before both have to return.
+    for (const m of all) {
+      if (m.name === memory(id) || !m.value.includes(`"${source}"`)) continue
+      const rows = json<Row[]>(m.value, []).flatMap((r) => (r.source === source ? mine.filter((x) => spot(x) === spot(r)) : [r]))
+      ctx.db.run('UPDATE settings SET value=? WHERE brand_id=? AND name=?', JSON.stringify(rows), ctx.brand, m.name)
+    }
+    ctx.db.run('DELETE FROM metric_coverage WHERE brand_id=? AND source=?', ctx.brand, source)
     ctx.db.run('UPDATE sync_runs SET counts=? WHERE id=?', JSON.stringify({ ...json(run.counts, {}), undone: ctx.now }), id)
-    audit(ctx, 'metrics.import_undone', { type: 'account', id: run.scope, name: run.note }, '', { removed })
+    audit(ctx, 'metrics.import_undone', { type: 'account', id: run.scope, name: run.note }, '', { removed, restored })
     touch(ctx, 'metrics')
   })
-  return { removed }
+  return { removed, restored }
 }
 
 /** An empty file with the right columns. Days or posts are filled in already, so only the numbers have to be typed or pasted. */
@@ -337,13 +384,15 @@ export function template(ctx: Ctx, input: { accountId: string; kind: 'days' | 'p
   const account = accountsOf(ctx).find((a) => a.id === input.accountId) ?? fail(404, 'This account does not belong to this brand.', {}, 'missing')
   const w = (text: string) => word(text, input.lang)
   const known = (keys: MetricKey[]) => keys.filter((k) => METRICS[k].sum !== 'ratio' && reports(account.platform, k) && !['interactions', 'growth'].includes(k))
+  // The name says whose numbers these are, so the filled file finds its account by itself.
+  const file = (what: string) => `${account.platform}-${plainHandle(account)}-${w(what)}.csv`.replace(/\s+/g, '-')
   const title = (k: MetricKey) => w(METRICS[k].label) + (METRICS[k].unit === 'ms' ? ` (${w('hours')})` : METRICS[k].unit === 'percent' ? ' (%)' : '')
   const today = dayOf(ctx.now)
   if (input.kind === 'days') {
     const keys = known(ACCOUNT_KEYS)
-    return { name: `${account.handle}-${w('per day')}.csv`, csv: toCsv([[w('Date'), ...keys.map(title)], ...daysFrom(addDays(today, -28), addDays(today, -1)).map((d) => [d, ...keys.map(() => null)])]) }
+    return { name: file('per day'), csv: toCsv([[w('Date'), ...keys.map(title)], ...daysFrom(addDays(today, -28), addDays(today, -1)).map((d) => [d, ...keys.map(() => null)])]) }
   }
   const keys = known(POST_KEYS)
   const posts = ctx.db.all<Row>("SELECT title, live_at, live_url FROM posts WHERE brand_id=? AND account_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL ORDER BY live_at DESC LIMIT 200", ctx.brand, account.id)
-  return { name: `${account.handle}-${w('posts')}.csv`, csv: toCsv([[w('Link'), w('Title'), w('Live since'), ...keys.map(title)], ...posts.map((p) => [p.live_url, p.title, `${dayOf(p.live_at)} ${clockOf(p.live_at)}`, ...keys.map(() => null)])]) }
+  return { name: file('posts'), csv: toCsv([[w('Link'), w('Title'), w('Live since'), ...keys.map(title)], ...posts.map((p) => [p.live_url, p.title, `${dayOf(p.live_at)} ${clockOf(p.live_at)}`, ...keys.map(() => null)])]) }
 }

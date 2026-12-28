@@ -119,13 +119,21 @@ export function Ring({ part }: { part: number }) {
 /** Visits, orders and money belong to the brand, not to one account. */
 export const isBrandWide = (key: string) => !isMetric(key) || (METRICS[key].from !== 'platform' && !['engagement', 'ctr', 'avg_watch_ms', 'completion'].includes(key))
 
+/** Why a number has no value when only some posts were chosen: followers belong to an account, and orders to links and campaigns. */
+export function cannotSplit(key: string, filters: Filters): { short: string; long: string } | null {
+  if (!isMetric(key) || (!filters.formats.length && !filters.campaign)) return null
+  if (filters.formats.length && isBrandWide(key)) return { short: t('not by format'), long: t('Visits, orders and money cannot be split by format.') }
+  if (!['followers', 'growth', 'unfollows'].includes(key)) return null
+  return { short: filters.formats.length ? t('not by format') : t('not by campaign'), long: t('This number belongs to a whole account, so it cannot be split by format or campaign.') }
+}
+
 /** What stands behind one number: its meaning, how it came together, which days are known and what it was compared with. */
-export function Behind({ word, cell, report }: { word: Word; cell: Cell | undefined; report: Report }) {
+export function Behind({ word, cell, report, apart }: { word: Word; cell: Cell | undefined; report: Report; apart?: string }) {
   const accounts = report.accounts.filter((a) => a.cells[word.key] || cell?.from.includes(a.id) || cell?.silent.includes(a.id))
   const wide = isBrandWide(word.key)
   const best = cell?.best && report.accounts.find((a) => a.id === cell.best!.account)
-  const lines = wide ? [] : accounts.filter((a) => !cell?.silent.includes(a.id)).map((a) => ({ a, known: a.cells[word.key]?.days ?? 0, of: a.cells[word.key]?.of ?? report.days }))
-  const silent = wide ? [] : accounts.filter((a) => cell?.silent.includes(a.id))
+  const lines = wide || apart ? [] : accounts.filter((a) => !cell?.silent.includes(a.id)).map((a) => ({ a, known: a.cells[word.key]?.days ?? 0, of: a.cells[word.key]?.of ?? report.days }))
+  const silent = wide || apart ? [] : accounts.filter((a) => cell?.silent.includes(a.id))
   return (
     <div className="an-behind">
       <strong>{word.label}</strong>
@@ -135,7 +143,7 @@ export function Behind({ word, cell, report }: { word: Word; cell: Cell | undefi
       {best && cell?.how === 'period' && <p>{t('Counted by {name} itself for the whole period until {day}. Other networks may have reached the same people.', { name: nameOf(best), day: plainDay(cell.best!.until ?? cell.best!.day) })}</p>}
       {best && cell?.how === 'best' && <p>{t('At least this many: the best single day was {day} on {name}. People of two days cannot be added.', { day: plainDay(cell.best!.day), name: nameOf(best) })}</p>}
       {cell?.posts && report.basis === 'accounts' && <p>{t('Added up from the posts, because the network gives no number for the whole account.')}</p>}
-      {cell?.value == null && <p>{silent.length && !lines.some((l) => l.known) ? t('None of the chosen networks reports this.') : t('Nobody reported this for the period, so it is unknown and not zero.')}</p>}
+      {cell?.value == null && <p>{apart ? apart : silent.length && !lines.some((l) => l.known) ? t('None of the chosen networks reports this.') : t('Nobody reported this for the period, so it is unknown and not zero.')}</p>}
       {!!lines.length && (
         <ul>
           {lines.map(({ a, known, of }) => (

@@ -175,6 +175,8 @@ export function LineChart(props: PlotProps) {
           return closed >= 0 ? closed : s.values.findLastIndex((v) => v != null)
         }
         const ends = named.map((s) => ({ s, i: lastOf(s) })).filter((e) => e.i >= 0)
+        // A line that comes down to its last point would run through a label above it.
+        const under = (s: Series, i: number) => i > 0 && (s.values[i - 1] ?? -Infinity) > s.values[i]! && y(s.values[i]!) < y(0) - 24
         const clear = ends.every((a) => ends.every((b) => a === b || Math.abs(y(a.s.values[a.i]!) - y(b.s.values[b.i]!)) > 15))
         return (
           <>
@@ -185,7 +187,7 @@ export function LineChart(props: PlotProps) {
               <g key={s.key}>
                 <circle cx={x(i)} cy={y(s.values[i]!)} r={4} fill={colorOf(series, s)} className="plot-dot" />
                 {clear && ends.length <= 4 && (
-                  <text className="plot-end" x={Math.min(x(i), right)} y={y(s.values[i]!) - 10} textAnchor="end">
+                  <text className="plot-end" x={Math.min(x(i), right)} y={y(s.values[i]!) + (under(s, i) ? 19 : -10)} textAnchor="end">
                     {(short ?? format)(s.values[i]!)}
                   </text>
                 )}

@@ -188,6 +188,7 @@ export function content(ctx: Ctx, ask: ContentAsk): { rows: ContentRow[]; total:
 /* ---- What works ---- */
 
 const AGE = 7
+const LOOK_BACK = 90
 export const WORKS_KEYS: MetricKey[] = ['views', 'interactions', 'engagement', 'shares', 'saves', 'clicks', 'avg_watch_ms', 'completion', 'retention']
 
 /**
@@ -201,17 +202,20 @@ export function works(ctx: Ctx, ask: Ask & { metric?: string }): Works {
   check(WORKS_KEYS.includes(metric), 'This number cannot be compared post by post.')
   const history = new History(ctx)
   const today = dayOf(ctx.now)
-  const [start, end] = inPeriod(scope)
+  // A brand posts ten or twenty times a month, which is too little for a pattern. So this looks back at least 90 days and says so.
+  const early = addDays(scope.period.to, 1 - LOOK_BACK)
+  const period = { from: early < scope.period.from ? early : scope.period.from, to: scope.period.to }
+  const [start, end] = inPeriod({ ...scope, period })
   const only = scope.posts && new Set(scope.posts)
   const old = history.posts.filter((p) => daysBetween(p.born, today) > AGE && scope.accounts.some((a) => a.id === p.account))
   const scores: { times: number; format: string; bornAt: number; duration: number | null; platform: string }[] = []
   for (const account of new Set(old.map((p) => p.account))) {
     const mine = old.filter((p) => p.account === account)
-    const early = mine.map((p) => history.at(p, metric, AGE))
-    const late = mine.map((p) => history.newest(p, metric))
+    const week = mine.map((p) => history.at(p, metric, AGE))
+    const now = mine.map((p) => history.newest(p, metric))
     // Values after exactly 7 days when nearly every post has them; otherwise what each post has collected by now.
-    const same = early.filter((v) => v !== null).length >= late.filter((v) => v !== null).length * 0.8
-    const values = same ? early : late
+    const same = week.filter((v) => v !== null).length >= now.filter((v) => v !== null).length * 0.8
+    const values = same ? week : now
     const middle = median(values.filter((v): v is number => v !== null))
     if (!middle) continue
     mine.forEach((p, i) => {
@@ -234,7 +238,7 @@ export function works(ctx: Ctx, ask: Ask & { metric?: string }): Works {
   const formats = [...new Set(scores.map((s) => s.format))].map((f) => ({ key: f, label: formatName(scores.find((s) => s.format === f)!.platform, f) }))
   return {
     metric,
-    period: scope.period,
+    period,
     posts: scores.length,
     need: { group: ENOUGH.group, total: ENOUGH.total },
     sets: [

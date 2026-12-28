@@ -81,7 +81,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
       }
     })
     const links = linksOf(ctx, scope)
-    const site = scope.formats.length ? {} : siteByDay(ctx, scope.period, links && new Set(links.map((l) => l.code)))
+    const site = scope.formats.length ? {} : siteByDay(ctx, scope.period, links && new Set(links.map((l) => l.code)), scope.cache)
     const money = moneyDays(ctx, scope.period, scope) ?? {}
     const brand = [...SITE_KEYS, ...MONEY_KEYS].filter((k) => (site[k] ?? money[k])?.some((v) => v !== null) && (seesProfit(ctx) || !isProfitKey(k)))
     if (brand.length) {
@@ -106,7 +106,8 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
 
   const rows: CellValue[][] = [...top, [], ...table, [], [w('Days with numbers')], [w('Account'), w('Days'), w('Possible days'), w('Newest day')]]
   for (const a of shown.accounts) if (Object.keys(a.cells).length) rows.push([`${nameOf(a.platform)} ${a.handle}`, a.known, a.of, a.newest])
-  const notes: Report['notes'] = shown.notes
+  const notes: Report['notes'] = [...shown.notes]
+  if (what === 'overview' && Object.values(shown.totals).some((c) => c.fair && !c.fair.all)) notes.push({ text: 'The change only compares days that both periods know, so it is like with like.' })
   if (notes.length) rows.push([], [w('Good to know')], ...notes.map((n) => [w(n.text, n.vars)]))
   rows.push([], [w('What the numbers mean')], ...[...used].map((k) => [w(METRICS[k].label), w(METRICS[k].about)]))
   audit(ctx, 'metrics.exported', { type: 'brand', id: ctx.brand, name: BRANDS[ctx.brand].name }, `${what} ${scope.period.from} – ${scope.period.to}`)

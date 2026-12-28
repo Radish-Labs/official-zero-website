@@ -54,13 +54,14 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
   const [save, busy] = useAction(async () => {
     const result = await upload<ImportResult>('/analytics/imports', { ...look!.settings })
     after()
-    toast(t('{n} numbers saved', { n: num(result.values) }), {
+    toast(tn(result.values, '{n} number saved', '{n} numbers saved', { n: num(result.values) }), {
       action: { label: t('Undo'), run: () => void send('DELETE', at(`/analytics/imports/${result.run}`)).then(() => (after(), toast(t('The import is undone')))).catch(toastError) },
     })
     close()
   }, toastError)
   const choose = (files: File[]) => (setFile(files[0]), setLook(null), setWrong(null), setWish(account ? { accountId: account } : {}))
-  const ready = !!look && !!look.settings.accountId && look.counts.values > 0 && !wrong
+  const fresh = look ? look.counts.values - look.counts.same : 0
+  const ready = !!look?.settings.accountId && fresh > 0 && !wrong
   return (
     <Dialog
       size={look ? 'huge' : 'wide'}
@@ -72,7 +73,7 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
         look ? (
           <>
             <Button kind="plain" onClick={() => (setFile(null), setLook(null), setWrong(null))}>{t('Other file')}</Button>
-            <Button kind="main" busy={busy} disabled={!ready || reading} onClick={() => void save()}>{ready ? t('Save {n} numbers', { n: num(look.counts.values) }) : t('Save')}</Button>
+            <Button kind="main" busy={busy} disabled={!ready || reading} onClick={() => void save()}>{ready ? tn(fresh, 'Save {n} number', 'Save {n} numbers', { n: num(fresh) }) : t('Save')}</Button>
           </>
         ) : undefined
       }
@@ -127,6 +128,8 @@ const UNITS: { value: TimeUnit; label: string }[] = [{ value: 's', label: 'Secon
 function Mapping({ look, report, change }: { look: ImportPreview; report: Report; change: (next: Partial<ImportSettings>) => void }) {
   const s = look.settings
   const [more, setMore] = useState(look.unsure.includes('order'))
+  const [touched, setTouched] = useState<number[]>([])
+  const [every, setEvery] = useState(false)
   const allowed = s.kind === 'days' ? ACCOUNT_KEYS : POST_KEYS
   const roles: Option[] = [
     { value: 'skip', label: t('Leave out') },
@@ -135,14 +138,17 @@ function Mapping({ look, report, change }: { look: ImportPreview; report: Report
     ...GROUPS.flatMap((g) => g.keys.filter((k) => allowed.includes(k)).map((k) => ({ value: k as string, label: t(METRICS[k].label), group: t(g.label) }))),
   ]
   const c = look.counts
-  const used = look.columns.filter((x) => isMetric(x.role))
+  const used = look.columns.filter((x) => isMetric(x.role) && x.samples.length)
+  // An export can have thirty columns. The ones that nobody needs are one tap away.
+  const extra = look.columns.filter((x) => (x.role === 'skip' || !x.samples.length) && !touched.includes(x.index))
+  const short = !every && extra.length > 3 && extra.length < look.columns.length
   return (
     <>
       <div className="an-file">
         <Icon name="pages" />
         <div className="grow">
           <strong className="clip">{look.file.name}</strong>
-          <small>{tn(c.rows, '{n} row', '{n} rows', { n: num(c.rows) })}{look.span && ` · ${plainDay(look.span.from)} – ${plainDay(look.span.to)}`}</small>
+          <small>{tn(c.rows, '{n} row', '{n} rows', { n: num(c.rows) })}{look.span && ` · ${look.span.from === look.span.to ? t('counted on {day}', { day: plainDay(look.span.from) }) : `${plainDay(look.span.from)} – ${plainDay(look.span.to)}`}`}</small>
         </div>
       </div>
       <div className="an-form is-three">
@@ -153,20 +159,21 @@ function Mapping({ look, report, change }: { look: ImportPreview; report: Report
       <div className="stack tight">
         <span className="an-label">{t('Columns')}</span>
         <ul className="an-columns">
-          {look.columns.map((column) => (
+          {(short ? look.columns.filter((x) => !extra.includes(x)) : look.columns).map((column) => (
             <li key={column.index} className={column.role === 'skip' ? 'is-out' : undefined}>
               <div>
                 <strong className="clip">{column.name || t('Column {n}', { n: column.index + 1 })}</strong>
                 <small className="clip">{column.samples.filter(Boolean).slice(0, 3).join(' · ') || t('empty')}</small>
               </div>
-              <Select small aria-label={t('Meaning of {name}', { name: column.name || String(column.index + 1) })} value={column.role} onChange={(role) => change({ roles: { ...s.roles, [column.index]: role as Role } })} options={roles} />
+              <Select small aria-label={t('Meaning of {name}', { name: column.name || String(column.index + 1) })} value={column.role} onChange={(role) => (setTouched([...touched, column.index]), change({ roles: { ...s.roles, [column.index]: role as Role } }))} options={roles} />
               {s.units[column.index] && <Select small aria-label={t('Unit of time')} value={s.units[column.index]} onChange={(unit) => change({ units: { ...s.units, [column.index]: unit as TimeUnit } })} options={UNITS.map((u) => ({ value: u.value, label: t(u.label) }))} />}
             </li>
           ))}
         </ul>
+        {short && <div className="row"><Button small kind="plain" icon="down" onClick={() => setEvery(true)}>{t('{n} more columns are empty or left out', { n: extra.length })}</Button></div>}
         {look.unsure.includes('columns') && <Alert tone="amber" title={s.kind === 'days' ? t('Say which column has the day and which ones have numbers.') : t('Say which column has the link or the text of the post, and which ones have numbers.')} />}
       </div>
-      <Button small kind="plain" icon={more ? 'up' : 'down'} onClick={() => setMore(!more)}>{t('Dates and numbers in this file')}</Button>
+      <div className="row"><Button small kind="plain" icon={more ? 'up' : 'down'} onClick={() => setMore(!more)}>{t('Dates and numbers in this file')}</Button></div>
       {more && (
         <div className="an-form is-three">
           <Select label={t('Dates look like')} value={s.order} onChange={(order) => change({ order: order as ImportSettings['order'] })} hint={look.unsure.includes('order') ? t('Please check. The file does not make this clear.') : undefined} options={[{ value: 'dmy', label: t('Day first: 31/12/2026') }, { value: 'mdy', label: t('Month first: 12/31/2026') }, { value: 'ymd', label: t('Year first: 2026-12-31') }]} />
@@ -261,11 +268,9 @@ export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[
       }
     >
       <div className="stack">
+        {!post && <Select label={t('Account')} value={id} onChange={setId} options={accountOptions(usable)} />}
         <div className="an-form">
-          {!post && <Select label={t('Account')} value={id} onChange={setId} options={accountOptions(usable)} />}
           <DayField label={post ? t('Total until') : t('Day')} value={day} min={post?.born} max={today()} onChange={(next) => next && setDay(next)} />
-        </div>
-        <div className="an-form">
           {keys.map((k) => (
             <TextField key={k} label={k === 'watch_ms' ? t('Watch time in hours') : METRICS[k].unit === 'percent' ? t('{name} in %', { name: t(METRICS[k].label) }) : t(METRICS[k].label)} mono inputMode="decimal" value={texts[k] ?? ''} onChange={(text) => setTexts({ ...texts, [k]: text })} wrong={values[k] === null ? t('This is not a number.') : null} />
           ))}

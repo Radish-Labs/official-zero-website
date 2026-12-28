@@ -5,6 +5,7 @@ import { Select } from '../../ui/controls.tsx'
 import { Empty, Ready } from '../../ui/data.tsx'
 import { Bars, Funnel } from '../../charts/bars.tsx'
 import { Why } from '../../ui/overlay.tsx'
+import { periodLabel } from '../../ui/dates.tsx'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
 import { num, times } from '../../../shared/money.ts'
 import { type Report, type Works } from '../../../shared/analytics.ts'
@@ -30,7 +31,7 @@ export function WhatWorks({ filters, metric, onMetric }: { filters: Filters; met
               {t('Every post is compared with the usual post of its own account, one week after it went live. 1,5× means half as much again as usual. The bar shows the middle post of each group. A small difference can be chance, so try it again before you change your plan.')}
             </Why>
           </h2>
-          {works.data && <p>{t('{posts}, one week after going live', { posts: postsWord(works.data.posts) })}</p>}
+          {works.data && <p>{t('{posts} from {period}, one week after going live', { posts: postsWord(works.data.posts), period: periodLabel(works.data.period) })}</p>}
         </div>
         <Select small aria-label={t('Measured by')} value={key} onChange={onMetric} options={KEYS.map((k) => ({ value: k, label: t(METRICS[k].label) }))} />
       </header>
@@ -69,7 +70,7 @@ export function WhatWorks({ filters, metric, onMetric }: { filters: Filters; met
 }
 
 /** From the click to the paid order. Only our own website can be followed all the way. */
-export function SiteFunnel({ report }: { report: Report }) {
+export function SiteFunnel({ report, filters }: { report: Report; filters: Filters }) {
   const value = (key: MetricKey) => report.totals[key]?.value ?? null
   const steps = (['visits', 'carts', 'checkouts', 'orders'] as MetricKey[]).map((key) => ({ key, label: t(METRICS[key].label), value: value(key), why: wordOf(key).about }))
   const handoffs = value('handoffs')
@@ -78,7 +79,7 @@ export function SiteFunnel({ report }: { report: Report }) {
       <header className="card-head">
         <div className="grow">
           <h2>{t('From visit to paid order')}</h2>
-          <p>{t('Visits that came through your links')}</p>
+          <p>{filters.campaign || filters.accounts.length ? t('Only visits through the links of your choice') : t('Everybody who visited the website')}</p>
         </div>
       </header>
       {steps.every((s) => s.value == null) ? (

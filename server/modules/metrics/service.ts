@@ -7,8 +7,8 @@ import { daysFrom, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { freshness } from '../profit/facade.ts'
 import { cellOf, loadGrid, type Grid } from './grid.ts'
-import { accountsOf, belongsToBrand, brandCells, linksOf, moneyDays, readScope, seesProfit, siteByDay, type AccountRow, type Ask, type Scope } from './scope.ts'
-import { customCell, listCustom, valuesOf } from './custom.ts'
+import { accountsOf, belongsToBrand, brandCells, linksOf, moneyDays, rateOf, readScope, seesProfit, siteByDay, websiteDays, type AccountRow, type Ask, type Scope } from './scope.ts'
+import { customCell, listCustom, mixesChannels, ownPart, valuesOf } from './custom.ts'
 import { countedSince } from './facade.ts'
 
 export const PLATFORM_KEYS = [...ACCOUNT_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]
@@ -16,14 +16,14 @@ export const nameOf = (platform: string) => PLATFORMS[platform as Platform]?.nam
 
 /** Every number for one part of the brand and one period. */
 export function totalsFor(ctx: Ctx, scope: Scope) {
-  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts)
-  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts)
+  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
+  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
   const totals: Record<string, Cell> = {}
   for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, scope.accounts)
   const brand = brandCells(ctx, scope)
   Object.assign(totals, brand.cells)
-  const custom = listCustom(ctx).filter((m) => !m.archived)
-  for (const metric of custom) totals[metric.id] = customCell(metric.formula, { scope, now, old, brand })
+  const custom = listCustom(ctx)
+  for (const metric of custom) if (!metric.archived) totals[metric.id] = customCell(metric.formula, { scope, now, old, brand })
   return { totals, custom, now, old, brand }
 }
 
@@ -257,15 +257,16 @@ export function joinDays(grid: Grid, accounts: AccountRow[], key: MetricKey): { 
 function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, formula?: string): (number | null)[] {
   const days = daysFrom(period.from, period.to)
   const links = linksOf(ctx, scope)
-  const site = scope.formats.length ? {} : siteByDay(ctx, period, links && new Set(links.map((l) => l.code)))
+  const site = scope.formats.length ? {} : siteByDay(ctx, period, links && new Set(links.map((l) => l.code)), scope.cache)
   const money = moneyDays(ctx, period, scope) ?? {}
   const brandAt = (i: number): Values => Object.fromEntries([...Object.entries(site), ...Object.entries(money)].map(([k, list]) => [k, list[i]]))
   if (formula) {
     const names = valuesOf(formula)
+    const website = mixesChannels(names.brand) && !scope.campaign && !scope.filtered && !scope.formats.length ? websiteDays(ctx, period, scope) : null
     const grid = names.platform.length ? loadGrid(ctx, period, scope.accounts, names.platform, scope.posts) : null
     const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k))) : []
     return days.map((_, i) => {
-      const values = brandAt(i)
+      const values = ownPart(names.brand, brandAt(i), website?.[i] ?? undefined)
       for (const key of names.platform) {
         const parts = used.map((a) => grid!.lines.get(a.id)!.get(key)!.values[i])
         values[key] = METRICS[key].sum === 'never' && used.length !== 1 ? null : parts.length && parts.every((v) => v !== null) ? parts.reduce<number>((s, v) => s + v!, 0) : null
@@ -273,6 +274,6 @@ function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, for
       return names.run(values)
     })
   }
-  return days.map((_, i) => ratio(metric as MetricKey, brandAt(i)))
+  return days.map((_, i) => rateOf(metric as MetricKey, brandAt(i)))
 }
 

@@ -52,7 +52,7 @@ const defs = {
   est_orders: { label: 'Orders, says the platform', about: 'Orders that an ad or live platform gives itself credit for. It can include unpaid or cancelled orders, and two platforms can claim the same one.', unit: 'number', sum: 'add', good: 'up', from: 'platform', estimate: true },
   est_sales: { label: 'Sales, says the platform', about: 'The value of the orders that a platform gives itself credit for. This is not confirmed money.', unit: 'idr', sum: 'add', good: 'up', from: 'platform', estimate: true },
 
-  visits: { label: 'Visits', about: 'Visits to our own website that came from a tracking link of this brand. One visit counts once per tab.', unit: 'number', sum: 'add', good: 'up', from: 'site' },
+  visits: { label: 'Visits', about: 'Visits to our own website, with or without one of our links. One visit counts once per tab. For a campaign or an account, only visits through its links count.', unit: 'number', sum: 'add', good: 'up', from: 'site' },
   carts: { label: 'Added to cart', about: 'Visits in which somebody put something in the cart.', unit: 'number', sum: 'add', good: 'up', from: 'site' },
   checkouts: { label: 'Checkouts', about: 'Visits in which somebody finished the checkout form and an order was made. It is not paid yet.', unit: 'number', sum: 'add', good: 'up', from: 'site' },
   handoffs: { label: 'Handed over', about: 'Clicks that left for a marketplace or WhatsApp. What people buy there cannot be traced back to the click, so this is never a sale.', unit: 'number', sum: 'add', good: 'up', from: 'site' },
