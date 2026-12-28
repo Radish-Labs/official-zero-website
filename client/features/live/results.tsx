@@ -35,7 +35,7 @@ export function Results({ live, edit, read, busy }: { live: LiveFull; edit?: () 
   const newest = Math.max(0, ...keys.map((key) => live.results[key]?.at ?? 0))
   return (
     <section className="card">
-      <header className="card-head">
+      <header className="card-head lv-results-head">
         <h2>{t('Results')}</h2>
         {newest > 0 && <p>{t('Last change {when}', { when: ago(newest) })}</p>}
         <span className="push" />

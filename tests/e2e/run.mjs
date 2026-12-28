@@ -50,7 +50,7 @@ async function worker() {
         device: job.device,
         phone: job.device === 'phone',
         browser,
-        as: async (login, options) => { const page = await person(browser, demo, login, job.device, options); people.push(page); return page },
+        as: async (login, options) => { const page = await person(browser, demo, login, job.device, options); page.login = login; people.push(page); return page },
         picture: async (page, name) => { if (shots) await picture(page, shots, `${job.file.replace('.journey.mjs', '')}-${job.device}-${name}`) },
       })
       const problems = people.flatMap((p) => p.problems)
@@ -62,8 +62,7 @@ async function worker() {
       // What the dashboard itself noticed. Without this a failure on its side looks like one of the page.
       const noticed = (demo?.log() ?? '').split('\n').filter((l) => /error|exception/i.test(l) && !/ExperimentalWarning/.test(l)).slice(-6)
       if (noticed.length) console.log('    The dashboard says:\n      ' + noticed.map((l) => l.slice(0, 600)).join('\n      '))
-      const last = people.at(-1)
-      if (last && pictures) await picture(last, resolve(pictures), `failed-${job.file.replace('.journey.mjs', '')}-${job.device}`).catch(() => {})
+      if (pictures) for (const [i, page] of people.entries()) await picture(page, resolve(pictures), `failed-${job.file.replace('.journey.mjs', '')}-${job.device}-${i + 1}-${page.login}`).catch(() => {})
     } finally {
       await Promise.all(people.map((p) => p.context().close().catch(() => {})))
       await demo?.stop()
