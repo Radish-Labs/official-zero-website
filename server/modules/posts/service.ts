@@ -23,6 +23,26 @@ function current(ctx: Ctx, id: string, version: number): Row {
   return post
 }
 
+const lines = new Map<string, Promise<unknown>>()
+/**
+ * Changes that may have to ask Buffer first take turns, one post at a time. Each one reads the post when its turn comes, so the second of
+ * two people is told about the first instead of writing over it while Buffer was still answering.
+ */
+export function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+  const before = lines.get(id)
+  const mine = before ? before.then(work) : work()
+  const done: Promise<unknown> = mine.catch(() => {}).then(() => lines.get(id) === done && lines.delete(id))
+  lines.set(id, done)
+  return mine
+}
+
+/** After waiting for Buffer: refuses to go on when somebody else changed the post. The delivery itself may have moved on. */
+function untouched(ctx: Ctx, before: Row) {
+  const now = postRow(ctx, before.id)
+  const same = ['status', 'revision', 'digest', 'title', 'campaign_id', 'link_id'].every((name) => now[name] === before[name])
+  check(same, 'Somebody changed this post in the meantime. Look at the new version first.', 409, {}, 'stale')
+}
+
 function event(ctx: Ctx, post: { id: string; revision: number }, kind: string, note = '', data?: unknown) {
   ctx.db.run(
     'INSERT INTO post_events (post_id, brand_id, kind, revision, actor, note, data, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -207,13 +227,19 @@ export function getPost(ctx: Ctx, id: string): PostFull {
       .map((r) => ({ revision: r.revision, by: stamp(r.actor)!, at: r.created_at, note: r.note })),
     events: ctx.db
       .all('SELECT * FROM post_events WHERE post_id=? ORDER BY id DESC LIMIT 100', id)
-      .map((e) => ({ id: e.id, kind: e.kind, revision: e.revision, by: stamp(e.actor)!, note: e.note, data: json(e.data, null), at: e.at })),
+      .map((e) => ({ id: e.id, kind: e.kind, revision: e.revision, by: stamp(e.actor)!, note: e.note, data: shown(e.data), at: e.at })),
     siblings: ctx.db
       .all('SELECT p.id, p.format, p.status, p.delivery, p.scheduled_at, a.platform, a.handle FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.set_id=? AND p.brand_id=? AND p.id<>? AND p.deleted_at IS NULL ORDER BY p.scheduled_at, p.id', row.set_id, ctx.brand, id)
       .map((s) => ({ id: s.id, platform: s.platform, handle: s.handle, format: s.format, board: boardStatus(s as any), scheduledAt: s.scheduled_at })),
     issues,
     canPublish: delivery.readiness(ctx, row),
   }
+}
+
+/** What was there before a decision is only for its Undo. */
+function shown(data: string | null): Record<string, unknown> | null {
+  const { was: _, ...rest } = json<Record<string, unknown>>(data, {}) ?? {}
+  return Object.keys(rest).length ? rest : null
 }
 
 /** One earlier version, to look at or to bring back. */
@@ -244,8 +270,8 @@ export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: st
       if (input.submit && issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
       const id = newId('po')
       const when = readTime(ctx, item.scheduledAt)
-      const digest = digestContent(ctx, content)
       const title = content.title || content.caption.split('\n')[0].slice(0, 80) || 'Untitled'
+      const digest = digestContent(ctx, { ...content, title })
       const by = JSON.stringify(stampOf(ctx.actor))
       ctx.db.run(
         `INSERT INTO posts (id, brand_id, set_id, account_id, format, title, caption, first_comment, link, options, campaign_id, scheduled_at, status, digest, reply, reply_by, reply_at, created_by, created_at, updated_at)
@@ -296,12 +322,19 @@ function readTime(ctx: Ctx, value: number | null | undefined): number | null {
  * Changes what the public would see, or the working details around it. A material change of something approved takes the approval
  * away, and a post that Buffer already has is taken back there first. When Buffer does not answer, nothing changes.
  */
-export async function revisePost(ctx: Ctx, id: string, input: Versioned & PostInput & { campaignId?: string | null; linkId?: string | null; scheduledAt?: number | null; note?: string; submit?: boolean }) {
+export async function revisePost(ctx: Ctx, id: string, input: Revision) {
   guard(ctx, 'create', 'content.write')
-  let post = current(ctx, id, input.version)
+  return inTurn(id, () => revise(ctx, id, input))
+}
+
+type Revision = Versioned & PostInput & { campaignId?: string | null; linkId?: string | null; scheduledAt?: number | null; note?: string; submit?: boolean }
+async function revise(ctx: Ctx, id: string, input: Revision) {
+  const post = current(ctx, id, input.version)
   check(post.delivery !== 'live', 'This post is live and cannot change any more. Make a copy instead.', 409, {}, 'live')
   const before = contentOf(ctx, post)
   const content = mergeContent(ctx, input, before)
+  // A post always has a name. The fingerprint has to match what is stored, or nobody could approve it.
+  content.title ||= post.title
   const digest = digestContent(ctx, content)
   const material = digest !== post.digest
   const reply = note(input.note)
@@ -314,22 +347,16 @@ export async function revisePost(ctx: Ctx, id: string, input: Versioned & PostIn
   const moved = when !== post.scheduled_at
   if (moved && post.status === 'approved' && !material) check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved, so suggest the new time instead.', 403, {}, 'propose')
 
-  if (material && post.delivery !== 'none') {
-    await delivery.takeBack(ctx, post, 'changed')
-    post = postRow(ctx, id)
-  } else if (moved && post.delivery !== 'none') {
-    await delivery.changeTime(ctx, post, when)
-    post = postRow(ctx, id)
-  }
+  if (material && post.delivery !== 'none') await delivery.takeBack(ctx, post, 'changed')
+  else if (moved && post.delivery !== 'none') await delivery.changeTime(ctx, post, when)
 
   ctx.db.tx(() => {
-    const now = postRow(ctx, id)
-    if (now.revision !== post.revision || now.status !== post.status || now.digest !== post.digest) throw new Problem(409, 'Somebody changed this post in the meantime. Look at the new version first.', {}, 'stale')
+    untouched(ctx, post)
     // Nobody has been asked to look at this version yet, so it is still being written.
     const open = ['draft', 'sent_back'].includes(post.status) && post.revision > post.seen_revision
     const revision = material && !open ? post.revision + 1 : post.revision
     const lost = material && (post.status === 'approved' || (post.status === 'hold' && post.hold_from === 'approved'))
-    const title = content.title || post.title
+    const title = content.title
     const changes: Row = {
       account_id: content.accountId,
       format: content.format,
@@ -347,13 +374,16 @@ export async function revisePost(ctx: Ctx, id: string, input: Versioned & PostIn
     if (moved) Object.assign(changes, { proposed_at: null, proposed_by: null, proposed_note: '' })
     if (lost) Object.assign(changes, { approved_revision: null, approved_digest: null, approved_by: null, approved_at: null, hold_from: post.status === 'hold' ? 'review' : null })
     if (post.status === 'approved' && material) changes.status = 'review'
-    if (input.submit && post.status !== 'approved') changes.status = 'review'
+    if (input.submit && post.status !== 'approved') Object.assign(changes, { ...unapproved, status: 'review' })
     if (material) Object.assign(changes, { delivery: 'none', delivery_code: '', delivery_note: '' })
     if (reply || (material && !open)) Object.assign(changes, { reply, reply_by: JSON.stringify(stampOf(ctx.actor)), reply_at: ctx.now })
     savePost(ctx, id, changes)
-    if (material || title !== post.title) {
+    if (material) {
       saveMedia(ctx, id, content.media)
       saveRevision(ctx, id, revision, digest, { ...content, title }, reply)
+    } else if (title !== post.title) {
+      // Only the working name. Whoever wrote this version stays its writer.
+      ctx.db.run("UPDATE post_revisions SET content=json_set(content, '$.title', ?) WHERE post_id=? AND revision=?", title, id, revision)
     }
     const next = { id, revision }
     if (lost) event(ctx, next, 'approval_lost')
@@ -375,7 +405,7 @@ export function submitPost(ctx: Ctx, id: string, input: Versioned & { note?: str
   if (issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
   const reply = note(input.note)
   ctx.db.tx(() => {
-    savePost(ctx, id, { status: 'review', hold_from: null, ...(reply ? { reply, reply_by: JSON.stringify(stampOf(ctx.actor)), reply_at: ctx.now } : {}) })
+    savePost(ctx, id, { ...unapproved, status: 'review', ...(reply ? { reply, reply_by: JSON.stringify(stampOf(ctx.actor)), reply_at: ctx.now } : {}) })
     event(ctx, post as any, 'submitted', reply)
     audit(ctx, 'post.submitted', { type: 'post', id, name: post.title }, reply)
   })
@@ -420,7 +450,7 @@ export function approvePost(ctx: Ctx, id: string, input: Versioned & { revision:
       delivery_code: '',
       delivery_note: '',
     })
-    event(ctx, post as any, 'approved')
+    event(ctx, post as any, 'approved', '', was(post))
     audit(ctx, 'post.approved', { type: 'post', id, name: post.title }, '', { revision: post.revision, digest })
     delivery.autoQueue(ctx, postRow(ctx, id))
   })
@@ -430,38 +460,40 @@ export function approvePost(ctx: Ctx, id: string, input: Versioned & { revision:
 
 /** Returns a post to its writer with a note. Works for approved posts too, also when Buffer has them. */
 export async function sendBackPost(ctx: Ctx, id: string, input: Versioned & { note: string }) {
-  const post = decide(ctx, id, input.version)
-  check(post.delivery !== 'live', 'This post is already live.', 409)
-  const words = note(input.note)
-  check(words.length >= 2, 'Write what should change.')
-  if (post.delivery !== 'none') await delivery.takeBack(ctx, post, 'sent back')
-  ctx.db.tx(() => {
-    const now = postRow(ctx, id)
-    check(now.revision === post.revision && now.status === post.status, 'Somebody changed this post in the meantime. Look at the new version first.', 409, {}, 'stale')
-    savePost(ctx, id, { ...unapproved, status: 'sent_back', seen_revision: post.revision, note: words, note_by: JSON.stringify(stampOf(ctx.actor)), note_at: ctx.now, reply: '', reply_by: null, reply_at: null })
-    event(ctx, post as any, 'sent_back', words)
-    audit(ctx, 'post.sent-back', { type: 'post', id, name: post.title }, words)
+  return inTurn(id, async () => {
+    const post = decide(ctx, id, input.version)
+    check(post.delivery !== 'live', 'This post is already live.', 409)
+    const words = note(input.note)
+    check(words.length >= 2, 'Write what should change.')
+    if (post.delivery !== 'none') await delivery.takeBack(ctx, post, 'sent back')
+    ctx.db.tx(() => {
+      untouched(ctx, post)
+      savePost(ctx, id, { ...unapproved, status: 'sent_back', seen_revision: post.revision, note: words, note_by: JSON.stringify(stampOf(ctx.actor)), note_at: ctx.now, reply: '', reply_by: null, reply_at: null })
+      event(ctx, post as any, 'sent_back', words, was(post))
+      audit(ctx, 'post.sent-back', { type: 'post', id, name: post.title }, words)
+    })
+    return getPost(ctx, id)
   })
-  return getPost(ctx, id)
 }
 
 const unapproved = { hold_from: null, approved_revision: null, approved_digest: null, approved_by: null, approved_at: null, delivery: 'none', delivery_code: '', delivery_note: '' }
 
 /** Parks a post without judging it. An approval stays, and counts again when the post comes back unchanged. */
 export async function holdPost(ctx: Ctx, id: string, input: Versioned & { note?: string }) {
-  const post = decide(ctx, id, input.version)
-  check(post.delivery !== 'live', 'This post is already live.', 409)
-  check(post.status !== 'hold', 'This post is already on hold.', 409)
-  const words = note(input.note)
-  if (post.delivery !== 'none') await delivery.takeBack(ctx, post, 'on hold')
-  ctx.db.tx(() => {
-    const now = postRow(ctx, id)
-    check(now.revision === post.revision && now.status === post.status, 'Somebody changed this post in the meantime. Look at the new version first.', 409, {}, 'stale')
-    savePost(ctx, id, { status: 'hold', hold_from: post.status, delivery: 'none', delivery_code: '', delivery_note: '', note: words, note_by: JSON.stringify(stampOf(ctx.actor)), note_at: ctx.now })
-    event(ctx, post as any, 'held', words)
-    audit(ctx, 'post.held', { type: 'post', id, name: post.title }, words)
+  return inTurn(id, async () => {
+    const post = decide(ctx, id, input.version)
+    check(post.delivery !== 'live', 'This post is already live.', 409)
+    check(post.status !== 'hold', 'This post is already on hold.', 409)
+    const words = note(input.note)
+    if (post.delivery !== 'none') await delivery.takeBack(ctx, post, 'on hold')
+    ctx.db.tx(() => {
+      untouched(ctx, post)
+      savePost(ctx, id, { status: 'hold', hold_from: post.status, delivery: 'none', delivery_code: '', delivery_note: '', note: words, note_by: JSON.stringify(stampOf(ctx.actor)), note_at: ctx.now })
+      event(ctx, post as any, 'held', words, was(post))
+      audit(ctx, 'post.held', { type: 'post', id, name: post.title }, words)
+    })
+    return getPost(ctx, id)
   })
-  return getPost(ctx, id)
 }
 
 export function releasePost(ctx: Ctx, id: string, input: Versioned) {
@@ -470,7 +502,7 @@ export function releasePost(ctx: Ctx, id: string, input: Versioned) {
   const back = post.hold_from === 'approved' && post.approved_digest !== post.digest ? 'review' : post.hold_from || 'review'
   ctx.db.tx(() => {
     savePost(ctx, id, { status: back, hold_from: null, note: '', note_by: null, note_at: null })
-    event(ctx, post as any, 'released')
+    event(ctx, post as any, 'released', '', was(post))
     audit(ctx, 'post.released', { type: 'post', id, name: post.title })
     if (back === 'approved') delivery.autoQueue(ctx, postRow(ctx, id))
   })
@@ -478,30 +510,63 @@ export function releasePost(ctx: Ctx, id: string, input: Versioned) {
   return getPost(ctx, id)
 }
 
+const DECIDED = ['status', 'hold_from', 'seen_revision', 'approved_revision', 'approved_digest', 'approved_by', 'approved_at', 'note', 'note_by', 'note_at', 'reply', 'reply_by', 'reply_at', 'proposed_at', 'proposed_by', 'proposed_note']
+/** Kept with every decision, so that Undo puts back exactly what was there. */
+const was = (post: Row) => ({ was: Object.fromEntries(DECIDED.map((name) => [name, post[name]])) })
+const DECISIONS = ['approved', 'sent_back', 'held', 'released']
+/** What happens at Buffer is not on this list, because it does not change what people decided. */
+const STEPS = [...DECISIONS, 'created', 'submitted', 'revised', 'approval_lost', 'moved', 'proposed', 'proposal_dismissed', 'deleted', 'restored', 'undone']
+export const UNDO_FOR = 10 * MINUTE
+
+/** Takes back your own last decision, for as long as nothing else has happened to the post. */
+export async function undoDecision(ctx: Ctx, id: string, input: Versioned) {
+  return inTurn(id, async () => {
+    const post = decide(ctx, id, input.version)
+    check(post.delivery !== 'live', 'This post is already live.', 409)
+    const last = ctx.db.get(`SELECT kind, actor, revision, data, at FROM post_events WHERE post_id=? AND kind IN (${STEPS.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`, id, ...STEPS)
+    const before = json<{ was?: Row } | null>(last?.data, null)?.was
+    const mine = last && before && DECISIONS.includes(last.kind) && json<Stamp>(last.actor, NOBODY).id === ctx.actor.id
+    check(mine && last.revision === post.revision && ctx.now - last.at <= UNDO_FOR, 'This can no longer be undone.', 409, {}, 'too-late')
+    if (post.delivery !== 'none') await delivery.takeBack(ctx, post, 'undone')
+    // An approval only comes back for exactly the content that it was given for.
+    const lost = (before.status === 'approved' || before.hold_from === 'approved') && before.approved_digest !== post.digest
+    ctx.db.tx(() => {
+      untouched(ctx, post)
+      savePost(ctx, id, { ...unapproved, ...Object.fromEntries(DECIDED.map((name) => [name, before[name] ?? null])), ...(lost ? { ...unapproved, status: 'review' } : {}) })
+      event(ctx, post as any, 'undone', '', { kind: last.kind })
+      audit(ctx, 'post.decision-undone', { type: 'post', id, name: post.title }, '', { decision: last.kind })
+      if (before.status === 'approved' && !lost) delivery.autoQueue(ctx, postRow(ctx, id))
+    })
+    delivery.nudge(ctx)
+    return getPost(ctx, id)
+  })
+}
+
 /* ---- Time ---- */
 
 /** Moves a post to another day or time, or takes its date away. Approved posts keep their approval when an approver moves them. */
 export async function movePost(ctx: Ctx, id: string, input: Versioned & { scheduledAt: number | null }) {
   guard(ctx, 'create', 'content.write')
-  const post = current(ctx, id, input.version)
-  check(post.delivery !== 'live', 'This post is already live.', 409)
-  if (post.status === 'approved') check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved, so suggest the new time instead.', 403, {}, 'propose')
-  const when = readTime(ctx, input.scheduledAt)
-  if (when === post.scheduled_at) return getPost(ctx, id)
-  if (post.delivery !== 'none' && post.delivery !== 'failed') {
-    if (when === null) await delivery.takeBack(ctx, post, 'no date')
-    else await delivery.changeTime(ctx, post, when)
-  }
-  ctx.db.tx(() => {
-    const now = postRow(ctx, id)
-    check(now.revision === post.revision && now.status === post.status, 'Somebody changed this post in the meantime. Look at the new version first.', 409, {}, 'stale')
-    savePost(ctx, id, { scheduled_at: when, proposed_at: null, proposed_by: null, proposed_note: '' })
-    event(ctx, post as any, 'moved', '', { from: post.scheduled_at, to: when })
-    audit(ctx, 'post.moved', { type: 'post', id, name: post.title }, '', { from: post.scheduled_at, to: when })
-    delivery.autoQueue(ctx, postRow(ctx, id))
+  return inTurn(id, async () => {
+    const post = current(ctx, id, input.version)
+    check(post.delivery !== 'live', 'This post is already live.', 409)
+    if (post.status === 'approved') check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved, so suggest the new time instead.', 403, {}, 'propose')
+    const when = readTime(ctx, input.scheduledAt)
+    if (when === post.scheduled_at) return getPost(ctx, id)
+    if (post.delivery !== 'none' && post.delivery !== 'failed') {
+      if (when === null) await delivery.takeBack(ctx, post, 'no date')
+      else await delivery.changeTime(ctx, post, when)
+    }
+    ctx.db.tx(() => {
+      untouched(ctx, post)
+      savePost(ctx, id, { scheduled_at: when, proposed_at: null, proposed_by: null, proposed_note: '' })
+      event(ctx, post as any, 'moved', '', { from: post.scheduled_at, to: when })
+      audit(ctx, 'post.moved', { type: 'post', id, name: post.title }, '', { from: post.scheduled_at, to: when })
+      delivery.autoQueue(ctx, postRow(ctx, id))
+    })
+    delivery.nudge(ctx)
+    return getPost(ctx, id)
   })
-  delivery.nudge(ctx)
-  return getPost(ctx, id)
 }
 
 /** Two posts trade their times. Used when somebody drops one on the other. */
@@ -551,15 +616,18 @@ export async function answerProposal(ctx: Ctx, id: string, input: Versioned & { 
 
 export async function removePost(ctx: Ctx, id: string, input: Versioned) {
   guard(ctx, 'create', 'content.write')
-  const post = current(ctx, id, input.version)
-  check(post.delivery !== 'live', 'This post is live, so it stays in the history.', 409)
-  if (post.status === 'approved') check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved. Only an approver can delete it.', 403)
-  if (isAgent(ctx.actor)) check(json<Stamp>(post.created_by, NOBODY).userId === ctx.actor.userId, 'You can only delete posts that this connection wrote.', 403)
-  if (post.delivery !== 'none' && post.delivery !== 'failed') await delivery.takeBack(ctx, post, 'deleted')
-  ctx.db.tx(() => {
-    savePost(ctx, id, { deleted_at: ctx.now, delivery: 'none', delivery_code: '', delivery_note: '' })
-    event(ctx, post as any, 'deleted')
-    audit(ctx, 'post.deleted', { type: 'post', id, name: post.title })
+  return inTurn(id, async () => {
+    const post = current(ctx, id, input.version)
+    check(post.delivery !== 'live', 'This post is live, so it stays in the history.', 409)
+    if (post.status === 'approved') check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved. Only an approver can delete it.', 403)
+    if (isAgent(ctx.actor)) check(json<Stamp>(post.created_by, NOBODY).userId === ctx.actor.userId, 'You can only delete posts that this connection wrote.', 403)
+    if (post.delivery !== 'none' && post.delivery !== 'failed') await delivery.takeBack(ctx, post, 'deleted')
+    ctx.db.tx(() => {
+      untouched(ctx, post)
+      savePost(ctx, id, { deleted_at: ctx.now, delivery: 'none', delivery_code: '', delivery_note: '' })
+      event(ctx, post as any, 'deleted')
+      audit(ctx, 'post.deleted', { type: 'post', id, name: post.title })
+    })
   })
 }
 

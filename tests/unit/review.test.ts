@@ -1,0 +1,253 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openSeed, type Seed } from '../../dev/seed/kit.ts'
+import * as posts from '../../server/modules/posts/service.ts'
+import { changeAsset } from '../../server/modules/media/service.ts'
+import type { Problem } from '../../server/core/errors.ts'
+import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
+import { compare, compareMedia } from '../../client/features/review/diff.ts'
+
+/** Who may decide, and what exactly a decision covers. */
+let seed: Seed
+let home: string
+const zero = 'zero' as const
+
+before(async () => {
+  home = mkdtempSync(join(tmpdir(), 'zfm-review-'))
+  seed = await openSeed({ APP_MODE: 'test', APP_HOME: home })
+})
+after(() => rmSync(home, { recursive: true, force: true }))
+
+const refused = (status: number, code?: string) => (error: Problem) => {
+  assert.equal(error.name, 'Problem', String(error))
+  assert.equal(error.status, status, error.message)
+  if (code) assert.equal(error.code, code, error.message)
+  return true
+}
+const media = (...names: string[]) => names.map((name) => ({ assetId: seed.asset(zero, name), alt: '' }))
+let day = 0
+function write(who: 'creator' | 'claude' = 'claude', more: Partial<posts.NewPost> = {}, submit = true) {
+  const { ids } = posts.createPosts(seed.ctx(zero, who), {
+    submit,
+    posts: [{ accountId: seed.account(zero, 'instagram'), format: 'feed', title: 'Es kopi tanpa gula', caption: 'Es kopi susu tanpa gula. #zerofoods', media: media('zero-coffee'), scheduledAt: seed.now + ++day * DAY, ...more }],
+  })
+  return posts.getPost(seed.ctx(zero), ids[0])
+}
+const approve = (id: string, who: 'approver' | 'creator' | 'claude' | 'manager' = 'approver') => {
+  const { version, revision } = posts.getPost(seed.ctx(zero), id)
+  return posts.approvePost(seed.ctx(zero, who), id, { version, revision })
+}
+const read = (id: string) => posts.getPost(seed.ctx(zero), id)
+
+test('an approval names the revision and the person, and publishes nothing', () => {
+  const post = write()
+  const done = approve(post.id)
+  assert.equal(done.status, 'approved')
+  assert.equal(done.board, 'approved')
+  assert.equal(done.delivery, 'none')
+  assert.deepEqual([done.approved?.revision, done.approved?.by.type, done.approved?.by.name], [1, 'user', 'Dimas'])
+})
+
+test('only people with the right to approve can decide', async () => {
+  const post = write()
+  const { version, revision } = post
+  for (const who of ['creator', 'viewer', 'claude'] as const) assert.throws(() => posts.approvePost(seed.ctx(zero, who), post.id, { version, revision }), refused(403), who)
+  // Not even through the connection of somebody who may approve: the owner's own agent is still an agent.
+  const agent = { ...seed.ctx(zero, 'claude') }
+  agent.actor = { ...(agent.actor as any), memberships: { zero: { role: 'manager', profit: true } } }
+  assert.throws(() => posts.approvePost(agent, post.id, { version, revision }), refused(403, 'person-only'))
+  await assert.rejects(posts.sendBackPost(agent, post.id, { version, note: 'Lebih pendek' }), refused(403, 'person-only'))
+  await assert.rejects(posts.holdPost(agent, post.id, { version }), refused(403, 'person-only'))
+  await assert.rejects(posts.undoDecision(agent, post.id, { version }), refused(403, 'person-only'))
+  // Somebody from another brand does not even learn that the post exists.
+  assert.throws(() => posts.approvePost(seed.ctx('jenang-gemi', 'manager'), post.id, { version, revision }), refused(404))
+  assert.equal(read(post.id).status, 'review')
+})
+
+test('an old version, an old revision and a second approval are refused', async () => {
+  const post = write()
+  const newer = await posts.revisePost(seed.ctx(zero), post.id, { version: post.version, caption: 'Es kopi susu, nol gula. #zerofoods' })
+  assert.equal(newer.revision, 2)
+  const dimas = seed.ctx(zero, 'approver')
+  assert.throws(() => posts.approvePost(dimas, post.id, { version: post.version, revision: 1 }), refused(409, 'stale'))
+  assert.throws(() => posts.approvePost(dimas, post.id, { version: newer.version, revision: 1 }), refused(409, 'stale'))
+  const done = posts.approvePost(dimas, post.id, { version: newer.version, revision: 2 })
+  assert.throws(() => posts.approvePost(dimas, post.id, { version: newer.version, revision: 2 }), refused(409, 'stale'))
+  assert.throws(() => posts.approvePost(dimas, post.id, { version: done.version, revision: 2 }), refused(409))
+  assert.equal(read(post.id).events.filter((e) => e.kind === 'approved').length, 1)
+})
+
+test('a material change takes the approval away, whoever makes it', async () => {
+  const changes: Parameters<typeof posts.revisePost>[2][] = [
+    { version: 0, caption: 'Teks lain' },
+    { version: 0, media: media('zero-group') },
+    { version: 0, media: [{ assetId: seed.asset(zero, 'zero-coffee'), alt: 'Segelas es kopi' }] },
+    { version: 0, format: 'carousel', media: media('zero-slide-1', 'zero-slide-2') },
+    { version: 0, link: 'https://zerofoods.id/p/kopi/' },
+    { version: 0, firstComment: '#tanpagula' },
+    { version: 0, options: { location: 'Jakarta' } },
+  ]
+  for (const change of changes)
+    for (const who of ['claude', 'approver'] as const) {
+      const done = approve(write().id)
+      const next = await posts.revisePost(seed.ctx(zero, who), done.id, { ...change, version: done.version })
+      assert.deepEqual([next.status, next.approved, next.revision, next.changed], ['review', null, 2, true], JSON.stringify(change))
+      assert.equal(next.before?.caption, done.caption)
+      assert.ok(next.events.some((e) => e.kind === 'approval_lost'))
+    }
+})
+
+test('the name, the campaign and an unchanged save do not touch an approval', async () => {
+  const done = approve(write().id)
+  const renamed = await posts.revisePost(seed.ctx(zero), done.id, { version: done.version, title: 'Kopi susu', caption: done.caption, media: done.media.map(({ assetId, alt }) => ({ assetId, alt })) })
+  assert.deepEqual([renamed.status, renamed.title, renamed.revision], ['approved', 'Kopi susu', 1])
+  // Claude wrote this version, and a new name does not make it somebody else's.
+  assert.equal(renamed.revisions[0].by.name, 'Claude')
+  assert.equal(posts.getRevision(seed.ctx(zero), done.id, 1).content.title, 'Kopi susu')
+})
+
+test('an approver may move an approved post, and everybody else suggests', async () => {
+  const done = approve(write().id)
+  const when = done.scheduledAt! + 3 * HOUR
+  for (const who of ['creator', 'claude'] as const) {
+    await assert.rejects(posts.movePost(seed.ctx(zero, who), done.id, { version: done.version, scheduledAt: when }), refused(403, 'propose'))
+    await assert.rejects(posts.revisePost(seed.ctx(zero, who), done.id, { version: done.version, scheduledAt: when }), refused(403, 'propose'))
+  }
+  const moved = await posts.movePost(seed.ctx(zero, 'approver'), done.id, { version: done.version, scheduledAt: when })
+  assert.deepEqual([moved.status, moved.scheduledAt, moved.approved?.revision], ['approved', when, 1])
+  const asked = posts.proposeTime(seed.ctx(zero, 'claude'), done.id, { version: moved.version, scheduledAt: when + DAY, note: 'Jam ramai' })
+  assert.deepEqual([asked.status, asked.scheduledAt, asked.proposal?.at], ['approved', when, when + DAY])
+  await assert.rejects(posts.answerProposal(seed.ctx(zero, 'claude'), done.id, { version: asked.version, accept: true }), refused(403))
+  const taken = await posts.answerProposal(seed.ctx(zero, 'approver'), done.id, { version: asked.version, accept: true })
+  assert.deepEqual([taken.status, taken.scheduledAt, taken.proposal], ['approved', when + DAY, null])
+})
+
+test('sent back, revised by an agent, marked as changed, approved', async () => {
+  const post = write()
+  await assert.rejects(posts.sendBackPost(seed.ctx(zero, 'approver'), post.id, { version: post.version, note: ' ' }), refused(400))
+  const back = await posts.sendBackPost(seed.ctx(zero, 'approver'), post.id, { version: post.version, note: 'Tolong sebut botol 250 ml.' })
+  assert.deepEqual([back.status, back.note?.text, back.note?.by?.name, back.seenRevision], ['sent_back', 'Tolong sebut botol 250 ml.', 'Dimas', 1])
+
+  const claude = seed.ctx(zero, 'claude')
+  const first = await posts.revisePost(claude, post.id, { version: back.version, caption: 'Es kopi susu dengan sirup 250 ml.' })
+  assert.deepEqual([first.status, first.revision], ['sent_back', 2])
+  // It keeps working on the same revision until it asks for a review.
+  const second = await posts.revisePost(claude, post.id, { version: first.version, caption: 'Es kopi susu dengan sirup ZERO 250 ml.', note: 'Ukuran botol ditambahkan.', submit: true })
+  assert.deepEqual([second.status, second.revision, second.changed], ['review', 2, true])
+  assert.equal(second.note?.text, 'Tolong sebut botol 250 ml.')
+  assert.deepEqual([second.reply?.text, second.reply?.by?.type], ['Ukuran botol ditambahkan.', 'agent'])
+  assert.deepEqual([second.before?.revision, second.before?.caption], [1, post.caption])
+  assert.equal(posts.listPosts(seed.ctx(zero), { board: 'review', limit: 200 }).items.find((p) => p.id === post.id)?.changed, true)
+
+  const done = approve(post.id)
+  assert.deepEqual([done.status, done.approved?.revision, done.changed, done.before, done.note], ['approved', 2, false, null, null])
+})
+
+test('an approval waits while a post is on hold, but not for other content', async () => {
+  const done = approve(write().id)
+  const held = await posts.holdPost(seed.ctx(zero, 'approver'), done.id, { version: done.version, note: 'Tunggu stok' })
+  assert.deepEqual([held.status, held.note?.text], ['hold', 'Tunggu stok'])
+  assert.equal(posts.releasePost(seed.ctx(zero, 'approver'), done.id, { version: held.version }).status, 'approved')
+
+  const again = await posts.holdPost(seed.ctx(zero, 'approver'), done.id, { version: read(done.id).version })
+  const changed = await posts.revisePost(seed.ctx(zero, 'claude'), done.id, { version: again.version, caption: 'Lain' })
+  assert.deepEqual([changed.status, changed.approved], ['hold', null])
+  assert.equal(posts.releasePost(seed.ctx(zero, 'approver'), done.id, { version: changed.version }).status, 'review')
+
+  // Sending a held post for review asks for a new decision.
+  const third = approve(write().id)
+  const parked = await posts.holdPost(seed.ctx(zero, 'approver'), third.id, { version: third.version })
+  const sent = posts.submitPost(seed.ctx(zero), third.id, { version: parked.version })
+  assert.deepEqual([sent.status, sent.approved], ['review', null])
+})
+
+test('two people who change the same queued post at once do not overwrite each other', async () => {
+  const done = approve(write().id)
+  // As if Buffer had it, so that every change has to wait for Buffer first.
+  seed.app.db.run("UPDATE posts SET delivery='scheduled' WHERE id=?", done.id)
+  const both = await Promise.allSettled([
+    posts.revisePost(seed.ctx(zero, 'creator'), done.id, { version: done.version, caption: 'Dari Putri' }),
+    posts.revisePost(seed.ctx(zero, 'approver'), done.id, { version: done.version, caption: 'Dari Dimas' }),
+    posts.sendBackPost(seed.ctx(zero, 'manager'), done.id, { version: done.version, note: 'Dari Sari' }),
+  ])
+  const won = both.filter((r) => r.status === 'fulfilled')
+  assert.ok(won.length <= 1, 'one change at most')
+  for (const r of both) if (r.status === 'rejected') refused(409)(r.reason)
+  const now = read(done.id)
+  assert.equal(now.caption, won.length ? 'Dari Putri' : done.caption)
+  assert.equal(now.revision, won.length ? 2 : 1)
+})
+
+test('undo takes back your own last decision and nothing else', async () => {
+  const dimas = () => seed.ctx(zero, 'approver')
+  const post = write()
+  const done = approve(post.id)
+  await assert.rejects(posts.undoDecision(seed.ctx(zero, 'manager'), post.id, { version: done.version }), refused(409, 'too-late'))
+  const open = await posts.undoDecision(dimas(), post.id, { version: done.version })
+  assert.deepEqual([open.status, open.approved, open.seenRevision], ['review', null, 0])
+  await assert.rejects(posts.undoDecision(dimas(), post.id, { version: open.version }), refused(409, 'too-late'))
+
+  // The note and the answer of the round before come back too.
+  const back = await posts.sendBackPost(dimas(), post.id, { version: open.version, note: 'Satu' })
+  const answer = await posts.revisePost(seed.ctx(zero, 'claude'), post.id, { version: back.version, caption: 'Baru', note: 'Diganti', submit: true })
+  const wrong = await posts.sendBackPost(dimas(), post.id, { version: answer.version, note: 'Salah pencet' })
+  const restored = await posts.undoDecision(dimas(), post.id, { version: wrong.version })
+  assert.deepEqual([restored.status, restored.note?.text, restored.reply?.text, restored.before?.revision, restored.changed], ['review', 'Satu', 'Diganti', 1, true])
+  assert.ok(restored.events.every((e) => !e.data || !('was' in e.data)), 'the page does not get the copy')
+
+  // Once the post has moved on, the decision stays.
+  const last = approve(post.id)
+  const moved = await posts.movePost(dimas(), post.id, { version: last.version, scheduledAt: last.scheduledAt! + HOUR })
+  await assert.rejects(posts.undoDecision(dimas(), post.id, { version: moved.version }), refused(409, 'too-late'))
+  const other = approve(write().id)
+  await assert.rejects(seed.at(seed.now + 11 * MINUTE, () => posts.undoDecision(dimas(), other.id, { version: other.version })), refused(409, 'too-late'))
+})
+
+test('a description that is added in the library later does not block or change a post', async () => {
+  const asset = seed.asset(zero, 'zero-drops')
+  changeAsset(seed.ctx(zero), asset, { alt: '' })
+  const post = write('creator', { media: [{ assetId: asset, alt: '' }] })
+  const done = approve(post.id)
+  changeAsset(seed.ctx(zero), asset, { alt: 'Botol tetes ZERO' })
+  const saved = await posts.revisePost(seed.ctx(zero), done.id, { version: done.version, media: [{ assetId: asset, alt: '' }] })
+  assert.deepEqual([saved.status, saved.revision], ['approved', 1])
+  const fresh = write('creator', { media: [{ assetId: asset, alt: '' }] })
+  assert.equal(fresh.media[0].alt, 'Botol tetes ZERO')
+  assert.equal(approve(fresh.id).status, 'approved')
+})
+
+test('a YouTube draft without a title can still be approved later', async () => {
+  const post = write('creator', { accountId: seed.account(zero, 'youtube'), format: 'short', title: '', caption: 'Resep es kopi\nTanpa gula', media: media('zero-reel') }, false)
+  assert.equal(post.title, 'Resep es kopi')
+  const cleared = await posts.revisePost(seed.ctx(zero), post.id, { version: post.version, title: '' })
+  const sent = posts.submitPost(seed.ctx(zero), post.id, { version: cleared.version })
+  assert.equal(approve(sent.id).status, 'approved')
+  // Here the title is public, so a new one needs a new look.
+  const renamed = await posts.revisePost(seed.ctx(zero), post.id, { version: read(post.id).version, title: 'Es kopi 1 menit' })
+  assert.deepEqual([renamed.status, renamed.revision], ['review', 2])
+})
+
+test('a post with a problem cannot be approved', () => {
+  const post = write('creator', { accountId: seed.account(zero, 'facebook'), format: 'text', media: [], caption: '' }, false)
+  assert.ok(post.issues.some((i) => i.level === 'block'))
+  assert.throws(() => approve(post.id), refused(422, 'not-ready'))
+})
+
+test('the comparison marks words and slides', () => {
+  const words = compare('Beli 2 gratis 1, hanya hari ini!', 'Beli 2 gratis 1 sampai Minggu!')
+  assert.equal(words.filter((p) => p.kind !== 'new').map((p) => p.text).join(''), 'Beli 2 gratis 1, hanya hari ini!')
+  assert.equal(words.filter((p) => p.kind !== 'old').map((p) => p.text).join(''), 'Beli 2 gratis 1 sampai Minggu!')
+  assert.ok(words.some((p) => p.kind === 'same' && p.text.startsWith('Beli 2 gratis 1')))
+  assert.deepEqual(compare('sama', 'sama'), [{ kind: 'same', text: 'sama' }])
+  const item = (assetId: string, alt = '') => ({ assetId, alt })
+  assert.deepEqual(
+    compareMedia([item('a'), item('b'), item('c')], [item('a'), item('c'), item('d')]).map((s) => s.kind),
+    ['same', 'same', 'new', 'gone'],
+  )
+  assert.deepEqual(compareMedia([item('a'), item('b'), item('c')], [item('c'), item('a'), item('b')]).map((s) => s.kind), ['moved', 'same', 'same'])
+  assert.deepEqual(compareMedia([item('a'), item('b')], [item('a')]).map((s) => s.kind), ['same', 'gone'])
+  assert.deepEqual(compareMedia([item('a')], [item('a', 'Kopi')]).map((s) => s.kind), ['alt'])
+})

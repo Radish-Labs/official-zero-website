@@ -21,7 +21,7 @@ export function usePhone() {
 const stack: symbol[] = []
 
 /** Keeps the focus inside, closes on Escape and gives the focus back. Only the one on top listens. */
-function useLayer(box: RefObject<HTMLElement | null>, close: () => void, active = true) {
+export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, active = true) {
   const latest = useRef(close)
   latest.current = close
   useEffect(() => {

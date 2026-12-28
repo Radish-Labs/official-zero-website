@@ -91,6 +91,7 @@ export function postRoutes(app: App) {
     posts.holdPost(call.ctx, call.params.id, accept(s.object({ version, note: s.text(2000) }, ['version']), await call.body())),
   )
   r.post('/api/b/:brand/posts/:id/release', 'approve', async (call) => posts.releasePost(call.ctx, call.params.id, accept(s.object({ version }, ['version']), await call.body())))
+  r.post('/api/b/:brand/posts/:id/undo', 'approve', async (call) => posts.undoDecision(call.ctx, call.params.id, accept(s.object({ version }, ['version']), await call.body())))
   r.post('/api/b/:brand/posts/:id/proposal', 'approve', async (call) =>
     posts.answerProposal(call.ctx, call.params.id, accept(s.object({ version, accept: s.bool() }, ['version', 'accept']), await call.body())),
   )
