@@ -72,14 +72,19 @@ function useSort(box: RefObject<HTMLElement | null>, onMove: (from: number, to: 
     addEventListener('pointercancel', cancel)
     addEventListener('touchmove', still, { passive: false })
   }
+  /** Where a tile would be if the finger let go now. */
+  const place = (i: number) => {
+    if (!drag) return i
+    if (i === drag.from) return drag.over
+    return drag.from < drag.over && i > drag.from && i <= drag.over ? i - 1 : drag.over < drag.from && i >= drag.over && i < drag.from ? i + 1 : i
+  }
   const style = (i: number): CSSProperties | undefined => {
     if (!drag) return undefined
     if (i === drag.from) return { transform: `translate(${drag.dx}px, ${drag.dy}px) scale(1.04)`, zIndex: 3, transition: 'none' }
-    const slot = drag.from < drag.over && i > drag.from && i <= drag.over ? i - 1 : drag.over < drag.from && i >= drag.over && i < drag.from ? i + 1 : i
-    const [a, b] = [spots.current[i], spots.current[slot]]
+    const [a, b] = [spots.current[i], spots.current[place(i)]]
     return a && b ? { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px)` } : undefined
   }
-  return { press, style, sorting: drag !== null, wasDragged: () => dragged.current }
+  return { press, place, style, sorting: drag !== null, wasDragged: () => dragged.current }
 }
 
 type Props = {
@@ -97,7 +102,7 @@ export function Files({ media, onChange, uploads = [], onDropUpload, onRetry, on
   const box = useRef<HTMLDivElement>(null)
   const phone = usePhone()
   const [open, setOpen] = useState<{ index: number; anchor: HTMLElement } | null>(null)
-  const { press, style, sorting, wasDragged } = useSort(box, (from, to) => onChange(move(media, from, to)))
+  const { press, place, style, sorting, wasDragged } = useSort(box, (from, to) => onChange(move(media, from, to)))
   const item = open && media[open.index]
   const shift = (step: number) => {
     if (!open) return
@@ -134,7 +139,7 @@ export function Files({ media, onChange, uploads = [], onDropUpload, onRetry, on
             aria-label={t('File {n}: {name}. Describe, move or remove it.', { n: i + 1, name: one.title })}
           >
             <Thumb media={one} durationMs={one.durationMs} />
-            {media.length > 1 && <b>{i + 1}</b>}
+            {media.length > 1 && <b>{place(i) + 1}</b>}
             {one.alt.trim() && one.kind === 'image' && <em>Alt</em>}
           </button>
           <IconButton icon="close" label={t('Remove file {n}', { n: i + 1 })} small className="cmp-off" onClick={() => onChange(media.filter((_, j) => j !== i))} />

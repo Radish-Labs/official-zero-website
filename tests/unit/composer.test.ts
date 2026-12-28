@@ -1,0 +1,427 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openSeed, type Seed } from '../../dev/seed/kit.ts'
+import { seed as seedLibrary } from '../../dev/seed/library.ts'
+import * as posts from '../../server/modules/posts/service.ts'
+import * as media from '../../server/modules/media/service.ts'
+import type { Problem } from '../../server/core/errors.ts'
+import { PLATFORMS, PLATFORM_IDS, type Platform } from '../../shared/platforms.ts'
+import { blocks, issuesOf, type MediaItem } from '../../shared/posts.ts'
+import type { TrackLink } from '../../shared/campaigns.ts'
+import { DAY, HOUR, at, clockOf } from '../../shared/time.ts'
+import {
+  BAD_LINK,
+  ONLY_VIDEOS,
+  adapt,
+  asRead,
+  bodyOf,
+  byLastUse,
+  canTake,
+  changesOf,
+  checkAll,
+  chooseFormat,
+  countOf,
+  draftFrom,
+  draftOf,
+  emptyDraft,
+  fixFor,
+  formatChoices,
+  gather,
+  isBlank,
+  isHard,
+  isMaterial,
+  isMissing,
+  linkFor,
+  linkPlace,
+  mergeTheirs,
+  outcomeOf,
+  ownParts,
+  patchOf,
+  placementFor,
+  readDraft,
+  setMedia,
+  shareAgain,
+  spotOf,
+  startMoment,
+  titleFrom,
+  toMedia,
+  usualMoment,
+  versionOf,
+  type Draft,
+  type Shot,
+  type Target,
+} from '../../shared/compose.ts'
+
+/** Writing once and adapting per account, without any screen. The last tests save what comes out through the real service. */
+
+const NOW = at('2026-03-10', '08:00')
+let n = 0
+const file = (kind: MediaItem['kind'], width = 1080, height = 1350, more: Partial<MediaItem> = {}): MediaItem => ({
+  assetId: `as_${++n}`,
+  alt: '',
+  kind,
+  mime: kind === 'video' ? 'video/mp4' : 'image/jpeg',
+  width,
+  height,
+  durationMs: kind === 'video' ? 12_000 : null,
+  bytes: 200_000,
+  thumb: true,
+  poster: kind === 'video',
+  title: `File ${n}`,
+  ...more,
+})
+const photo = () => file('image')
+const upright = () => file('video', 720, 1280)
+const wide = (more: Partial<MediaItem> = {}) => file('video', 1920, 1080, more)
+const ig: Target = { id: 'ac_ig', platform: 'instagram', slots: ['11:30', '19:00'] }
+const tt: Target = { id: 'ac_tt', platform: 'tiktok', slots: ['12:00', '20:00'] }
+const fb: Target = { id: 'ac_fb', platform: 'facebook', slots: ['10:00'] }
+const yt: Target = { id: 'ac_yt', platform: 'youtube', slots: [] }
+const draft = (shared: Partial<Draft['shared']> = {}, targets = [ig, tt, fb]): Draft => ({ ...emptyDraft(), accountIds: targets.map((one) => one.id), shared: { ...emptyDraft().shared, ...shared } })
+
+/* ---- Formats ---- */
+
+test('the files choose the format', () => {
+  const cases: [Platform, MediaItem[], string][] = [
+    ['instagram', [photo()], 'feed'],
+    ['instagram', [photo(), photo()], 'carousel'],
+    ['instagram', [upright()], 'reel'],
+    ['instagram', [photo(), upright()], 'carousel'],
+    ['tiktok', [photo()], 'carousel'],
+    ['tiktok', [upright()], 'video'],
+    ['facebook', [], 'text'],
+    ['facebook', [photo()], 'feed'],
+    ['facebook', [photo(), photo(), photo()], 'carousel'],
+    ['facebook', [upright()], 'reel'],
+    ['facebook', [wide()], 'feed'],
+    ['youtube', [upright()], 'short'],
+    ['youtube', [wide()], 'video'],
+    ['threads', [], 'text'],
+    ['x', [photo(), photo()], 'feed'],
+    ['shopee', [upright()], 'video'],
+  ]
+  for (const [platform, files, format] of cases) assert.equal(chooseFormat(platform, files), format, `${platform} with ${files.map((f) => f.kind).join('+') || 'nothing'}`)
+})
+
+test('a video that is too long for a reel goes where it fits', () => {
+  assert.equal(chooseFormat('youtube', [upright()]), 'short')
+  assert.equal(chooseFormat('youtube', [file('video', 720, 1280, { durationMs: 400_000 })]), 'video', 'a short has three minutes at most')
+  assert.equal(chooseFormat('facebook', [file('video', 720, 1280, { durationMs: 200_000 })]), 'feed', 'a Facebook reel has 90 seconds at most')
+})
+
+test('every choice of the composer is a format of the network, and nothing chooses a story by itself', () => {
+  for (const platform of PLATFORM_IDS)
+    for (const files of [[], [photo()], [photo(), photo()], [upright()], [wide()], [photo(), upright()], [file('document')], Array.from({ length: 40 }, photo)]) {
+      const format = chooseFormat(platform, files)
+      assert.ok(PLATFORMS[platform].formats.some((f) => f.id === format), `${platform}: ${format}`)
+      assert.notEqual(format, 'story')
+    }
+})
+
+test('formats that do not fit say what they need', () => {
+  const needs = (platform: Platform, files: MediaItem[]) => Object.fromEntries(formatChoices(platform, files).map((one) => [one.id, one.needs]))
+  assert.deepEqual(needs('instagram', [photo()]), { feed: '', carousel: 'several', reel: 'video', story: '' })
+  assert.deepEqual(needs('instagram', [upright()]), { feed: 'photo', carousel: 'several', reel: '', story: '' })
+  assert.equal(needs('instagram', [photo(), photo()]).story, 'one')
+  assert.equal(needs('facebook', [photo()]).text, 'none')
+  assert.ok(formatChoices('instagram', []).every((one) => one.fits), 'without files everything is still possible')
+})
+
+test('photos have no place on YouTube, and that is one remark with one press', () => {
+  assert.equal(canTake('youtube', [photo()]), false)
+  assert.equal(canTake('youtube', [upright()]), true)
+  assert.equal(canTake('instagram', [file('document')]), false)
+  const [checked] = checkAll(draft({ media: [photo(), photo(), photo()], caption: 'Halo', title: 'Halo' }, [yt]), [yt], NOW)
+  const found = gather([checked], 'media')
+  assert.deepEqual(found.map((one) => one.issue.message), [ONLY_VIDEOS])
+  assert.equal(fixFor(found[0].issue, checked.version)?.leave, true)
+  const video = upright()
+  const [mixed] = checkAll(draft({ media: [photo(), video], title: 'Halo' }, [yt]), [yt], NOW)
+  assert.deepEqual(fixFor(gather([mixed], 'media')[0].issue, mixed.version)?.own?.media, [video])
+})
+
+/* ---- Shared and own ---- */
+
+test('everything is shared until an account is adapted, and only that part becomes its own', () => {
+  let one = draft({ caption: 'Untuk semua', media: [photo()] })
+  one = adapt(one, ig, { caption: 'Untuk Instagram' }, NOW)
+  assert.deepEqual(ownParts(one, ig.id), ['caption'])
+  one = { ...one, shared: { ...one.shared, caption: 'Untuk semua, versi dua', firstComment: '#kopi' } }
+  assert.equal(versionOf(one, ig, NOW).caption, 'Untuk Instagram')
+  assert.equal(versionOf(one, ig, NOW).firstComment, '#kopi')
+  assert.equal(versionOf(one, tt, NOW).caption, 'Untuk semua, versi dua')
+  assert.equal(versionOf(one, tt, NOW).firstComment, '', 'TikTok has no first comment')
+  one = shareAgain(one, ig.id, 'caption')
+  assert.deepEqual(one.own, {})
+  assert.equal(versionOf(one, ig, NOW).caption, 'Untuk semua, versi dua')
+})
+
+test('a part that ends up the same as the shared one is shared again', () => {
+  const files = [photo(), photo()]
+  let one = draft({ caption: 'Halo', media: files, when: at('2026-03-12', '19:00') })
+  one = adapt(one, ig, { caption: 'Halo!', media: [...files].reverse(), format: 'story', when: at('2026-03-12', '11:30') }, NOW)
+  assert.deepEqual(ownParts(one, ig.id), ['caption', 'media', 'format', 'when'])
+  one = adapt(one, ig, { caption: 'Halo', media: [...files], format: 'carousel', when: at('2026-03-12', '19:00') }, NOW)
+  assert.deepEqual(one.own, {})
+})
+
+test('back to shared keeps the tracking link, which was made for this account only', () => {
+  let one = adapt(draft({ caption: 'Halo' }), fb, { caption: 'Hai', link: 'https://zerofoods.id/?mk=abc', linkId: 'li_1' }, NOW)
+  assert.deepEqual(ownParts(one, fb.id), ['caption'], 'the link is no difference that anybody chose')
+  one = shareAgain(one, fb.id)
+  assert.deepEqual(one.own[fb.id], { link: 'https://zerofoods.id/?mk=abc', linkId: 'li_1' })
+  assert.deepEqual(shareAgain(one, fb.id, 'link').own, {})
+})
+
+test('other files take back a format that no longer fits', () => {
+  let one = adapt(draft({ media: [photo()] }), ig, { format: 'story' }, NOW)
+  one = setMedia(one, [photo(), photo()], [ig, tt, fb])
+  assert.equal(versionOf(one, ig, NOW).format, 'carousel')
+  one = setMedia(adapt(one, ig, { format: 'carousel' }, NOW), [upright()], [ig, tt, fb])
+  assert.equal(versionOf(one, ig, NOW).format, 'reel')
+})
+
+/* ---- Time ---- */
+
+test('a new day starts at the first usual time that is free', () => {
+  assert.equal(startMoment('2026-03-12', [ig, tt], NOW), at('2026-03-12', '11:30'))
+  assert.equal(startMoment('2026-03-12', [ig], NOW, [at('2026-03-12', '11:30')]), at('2026-03-12', '19:00'))
+  assert.equal(startMoment('2026-03-12', [yt, ig], NOW), at('2026-03-12', '11:30'), 'an account without usual times does not count')
+  assert.equal(startMoment('2026-03-12', [], NOW), at('2026-03-12', '19:00'))
+  assert.equal(startMoment('2026-03-09', [ig], NOW), null, 'yesterday gives no date')
+})
+
+test('late in the day a new post gets a time that has not passed', () => {
+  assert.equal(startMoment('2026-03-10', [ig], at('2026-03-10', '12:00')), at('2026-03-10', '19:00'))
+  assert.equal(startMoment('2026-03-10', [ig], at('2026-03-10', '20:10')), at('2026-03-10', '20:30'))
+  assert.equal(startMoment('2026-03-10', [ig], at('2026-03-10', '23:50')), at('2026-03-11', '11:30'))
+})
+
+test('each account can go out at its own usual time', () => {
+  const one = { ...draft({ when: at('2026-03-12', '18:00'), caption: 'Halo' }), usual: true }
+  assert.deepEqual([ig, tt, fb].map((target) => clockOf(versionOf(one, target, NOW).when!)), ['19:00', '20:00', '10:00'])
+  assert.equal(versionOf(one, yt, NOW).when, at('2026-03-12', '18:00'), 'without usual times it is the chosen one')
+  const own = adapt(one, fb, { when: at('2026-03-13', '09:00') }, NOW)
+  assert.equal(versionOf(own, fb, NOW).when, at('2026-03-13', '09:00'))
+  assert.equal(usualMoment('2026-03-10', ['07:00'], NOW), null)
+})
+
+/* ---- Links ---- */
+
+test('a link stands where people can tap it', () => {
+  const place = (platform: Platform, format: string, files: unknown[]) => linkPlace({ platform, format: format as any, media: files })
+  assert.equal(place('facebook', 'feed', [1]), 'caption')
+  assert.equal(place('facebook', 'text', []), 'card')
+  assert.equal(place('facebook', 'story', [1]), 'none')
+  assert.equal(place('instagram', 'feed', [1]), 'bio')
+  assert.equal(place('tiktok', 'video', [1]), 'bio')
+  assert.equal(place('youtube', 'video', [1]), 'caption')
+  assert.equal(place('youtube', 'short', [1]), 'bio')
+  assert.equal(place('x', 'text', []), 'caption')
+  assert.equal(place('shopee', 'video', [1]), 'product')
+})
+
+test('the link under a caption counts, is saved once and comes off again for writing', () => {
+  const link = 'https://zerofoods.id/?mk=abc123'
+  const version = versionOf(draft({ caption: 'Coba sekarang\n', link, media: [photo()] }), fb, NOW)
+  assert.equal(asRead(version).caption, `Coba sekarang\n\n${link}`)
+  assert.equal(countOf(version).length, `Coba sekarang\n\n${link}`.length)
+  assert.equal(asRead(asRead(version)).caption, asRead(version).caption)
+  assert.equal(asRead({ ...version, caption: `Pesan di ${link} ya` }).caption, `Pesan di ${link} ya`, 'somebody already put it into the text')
+  assert.equal(asRead({ ...version, platform: 'instagram' }).caption, 'Coba sekarang\n')
+  assert.equal(bodyOf(version).caption, `Coba sekarang\n\n${link}`)
+  assert.equal(bodyOf(version).link, link)
+})
+
+test('a broken link stops even a draft, and is not shouted at while somebody types', () => {
+  const [checked] = checkAll(draft({ caption: 'Halo', link: 'zerofoods' }, [fb]), [fb], NOW)
+  const [issue] = blocks(checked.issues)
+  assert.equal(issue.message, BAD_LINK)
+  assert.ok(isHard(issue) && isMissing(issue, checked.version))
+  assert.equal(spotOf(issue), 'link')
+})
+
+test('the tracking link of this very account comes first, and one that is switched off never', () => {
+  const link = (id: string, more: Partial<TrackLink>) => ({ id, active: true, accountId: null, platform: '', placement: 'post', url: `https://zerofoods.id/?mk=${id}`, ...more }) as TrackLink
+  const version = { accountId: ig.id, platform: ig.platform, format: 'feed' as const }
+  const links = [link('a', { platform: 'instagram' }), link('b', { accountId: ig.id, platform: 'instagram', placement: 'live' }), link('c', { accountId: ig.id, platform: 'instagram', placement: 'bio' }), link('d', { accountId: 'other', platform: 'instagram', placement: 'bio' })]
+  assert.equal(linkFor(version, links)?.id, 'c')
+  assert.equal(linkFor(version, links.map((one) => ({ ...one, active: one.id !== 'c' })))?.id, 'b')
+  assert.equal(linkFor(version, [links[3]]), null)
+  assert.equal(placementFor(version), 'bio')
+  assert.equal(placementFor({ platform: 'facebook', format: 'feed' }), 'post')
+  assert.equal(placementFor({ platform: 'instagram', format: 'story' }), 'story')
+})
+
+/* ---- Checks ---- */
+
+test('every check of the server has a place in the form', () => {
+  const messages = new Map<string, string>()
+  const long = 'a'.repeat(70_000)
+  const everything = [
+    [], [photo()], [photo(), photo()], Array.from({ length: 40 }, photo), [upright()], [wide()], [file('document')], [photo(), upright()],
+    [file('image', 300, 300, { bytes: 60_000_000 })], [file('image', 100, 4000)], [file('image', 4000, 100)], [file('video', 720, 1280, { durationMs: 100 })], [file('video', 720, 1280, { durationMs: 90_000_000 })],
+  ]
+  for (const platform of PLATFORM_IDS)
+    for (const format of [...PLATFORMS[platform].formats.map((f) => f.id), 'nonsense' as any])
+      for (const files of everything)
+        for (const caption of ['', long, 'https://zerofoods.id ' + '#a1 '.repeat(40)])
+          for (const issue of issuesOf(platform, { format, title: caption, caption, firstComment: 'x', link: '', media: files })) messages.set(issue.message, spotOf(issue))
+  assert.ok(messages.size > 18, `only ${messages.size} kinds of remarks were seen`)
+  for (const [message, spot] of messages) if (spot === 'media') assert.match(message, /photo|video|file|fit|slide/i, `“${message}” shows under the files`)
+})
+
+test('the same remark for several accounts is one remark, and what is only missing stays quiet', () => {
+  const checked = checkAll(draft({ media: [] }, [ig, tt, yt]), [ig, tt, yt], NOW)
+  assert.deepEqual(gather(checked, 'media').map((one) => one.targets.length), [3])
+  assert.deepEqual(gather(checked, 'media', true), [])
+  assert.deepEqual(gather(checked, 'title', true), [])
+  const late = checkAll(draft({ caption: 'Halo', when: NOW - HOUR }, [fb]), [fb], NOW)
+  assert.equal(gather(late, 'when', true).length, 1)
+})
+
+test('one press solves what can be solved', () => {
+  const files = Array.from({ length: 12 }, photo)
+  const [many] = checkAll(draft({ media: files, caption: 'Halo' }, [ig]), [ig], NOW)
+  const fix = fixFor(gather([many], 'media')[0].issue, many.version)!
+  assert.equal(fix.own!.media!.length, 10)
+  const solved = checkAll(adapt(draft({ media: files, caption: 'Halo' }, [ig]), ig, fix.own!, NOW), [ig], NOW)
+  assert.deepEqual(blocks(solved[0].issues), [])
+  const story = adapt(draft({ media: [photo(), photo()], caption: 'Halo' }, [ig]), ig, { format: 'story' }, NOW)
+  const [wrong] = checkAll(story, [ig], NOW)
+  assert.deepEqual(fixFor(gather([wrong], 'media')[0].issue, wrong.version), { label: 'Use {format} instead', vars: { format: 'Carousel' }, own: { format: undefined } })
+})
+
+test('a title for YouTube comes from the first line', () => {
+  assert.equal(titleFrom('#kopi #promo\nEs kopi susu tanpa gula #resep\nlanjut'), 'Es kopi susu tanpa gula')
+  assert.equal(titleFrom(''), '')
+  const long = titleFrom('kata '.repeat(40))
+  assert.ok(long.length <= 100 && long.endsWith('kata'))
+})
+
+test('the accounts that somebody used last come first', () => {
+  const list = [ig, tt, fb, yt]
+  assert.deepEqual(byLastUse(list, ['ac_yt', 'ac_fb']).map((one) => one.id), ['ac_yt', 'ac_fb', 'ac_ig', 'ac_tt'])
+  assert.deepEqual(byLastUse(list, []).map((one) => one.id), ['ac_ig', 'ac_tt', 'ac_fb', 'ac_yt'])
+})
+
+/* ---- Two people, and drafts in the browser ---- */
+
+const shot = (more: Partial<Shot> = {}): Shot => ({ ...versionOf(draft({ caption: 'Awal', media: [photo()], when: at('2026-03-12', '19:00') }, [ig]), ig, NOW), campaignId: null, ...more })
+
+test('two people change the same post and nobody loses a word', () => {
+  const base = shot()
+  const mine = { ...base, caption: 'Punya saya', campaignId: 'ca_1' }
+  const theirs = { ...base, caption: 'Punya mereka', when: at('2026-03-13', '19:00') }
+  const { merged, taken, clashes } = mergeTheirs(base, mine, theirs)
+  assert.equal(merged.caption, 'Punya saya')
+  assert.equal(merged.when, theirs.when)
+  assert.equal(merged.campaignId, 'ca_1')
+  assert.deepEqual([taken, clashes], [['when'], ['caption']])
+  assert.deepEqual(mergeTheirs(base, { ...base, caption: 'Sama' }, { ...base, caption: 'Sama ' }).clashes, [], 'the same change is no clash')
+  assert.deepEqual(versionOf(draftFrom(merged), ig, NOW), (({ campaignId, ...rest }) => rest)(merged))
+})
+
+test('saving says beforehand what it does to an approval', () => {
+  const post = { status: 'approved', delivery: 'scheduled', approved: { by: { type: 'user', id: 'u', name: 'Dimas' }, at: 1, revision: 1 } } as any
+  assert.deepEqual(outcomeOf(post, ['caption'], true), { losesApproval: true, takesBack: true, movesThere: false, suggests: false })
+  assert.deepEqual(outcomeOf(post, ['when'], true), { losesApproval: false, takesBack: false, movesThere: true, suggests: false })
+  assert.equal(outcomeOf(post, ['when'], false).suggests, true)
+  assert.equal(outcomeOf({ ...post, delivery: 'none' }, ['campaignId'], false).losesApproval, false)
+  assert.equal(isMaterial(['when', 'campaignId']), false)
+})
+
+test('a draft in the browser survives an older or damaged version', () => {
+  const one = adapt(draft({ caption: 'Halo', media: [photo()], when: NOW + DAY }), ig, { caption: 'Hai', format: 'story' }, NOW)
+  assert.deepEqual(readDraft(JSON.parse(JSON.stringify(one))), one)
+  for (const broken of [null, 3, {}, { shared: {} }, { shared: null, accountIds: [] }]) assert.equal(readDraft(broken), null)
+  assert.deepEqual(readDraft({ shared: { caption: 5, media: [{}] }, accountIds: ['a', 7] })!.shared, emptyDraft().shared)
+  assert.equal(isBlank(emptyDraft()), true)
+  assert.equal(isBlank(draft({ when: NOW, title: ' ' })), true, 'a date alone is nothing to keep')
+  assert.equal(isBlank(one), false)
+})
+
+/* ---- Through the real service ---- */
+
+let seed: Seed
+let home: string
+const zero = 'zero' as const
+before(async () => {
+  home = mkdtempSync(join(tmpdir(), 'zfm-composer-'))
+  seed = await openSeed({ APP_MODE: 'test', APP_HOME: home })
+})
+after(() => rmSync(home, { recursive: true, force: true }))
+const assets = (...names: string[]) => names.map((name) => toMedia(media.getAsset(seed.ctx(zero), seed.asset(zero, name))))
+const accounts = (...platforms: Platform[]): Target[] => platforms.map((platform) => ({ id: seed.account(zero, platform), platform, slots: ['19:00'] }))
+
+test('what the composer writes is what the service stores, and opening it again changes nothing', () => {
+  const targets = accounts('instagram', 'facebook')
+  const when = seed.now + 3 * DAY
+  let one: Draft = { ...emptyDraft(), accountIds: targets.map((t) => t.id) }
+  one = { ...one, shared: { ...one.shared, caption: 'Es kopi susu tanpa gula. #kopi', media: assets('zero-coffee', 'zero-fruit'), link: 'https://zerofoods.id/kopi', when } }
+  one = adapt(one, targets[0], { firstComment: '#resep' }, seed.now)
+  const checked = checkAll(one, targets, seed.now)
+  const { ids } = posts.createPosts(seed.ctx(zero), { posts: checked.map(({ version }) => bodyOf(version)), submit: true })
+  const [insta, face] = ids.map((id) => posts.getPost(seed.ctx(zero), id))
+  assert.deepEqual([insta.status, insta.format, insta.firstComment, insta.caption], ['review', 'carousel', '#resep', 'Es kopi susu tanpa gula. #kopi'])
+  assert.equal(face.caption, 'Es kopi susu tanpa gula. #kopi\n\nhttps://zerofoods.id/kopi')
+  assert.equal(face.title, 'Es kopi susu tanpa gula. #kopi')
+  const again = draftOf(face)
+  assert.equal(again.shared.caption, 'Es kopi susu tanpa gula. #kopi', 'the link is not in the text that people write')
+  const open: Shot = { ...versionOf(again, targets[1], seed.now), campaignId: null }
+  assert.deepEqual(changesOf(open, open), [])
+  assert.deepEqual(patchOf(open, open), {})
+})
+
+test('only what changed travels, and a new link also changes the text above it', async () => {
+  const [face] = accounts('facebook')
+  const { ids } = posts.createPosts(seed.ctx(zero), { posts: [bodyOf(versionOf({ ...emptyDraft(), accountIds: [face.id], shared: { ...emptyDraft().shared, caption: 'Halo', media: assets('zero-group'), link: 'https://zerofoods.id/satu' } }, face, seed.now))] })
+  const before = posts.getPost(seed.ctx(zero), ids[0])
+  const base: Shot = { ...versionOf(draftOf(before), face, seed.now), campaignId: null }
+  assert.deepEqual(patchOf(base, { ...base, when: seed.now + DAY }), { scheduledAt: seed.now + DAY })
+  const patch = patchOf(base, { ...base, link: 'https://zerofoods.id/dua' })
+  assert.deepEqual(patch, { link: 'https://zerofoods.id/dua', caption: 'Halo\n\nhttps://zerofoods.id/dua' })
+  const after = await posts.revisePost(seed.ctx(zero), before.id, { version: before.version, ...patch })
+  assert.equal(after.caption, 'Halo\n\nhttps://zerofoods.id/dua')
+  assert.deepEqual(patchOf({ ...base, link: '' }, { ...base, link: '', media: [] }), { media: [] })
+})
+
+test('the library filters by kind, tag, use and age, and says on which networks a file is', () => {
+  seedLibrary(seed)
+  const ctx = seed.ctx(zero)
+  const all = media.listAssets(ctx, {})
+  assert.ok(all.items.length >= 10)
+  assert.ok(all.items.every((one) => one.title && one.alt && one.tags.length), 'the demo gives every file a name, a description and tags')
+  assert.ok(media.listAssets(ctx, { kind: 'video' }).items.every((one) => one.kind === 'video'))
+  const [top] = media.listTags(ctx)
+  assert.equal(media.listAssets(ctx, { tag: top.tag }).items.length, top.n)
+  const used = all.items.filter((one) => one.uses)
+  assert.ok(used.length >= 3)
+  assert.ok(used.every((one) => one.platforms!.length > 0))
+  const unused = media.listAssets(ctx, { unused: true }).items
+  assert.equal(unused.length + used.length, all.items.length)
+  assert.ok(unused.every((one) => !one.uses))
+  // Page by page gives every file exactly once.
+  const seen: string[] = []
+  for (let page = media.listAssets(ctx, { limit: 4 }); ; page = media.listAssets(ctx, { limit: 4, before: page.items.at(-1)!.createdAt, beforeId: page.items.at(-1)!.id })) {
+    seen.push(...page.items.map((one) => one.id))
+    if (!page.more) break
+  }
+  assert.deepEqual(seen, all.items.map((one) => one.id))
+  assert.deepEqual(media.listTags(seed.ctx('zfit')).some((one) => one.tag === 'kopi'), false, 'another brand has its own tags')
+})
+
+test('a file in a planned post cannot leave the library', () => {
+  const ctx = seed.ctx(zero)
+  const used = media.listAssets(ctx, {}).items.find((one) => one.uses)!
+  assert.throws(() => media.changeAsset(ctx, used.id, { archived: true }), (error: Problem) => error.status === 409)
+  const free = media.listAssets(ctx, { unused: true }).items[0]
+  media.changeAsset(ctx, free.id, { archived: true })
+  assert.equal(media.listAssets(ctx, {}).items.some((one) => one.id === free.id), false)
+  assert.equal(media.listAssets(ctx, { archived: true }).items.some((one) => one.id === free.id), true)
+  media.changeAsset(ctx, free.id, { archived: false })
+  assert.equal(media.listAssets(ctx, {}).items.some((one) => one.id === free.id), true)
+})

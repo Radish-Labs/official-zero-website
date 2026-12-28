@@ -157,9 +157,13 @@ html[data-device='phone'] .cmp-tile .icb.cmp-off { width: 32px; height: 32px; }
 html[data-device='phone'] .cmp-tile .icb.cmp-off::after { content: ''; position: absolute; inset: -6px -4px -6px -6px; }
 html[data-device='phone'] .cmp-drop { min-height: 160px; padding: 18px 12px; }
 html[data-device='phone'] .cmp-row { padding: 10px; }
-html[data-device='phone'] .cmp-row-head > .field { flex: 0 1 116px; }
-html[data-device='phone'] .cmp-row-head .select { padding-left: 12px; padding-right: 30px; background-position: right 9px center; font-size: 13.5px; }
-html[data-device='phone'] .cmp-row-head .btn { min-height: 44px; padding-inline: 13px; font-size: 13.5px; }
+html[data-device='phone'] .cmp-row-head { gap: 6px; }
+html[data-device='phone'] .cmp-row-head > .field { flex: 0 0 102px; }
+html[data-device='phone'] .cmp-who { gap: 9px; }
+html[data-device='phone'] .cmp-who > i { width: 32px; height: 32px; border-radius: 11px; }
+html[data-device='phone'] .cmp-row-head .select { padding-left: 12px; padding-right: 26px; background-position: right 8px center; font-size: 13.5px; }
+html[data-device='phone'] .cmp-row-head .btn { min-height: 44px; padding-inline: 11px; font-size: 13px; }
+html[data-device='phone'] .cmp-form [data-spot='caption'] { min-height: 104px; }
 html[data-device='phone'] :is(.cmp-row > .cmp-remarks, .cmp-row-more, .cmp-panel) { margin-left: 2px; }
 html[data-device='phone'] .cmp-label > .btn { min-height: 36px; margin-block: -10px; font-size: 13px; }
 html[data-device='phone'] .cmp-remarks > li > .btn { min-height: 38px; font-size: 13px; }

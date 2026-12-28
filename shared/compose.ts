@@ -1,6 +1,6 @@
 import { PLATFORMS, formatRule, type Format, type FormatRule, type Platform } from './platforms.ts'
 import { hashtagsIn, issuesOf, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
-import { MINUTE, addDays, at, clockOf, dayOf, type Day } from './time.ts'
+import { MINUTE, addDays, at, dayOf, type Day } from './time.ts'
 import type { TrackLink } from './campaigns.ts'
 import type { Asset } from './types.ts'
 
@@ -465,9 +465,6 @@ export function readDraft(value: unknown): Draft | null {
     usual: record.usual === true,
   }
 }
-
-/** '19:00' for the same day, or null. Used to say at which time each account goes out. */
-export const clocksOf = (checked: Checked[]) => checked.map(({ target, version }) => ({ target, clock: version.when === null ? null : clockOf(version.when) }))
 
 /** A file from the library as it sits in a post. */
 export const toMedia = (asset: Asset): MediaItem => ({

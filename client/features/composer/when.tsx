@@ -5,7 +5,7 @@ import { Dot } from '../../ui/data.tsx'
 import { useApi } from '../../app/api.ts'
 import { useAt } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
-import { MINUTE, at as momentAt, clockOf, dayOf } from '../../../shared/time.ts'
+import { MINUTE, at as momentAt, clockOf, dayOf, type Day } from '../../../shared/time.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { PostCard } from '../../../shared/posts.ts'
 import { gather, slotsOf, startMoment, usualMoment, type Checked, type Draft } from '../../../shared/compose.ts'
@@ -16,6 +16,17 @@ function useDay(when: number | null): PostCard[] {
   const at = useAt()
   const day = when === null ? null : dayOf(when)
   return useApi<{ posts: PostCard[] }>(day ? at(`/board?from=${day}&to=${day}`) : null).data?.posts.filter((post) => post.scheduledAt !== null) ?? []
+}
+
+/** A day, and beside it the time in Jakarta as soon as there is a day. */
+export function Moment({ label, value, min, onDay, onTime, timeless }: { label?: string; value: number | null; min: number; onDay: (day: Day | null) => void; onTime: (moment: number) => void; timeless?: boolean }) {
+  const day = value === null ? null : dayOf(value)
+  return (
+    <div className="cmp-when">
+      <DayField label={label} value={day} empty={t('No date yet')} min={dayOf(min)} onChange={onDay} />
+      {day && !timeless && <input className="input mono" type="time" aria-label={t('Time in Jakarta')} value={clockOf(value!)} onChange={(event) => event.target.value && onTime(momentAt(day, event.target.value))} />}
+    </div>
+  )
 }
 
 /** Day and time in Jakarta, with the usual times of the chosen accounts as one-press choices, or no date at all. */
@@ -39,16 +50,14 @@ export function When({ draft, setDraft, checked, now, touched, setTouched, postI
   }, [touched, day, first?.id, busy.join()])
   return (
     <div className="stack tight" data-spot="when">
-      <div className="cmp-when">
-        <DayField
-          label={label}
-          value={day}
-          empty={t('No date yet')}
-          min={dayOf(now)}
-          onChange={(next) => set(next === null ? null : touched && clock ? momentAt(next, clock) : (startMoment(next, targets, now) ?? now), draft.usual)}
-        />
-        {when !== null && !draft.usual && <input className="input mono" type="time" aria-label={t('Time in Jakarta')} value={clock!} onChange={(event) => event.target.value && (setTouched(true), set(momentAt(dayOf(when), event.target.value)))} />}
-      </div>
+      <Moment
+        label={label}
+        value={when}
+        min={now}
+        timeless={draft.usual}
+        onDay={(next) => set(next === null ? null : touched && clock ? momentAt(next, clock) : (startMoment(next, targets, now) ?? now), draft.usual)}
+        onTime={(moment) => (setTouched(true), set(moment))}
+      />
       {when !== null && slots.length > 0 && (
         <div className="chips" role="group" aria-label={t('Usual times')}>
           {slots.map((slot) => {

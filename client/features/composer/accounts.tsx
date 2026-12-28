@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Button, Select, TextArea, TextField, cx } from '../../ui/controls.tsx'
-import { MomentField } from '../../ui/dates.tsx'
 import { MoreMenu, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { t } from '../../app/i18n.ts'
 import type { Account } from '../../../shared/types.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
+import { at as momentAt, clockOf } from '../../../shared/time.ts'
 import { blocks, type MediaItem } from '../../../shared/posts.ts'
-import { ONLY_VIDEOS, adapt, canTake, formatChoices, gather, isMissing, ownParts, shareAgain, spotOf, takesComment, titleFrom, type Checked, type Draft, type Fix, type FormatChoice, type Own, type Part, type Spot, type Target } from '../../../shared/compose.ts'
+import { ONLY_VIDEOS, adapt, canTake, formatChoices, gather, isMissing, ownParts, shareAgain, startMoment, takesComment, titleFrom, type Checked, type Draft, type Fix, type FormatChoice, type Own, type Part, type Spot, type Target } from '../../../shared/compose.ts'
 import { Counters, Label, Remarks, ownWords } from './bits.tsx'
 import { Files } from './files.tsx'
+import { Moment } from './when.tsx'
 
 /** 'Instagram', or 'Instagram · zfit.id' when the brand has two of them. */
 export const accountName = (account: Pick<Account, 'platform' | 'platformName' | 'handle'>, all: Pick<Account, 'platform'>[]) =>
@@ -171,7 +172,7 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
           <OwnPart part="when" own={own} share={share} label={t('Time for {platform}', { platform: account.platformName })}>
             {() => (
               <>
-                <MomentField value={version.when} min={now} slots={account.slots} onChange={(when) => change({ when })} />
+                <Moment value={version.when} min={now} onDay={(day) => change({ when: day === null ? null : version.when === null ? startMoment(day, [target], now) : momentAt(day, clockOf(version.when)) })} onTime={(when) => change({ when })} />
                 {remarks('when')}
               </>
             )}
@@ -240,7 +241,3 @@ function TitleField({ version, suggestion, onChange }: { version: Checked['versi
 
 /** The accounts whose version of this part is the shared one. */
 export const sharing = (draft: Draft, checked: Checked[], part: Part) => checked.filter(({ target }) => !ownParts(draft, target.id).includes(part))
-export const firstBlock = (checked: Checked[]): Spot | null => {
-  for (const { issues } of checked) for (const issue of blocks(issues)) return spotOf(issue)
-  return null
-}
