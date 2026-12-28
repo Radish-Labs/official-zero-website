@@ -42,7 +42,7 @@ export function ExecutiveConnection() {
     <Ready of={state}>
       {(s) => (
         <div className="stack">
-          <div className="row">
+          <div className="row pf-link">
             <p className="state grow">
               <Dot tone={!s.linked || s.state === 'failed' ? 'red' : s.state === 'ok' ? 'mint' : 'amber'} beat={s.running || busy} />
               {wordsOf(s)}

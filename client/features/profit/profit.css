@@ -133,6 +133,8 @@ html[data-device='phone'] .pf-company-body { grid-template-columns: minmax(0, 1f
 html[data-device='phone'] .pf-calc { grid-template-columns: minmax(0, 1fr); }
 html[data-device='phone'] .pf-outcome { order: -1; }
 
+/* On a phone the state of the link takes two lines beside its button. */
+.pf-link > .state { align-items: baseline; white-space: normal; }
 .pf-gaps > summary { color: var(--so-ink2); font-size: 13px; cursor: pointer; }
 .pf-gaps[open] > summary { margin-bottom: 10px; }
 html[data-device='phone'] .pf-lead { font-size: 20px; }

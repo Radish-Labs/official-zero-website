@@ -22,7 +22,7 @@ import { Company } from './company.tsx'
 import { useRefresh } from './connection.tsx'
 import { CostsSheet, ProductsSheet, RefundsSheet } from './sheets.tsx'
 import { OrdersSheet } from './orders.tsx'
-import { channelName, dayWords, daysIn, monthLabel, rich, say } from './words.tsx'
+import { Left, channelName, dayWords, daysIn, monthLabel, rich, say } from './words.tsx'
 import './profit.css'
 
 /** What is open on top of the page is in the address, so a reminder can lead to it and Back closes it. */
@@ -423,7 +423,7 @@ function Campaigns({ page, open }: { page: ProfitPage; open: Open }) {
           },
           { key: 'net', label: t('Net sales'), num: true, sort: (c) => c.result.net_sales, total: idrShort(sum((c) => c.result.net_sales)), render: (c) => idrShort(c.result.net_sales) },
           { key: 'spend', label: t('Costs'), num: true, why: t('Ad spend and other campaign costs that were given to this campaign in Executive.'), sort: (c) => c.result.ad_spend + c.result.campaign_costs, total: idrShort(sum((c) => c.result.ad_spend + c.result.campaign_costs)), render: (c) => idrShort(c.result.ad_spend + c.result.campaign_costs) },
-          ...(sees ? [{ key: 'left', label: t('Contribution'), num: true, sort: (c: CampaignResult) => c.result.contribution, total: idrShort(sum((c) => c.result.contribution)), render: (c: CampaignResult) => <strong className={c.result.contribution != null && c.result.contribution < 0 ? 't-red' : undefined}>{idrShort(c.result.contribution)}</strong> }] : []),
+          ...(sees ? [{ key: 'left', label: t('Contribution'), num: true, sort: (c: CampaignResult) => c.result.contribution, total: <Left value={sum((c) => c.result.contribution)} short />, render: (c: CampaignResult) => <strong><Left value={c.result.contribution} short /></strong> }] : []),
           {
             key: 'roas',
             label: 'ROAS',
@@ -480,7 +480,7 @@ function Sources({ page, open }: { page: ProfitPage; open: Open }) {
           {sources.map(({ key, result: r }) => {
             const left = sees ? r.contribution : r.net_sales || -costs(r)
             const facts = [r.net_sales !== 0 && t('net sales {amount}', { amount: idrShort(r.net_sales) }), costs(r) !== 0 && t('costs {amount}', { amount: idrShort(costs(r)) })].filter(Boolean)
-            return <Line key={key} label={names(key)[0]} note={facts.join(' · ')} amount={<span className={left != null && left < 0 ? 't-red' : undefined}>{idrShort(left)}</span>} onClick={() => open(goTo[key] ?? 'products')} />
+            return <Line key={key} label={names(key)[0]} note={facts.join(' · ')} amount={<Left value={left} short />} onClick={() => open(goTo[key] ?? 'products')} />
           })}
           <Line label={<strong>{t('Total')}</strong>} amount={idrShort(sees ? result.contribution : result.net_sales)} />
         </ul>
@@ -495,7 +495,7 @@ function Sources({ page, open }: { page: ProfitPage; open: Open }) {
           { key: 'name', label: t('Source'), total: t('Total'), render: (s) => <div className="pf-name"><span><strong>{names(s.key)[0]}</strong></span>{names(s.key)[1] && <span className="pf-advice faint">{names(s.key)[1]}</span>}</div> },
           { key: 'net', label: t('Net sales'), num: true, total: idrShort(result.net_sales), render: (s) => (s.result.net_sales ? idrShort(s.result.net_sales) : MISSING) },
           { key: 'costs', label: t('Costs'), num: true, why: t('Ad spend and other campaign costs.'), total: idrShort(costs(result)), render: (s) => (costs(s.result) ? idrShort(costs(s.result)) : MISSING) },
-          ...(sees ? [{ key: 'left', label: t('Contribution'), num: true, total: idrShort(result.contribution), render: (s: SourceResult) => <strong className={s.result.contribution != null && s.result.contribution < 0 ? 't-red' : undefined}>{idrShort(s.result.contribution)}</strong> }] : []),
+          ...(sees ? [{ key: 'left', label: t('Contribution'), num: true, total: <Left value={result.contribution} short />, render: (s: SourceResult) => <strong><Left value={s.result.contribution} short /></strong> }] : []),
         ]}
       />
       )}
@@ -525,7 +525,7 @@ function Days({ page }: { page: ProfitPage }) {
           id={(s) => s.key}
           columns={[
             { key: 'day', label: t('Period'), render: (s) => s.full },
-            { key: 'value', label, num: true, render: (s) => <span className={s.value != null && s.value < 0 ? 't-red' : undefined}>{idr(s.value)}</span> },
+            { key: 'value', label, num: true, render: (s) => <Left value={s.value} /> },
           ]}
         />
       }
