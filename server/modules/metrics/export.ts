@@ -1,6 +1,7 @@
 import { audit, guard, type Ctx } from '../../core/ctx.ts'
+import { nameOfStamp } from '../../core/actor.ts'
 import { METRICS, isMetric, type MetricKey, type Unit } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, GROUPS, LIVE_KEYS, MONEY_KEYS, POST_KEYS, SITE_KEYS, isProfitKey, type Cell, type Report } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, GROUPS, LIVE_KEYS, MONEY_KEYS, POST_KEYS, SITE_KEYS, isProfitKey, type Cell, type ContentRow, type LiveRow, type Report } from '../../../shared/analytics.ts'
 import { toCsv, type CellValue } from '../../../shared/csv.ts'
 import { clockOf, dayOf, daysFrom, type Lang } from '../../../shared/time.ts'
 import { BRANDS } from '../../../shared/brands.ts'
@@ -51,6 +52,15 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     ...(scope.campaign ? [[w('Campaign'), scope.campaign.code ? `${scope.campaign.code} ${scope.campaign.name}` : w(scope.campaign.name)]] : []),
     [w('Exported'), `${dayOf(ctx.now)} ${clockOf(ctx.now)}`, ctx.actor.name],
   ]
+  /** Posts and lives have a column that names the typed numbers and who gave them, when there are any. */
+  const typedColumn = (rows: Pick<ContentRow | LiveRow, 'typed'>[]) => {
+    const some = rows.some((r) => Object.keys(r.typed).length)
+    const say = (r: (typeof rows)[number]) => {
+      const names = [...new Set(Object.values(r.typed).map((by) => nameOfStamp(by!)))]
+      return names.map((name) => `${name}: ${Object.entries(r.typed).filter(([, by]) => nameOfStamp(by!) === name).map(([key]) => w(METRICS[key as MetricKey].label)).join(', ')}`).join('; ')
+    }
+    return { head: some ? [w('Typed in, not reported')] : [], of: (r: (typeof rows)[number]) => (some ? [say(r)] : []) }
+  }
   const list = inPlay(scope)
   const used = new Set<MetricKey>()
   const table: CellValue[][] = []
@@ -62,7 +72,8 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
       const missing = list.filter((a) => cell.value !== null && cell.of > 0 && !cell.from.includes(a.id) && cell.from.length + cell.silent.length > 0)
       const how = cell.how === 'period' ? 'People counted by the network for the whole period: {account}' : cell.how === 'best' && cell.best ? (cell.best.days ? 'At least this many: counted by the network in {n} days until {day}, {account}' : 'At least this many: the best single day, {day}, {account}') : ADDING[isMetric(key) ? METRICS[key].sum : 'ratio']
       const change = cell.fair && cell.fair.before ? Math.round(((cell.fair.now - cell.fair.before) / Math.abs(cell.fair.before)) * 1000) / 10 : null
-      table.push([label, w(unitOf(unit, key)), plain(cell.value, unit, key), plain(cell.before, unit, key), change, cell.of ? cell.days : null, cell.of || null, missing.map((a) => who(a.id)).join(', '), [cell.value === null ? w('Nobody reported this.') : w(how, cell.best ? { account: who(cell.best.account), day: cell.best.day, n: cell.best.days ?? 1 } : undefined), ...careful.map((text) => w(text))].join(' ')])
+      const said = [cell.value === null ? w('Nobody reported this.') : w(how, cell.best ? { account: who(cell.best.account), day: cell.best.day, n: cell.best.days ?? 1 } : undefined), ...(cell.typed ? [w('Partly typed in: {names}.', { names: cell.typed.map(who).join(', ') })] : []), ...careful.map((text) => w(text))]
+      table.push([label, w(unitOf(unit, key)), plain(cell.value, unit, key), plain(cell.before, unit, key), change, cell.of ? cell.days : null, cell.of || null, missing.map((a) => who(a.id)).join(', '), said.join(' ')])
     }
     for (const group of GROUPS) for (const key of group.keys) if (shown.totals[key]) used.add(key), line(key, w(METRICS[key].label), METRICS[key].unit, shown.totals[key])
     for (const m of shown.custom) line(m.id, m.name, m.unit, shown.totals[m.id], m.notes)
@@ -94,15 +105,15 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     const { rows } = content(ctx, { ...ask, sort: 'live', limit: Infinity })
     const keys = ([...POST_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]).filter((k) => rows.some((r) => r.values[k] != null))
     keys.forEach((k) => (used.add(k), basics(k).forEach((b) => used.add(b))))
-    table.push([w('Post'), w('Account'), w('Network'), w('Format'), w('Live since'), w('Time'), w('Campaign'), w('Length') + ` (${w('seconds')})`, ...keys.map(head), w('Compared with the usual post') + ' (×)', w('Posts in this comparison'), w('Link')])
+    table.push([w('Post'), w('Account'), w('Network'), w('Format'), w('Live since'), w('Time'), w('Campaign'), w('Length') + ` (${w('seconds')})`, ...keys.map(head), w('Compared with the usual post') + ' (×)', w('Posts in this comparison'), w('Link'), ...typedColumn(rows).head])
     for (const r of rows)
-      table.push([r.title, r.handle, nameOf(r.platform), w(formatName(r.platform, r.format)), dayOf(r.liveAt), clockOf(r.liveAt), r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', r.durationMs ? Math.round(r.durationMs / 1000) : null, ...keys.map((k) => val(k, r.values[k])), r.usual ? Math.round(r.usual.times * 100) / 100 : null, r.usual?.n ?? null, r.liveUrl])
+      table.push([r.title, r.handle, nameOf(r.platform), w(formatName(r.platform, r.format)), dayOf(r.liveAt), clockOf(r.liveAt), r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', r.durationMs ? Math.round(r.durationMs / 1000) : null, ...keys.map((k) => val(k, r.values[k])), r.usual ? Math.round(r.usual.times * 100) / 100 : null, r.usual?.n ?? null, r.liveUrl, ...typedColumn(rows).of(r)])
   } else {
     const { rows } = lives(ctx, ask)
     const keys = LIVE_KEYS.filter((k) => rows.some((r) => r.values[k] != null))
     keys.forEach((k) => used.add(k))
-    table.push([w('Live stream'), w('Account'), w('Network'), w('Day'), w('Time'), w('Host'), w('Campaign'), ...keys.map(head), w(METRICS.visits.label), w(METRICS.handoffs.label), w(METRICS.orders.label), w('Link also used elsewhere')])
-    for (const r of rows) table.push([r.title, r.handle, nameOf(r.platform), dayOf(r.startedAt), clockOf(r.startedAt), r.host, r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', ...keys.map((k) => val(k, r.values[k])), r.visits, r.handoffs, r.orders, r.shared ? w('yes') : ''])
+    table.push([w('Live stream'), w('Account'), w('Network'), w('Day'), w('Time'), w('Host'), w('Campaign'), ...keys.map(head), w(METRICS.visits.label), w(METRICS.handoffs.label), w(METRICS.orders.label), w('Link also used elsewhere'), ...typedColumn(rows).head])
+    for (const r of rows) table.push([r.title, r.handle, nameOf(r.platform), dayOf(r.startedAt), clockOf(r.startedAt), r.host, r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', ...keys.map((k) => val(k, r.values[k])), r.visits, r.handoffs, r.orders, r.shared ? w('yes') : '', ...typedColumn(rows).of(r)])
   }
 
   const rows: CellValue[][] = [...top, [], ...table, [], [w('Days with numbers')], [w('Account'), w('Days'), w('Possible days'), w('Newest day')]]

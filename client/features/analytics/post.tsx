@@ -4,8 +4,8 @@ import { Link } from '../../app/router.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
 import { t, tn } from '../../app/i18n.ts'
-import { cx } from '../../ui/controls.tsx'
-import { Empty, Ready, Table, ago } from '../../ui/data.tsx'
+import { Button, cx } from '../../ui/controls.tsx'
+import { Empty, Ready, Table, Typed, ago, nameOf } from '../../ui/data.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { MoreMenu, Why } from '../../ui/overlay.tsx'
@@ -18,7 +18,7 @@ import { POST_KEYS, type PostReport } from '../../../shared/analytics.ts'
 import { lang } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
 import { MISSING, formatName, num, plainDay, platformName, say, times, wordOf } from './bits.tsx'
-import { TypeDialog } from './numbers.tsx'
+import { TypeDialog, useUndo } from './numbers.tsx'
 
 const ORDER: MetricKey[] = ['views', 'reach', 'impressions', 'interactions', 'engagement', 'likes', 'comments', 'shares', 'saves', 'clicks', 'ctr', 'watch_ms', 'avg_watch_ms', 'completion', 'retention', 'follows', 'profile_visits']
 
@@ -82,6 +82,7 @@ function PostStrip({ data, metric, choose }: { data: PostReport; metric: MetricK
         const word = wordOf(key)
         const usual = data.usual[key]
         const curve = data.curves.some((c) => c.metric === key)
+        const typed = data.post.typed[key]
         return (
           <div key={key} className={cx('an-tile', key === metric && curve && 'is-on')}>
             {curve && <button type="button" className="an-tile-hit" aria-pressed={key === metric} aria-label={t('Show {name} in the chart', { name: word.label })} onClick={() => choose(key)} />}
@@ -89,10 +90,11 @@ function PostStrip({ data, metric, choose }: { data: PostReport; metric: MetricK
               <span className="clip">{word.label}</span>
               <Why label={word.label}>
                 {word.about}
+                {typed && <><br /><br />{t('{platform} did not report this. It was typed in by {name}.', { platform: platformName(data.post.platform), name: nameOf(typed) })}</>}
                 {usual && <><br /><br />{t('Usual here: {value}. That is the middle of {n} posts of this account and format, {age} days after going live.', { value: say(usual.median, word.unit), n: usual.n, age: usual.age })}</>}
               </Why>
             </span>
-            <strong>{say(data.post.values[key], word.unit)}</strong>
+            <strong>{say(data.post.values[key], word.unit)}{typed && <Typed by={typed} />}</strong>
             <small>{usual ? <span className={cx(usual.times >= 1.5 && 't-mint', usual.times < 0.6 && 't-amber')}>{t('{times} the usual', { times: times(Math.round(usual.times * 10) / 10) })}</span> : <span className="clip">{t('too few to compare')}</span>}</small>
           </div>
         )
@@ -135,6 +137,8 @@ function Curve({ data, metric }: { data: PostReport; metric: MetricKey | undefin
 
 function About({ data }: { data: PostReport }) {
   const go = useGo()
+  const can = useCan()
+  const undo = useUndo()
   const { post, link, campaign } = data
   const line = (label: string, value: string, why?: string) => (
     <p className="an-side">
@@ -157,6 +161,27 @@ function About({ data }: { data: PostReport }) {
           {!!data.silent.length && <small className="faint">{t('{name} does not report: {list}.', { name: platformName(post.platform), list: data.silent.filter((k) => (POST_KEYS as string[]).includes(k)).map((k) => t(METRICS[k as MetricKey].label).toLowerCase()).join(', ') })}</small>}
         </div>
       </section>
+      {!!data.typed.length && (
+        <section className="card">
+          <header className="card-head">
+            <div className="grow">
+              <h2>{t('Typed in')}</h2>
+              <p>{t('{platform} did not report these numbers', { platform: platformName(post.platform) })}</p>
+            </div>
+          </header>
+          <ul className="an-files">
+            {data.typed.map((one) => (
+              <li key={one.run}>
+                <div className="grow">
+                  <strong>{one.keys.map((k) => t(METRICS[k].label)).join(', ')}</strong>
+                  <small>{t('Total until {day}', { day: plainDay(one.day) })} · {nameOf(one.by)}, {ago(one.at)}</small>
+                </div>
+                {can('create') && <Button small kind="plain" onClick={() => void undo({ id: one.run, typed: true })}>{t('Undo')}</Button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="card">
         <header className="card-head">
           <div className="grow">

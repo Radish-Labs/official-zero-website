@@ -4,7 +4,7 @@ import { can, type Actor } from '../../core/actor.ts'
 import { readPeriod } from '../../core/period.ts'
 import { board, listPosts, toCard, CARD } from '../posts/service.ts'
 import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, moneyTogether, seesProfit, type Span } from '../profit/facade.ts'
-import { againstUsual, cellsOf, postValues } from '../metrics/facade.ts'
+import { againstUsual, cellsOf, postResults } from '../metrics/facade.ts'
 import { BRANDS, BRAND_IDS } from '../../../shared/brands.ts'
 import { METRICS, METRIC_KEYS, type Values } from '../../../shared/metrics.ts'
 import type { CampaignResult, MoneyDay, MoneyState, Numbers, Overview, PostResult, Together } from '../../../shared/overview.ts'
@@ -68,13 +68,14 @@ function campaignsOf(ctx: Ctx, period: Span): { worked: CampaignResult[]; lost: 
 function bestPosts(ctx: Ctx, period: Span): PostResult[] {
   const rows = ctx.db.all(`${CARD} AND p.delivery='live' AND p.live_at >= ? AND p.live_at < ? ORDER BY p.live_at DESC LIMIT 600`, ctx.brand, at(period.from), at(addDays(period.to, 1)))
   const ids = rows.map((r) => r.id)
-  const values = postValues(ctx, ids)
+  const results = postResults(ctx, ids)
   const usual = againstUsual(ctx, ids)
   return rows
     .flatMap((row) => {
       const found = usual.get(row.id)
-      const value = values.get(row.id)?.views ?? null
-      return found && value != null && found.times >= 1.3 ? [{ post: toCard(row), value, times: found.times, usual: found.median, sample: found.n }] : []
+      const { values, typed } = results.get(row.id) ?? {}
+      const value = values?.views ?? null
+      return found && value != null && found.times >= 1.3 ? [{ post: toCard(row), value, ...(typed?.views ? { typed: typed.views } : {}), times: found.times, usual: found.median, sample: found.n }] : []
     })
     .sort((a, b) => b.times - a.times)
     .slice(0, 3)

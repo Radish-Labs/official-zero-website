@@ -8,7 +8,7 @@ import { METRICS, withRatios, type MetricKey, type Unit, type Values } from '../
 import { ACCOUNT_KEYS, SITE_KEYS, cutTo, emptyCell, lengthOf, type Cell, type CustomMetric, type Period } from '../../../shared/analytics.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { closedOn, loadGrid, once, pairSums, together, type Grid } from './grid.ts'
+import { closedOn, loadGrid, once, pairSums, together, typedIn, type Grid } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
 import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandNumbers, type Scope } from './scope.ts'
 
@@ -102,6 +102,8 @@ export function workOut(ctx: Ctx, formula: string, { scope, grid, brand }: Loade
   cell.silent = platform.length ? accounts.filter((a) => !theirs.from.includes(a.id)).map((a) => a.id) : []
   if (!days || (platform.length && !theirs.from.length)) return { cell, parts }
   cell.value = names.run(parts)
+  const typed = platform.length ? typedIn(grid(days), theirs.from, platform) : []
+  if (typed.length) cell.typed = typed
   cell.days = platform.length ? theirs.days : cell.value === null ? 0 : lengthOf(days)
 
   const pair = before && (own ? pairFor(ctx, own, period, before, days) : { now: period, before, all: true })

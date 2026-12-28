@@ -1,4 +1,5 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
+import { isAgent, stampOf } from '../../core/actor.ts'
 import { check, fail } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
@@ -7,7 +8,8 @@ import { dateOrder, dayIn, decimalMark, decodeText, isBlank, momentIn, readCsv, 
 import type { ImportPreview, ImportResult, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
 import { addDays, clockOf, dayOf, daysFrom, isDay, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
-import { savePoints, saveCoverage, type Point } from './facade.ts'
+import type { Stamp } from '../../../shared/types.ts'
+import { isReported, savePoints, saveCoverage, type Point } from './facade.ts'
 import { reports } from './grid.ts'
 import { assign, type Known } from './match.ts'
 import { accountsOf, type AccountRow } from './scope.ts'
@@ -263,7 +265,8 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
       if (out.problem || !subjectId) continue
       const level = kind === 'posts' || METRICS[metric].sum === 'last'
       const point: Point = { subject: kind === 'days' ? 'account' : 'post', subjectId, accountId: settings.accountId, metric, kind: level ? 'total' : 'day', day: out.day!, value }
-      points.set(`${subjectId} ${metric} ${out.day}`, point)
+      if (isReported(ctx, point)) problem('{column}: {platform} reported this itself, so its number stays.', { column: heads[index] ?? '', platform: PLATFORMS[account!.platform as Platform]?.name ?? account!.platform })
+      else points.set(`${subjectId} ${metric} ${out.day}`, point)
     }
     if (!out.problem && !values) out.problem = problem('There is no number in this row.')
     if (!out.problem && subjectId) {
@@ -277,7 +280,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
   })
   const old: Row[] = []
   const news = [...points.values()].filter((p) => {
-    const row = ctx.db.get<Row>('SELECT subject, subject_id, account_id, metric, kind, day, value, source, read_at FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND day=? AND brand_id=?', p.subject, p.subjectId, p.metric, p.kind, p.day, ctx.brand)
+    const row = placeOf(ctx, p)
     if (!row) return true
     if (Math.abs(row.value - p.value) < 1e-6) return counts.same++, false
     counts.replaced++
@@ -330,58 +333,76 @@ export function saveImport(ctx: Ctx, bytes: Buffer, name: string, settings: Impo
   check(ready.points.length, 'All of these numbers are already here.')
   const account = accountsOf(ctx).find((a) => a.id === ready.settings.accountId)!
   const { counts, span } = ready
-  let run = 0
-  ctx.db.tx(() => {
-    ctx.db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, note, counts) VALUES ('file', ?, ?, ?, ?, ?, ?, ?)", account.id, ctx.brand, ctx.now, ctx.now, counts.left ? 'part' : 'ok', ready.file.name, JSON.stringify({ values: ready.points.length, replaced: counts.replaced, rows: counts.ready, left: counts.left, kind: ready.settings.kind, ...span, by: ctx.actor.name }))
-    run = ctx.db.get<{ id: number }>('SELECT max(id) AS id FROM sync_runs WHERE brand_id=?', ctx.brand)!.id
-    savePoints(ctx, `file:${run}`, ready.points)
-    remember(ctx, run, ready.old)
-    if (ready.settings.kind === 'days') saveCoverage(ctx, account.id, `file:${run}`, ready.days.map((day) => ({ day, part: day >= dayOf(ctx.now) })))
+  const run = ctx.db.tx(() => {
     audit(ctx, 'metrics.imported', { type: 'account', id: account.id, name: account.handle }, ready.file.name, { values: ready.points.length, replaced: counts.replaced })
-    touch(ctx, 'metrics')
+    return bringIn(ctx, 'file', { accountId: account.id, name: ready.file.name, part: counts.left > 0, about: { rows: counts.ready, left: counts.left, kind: ready.settings.kind, ...span }, points: ready.points, old: ready.old, days: ready.settings.kind === 'days' ? ready.days : [] })
   })
   return { run, values: ready.points.length, replaced: counts.replaced, rows: counts.ready, span }
 }
 
-/* What a file replaced is kept for 90 days, so that undoing it brings the older numbers back. */
+/* ---- What came by hand: files and typed numbers ---- */
+
+/** The number that already stands where this one wants to go. */
+export const placeOf = (ctx: Ctx, p: Point): Row | undefined =>
+  ctx.db.get<Row>('SELECT subject, subject_id, account_id, metric, kind, day, value, source, run, read_at FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND day=? AND brand_id=?', p.subject, p.subjectId, p.metric, p.kind, p.day, ctx.brand)
+
+/** A file, or the numbers that somebody typed at once, stay together with who gave them and what they replaced, so they can be taken back as one. */
+export function bringIn(ctx: Ctx, kind: 'file' | 'typed', set: { accountId: string; name: string; part?: boolean; about: object; points: Point[]; old: Row[]; days: Day[] }): number {
+  ctx.db.run(
+    'INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, note, counts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    kind, set.accountId, ctx.brand, ctx.now, ctx.now, set.part ? 'part' : 'ok', set.name, JSON.stringify({ values: set.points.length, replaced: set.old.length, ...set.about, by: stampOf(ctx.actor) }),
+  )
+  const run = ctx.db.get<{ id: number }>('SELECT max(id) AS id FROM sync_runs WHERE brand_id=?', ctx.brand)!.id
+  savePoints(ctx, kind === 'file' ? 'file' : isAgent(ctx.actor) ? 'assistant' : 'person', set.points, run)
+  remember(ctx, run, set.old)
+  if (set.days.length) saveCoverage(ctx, set.accountId, `${kind}:${run}`, set.days.map((day) => ({ day, part: day >= dayOf(ctx.now) })))
+  touch(ctx, 'metrics')
+  return run
+}
+
+/* What they replaced is kept for 90 days, so that undoing them brings the older numbers back. */
 const memory = (run: number) => `undo:${run}`
 const remember = (ctx: Ctx, run: number, rows: Row[]) => {
   ctx.db.run("DELETE FROM settings WHERE brand_id=? AND name GLOB 'undo:*' AND updated_at<?", ctx.brand, ctx.now - 90 * 86_400_000)
   if (rows.length) ctx.db.run('INSERT INTO settings (brand_id, name, value, updated_at) VALUES (?, ?, ?, ?)', ctx.brand, memory(run), JSON.stringify(rows), ctx.now)
 }
 
-/** The last files, so that a mistake is easy to find and to take back. */
+/** The last files and typed numbers, so that a mistake is easy to find and to take back. */
 export function listImports(ctx: Ctx) {
   guard(ctx, 'view', 'read')
   return ctx.db
-    .all<Row>("SELECT r.*, a.platform, a.handle, (SELECT count(*) FROM metric_points p WHERE p.source='file:'||r.id AND p.brand_id=r.brand_id) AS left FROM sync_runs r LEFT JOIN accounts a ON a.id=r.scope WHERE r.source='file' AND r.brand_id=? ORDER BY r.id DESC LIMIT 30", ctx.brand)
-    .map((r) => ({ id: r.id as number, name: r.note as string, at: r.started_at as number, platform: r.platform as string, handle: r.handle as string, ...json<{ values?: number; replaced?: number; from?: Day; to?: Day; by?: string; kind?: string; undone?: number }>(r.counts, {}), left: r.left as number }))
+    .all<Row>(
+      `SELECT r.*, a.platform, a.handle, (SELECT count(*) FROM metric_points p WHERE p.run=r.id AND p.brand_id=r.brand_id) AS left
+       FROM (SELECT *, row_number() OVER (PARTITION BY source ORDER BY id DESC) AS place FROM sync_runs WHERE source IN ('file','typed') AND brand_id=?) r
+       LEFT JOIN accounts a ON a.id=r.scope WHERE r.place<=30 ORDER BY r.id DESC`,
+      ctx.brand,
+    )
+    .map((r) => ({ id: r.id as number, typed: r.source === 'typed', name: r.note as string, at: r.started_at as number, platform: r.platform as string, handle: r.handle as string, ...json<{ values?: number; replaced?: number; from?: Day; to?: Day; by?: Stamp; kind?: string; undone?: number }>(r.counts, {}), left: r.left as number }))
 }
 
-/** Takes back what a file brought in. Numbers that it replaced return, unless something newer was read or typed since then. */
+/** Takes back a file or typed numbers. What they replaced returns, unless something newer was read or typed since then. */
 export function undoImport(ctx: Ctx, id: number): { removed: number; restored: number } {
   guard(ctx, 'create', 'metrics.write')
-  const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source='file' AND brand_id=?", id, ctx.brand) ?? fail(404, '{what} is not here any more.', { what: 'This import' }, 'missing')
-  const source = `file:${id}`
+  const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source IN ('file','typed') AND brand_id=?", id, ctx.brand) ?? fail(404, '{what} is not here any more.', { what: 'This import' }, 'missing')
   const spot = (r: Row) => [r.subject, r.subject_id, r.metric, r.kind, r.day].join(' ')
   let removed = 0
   let restored = 0
   ctx.db.tx(() => {
     const all = ctx.db.all<{ name: string; value: string }>("SELECT name, value FROM settings WHERE brand_id=? AND name GLOB 'undo:*'", ctx.brand)
     const mine = json<Row[]>(all.find((m) => m.name === memory(id))?.value, [])
-    removed = ctx.db.run('DELETE FROM metric_points WHERE brand_id=? AND source=?', ctx.brand, source)
+    removed = ctx.db.run('DELETE FROM metric_points WHERE brand_id=? AND run=?', ctx.brand, id)
     for (const r of mine)
-      restored += ctx.db.run('INSERT OR IGNORE INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ctx.brand, r.subject, r.subject_id, r.account_id, r.metric, r.kind, r.day, r.value, r.source, r.read_at)
+      restored += ctx.db.run('INSERT OR IGNORE INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, run, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ctx.brand, r.subject, r.subject_id, r.account_id, r.metric, r.kind, r.day, r.value, r.source, r.run, r.read_at)
     ctx.db.run('DELETE FROM settings WHERE brand_id=? AND name=?', ctx.brand, memory(id))
     // A later file may have replaced numbers of this one. When that file is undone too, the numbers from before both have to return.
     for (const m of all) {
-      if (m.name === memory(id) || !m.value.includes(`"${source}"`)) continue
-      const rows = json<Row[]>(m.value, []).flatMap((r) => (r.source === source ? mine.filter((x) => spot(x) === spot(r)) : [r]))
+      if (m.name === memory(id) || !m.value.includes(`"run":${id},`)) continue
+      const rows = json<Row[]>(m.value, []).flatMap((r) => (r.run === id ? mine.filter((x) => spot(x) === spot(r)) : [r]))
       ctx.db.run('UPDATE settings SET value=? WHERE brand_id=? AND name=?', JSON.stringify(rows), ctx.brand, m.name)
     }
-    ctx.db.run('DELETE FROM metric_coverage WHERE brand_id=? AND source=?', ctx.brand, source)
+    ctx.db.run('DELETE FROM metric_coverage WHERE brand_id=? AND source=?', ctx.brand, `${run.source}:${id}`)
     ctx.db.run('UPDATE sync_runs SET counts=? WHERE id=?', JSON.stringify({ ...json(run.counts, {}), undone: ctx.now }), id)
-    audit(ctx, 'metrics.import_undone', { type: 'account', id: run.scope, name: run.note }, '', { removed, restored })
+    audit(ctx, run.source === 'typed' ? 'metrics.typed_undone' : 'metrics.import_undone', { type: 'account', id: run.scope, name: run.note }, '', { removed, restored })
     touch(ctx, 'metrics')
   })
   return { removed, restored }

@@ -5,7 +5,7 @@ import { Link, useQuery } from '../../app/router.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { Button, copyText } from '../../ui/controls.tsx'
-import { Alert, Bone, Empty, Kpis, Meter, Ready, Timeline, ago } from '../../ui/data.tsx'
+import { Alert, Bone, Empty, Kpis, Meter, Ready, Timeline, Typed, ago } from '../../ui/data.tsx'
 import { PeriodPicker, periodIn, periodLabel, today } from '../../ui/dates.tsx'
 import { Confirm, Menu, Why, usePhone } from '../../ui/overlay.tsx'
 import { Icon, PlatformIcon, type IconName } from '../../ui/icons.tsx'
@@ -275,7 +275,7 @@ function Handoffs({ data }: { data: CampaignPageData }) {
 }
 
 function Estimates({ data }: { data: CampaignPageData }) {
-  const { ads, posts, readAt } = data.estimates
+  const { ads, posts, typed, readAt } = data.estimates
   const line = (key: MetricKey, label: string, value: number | null | undefined, format = num): { key: string; label: string; text: string } | null => (value == null ? null : { key, label, text: format(value) })
   const lines = [
     line('est_orders', t('Orders they claim'), ads.est_orders),
@@ -301,7 +301,7 @@ function Estimates({ data }: { data: CampaignPageData }) {
             {lines.map((one) => (
               <li key={one.key}>
                 <span>{one.label}</span>
-                <b className="mono">{one.text}</b>
+                <b className="mono">{one.text}{(one.key === 'views' || one.key === 'interactions') && typed.includes(one.key) && <Typed />}</b>
               </li>
             ))}
           </ul>

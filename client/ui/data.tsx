@@ -225,6 +225,17 @@ export function ago(ms: number, now = Date.now()): string {
 /** The name of a person, or the agent and whose connection it used. */
 export const nameOf = (by: Stamp | null | undefined) => (!by ? t('Somebody') : by.type === 'agent' && by.userName ? t('{agent} for {person}', { agent: by.name, person: by.userName }) : by.name)
 
+/** The pencil beside a number that somebody typed: no network reported it, or not all of it. `by` is who, when it was one person. */
+export function Typed({ by }: { by?: Stamp }) {
+  const text = by ? t('typed in by {name}', { name: nameOf(by) }) : t('partly typed in')
+  return (
+    <span className="typed" title={text}>
+      <Icon name="edit" />
+      <span className="sr">, {text}</span>
+    </span>
+  )
+}
+
 export function Timeline({ items }: { items: { key: string | number; icon: IconName; title: ReactNode; at?: number; by?: Stamp | null; body?: ReactNode }[] }) {
   return (
     <ol className="timeline">

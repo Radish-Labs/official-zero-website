@@ -3,7 +3,7 @@ import { api, refresh, send, useAction, useApi, type ApiError } from '../../app/
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { Button, Segmented, Select, TextField, cx, type Option } from '../../ui/controls.tsx'
-import { Alert, Bone, Empty, Ready, TableWrap, ago } from '../../ui/data.tsx'
+import { Alert, Bone, Empty, Ready, TableWrap, ago, nameOf as whoIs } from '../../ui/data.tsx'
 import { DayField, today } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { DropZone } from '../../ui/media.tsx'
@@ -13,6 +13,7 @@ import { ACCOUNT_KEYS, GROUPS, POST_KEYS, type Report, type ReportAccount } from
 import type { ImportPreview, ImportResult, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
 import { METRICS, REPORTED, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import type { Platform } from '../../../shared/platforms.ts'
+import type { Stamp } from '../../../shared/types.ts'
 import { readNumber } from '../../../shared/csv.ts'
 import { addDays, type Day } from '../../../shared/time.ts'
 import { nameOf, num, plainDay, platformName, saveFrom, say } from './bits.tsx'
@@ -21,6 +22,15 @@ const accountOptions = (accounts: { id: string; platform: string; handle: string
 const useAfter = () => {
   const at = useAt()
   return () => refresh(at('/analytics'))
+}
+/** Takes back a file or the numbers that somebody typed at once. What they replaced returns. */
+export function useUndo() {
+  const at = useAt()
+  const after = useAfter()
+  return ({ id, typed }: { id: number; typed: boolean }) =>
+    send('DELETE', at(`/analytics/imports/${id}`))
+      .then(() => (after(), toast(typed ? t('The typed numbers are undone') : t('The import is undone'))))
+      .catch(toastError)
 }
 
 /* ---- A file from a network ---- */
@@ -34,6 +44,7 @@ const PLACES: { platforms: Platform[]; text: string }[] = [
 export function ImportDialog({ report, account, close }: { report: Report; account?: string; close: () => void }) {
   const at = useAt()
   const after = useAfter()
+  const undo = useUndo()
   const [file, setFile] = useState<File | null>(null)
   const [wish, setWish] = useState<Partial<ImportSettings>>(account ? { accountId: account } : {})
   const [look, setLook] = useState<ImportPreview | null>(null)
@@ -55,7 +66,7 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
     const result = await upload<ImportResult>('/analytics/imports', { ...look!.settings })
     after()
     toast(tn(result.values, '{n} number saved', '{n} numbers saved', { n: num(result.values) }), {
-      action: { label: t('Undo'), run: () => void send('DELETE', at(`/analytics/imports/${result.run}`)).then(() => (after(), toast(t('The import is undone')))).catch(toastError) },
+      action: { label: t('Undo'), run: () => void undo({ id: result.run, typed: false }) },
     })
     close()
   }, toastError)
@@ -232,6 +243,7 @@ const TYPED_POST: MetricKey[] = ['views', 'reach', 'likes', 'comments', 'shares'
 export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[]; post?: { id: string; title: string; platform: string; born: Day }; close: () => void }) {
   const at = useAt()
   const after = useAfter()
+  const undo = useUndo()
   const usable = accounts.filter((a) => !a.archived)
   const [id, setId] = useState(usable[0]?.id ?? '')
   const [day, setDay] = useState<Day>(post ? today() : addDays(today(), -1))
@@ -249,9 +261,12 @@ export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[
   const values = Object.fromEntries(keys.map((k) => [k, read(k)]).filter(([, v]) => v !== undefined))
   const bad = Object.values(values).some((v) => v === null)
   const [save, busy] = useAction(async () => {
-    const result = await send<{ saved: number }>('POST', at('/analytics/numbers'), { ...(post ? { postId: post.id } : { accountId: id }), day, values })
+    const result = await send<{ run: number; saved: number; kept: MetricKey[]; platform: string }>('POST', at('/analytics/numbers'), { ...(post ? { postId: post.id } : { accountId: id }), day, values })
     after()
-    toast(tn(result.saved, '{n} number saved', '{n} numbers saved'))
+    toast(tn(result.saved, '{n} number saved', '{n} numbers saved'), {
+      note: result.kept.length ? t('{platform} reported these itself, so they stay: {names}', { platform: result.platform, names: result.kept.map((k) => t(METRICS[k].label)).join(', ') }) : undefined,
+      action: { label: t('Undo'), run: () => void undo({ id: result.run, typed: true }) },
+    })
     close()
   }, toastError)
   return (
@@ -283,13 +298,14 @@ export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[
 /* ---- Where the numbers come from ---- */
 
 type Source = { accountId: string; platform: Platform; handle: string; via: 'network' | 'buffer' | ''; state: 'off' | 'waiting' | 'running' | 'ok' | 'part' | 'failed'; note: string; vars: { platform: string }; at: number | null; nextAt: number | null; posts: boolean; account: boolean }
-type Import = { id: number; name: string; at: number; platform: string | null; handle: string | null; left: number; values?: number; replaced?: number; from?: Day; to?: Day; by?: string; undone?: number }
+type Import = { id: number; typed: boolean; name: string; at: number; platform: string | null; handle: string | null; left: number; values?: number; replaced?: number; from?: Day; to?: Day; by?: Stamp; undone?: number }
 
 export function SourcesSheet({ report, close, onImport, onType }: { report: Report; close: () => void; onImport: (account?: string) => void; onType: () => void }) {
   const at = useAt()
   const go = useGo()
   const can = useCan()
   const after = useAfter()
+  const undo = useUndo()
   const sources = useApi<Source[]>(at('/analytics/sources'))
   const files = useApi<Import[]>(at('/analytics/imports'))
   const connected = sources.data?.some((s) => s.state !== 'off')
@@ -306,15 +322,6 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
     setLooks(10)
     toast(tn(asked, 'Reading {n} account. New numbers show by themselves.', 'Reading {n} accounts. New numbers show by themselves.'))
   }, toastError)
-  const undo = async (one: Import) => {
-    try {
-      await send('DELETE', at(`/analytics/imports/${one.id}`))
-      after()
-      toast(t('The import is undone'))
-    } catch (error) {
-      toastError(error as ApiError)
-    }
-  }
   return (
     <Sheet title={t('Where the numbers come from')} close={close} footer={can('create') ? <><Button icon="upload" onClick={() => onImport()}>{t('Import numbers')}</Button><Button icon="edit" onClick={onType}>{t('Type numbers')}</Button></> : undefined}>
       <div className="stack loose">
@@ -344,17 +351,18 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
           )}
         </Ready>
         <div className="stack tight">
-          <span className="an-label">{t('Imported files')}</span>
+          <span className="an-label">{t('Files and typed numbers')}</span>
           {files.data?.length ? (
             <ul className="an-files">
               {files.data.map((one) => (
                 <li key={one.id}>
+                  <Icon name={one.typed ? 'edit' : 'pages'} />
                   <div className="grow">
-                    <strong className="clip">{one.name}</strong>
+                    <strong className="clip">{one.typed ? `${one.name || t('The whole account')}, ${plainDay(one.to!)}` : one.name}</strong>
                     <small>
                       {one.platform && one.handle ? `${platformName(one.platform)} ${one.handle} · ` : ''}
-                      {one.undone ? t('undone') : tn(one.values ?? one.left, '{n} number', '{n} numbers', { n: num(one.values ?? one.left) })} · {ago(one.at)}
-                      {one.by ? ` · ${one.by}` : ''}
+                      {one.undone ? t('undone') : tn(one.values ?? one.left, '{n} number', '{n} numbers', { n: num(one.values ?? one.left) })}
+                      {one.by ? ` · ${one.typed ? t('typed in by {name}', { name: whoIs(one.by) }) : whoIs(one.by)}` : ''} · {ago(one.at)}
                     </small>
                   </div>
                   {!one.undone && one.left > 0 && can('create') && <Button small kind="plain" onClick={() => void undo(one)}>{t('Undo')}</Button>}
@@ -362,7 +370,7 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
               ))}
             </ul>
           ) : (
-            <Empty small icon="pages" title={t('No files yet')} />
+            <Empty small icon="pages" title={t('Nothing yet')} />
           )}
         </div>
       </div>

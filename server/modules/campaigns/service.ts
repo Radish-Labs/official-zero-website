@@ -334,9 +334,14 @@ function estimatesOf(ctx: Ctx, campaignId: string, postIds: string[], span: Span
     readAt = Math.max(readAt ?? 0, point.read_at)
   }
   const posts: Values = {}
-  for (const values of metrics.postValues(ctx, postIds).values())
-    for (const key of ['views', 'interactions', 'clicks'] as const) if (values[key] != null) posts[key] = (posts[key] ?? 0) + values[key]!
-  return { ads: withRatios(ads), posts, sources: [...sources], readAt }
+  const typed = new Set<MetricKey>()
+  for (const result of metrics.postResults(ctx, postIds).values())
+    for (const key of ['views', 'interactions', 'clicks'] as const) {
+      if (result.values[key] == null) continue
+      posts[key] = (posts[key] ?? 0) + result.values[key]!
+      if (result.typed[key]) typed.add(key)
+    }
+  return { ads: withRatios(ads), posts, typed: [...typed], sources: [...sources], readAt }
 }
 
 /** Costs come from Executive and are assigned there. This only shows what is assigned, what waits and what is missing. */

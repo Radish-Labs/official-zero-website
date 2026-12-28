@@ -8,7 +8,7 @@ import { Dialog, Why } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { Figure } from '../../charts/figure.tsx'
 import { LineChart } from '../../charts/plot.tsx'
-import { METRICS } from '../../../shared/metrics.ts'
+import { METRICS, isTyped } from '../../../shared/metrics.ts'
 import { LIVE_RULES, RESULT_KEYS, type LiveFull, type LiveResult, type ResultKey } from '../../../shared/live.ts'
 import { readPaste } from '../../../shared/live-paste.ts'
 import { MISSING, idr, num, numShort } from '../../../shared/money.ts'
@@ -23,10 +23,13 @@ const show = (key: ResultKey, value: number) => (key === 'live_minutes' ? length
 /** What a platform claims about orders is never our own number, so the source line says whose claim it is. */
 const CLAIMS: Partial<Record<ResultKey, string>> = { est_orders: 'Orders', est_sales: 'Sales' }
 const nameFor = (key: ResultKey) => t(CLAIMS[key] ?? (key === 'live_peak' ? 'Most at once' : METRICS[key].label))
-const sourceOf = (live: LiveFull, result: LiveResult, claim: boolean) =>
-  claim ? t('says {platform}', { platform: live.platformName }) + (result.by ? `, ${t('typed in by {name}', { name: nameOf(result.by) })}` : '') :
+const sourceOf = (live: LiveFull, key: ResultKey, result: LiveResult) =>
+  result.said ? `${typedBy(result)}. ${t('{platform} said {value}', { platform: live.platformName, value: show(key, result.said.value) })}` :
+  // YouTube and Facebook claim nothing about orders, so there it is only what somebody typed.
+  key in CLAIMS && LIVE_RULES[live.platform].mode === 'app' ? t('says {platform}', { platform: live.platformName }) + (result.by ? `, ${typedBy(result)}` : '') :
   result.how === 'clock' ? t('from the clock') : result.how === 'seen' ? t('the highest we saw') :
-  result.source === 'person' ? (result.by ? t('typed in by {name}', { name: nameOf(result.by) }) : t('typed in')) : t('from {platform}', { platform: live.platformName })
+  isTyped(result.source) ? typedBy(result) : t('from {platform}', { platform: live.platformName })
+const typedBy = (result: LiveResult) => (result.by ? t('typed in by {name}', { name: nameOf(result.by) }) : t('typed in'))
 
 export function Results({ live, edit, read, busy }: { live: LiveFull; edit?: () => void; read?: () => void; busy: boolean }) {
   const rule = LIVE_RULES[live.platform]
@@ -51,7 +54,7 @@ export function Results({ live, edit, read, busy }: { live: LiveFull; edit?: () 
                 {nameFor(key)} <Why label={t(METRICS[key].label)}>{t(METRICS[key].about)}</Why>
               </dt>
               <dd className={result ? undefined : 'faint'}>{result ? show(key, result.value) : MISSING}</dd>
-              <small>{result ? sourceOf(live, result, key in CLAIMS) : rule.gives.includes(key) ? t('{platform} has not said yet', { platform: rule.name }) : t('not written down')}</small>
+              <small>{result ? sourceOf(live, key, result) : rule.gives.includes(key) ? t('{platform} has not said yet', { platform: rule.name }) : t('not written down')}</small>
             </div>
           )
         })}
@@ -94,7 +97,7 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
   const keys = keysFor(live)
   const typed = (key: ResultKey): string => {
     const result = live.results[key]
-    if (!result || (result.source !== 'person' && LIVE_RULES[live.platform].mode === 'api')) return ''
+    if (!result || (!isTyped(result.source) && LIVE_RULES[live.platform].mode === 'api')) return ''
     return key === 'live_minutes' ? String(Math.max(1, Math.round(result.value / MINUTE))) : num(result.value)
   }
   const [texts, setTexts] = useState<Partial<Record<ResultKey, string>>>(() => Object.fromEntries(keys.map((key) => [key, typed(key)])))
@@ -160,7 +163,8 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
       )}
       <div className="lv-form is-numbers">
         {keys.map((key) => {
-          const platform = live.results[key]?.source !== 'person' ? live.results[key] : undefined
+          const result = live.results[key]
+          const platform = result && !isTyped(result.source) ? result : undefined
           const label = key === 'live_minutes' ? t('Minutes on air') : t(METRICS[key].label)
           if (key === 'est_sales') return <MoneyField key={key} label={label} value={sales} onChange={setSales} placeholder={MISSING} />
           const text = texts[key] ?? ''
@@ -172,7 +176,7 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
               inputMode="numeric"
               mono
               placeholder={platform && !typed(key) ? (key === 'live_minutes' ? String(Math.round(platform.value / MINUTE)) : num(platform.value)) : MISSING}
-              hint={platform && !typed(key) ? t('From {platform}. Type a number to replace it.', { platform: live.platformName }) : undefined}
+              hint={platform && !typed(key) ? t('From {platform}. Type a number to replace it.', { platform: live.platformName }) : result?.said ? t('{platform} said {value}. Empty the field to get it back.', { platform: live.platformName, value: show(key, result.said.value) }) : undefined}
               wrong={wrong && readCount(text) === undefined ? t('Write a whole number.') : null}
               onChange={(value) => setTexts((old) => ({ ...old, [key]: value }))}
             />

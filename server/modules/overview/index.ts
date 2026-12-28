@@ -16,7 +16,7 @@ export function install(app: App) {
     name: 'overview_get',
     title: 'Overview of a brand',
     description:
-      'Start here for “how are we doing” and “what should we do next”. Returns, for one brand and one period: every number with its change against the period before (the same as on the Overview and Analytics pages), what is missing in the money, sales and ads per day, what needs a person, the coming 7 days of the calendar, posts that did better than usual (compared with the median of the same account and format, with the sample size), and the campaigns that worked and that lost money, each with the recommendation of the Profit page. A number that is null or in not_reported is unknown: never read it as zero. Take the change as it is, because it only compares days that both periods know. Reach is left out on purpose, because people cannot be added over networks. When money.complete is false, a cost can be missing, so a contribution is an upper limit. Product cost, margins and contribution only appear when the person and this connection may see profit. Otherwise lost_money is called below_goal, because campaigns are then judged by the ROAS that the team set as their goal: such a campaign may still have earned money.',
+      'Start here for “how are we doing” and “what should we do next”. Returns, for one brand and one period: every number with its change against the period before (as on the pages Overview and Analytics), what is missing in the money, sales and ads per day, what needs a person, the coming 7 days of the calendar, posts that did better than usual (compared with the median of the same account and format, with the sample size), and the campaigns that worked and that lost money, each with the recommendation of the Profit page. A number that is null or in not_reported is unknown: never read it as zero. typed_by_hand and typed mark numbers that somebody typed, at least in part. Take the change as it is: it only compares days that both periods know. Reach is left out on purpose, because people cannot be added over networks. When money.complete is false, a cost can be missing, so a contribution is an upper limit. Product cost, margins and contribution only appear when the person and this connection may see profit. Otherwise lost_money is called below_goal: campaigns are then judged by the ROAS that the team set as their goal, and may still have earned money.',
     scope: 'read',
     need: 'view',
     brand: 'one',
@@ -30,7 +30,7 @@ export function install(app: App) {
         now,
         period: { from, to },
         compared_with: before,
-        numbers: keys.filter((key) => numbers[key]!.value !== null).map((key) => ({ key, label: METRICS[key].label, ...sayCell(key, numbers[key]!) })),
+        numbers: keys.filter((key) => numbers[key]!.value !== null).map((key) => ({ key, label: METRICS[key].label, ...sayCell(key, numbers[key]!), ...(numbers[key]!.typed ? { typed_by_hand: true } : {}) })),
         not_reported: keys.filter((key) => numbers[key]!.value === null).map((key) => METRICS[key].label),
         money: { complete: money.complete, to_know: money.notes.map((n) => sayFilled(n.text, n.vars)) },
         sales_and_ads_per_day: days.map(({ day, values }) => ({ day, net_sales: values.net_sales ?? null, ad_spend: values.ad_spend ?? null })),

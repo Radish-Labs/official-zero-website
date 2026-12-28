@@ -221,7 +221,16 @@ export type ResultKey = (typeof RESULT_KEYS)[number]
  * 'seen': the highest one among the moments when we asked, so the real one can be higher. 'clock': the time between two buttons.
  */
 export type HowKnown = 'seen' | 'clock'
-export type LiveResult = { value: number; source: string; at: number; by?: Stamp; how?: HowKnown }
+export type LiveResult = {
+  value: number
+  source: string
+  at: number
+  /** Who typed it. */
+  by?: Stamp
+  how?: HowKnown
+  /** What the platform said, while the number of a person stands in its place. It comes back when the person clears that number. */
+  said?: Omit<LiveResult, 'said' | 'by'>
+}
 export type LiveResults = Partial<Record<ResultKey, LiveResult>>
 
 /** The length alone is no result: the clock writes that down by itself. */
