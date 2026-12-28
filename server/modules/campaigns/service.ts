@@ -7,6 +7,7 @@ import { readPeriod } from '../../core/period.ts'
 import { listPosts } from '../posts/service.ts'
 import * as metrics from '../metrics/facade.ts'
 import * as profit from '../profit/facade.ts'
+import { campaignRow } from './facade.ts'
 import { approvedUses } from './leads.ts'
 import { TOPIC, destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
 import { BRANDS } from '../../../shared/brands.ts'
@@ -23,12 +24,6 @@ const RICH = 100_000_000_000
 
 /* ---- Rows ---- */
 
-/** A campaign of this brand by its id or its code, or a refusal that does not tell whether it exists elsewhere. */
-export function campaignRow(ctx: Pick<Ctx, 'db' | 'brand'>, id: string): Row {
-  const row = ctx.db.get('SELECT * FROM campaigns WHERE brand_id=? AND (id=? OR code=?)', ctx.brand, id, id.toUpperCase())
-  if (!row) throw missing('This campaign')
-  return row
-}
 function current(ctx: Ctx, id: string, version: number): Row {
   const row = campaignRow(ctx, id)
   if (row.version !== version) throw new Problem(409, 'Somebody changed this campaign in the meantime. Look at it again first.', {}, 'stale')
@@ -272,8 +267,7 @@ function landingOf(ctx: Ctx, row: Row): CampaignFull['landing'] {
 /** Everything about one campaign. Without a period: from its first day until today. */
 export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: string } = {}): CampaignPageData {
   guard(ctx, 'view', 'read')
-  const row = ctx.db.get(`${CARD} AND (c.id=? OR c.code=?)`, ctx.brand, id, id.toUpperCase())
-  if (!row) throw missing('This campaign')
+  const row = ctx.db.get(`${CARD} AND c.id=?`, ctx.brand, campaignRow(ctx, id).id)!
   const made = dayOf(row.created_at)
   const start = [row.starts_on && row.starts_on < made ? row.starts_on : made, input.to || today(ctx)].sort()[0]
   const oldest = addDays(today(ctx), 1 - LONGEST)
@@ -399,11 +393,12 @@ export function destinations(ctx: Ctx) {
 export function listLinks(ctx: Ctx, input: { campaignId?: string; accountId?: string; q?: string; off?: boolean } = {}) {
   guard(ctx, 'view', 'read')
   const q = (input.q ?? '').trim().toLowerCase()
+  const campaign: string = input.campaignId ? campaignRow(ctx, input.campaignId).id : ''
   const rows = linkRows(
     ctx,
-    `c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=? OR c.code=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
+    `c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
      ORDER BY c.status='ended', l.created_at DESC, l.rowid DESC LIMIT 200`,
-    input.off ? 1 : 0, input.campaignId ?? '', input.campaignId ?? '', (input.campaignId ?? '').toUpperCase(), input.accountId ?? '', input.accountId ?? '', q, q,
+    input.off ? 1 : 0, campaign, campaign, input.accountId ?? '', input.accountId ?? '', q, q,
   )
   return { items: rows.map((row) => toLink(ctx, row)) }
 }

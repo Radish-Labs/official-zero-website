@@ -531,7 +531,7 @@ describe('who may do what', () => {
   })
   it('offers tools that match the rules', async () => {
     const tools = kit.app.tools.list.filter((tool) => /^(campaigns|links)_/.test(tool.name))
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['campaigns_change', 'campaigns_create', 'campaigns_get', 'campaigns_list', 'links_change', 'links_create'])
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['campaigns_archive', 'campaigns_change', 'campaigns_create', 'campaigns_get', 'campaigns_list', 'links_change', 'links_create'])
     for (const tool of tools) assert.equal(tool.scope, tool.readOnly ? 'read' : 'campaigns.write')
     const run = async (name: string, args: object): Promise<any> => {
       const tool = kit.app.tools.find(name)!

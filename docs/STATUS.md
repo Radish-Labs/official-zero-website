@@ -24,7 +24,7 @@ The commands for these tests are in the [README](../README.md#checks).
 | **Buffer** | Channels, scheduling, confirmation, retries, numbers | A paid Buffer plan and a key | One test channel, one post for each network |
 | **YouTube** | Streams, chat link, viewers, numbers | A Google app, later verified by Google | One private stream that somebody watches |
 | **Facebook** | The same for Pages | A Meta app with five permissions that Meta must review | One stream on a test Page |
-| **Claude and ChatGPT** | One address with sign-in, 42 tools, limits, history | This dashboard on a public address. Not every ChatGPT plan offers own servers | Ask for this week's numbers, then let it revise one post |
+| **Claude and ChatGPT** | One address with sign-in, 48 tools, limits, history | This dashboard on a public address. Not every ChatGPT plan offers own servers | Ask for this week's numbers, then let it revise one post |
 | **DOKU, for zerofoods.id** | Payment, confirmation, late and double messages, money still with EZkart | DOKU's written answer that EZkart's account may collect for ZERO, then sandbox keys | DOKU's own sandbox checklist |
 
 ## What the services do not allow

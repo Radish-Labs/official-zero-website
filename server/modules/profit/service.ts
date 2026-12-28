@@ -13,6 +13,7 @@ import { comparison } from '../../../shared/analytics.ts'
 import { fill } from '../../../shared/text.ts'
 import { addDays, dayOf, daysFrom, monthOf, type Day } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
+import { campaignRow } from '../campaigns/facade.ts'
 import { add, advise, adviseWithoutProfit, blindSpend, chargeParts, counts, entriesOf, group, inSpan, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
 import { load, ordersById, soldForOthers } from './records.ts'
 import { STALE, TOGETHER, comparable, coverage, creditOrders, freshnessOf, knownDays, syncExecutive, PART_IDS } from './sync.ts'
@@ -298,6 +299,9 @@ type OrderFilter = { from?: string | null; to?: string | null; campaign?: string
  */
 type Known = { known: Span | null; remarks: Remark[] }
 
+/** The campaign that a list is narrowed to, by its id or its code. A wrong one is refused: an empty list would say that it sold nothing. */
+const campaignIn = (ctx: Ctx, input: { campaign?: string | null }): string | null => (input.campaign ? campaignRow(ctx, input.campaign).id : null)
+
 /** Website orders of a period with this brand's products. Never a name, a phone number or an address: Executive does not even send them. */
 export function listOrders(ctx: Ctx, input: OrderFilter): Known & { items: OrderRow[]; total: number | null; sold: number | null; sees: boolean } {
   guard(ctx, 'view', 'read')
@@ -306,8 +310,9 @@ export function listOrders(ctx: Ctx, input: OrderFilter): Known & { items: Order
   const { known, records } = bookOf(ctx, span)
   const rows = rowsFor(ctx, records.orders, sees)
   const q = input.q?.trim().toLowerCase()
+  const campaign = campaignIn(ctx, input)
   const kept = rows.filter((r) => {
-    if (input.campaign && r.campaign?.id !== input.campaign) return false
+    if (campaign && r.campaign?.id !== campaign) return false
     if (input.kind === 'open' && (r.campaign || r.decision)) return false
     if (input.kind === 'none' && r.campaign) return false
     if (input.kind === 'cross' && (!r.campaign || r.campaign.brand === ctx.brand)) return false
@@ -393,6 +398,7 @@ export function listCosts(ctx: Ctx, input: { from?: string | null; to?: string |
   guard(ctx, 'view', 'read')
   const span = spanOf(input, ctx.now)
   const { known, records } = bookOf(ctx, span)
+  const campaign = campaignIn(ctx, input)
   const names = new Map(ctx.db.all('SELECT id, code, name FROM campaigns WHERE brand_id=?', ctx.brand).map((c) => [c.code as string, c]))
   const items = records.charges.flatMap((c): CostRow[] => {
     const { parts, left: rest, over } = chargeParts(c)
@@ -420,7 +426,7 @@ export function listCosts(ctx: Ctx, input: { from?: string | null; to?: string |
       over,
       shared: c.brand === '',
     }
-    if (input.campaign && !row.given.some((g) => g.campaignId === input.campaign)) return []
+    if (campaign && !row.given.some((g) => g.campaignId === campaign)) return []
     if (input.kind === 'ads' && row.kind === 'campaign_cost') return []
     if (input.kind === 'campaign_cost' && row.kind !== 'campaign_cost') return []
     if (input.kind === 'open' && !(row.counted && ((row.left !== 0 && !row.settled) || row.given.some((g) => !g.campaignId)))) return []
@@ -430,7 +436,7 @@ export function listCosts(ctx: Ctx, input: { from?: string | null; to?: string |
   const committed = ctx.db.all('SELECT * FROM ex_committed ORDER BY due, id').flatMap((c) => {
     const split = chargeParts({ amount: c.amount, brand: isBrand(c.brand_id) ? c.brand_id : '', given: given(c) })
     const mine = split.parts.reduce((sum, p) => sum + (p.brand === ctx.brand ? p.amount : 0), 0) + (c.brand_id === ctx.brand ? split.left : 0)
-    if (!mine || (input.campaign && !split.parts.some((p) => names.get(p.code)?.id === input.campaign))) return []
+    if (!mine || (campaign && !split.parts.some((p) => names.get(p.code)?.id === campaign))) return []
     return [{ id: c.id as string, label: c.label as string, amount: mine, due: c.due as string }]
   })
   const sum = (list: CostRow[], field: 'mine' | 'left') => known && list.reduce((total, r) => total + r[field], 0)
@@ -450,6 +456,7 @@ export function listRefunds(ctx: Ctx, input: { from?: string | null; to?: string
   guard(ctx, 'view', 'read')
   const span = spanOf(input, ctx.now)
   const { known, records } = bookOf(ctx, span)
+  const chosen = campaignIn(ctx, input)
   const names = new Map(ctx.db.all('SELECT id, name FROM campaigns WHERE brand_id=?', ctx.brand).map((c) => [c.id as string, c.name as string]))
   // The same division as in the result: one refund can concern this brand and also a product whose brand nobody knows.
   const items = records.refunds.flatMap((r) => {
@@ -459,7 +466,7 @@ export function listRefunds(ctx: Ctx, input: { from?: string | null; to?: string
       const mine = part.brand === ctx.brand
       if (!mine && part.brand !== '') return []
       // Products without a brand are in no campaign, whoever brought the order.
-      if (input.campaign && !(mine && campaign?.id === input.campaign)) return []
+      if (chosen && !(mine && campaign?.id === chosen)) return []
       if (input.kind === 'open' && (r.orderId || !mine)) return []
       if (input.kind === 'shared' ? mine : input.kind && !mine) return []
       return [{ id: r.id, day: r.day, amount: part.amount, label: r.label, order: r.orderId, website: !!order, orderDay: order?.day ?? null, mine, campaign: mine ? campaign : null }]
@@ -476,6 +483,7 @@ export function listProducts(ctx: Ctx, input: { from?: string | null; to?: strin
   const span = spanOf(input, ctx.now)
   const sees = seesProfit(ctx)
   const { known, records } = bookOf(ctx, span)
+  const campaign = campaignIn(ctx, input)
   const rows = new Map<string, ProductRow & { cost: number | null; other: number }>()
   const put = (key: string, start: Pick<ProductRow, 'name' | 'sku' | 'channel'>, units: number, net: number, cost: number | null, other: number, missing: number) => {
     const row = rows.get(key) ?? { key, ...start, units: 0, net: 0, cost: null, missing: 0, other: 0 }
@@ -487,10 +495,10 @@ export function listProducts(ctx: Ctx, input: { from?: string | null; to?: strin
     rows.set(key, row)
   }
   for (const o of records.orders) {
-    if (input.campaign && o.campaign?.id !== input.campaign) continue
+    if (campaign && o.campaign?.id !== campaign) continue
     for (const l of o.lines) if (l.brand === ctx.brand) put(`p:${l.sku || l.name}`, { name: l.name, sku: l.sku, channel: WEBSITE }, l.quantity, l.net, l.cost, (l.packing ?? 0) + (l.variable ?? 0), l.cost === null ? l.quantity : 0)
   }
-  if (!input.campaign)
+  if (!campaign)
     for (const s of records.sales) if (s.brand === ctx.brand) put(`c:${s.channel}`, { name: '', sku: '', channel: s.channel }, s.units, s.net, s.cost, (s.packing ?? 0) + (s.variable ?? 0), s.cost === null ? s.units : Math.min(s.units, s.unitsWithoutCost))
   const items = [...rows.values()].map(({ other, cost, ...r }) => (sees ? { ...r, cost, before_marketing: cost === null ? null : r.net - cost - other } : { ...r, missing: 0 }))
   return { items: items.sort((a, b) => b.net - a.net), sees, known, remarks: dayRemarks(ctx, span) }
@@ -500,16 +508,17 @@ export function listProducts(ctx: Ctx, input: { from?: string | null; to?: strin
 export function profitDays(ctx: Ctx, input: { from?: string | null; to?: string | null; campaign?: string | null }): DayRow[] {
   guard(ctx, 'view', 'read')
   const sees = seesProfit(ctx)
+  const campaign = input.campaign === NO_CAMPAIGN ? NO_CAMPAIGN : campaignIn(ctx, input)
   const { known, mine } = bookOf(ctx, spanOf(input, ctx.now))
   if (!known) return []
-  const days = group(input.campaign ? mine.filter((e) => (e.campaignId ?? NO_CAMPAIGN) === input.campaign) : mine, (e) => e.day)
-  return daysFrom(known.from, known.to).map((day) => ({ day, result: cut(input.campaign ? add(days.get(day) ?? []) : brandResult(days.get(day) ?? []), sees) }))
+  const days = group(campaign ? mine.filter((e) => (e.campaignId ?? NO_CAMPAIGN) === campaign) : mine, (e) => e.day)
+  return daysFrom(known.from, known.to).map((day) => ({ day, result: cut(campaign ? add(days.get(day) ?? []) : brandResult(days.get(day) ?? []), sees) }))
 }
 
 export function campaignProfit(ctx: Ctx, id: string, input: { from?: string | null; to?: string | null }) {
   guard(ctx, 'view', 'read')
   const page = profitPage(ctx, input)
-  const row = ctx.db.get('SELECT id, code, name, status, budget, target_roas, archived_at FROM campaigns WHERE id=? AND brand_id=?', id, ctx.brand) ?? fail(404, 'This campaign is not here any more.', {}, 'missing')
+  const row = campaignRow(ctx, id)
   const about = { id: row.id as string, code: row.code as string, name: row.name as string, status: (row.archived_at ? 'ended' : row.status) as string }
   const nothing = cut(add([]), page.sees)
   return {
@@ -521,7 +530,7 @@ export function campaignProfit(ctx: Ctx, id: string, input: { from?: string | nu
     budget: row.budget as number | null,
     targetRoas: row.target_roas as number | null,
     // null: no day of this period is known, so nobody can say that it sold nothing.
-    campaign: !page.known ? null : (page.campaigns.find((c) => c.id === id) ?? ({ ...about, result: nothing, compared: page.compared && { now: nothing, before: nothing }, others: { sold: 0, orders: 0 }, committed: 0, advice: page.sees ? advise(add([]), { status: about.status, until: missingAfter(ctx, page.span, page.known) }) : null } satisfies CampaignResult)),
+    campaign: !page.known ? null : (page.campaigns.find((c) => c.id === row.id) ?? ({ ...about, result: nothing, compared: page.compared && { now: nothing, before: nothing }, others: { sold: 0, orders: 0 }, committed: 0, advice: page.sees ? advise(add([]), { status: about.status, until: missingAfter(ctx, page.span, page.known) }) : null } satisfies CampaignResult)),
   }
 }
 
@@ -541,8 +550,7 @@ export function assignOrder(ctx: Ctx, orderId: string, input: { campaignId: stri
   if (!order || !mayTouch(ctx, order)) fail(404, 'This order is not here any more.', {}, 'missing')
   const row = ctx.db.get('SELECT credit, campaign_id FROM ex_orders WHERE order_id=?', orderId)!
   check(row.credit !== 'link' && row.credit !== 'campaign', 'This order came through a campaign link. That is a fact and cannot be changed by hand.', 409, {}, 'tracked')
-  const campaign = input.campaignId ? ctx.db.get('SELECT id, name FROM campaigns WHERE id=? AND brand_id=?', input.campaignId, ctx.brand) : null
-  if (input.campaignId && !campaign) fail(404, 'This campaign is not here any more.', {}, 'missing')
+  const campaign = input.campaignId ? campaignRow(ctx, input.campaignId) : null
   if (order.campaign && order.campaign.brand !== ctx.brand) fail(409, 'The team of {brand} already gave this order to one of its campaigns.', { brand: BRANDS[order.campaign.brand].name }, 'other-brand')
   const before = ctx.db.get('SELECT campaign_id, note FROM order_credits WHERE order_id=? AND brand_id=?', orderId, ctx.brand)
   ctx.db.tx(() => {

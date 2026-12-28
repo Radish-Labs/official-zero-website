@@ -106,6 +106,19 @@ export function mediaTools(app: App) {
       },
     },
     {
+      name: 'assets_change',
+      title: 'Change the details of a file',
+      description:
+        'Changes the title, the alt text or the tags of one file in the library, so that people find it and new posts get the right text. Send only what changes; tags replaces the whole list. Look at the picture with assets_get before you describe it. Posts and pages that already use the file keep their own alt text; for a post change that with posts_revise. The file itself stays as it is, and it cannot be deleted here.',
+      scope: 'assets.write',
+      need: 'create',
+      brand: 'one',
+      readOnly: false,
+      destructive: true,
+      input: s.object({ asset_id: s.text(40, 'From assets_list or posts_get'), ...describing }, ['asset_id']),
+      run: (ctx, { asset_id, ...change }: { asset_id: string; title?: string; alt?: string; tags?: string[] }) => line(media.changeAsset(ctx, asset_id, change)),
+    },
+    {
       name: 'assets_upload_link',
       title: 'Get an address for a new file',
       description:

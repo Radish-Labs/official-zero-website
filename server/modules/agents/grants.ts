@@ -1,7 +1,7 @@
 import type { App } from '../../core/app.ts'
 import type { Actor } from '../../core/actor.ts'
-import { can, requirePerson } from '../../core/actor.ts'
-import { audit, touch } from '../../core/ctx.ts'
+import { can, isAgent, requirePerson } from '../../core/actor.ts'
+import { audit, touch, type Ctx } from '../../core/ctx.ts'
 import { json, type Row } from '../../core/db.ts'
 import { check, missing } from '../../core/errors.ts'
 import { sha256 } from '../../core/ids.ts'
@@ -24,6 +24,12 @@ export const resourceOf = (app: Pick<App, 'config'>) => `${app.config.origin}/mc
 export function rightsOf(app: App, user: { id: string; is_owner: number | boolean }): Memberships {
   if (user.is_owner) return Object.fromEntries(BRAND_IDS.map((id) => [id, { role: 'manager' as Role, profit: true }]))
   return membershipsOf(app, user.id)
+}
+
+/** The same for whoever asks. For an app it is everything that the person behind it has, also what the app itself may never do. */
+export function personRights(ctx: Pick<Ctx, 'app' | 'db' | 'actor'>): Memberships {
+  const user = ctx.db.get<{ id: string; is_owner: number }>('SELECT id, is_owner FROM users WHERE id=?', isAgent(ctx.actor) ? ctx.actor.userId : ctx.actor.id)
+  return user ? rightsOf(ctx.app, user) : {}
 }
 
 /** The app behind an access token, or null when the token is unknown, too old, taken back, or made for another address. */

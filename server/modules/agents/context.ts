@@ -1,16 +1,16 @@
 import type { App } from '../../core/app.ts'
-import { can, isAgent, type Actor } from '../../core/actor.ts'
+import { can, isAgent } from '../../core/actor.ts'
 import type { Ctx } from '../../core/ctx.ts'
-import { say, todoVars, wib } from '../../core/tools.ts'
+import { wib } from '../../core/tools.ts'
 import { allows, SCOPES } from '../../../shared/access.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
 import { s } from '../../../shared/schema.ts'
 import { addDays, clockOf, dayOf, weekdayName, ZONE } from '../../../shared/time.ts'
-import type { Attention } from '../../../shared/types.ts'
 import { listAccounts } from '../accounts/service.ts'
+import { sayTodo, sayWeek } from '../overview/say.ts'
+import { attentionOf } from '../overview/service.ts'
 import { counts, listPosts } from '../posts/service.ts'
-import { rightsOf } from './grants.ts'
+import { personRights } from './grants.ts'
 import { getVoice } from './voice.ts'
 
 /** The first things an app asks: where am I, who for, and what needs doing. */
@@ -41,12 +41,6 @@ export function contextTools(app: App) {
       run: (ctx) => briefing(ctx),
     },
   )
-}
-
-const personRights = (ctx: Ctx) => {
-  const user = isAgent(ctx.actor) ? ctx.actor.userId : ctx.actor.id
-  const row = ctx.db.get('SELECT id, is_owner FROM users WHERE id=?', user)
-  return row ? rightsOf(ctx.app, row as { id: string; is_owner: number }) : {}
 }
 
 function context(ctx: Ctx) {
@@ -89,40 +83,16 @@ const approvers = (ctx: Ctx, brand: BrandId): string[] => {
   return team.length ? team : ctx.db.all<{ name: string }>('SELECT name FROM users WHERE is_owner=1 AND disabled_at IS NULL').map((r) => r.name)
 }
 
-const LEVEL = { red: 'urgent', amber: 'soon', info: 'good to know' } as const
-
-/** Everything that the parts of the dashboard report for this person. One that fails does not hide the others. */
-export function attentionFor(ctx: Ctx): Attention[] {
-  const right = personRights(ctx)[ctx.brand]
-  // What waits for the person counts, also when only the person can do it. Still an app, so nothing that needs a person can run.
-  const seen = isAgent(ctx.actor) ? ctx.actor.memberships[ctx.brand] : undefined
-  const actor: Actor = isAgent(ctx.actor) && right && seen ? { ...ctx.actor, memberships: { [ctx.brand]: { role: right.role, profit: seen.profit } } } : ctx.actor
-  const inside: Ctx = { ...ctx, actor }
-  const found = new Map<string, Attention>()
-  for (const look of ctx.app.attention) {
-    try {
-      for (const item of look(inside)) if ((!item.need || can(actor, ctx.brand, item.need)) && !found.has(item.key)) found.set(item.key, item)
-    } catch (error) {
-      ctx.app.log('error', 'attention', error)
-    }
-  }
-  const order = { red: 0, amber: 1, info: 2 }
-  return [...found.values()].sort((a, b) => order[a.level] - order[b.level] || (a.at ?? 0) - (b.at ?? 0))
-}
-
 function briefing(ctx: Ctx) {
   const n = counts(ctx)
   const today = dayOf(ctx.now)
-  const next = listPosts(ctx, { from: today, to: addDays(today, 6), limit: 60 }).items.filter((p) => p.board !== 'live' && (p.scheduledAt ?? 0) >= ctx.now - 3600_000)
-  const items = attentionFor(ctx)
   const right = personRights(ctx)[ctx.brand]
   return {
     brand: ctx.brand,
     now: wib(ctx.now),
-    needs_attention: items.slice(0, 40).map((item) => ({ how: LEVEL[item.level], what: say(item.title, todoVars(item)), note: item.note ? say(item.note, todoVars(item)) : undefined, since: wib(item.at) ?? undefined, open: `${ctx.app.config.origin}/${ctx.brand}${item.to}` })),
+    needs_attention: sayTodo(ctx, attentionOf(ctx)),
     posts: { to_review: n.review, changed_after_review: n.changed, sent_back: n.sent_back, drafts: n.draft, approved: n.approved, scheduled: n.scheduled, not_sent: n.failed, missed_their_time: n.missed },
     the_person_can_approve: allows(right, 'approve'),
-    next_7_days: next.slice(0, 25).map((p) => ({ post_id: p.id, title: p.title, platform: PLATFORMS[p.platform].name, account: p.handle, status: p.board, scheduled_for: wib(p.scheduledAt) })),
-    ...(next.length > 25 ? { there_is_more: `${next.length} posts are planned. posts_list shows all of them.` } : {}),
+    next_7_days: sayWeek(ctx, listPosts(ctx, { from: today, to: addDays(today, 6), limit: 200 }).items),
   }
 }
