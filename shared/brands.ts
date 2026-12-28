@@ -4,6 +4,8 @@ export type BrandId = 'zero' | 'jenang-gemi' | 'zfit'
 export type Brand = {
   id: BrandId
   name: string
+  /** One or two letters for small squares. */
+  mark: string
   /** The website that this brand publishes to and sells on. ZERO and ZFIT share one. */
   site: string
   /** Where structured landing pages and articles live on that website. */
@@ -21,6 +23,7 @@ export const BRANDS: Record<BrandId, Brand> = {
   zero: {
     id: 'zero',
     name: 'ZERO',
+    mark: 'Z',
     site: 'https://zerofoods.id',
     landingPath: '/p/',
     articlePath: '/articles/',
@@ -31,16 +34,18 @@ export const BRANDS: Record<BrandId, Brand> = {
   'jenang-gemi': {
     id: 'jenang-gemi',
     name: 'Jenang Gemi',
+    mark: 'JG',
     site: 'https://jenanggemi.com',
     landingPath: '/p/',
     articlePath: '/artikel/',
     campaignPrefix: 'JG',
     hosts: ['jenanggemi.com', 'www.jenanggemi.com'],
-    about: 'Jenang, bubur and jamu',
+    about: 'Bubur and jamu',
   },
   zfit: {
     id: 'zfit',
     name: 'ZFIT',
+    mark: 'ZF',
     site: 'https://zerofoods.id',
     landingPath: '/p/',
     articlePath: '/articles/',

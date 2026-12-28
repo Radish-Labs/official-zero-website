@@ -58,7 +58,7 @@ const note = (value: string | undefined, max = 2000) => {
 
 /* ---- Reading ---- */
 
-const CARD = `
+export const CARD = `
 SELECT p.*, a.platform, a.handle,
   (SELECT count(*) FROM post_media m WHERE m.post_id = p.id) AS media_count,
   c.id AS cover_id, c.kind AS cover_kind, c.thumb AS cover_thumb,

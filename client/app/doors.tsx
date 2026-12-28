@@ -155,7 +155,7 @@ export function Brands() {
         <nav className="brands" aria-label={t('Brands')}>
           {me.brands.map((b) => (
             <Link key={b.id} to={`/${b.id}`} className="brand-row">
-              <span>{b.name[0]}</span>
+              <span>{BRANDS[b.id].mark}</span>
               <span className="grow">
                 <strong>{b.name}</strong>
                 <small>{t(BRANDS[b.id].about)}</small>

@@ -1,0 +1,73 @@
+/* The overview: what to do first, then the numbers behind it. */
+.ov-fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-block: -4px; padding-inline: 4px; font-size: 12px; }
+.ov-fresh svg { width: 13px; height: 13px; }
+.ov .card-head > a { font-size: 12.5px; text-decoration: none; }
+.ov .card-head > a:hover { color: var(--so-ink); }
+.ov-all { margin-top: 4px; }
+
+.ov-todo, .ov-lines, .ov-best { display: flex; flex-direction: column; margin-inline: -8px; }
+.ov-todo > li + li, .ov-lines > li + li, .ov-best > li + li, .ov-lines + .ov-best { box-shadow: inset 0 1px 0 var(--so-line); }
+.ov-todo a, .ov-lines a, .ov-best a { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px; border-radius: 12px; text-decoration: none; transition: background-color 0.2s; }
+.ov-todo a:hover, .ov-lines a:hover, .ov-best a:hover { background: var(--so-card2); }
+.ov-todo .dot { flex: none; margin-inline: 4px; }
+.ov-todo strong, .ov-lines strong, .ov-best strong { display: block; font-size: 13.5px; font-weight: 550; line-height: 1.35; }
+.ov-todo small, .ov-lines small, .ov-best small { color: var(--so-ink3); font-size: 12px; line-height: 1.4; }
+.ov-todo em { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--so-ink2); font-size: 12.5px; font-style: normal; }
+.ov-todo em svg { width: 14px; height: 14px; }
+.ov-todo a:hover em { color: var(--so-ink); }
+
+.ov-week { display: flex; flex-direction: column; margin-block: -4px; }
+.ov-week > li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding-block: 6px; }
+.ov-week > li + li { border-top: 1px solid var(--so-line); }
+.ov-day { display: flex; flex: none; flex-direction: column; width: 58px; text-decoration: none; }
+.ov-day small { color: var(--so-ink3); font-size: 11.5px; }
+.ov-day b { font: 600 16px/1.2 var(--so-mono); }
+.ov-week > li:not(.is-today) .ov-day b { font-weight: 450; }
+.ov-items { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; }
+.ov-item { position: relative; border-radius: 11px; }
+.ov-item .thumb { width: 42px; height: 42px; border-radius: 11px; }
+.ov-item .thumb > .thumb-mark { display: none; }
+.ov-item .thumb > i { position: absolute; bottom: 3px; left: 3px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 5px; background: rgba(0, 0, 0, 0.62); color: #fff; }
+.ov-item .thumb > i svg { width: 10px; height: 10px; }
+.ov-item > .dot { position: absolute; top: -2px; right: -2px; box-shadow: 0 0 0 2px var(--so-card); }
+.ov-more, .ov-live { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--so-line2); border-radius: 999px; color: var(--so-ink2); font: 500 11.5px/1 var(--so-mono); text-decoration: none; }
+.ov-live svg { width: 13px; height: 13px; }
+.ov-plus { display: grid; flex: none; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--so-ink3); transition: background-color 0.2s, color 0.2s; }
+.ov-plus:hover { background: var(--so-card2); color: var(--so-ink); }
+.ov-plus svg { width: 16px; height: 16px; }
+
+.ov-best .thumb { flex: none; width: 46px; height: 46px; border-radius: 12px; }
+.ov-best .thumb-mark { display: none; }
+.ov-best small svg { width: 12px; height: 12px; }
+.ov-times, .ov-amount { display: flex; flex: none; flex-direction: column; align-items: flex-end; }
+.ov-times b, .ov-amount b { font: 600 14px/1.3 var(--so-mono); font-variant-numeric: tabular-nums; }
+.ov-times small, .ov-amount small { font-size: 11px; }
+.ov-lines a { align-items: flex-start; }
+
+html[data-device='phone'] .ov-todo a { min-height: 60px; }
+html[data-device='phone'] .ov-todo em { font-size: 0; }
+html[data-device='phone'] .ov-todo em svg { width: 18px; height: 18px; }
+html[data-device='phone'] .ov-plus { width: 44px; height: 44px; }
+
+/* All brands together. */
+.tg-brands { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.tg-brand { display: flex; flex-direction: column; gap: 14px; }
+.tg-brand > header { display: flex; align-items: center; gap: 12px; }
+.tg-brand > header > a { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; text-decoration: none; }
+.tg-brand > header i { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border: 1px solid var(--so-line2); border-radius: 13px; font: 650 15px/1 var(--so-font); font-style: normal; }
+.tg-brand > header h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
+.tg-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.tg-numbers > div > span { display: block; color: var(--so-ink3); font-size: 11.5px; }
+.tg-numbers > div > strong { font: 600 18px/1.3 var(--so-mono); letter-spacing: -0.02em; }
+.tg-numbers > div > small { display: block; min-height: 16px; font-size: 11.5px; }
+.tg-foot { display: flex; gap: 8px; }
+html[data-device='phone'] .tg-brands { grid-template-columns: minmax(0, 1fr); }
+.tg-plan { font-size: 12.5px; }
+.tg-cell { display: inline-flex; flex-direction: column; align-items: flex-end; }
+.tg-who { display: flex; align-items: center; gap: 8px; margin-top: 18px; font-size: 12px; }
+.tg-who .so-mark { width: 24px; height: 24px; border-radius: 8px; }
+.tg-who .so-mark svg { width: 14px; height: 14px; }
+html[data-device='computer'] .so-app.is-alone { grid-template-columns: minmax(0, 1fr); padding-left: 10px; }
+html[data-device='computer'] .so-app.is-alone .so-title { margin-left: 0; }
+html[data-device='phone'] .so-app.is-alone { padding-bottom: calc(16px + var(--safe-b)); }
+html[data-device='phone'] .tg-cell { align-items: flex-start; }
