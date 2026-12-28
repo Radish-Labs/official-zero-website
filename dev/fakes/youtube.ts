@@ -178,6 +178,11 @@ ${CHANNELS.map((c) => `<a class="b" href="${html.safe(go({ channel: c.id }))}">$
     const channel = CHANNELS.find((c) => c.id === access.channel)!
     const { method, path, query: q } = call
     if (path === '/v2/reports') {
+      // Numbers per day or per video for Analytics. The demo has written its own numbers already, so there is nothing new here.
+      if (q.get('ids') === 'channel==' + channel.id && ['day', 'video'].includes(q.get('dimensions') ?? '')) {
+        const names = [q.get('dimensions')!, ...(q.get('metrics') ?? '').split(',')]
+        return { json: { kind: 'youtubeAnalytics#resultTable', columnHeaders: names.map((name, i) => ({ name, columnType: i ? 'METRIC' : 'DIMENSION', dataType: i ? 'INTEGER' : 'STRING' })) } }
+      }
       const id = q.get('filters')?.match(/^video==(.+)$/)?.[1]
       const one = id ? state.broadcasts[id] : undefined
       if (q.get('ids') !== 'channel==' + channel.id || !one) return no(400, 'badRequest', 'The query is not supported.')

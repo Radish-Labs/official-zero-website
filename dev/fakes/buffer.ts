@@ -140,6 +140,8 @@ export async function start(port: number, options: { now?: () => number; home?: 
       allowedActions: early ? ['updatePost', 'deletePost', 'publishPostNow'] : [],
       assets: p.assets.map(assetOut),
       tags: [],
+      // Nothing before a post is sent, and nothing new afterwards: the numbers of the demo come from its seed.
+      metrics: p.status === 'sent' ? [] : null,
     }
   }
   const channelOut = (c: Channel) => ({ __typename: 'Channel', ...c, avatar: 'https://example.com/a.png', timezone: 'Asia/Jakarta', serviceId: 's' + c.id, externalLink: `https://example.com/${c.service}/${c.name.replace(/\W+/g, '')}`, allowedActions: [], postingSchedule: [], metadata: null, createdAt: iso(0), updatedAt: iso(0) })
@@ -455,7 +457,7 @@ type Request = { fields: Field[] }
 
 /** The part of Buffer's schema that a dashboard touches. `!` is required, `[]` a list. */
 const POST_FIELDS =
-  'id:ID! allowedActions:[String!]! channelId:ID! channelService:String! dueAt:DateTime externalLink:String isCustomScheduled:Boolean metricsUpdatedAt:DateTime notificationStatus:String schedulingType:String sentAt:DateTime sharedNow:Boolean shareMode:String! status:String! text:String! via:String! createdAt:DateTime! updatedAt:DateTime! assets:[Asset!]! error:PostError tags:[Tag!]!'
+  'id:ID! allowedActions:[String!]! channelId:ID! channelService:String! dueAt:DateTime externalLink:String isCustomScheduled:Boolean metrics:[PostMetric!] metricsUpdatedAt:DateTime notificationStatus:String schedulingType:String sentAt:DateTime sharedNow:Boolean shareMode:String! status:String! text:String! via:String! createdAt:DateTime! updatedAt:DateTime! assets:[Asset!]! error:PostError tags:[Tag!]!'
 const TYPES: Record<string, Record<string, string>> = Object.fromEntries(
   Object.entries({
     Query: 'account:Account! channels:[Channel!]! channel:Channel! post:Post! posts:PostsPage! assets:AssetsPage! dailyPostingLimits:[DailyLimit!]!',
@@ -468,6 +470,7 @@ const TYPES: Record<string, Record<string, string>> = Object.fromEntries(
     Slots: 'day:String! times:[String!]! paused:Boolean!',
     Post: POST_FIELDS,
     PostError: 'message:String! rawError:String supportUrl:String',
+    PostMetric: 'type:String! name:String! value:Float! unit:String',
     Tag: 'id:ID! name:String! color:String!',
     PostsPage: 'edges:[PostEdge!]! pageInfo:PageInfo!',
     PostEdge: 'cursor:String! node:Post!',

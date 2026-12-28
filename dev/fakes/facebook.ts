@@ -142,6 +142,8 @@ ${PAGES.slice(0, 4).map((p) => `<a class="b" href="${go({ one: p.id })}">${html.
     const [, id, edge] = path.split('/')
 
     if (id === own.id && !edge && method === 'GET') return { json: { id: own.id, name: own.name, followers_count: own.followers } }
+    // For Analytics. The demo has written its own numbers already, so there is nothing new here.
+    if (id === own.id && (edge === 'insights' || edge === 'published_posts') && method === 'GET') return { json: { data: [] } }
     if (id === own.id && edge === 'live_videos') {
       // A list never holds hidden previews.
       if (method === 'GET') return { json: { data: Object.values(state.lives).filter((one) => one.page === own.id && one.status !== 'UNPUBLISHED').map((one) => ({ id: one.id, status: one.status })) } }

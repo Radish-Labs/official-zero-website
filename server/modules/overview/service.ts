@@ -4,10 +4,10 @@ import { can, isAgent, type Actor } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
 import { board, listPosts, toCard, CARD } from '../posts/service.ts'
 import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, type Span } from '../profit/facade.ts'
-import { accountValues, postValues, siteValues } from '../metrics/facade.ts'
+import { accountValues, againstUsual, postValues, siteValues } from '../metrics/facade.ts'
 import { BRANDS, BRAND_IDS, type BrandId } from '../../../shared/brands.ts'
 import { METRICS, METRIC_KEYS, type Values } from '../../../shared/metrics.ts'
-import { judge, timesUsual, type CampaignResult, type Overview, type PostResult, type Together } from '../../../shared/overview.ts'
+import { judge, type CampaignResult, type Overview, type PostResult, type Together } from '../../../shared/overview.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import type { Attention } from '../../../shared/types.ts'
 import { DAY, addDays, at, dayLabel, dayOf, daysBetween, daysFrom, isDay } from '../../../shared/time.ts'
@@ -73,25 +73,17 @@ function campaignsOf(ctx: Ctx, period: Span): CampaignResult[] {
   return out
 }
 
-/** Posts that went live in the period and did clearly better than the usual post of the same account and format. */
+/** Posts that went live in the period and did clearly better than the usual post of the same account and format at the same age. */
 function bestPosts(ctx: Ctx, period: Span): PostResult[] {
-  const from = at(addDays(period.to, -119))
-  const rows = ctx.db.all(`${CARD} AND p.delivery='live' AND p.live_at >= ? AND p.live_at < ? ORDER BY p.live_at DESC LIMIT 600`, ctx.brand, from, at(addDays(period.to, 1)))
-  if (!rows.length) return []
-  const values = postValues(ctx, rows.map((r) => r.id))
-  const groups = new Map<string, { id: string; value: number | null }[]>()
-  for (const row of rows) {
-    const key = `${row.account_id}:${row.format}`
-    groups.set(key, [...(groups.get(key) ?? []), { id: row.id, value: values.get(row.id)?.views ?? null }])
-  }
-  const start = at(period.from)
+  const rows = ctx.db.all(`${CARD} AND p.delivery='live' AND p.live_at >= ? AND p.live_at < ? ORDER BY p.live_at DESC LIMIT 600`, ctx.brand, at(period.from), at(addDays(period.to, 1)))
+  const ids = rows.map((r) => r.id)
+  const values = postValues(ctx, ids)
+  const usual = againstUsual(ctx, ids)
   return rows
-    .filter((row) => row.live_at >= start)
     .flatMap((row) => {
-      const peers = groups.get(`${row.account_id}:${row.format}`)!
+      const found = usual.get(row.id)
       const value = values.get(row.id)?.views ?? null
-      const found = timesUsual(value, peers.filter((p) => p.id !== row.id).map((p) => p.value))
-      return found && value != null && found.times >= 1.3 ? [{ post: toCard(row), value, ...found }] : []
+      return found && value != null && found.times >= 1.3 ? [{ post: toCard(row), value, times: found.times, usual: found.median, sample: found.n }] : []
     })
     .sort((a, b) => b.times - a.times)
     .slice(0, 3)

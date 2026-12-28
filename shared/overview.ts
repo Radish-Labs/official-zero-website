@@ -47,25 +47,6 @@ export function judge(values: Values, complete: boolean, targetRoas: number | nu
 
 /* ---- Which posts did better than usual? ---- */
 
-/** Compared with the middle of at least this many posts of the same account and format. */
-export const ENOUGH_POSTS = 5
-
-export const median = (values: number[]): number | null => {
-  if (!values.length) return null
-  const sorted = [...values].sort((a, b) => a - b)
-  const middle = sorted.length >> 1
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
-}
-
-/** How many times the usual result, or null when there is not enough to compare with. */
-export function timesUsual(value: number | null | undefined, others: (number | null | undefined)[]): { times: number; usual: number; sample: number } | null {
-  if (value == null) return null
-  const known = others.filter((v): v is number => v != null)
-  if (known.length < ENOUGH_POSTS) return null
-  const usual = median(known)!
-  return usual > 0 ? { times: value / usual, usual, sample: known.length } : null
-}
-
 /* ---- What the page shows ---- */
 
 export type CampaignResult = { id: string; code: string; name: string; values: Values; complete: boolean; judged: Judgement }

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openSeed } from '../../dev/seed/kit.ts'
-import { ENOUGH_SPEND, judge, median, timesUsual } from '../../shared/overview.ts'
+import { ENOUGH_SPEND, judge } from '../../shared/overview.ts'
 import { addUp, attentionOf, overview, together, withoutProfit } from '../../server/modules/overview/service.ts'
 import { createPosts, getPost, sendBackPost } from '../../server/modules/posts/service.ts'
 import { actorFor } from '../../dev/seed/kit.ts'
@@ -43,14 +43,6 @@ test('without the profit permission only the goal that the team set decides', ()
   assert.deepEqual([judged.verdict, judged.amount, judged.breakEven], ['below', null, null])
   assert.equal(judge(values, false, 1.5).verdict, 'earns')
   assert.equal(judge(values, false, null).verdict, 'unknown')
-})
-
-test('better than usual needs enough posts to compare with', () => {
-  assert.equal(median([4, 1, 3, 2]), 2.5)
-  assert.equal(timesUsual(300, [100, 100, 100, 100]), null)
-  assert.equal(timesUsual(300, [100, 100, 100, 100, null]), null)
-  assert.deepEqual(timesUsual(300, [50, 100, 100, 100, 900]), { times: 3, usual: 100, sample: 5 })
-  assert.equal(timesUsual(null, [1, 2, 3, 4, 5]), null)
 })
 
 test('people are never added up, and unknown stays unknown', () => {
@@ -92,8 +84,9 @@ test('one check that breaks does not hide the others', () => {
 
 test('the overview of a brand and the page of all brands stay inside the rights of the person', () => {
   const o = overview(kit.ctx('zero', 'creator'), { from: '2026-12-01', to: '2026-12-28' })
-  // The same rule as in Analytics and Profit: a month that is still running is compared with the same days of the month before.
-  assert.deepEqual(o.before, { from: '2026-11-01', to: '2026-11-28' })
+  // The same rule as in Analytics and Profit: 28 days are compared with the four weeks before, a month that is still running with the same days of the month before.
+  assert.deepEqual(o.before, { from: '2026-11-03', to: '2026-11-30' })
+  assert.deepEqual(overview(kit.ctx('zero'), { from: '2026-12-01', to: '2026-12-20' }).before, { from: '2026-11-01', to: '2026-11-20' })
   assert.deepEqual(overview(kit.ctx('zero'), { from: '2026-12-10', to: '2026-12-16' }).before, { from: '2026-12-03', to: '2026-12-09' })
   assert.equal(o.week.length, 7)
   assert.equal(o.money.now.contribution, undefined)
