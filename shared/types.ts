@@ -24,6 +24,8 @@ export type Asset = {
   uses: number
   /** Where it is used. Only in lists. */
   platforms?: import('./platforms.ts').Platform[]
+  /** Only as the answer to an upload: this very file was in the library before, so nothing new was added. */
+  already?: boolean
 }
 
 export type Account = {

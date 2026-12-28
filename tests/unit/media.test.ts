@@ -26,7 +26,8 @@ async function bring(person: Browser, bytes: Buffer, name = 'foto.jpg') {
   const part = await raw(person, `/api/b/zero/uploads/${id}?from=0`, bytes)
   if (!part.ok) return { status: part.status, error: (await part.json()).error as string, id }
   const done = await person.send('POST', `/api/b/zero/uploads/${id}/done`, {})
-  return { status: done.status, error: (await done.json()).error as string | undefined, id }
+  const asset = await done.json()
+  return { status: done.status, error: asset.error as string | undefined, id, asset }
 }
 const linkFor = async (agent: Agent, bytes: Buffer, name = 'foto.jpg') => (await agent.call('assets_upload_link', { name, bytes: bytes.length })).address as string
 const send = async (link: string, bytes: Buffer) => (await fetch(link, { method: 'PUT', body: new Uint8Array(bytes) })).status
@@ -73,6 +74,27 @@ test('a file that was cut off is called damaged, and its upload is over', async 
     assert.equal(app.db.get('SELECT 1 FROM uploads WHERE id=?', id), undefined, `${name} takes no room any more`)
   }
   assert.equal((await bring(putri, sample('jg-reel.mp4'), 'reel.mp4')).status, 200)
+})
+
+test('a file that is here already is not added again, and the answer says so', async () => {
+  const putri = await Browser.as(world, 'putri')
+  const all = async () => (await putri.json('GET', '/api/b/zero/assets?limit=100')).items as { id: string }[]
+  const { asset } = await bring(putri, another(20), 'dapur.jpg')
+  assert.equal(asset.already, undefined)
+  const before = await all()
+
+  const again = (await bring(putri, another(20), 'IMG_2044.jpg')).asset
+  assert.deepEqual([again.id, again.title, again.already], [asset.id, 'dapur', true])
+  assert.deepEqual((await all()).map((one) => one.id), before.map((one) => one.id))
+
+  // Somebody put it away. Whoever sends it again wants to use it, and the history says who brought it back.
+  await putri.json('PATCH', `/api/b/zero/assets/${asset.id}`, { archived: true })
+  assert.equal((await all()).some((one) => one.id === asset.id), false)
+  const back = (await bring(putri, another(20))).asset
+  assert.deepEqual([back.id, back.already, back.archived], [asset.id, true, false])
+  assert.equal((await all()).some((one) => one.id === asset.id), true)
+  const lines = app.db.all('SELECT action FROM audit_log WHERE target_id=? ORDER BY id', asset.id).map((line) => line.action)
+  assert.deepEqual(lines, ['asset.added', 'asset.archived', 'asset.changed'])
 })
 
 test('a link for a file is worth as much as the app at that moment', async () => {

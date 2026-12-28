@@ -122,6 +122,18 @@ export async function run({ demo, as, phone, picture }) {
   await small.goto('/zero/library/' + (await small.api('/api/b/zero/assets?q=reel')).body.items[0].id)
   await small.getByRole('button', { name: /^Hapus / }).first().waitFor()
   await fits(small, 'a picture of the library')
+  // Somebody sends a photo that is here already, under another name. The page says which one it is and opens it.
+  await small.goto('/zero/library')
+  const { items: photos } = (await small.api('/api/b/zero/assets?kind=image&limit=100')).body
+  const old = photos.at(-1)
+  const same = await small.evaluate(async (id) => [...new Uint8Array(await (await fetch(`/api/b/zero/assets/${id}/file`)).arrayBuffer())], old.id)
+  await small.locator('.lib-page input[type=file]').setInputFiles({ name: 'IMG_2044.jpg', mimeType: old.mime, buffer: Buffer.from(same) })
+  const said = small.getByRole('status').filter({ hasText: `“${old.title}” sudah ada di pustaka` })
+  await said.locator('img').waitFor()
+  await picture(small, '5-already-there')
+  await said.getByRole('button', { name: 'Buka' }).click()
+  await small.getByRole('dialog').getByRole('heading', { name: old.title }).waitFor()
+  check((await small.api('/api/b/zero/assets?kind=image&limit=100')).body.items.length === photos.length, 'nothing was added twice')
   const doors = await (await fetch(`${demo.url}/.well-known/oauth-authorization-server`)).json()
   const redirect_uri = 'http://127.0.0.1:9/callback'
   const { client_id } = await (await fetch(doors.registration_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [redirect_uri], token_endpoint_auth_method: 'none' }) })).json()

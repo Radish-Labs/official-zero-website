@@ -247,6 +247,8 @@ html[data-device='phone'] .pop.is-sheet { position: relative; inset: auto; width
 .toast[data-tone='info'] > i { background: var(--so-cyans); color: var(--so-cyan); }
 .toast[data-tone='error'] > i { background: var(--so-reds); color: var(--so-red); }
 .toast > i svg { width: 17px; height: 17px; }
+.toast > i:has(img) { width: 42px; height: 42px; overflow: hidden; border-radius: 12px; }
+.toast > i img { width: 100%; height: 100%; object-fit: cover; }
 .toast > div { flex: 1; min-width: 0; }
 .toast strong { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.35; }
 .toast small { display: block; color: var(--so-ink2); font-size: 12.5px; line-height: 1.35; }
