@@ -36,7 +36,7 @@ export function DateDialog({ post, slots, suggest, close, onSaved, onFailed }: {
   )
   return (
     <Dialog
-      title={suggest ? t('Suggest another time') : t('When does it go out?')}
+      title={suggest ? t('Suggest a different time') : t('When does it go out?')}
       note={suggest ? t('This post is already approved. It keeps its time until an approver accepts yours.') : t('All times are in Jakarta.')}
       close={close}
       footer={

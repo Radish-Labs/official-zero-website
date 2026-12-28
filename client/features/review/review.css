@@ -71,6 +71,8 @@ html[data-device='computer'] .rv-bar { display: grid; grid-column: 1 / -1; grid-
 .rv-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .rv-also { display: flex; flex-direction: column; gap: 2px; }
 .rv-facts .rv-also { grid-column: 2 / -1; }
+.rv-facts > div:has(> .rv-also) { align-items: start; }
+.rv-facts > div:has(> .rv-also) > dt { display: flex; align-items: center; min-height: 28px; }
 .rv-also > button { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 0 0 -8px; padding: 2px 8px; border: 0; border-radius: 10px; background: transparent; text-align: left; transition: background-color 0.2s; }
 .rv-also > button:hover { background: var(--so-card2); }
 .rv-also .clip { flex: 1; }
@@ -157,8 +159,8 @@ html[data-device='computer'] .rv-strip { padding-inline: 20px; -webkit-mask-imag
 .rv-accounts { display: flex; flex-direction: column; }
 .rv-accounts li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; border-bottom: 1px solid var(--so-line); }
 .rv-accounts li:last-child { border-bottom: 0; }
-.rv-accounts .check { flex: 1; min-width: 0; min-height: 46px; }
-.rv-accounts .check > span { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.rv-accounts li > .check { flex: 1; align-items: center; min-width: 0; min-height: 46px; }
+.rv-accounts li > .check > span { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .rv-accounts strong { font-weight: 600; }
 .rv-keys { display: flex; flex-direction: column; gap: 9px; }
 .rv-keys > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px; }
@@ -212,7 +214,8 @@ html[data-admin-theme='light'] .rv-pull { box-shadow: 0 -10px 30px -22px rgba(0,
 .rv-pull-body .rv-frame { width: 56px; }
 .rv-pull-body .rv-frame .thumb { width: 52px; height: 52px; }
 html[data-device='phone'] .rv-side { gap: 12px; }
-html[data-device='phone'] .rv-also > button { min-height: 44px; }
+html[data-device='phone'] .rv-also > button, html[data-device='phone'] .rv-facts > div:has(> .rv-also) > dt { min-height: 44px; }
+html[data-device='phone'] .rv-facts > div:has(> .rv-also) { padding-block: 3px; }
 html[data-device='phone'] .rv-part-head .seg > button { height: 44px; }
 html[data-device='phone'] .rv-link { display: flex; flex-direction: column; justify-content: center; min-height: 44px; margin-block: -4px; }
 html[data-device='phone'] .rv-see { min-height: 44px; margin-block: -13px; padding: 0 4px; }

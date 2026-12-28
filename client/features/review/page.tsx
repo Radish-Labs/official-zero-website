@@ -419,7 +419,7 @@ export default function Place({ rest }: PlaceProps) {
   const menu: (MenuItem | false | null | undefined)[] = post
     ? [
         can.create && !settled && { label: t('Edit'), icon: 'edit', onClick: () => setDialog('edit') },
-        can.create && !settled && { label: post.status === 'approved' && !can.approve ? t('Suggest another time') : t('Change the date'), icon: 'calendar', onClick: () => setDialog('date') },
+        can.create && !settled && { label: post.status === 'approved' && !can.approve ? t('Suggest a different time') : t('Change the date'), icon: 'calendar', onClick: () => setDialog('date') },
         can.create && { label: t('Copy to other accounts'), icon: 'copy', onClick: () => setDialog('copy') },
         { label: t('History'), icon: 'history', onClick: () => go('rv-history') },
         !!post.caption.trim() && {
