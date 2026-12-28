@@ -146,7 +146,7 @@ function Question({ ask, query }: { ask: Ask; query: string }) {
           <Button tall busy={denying} disabled={allowing || gone} onClick={() => void deny()}>{t('Don’t allow')}</Button>
           <p>
             {t('Signed in as {name}', { name: ask.person })}
-            <button type="button" className="ag-other" disabled={leaving} onClick={() => void other()}>{t('Use another account')}</button>
+            <button type="button" className="ag-other tap" disabled={leaving} onClick={() => void other()}>{t('Use another account')}</button>
           </p>
         </div>
       </footer>

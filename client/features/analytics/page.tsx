@@ -157,11 +157,11 @@ function Notes({ report, openSources }: { report: Report; openSources: () => voi
       <div className="an-notes">
         {shown.map((n) => (
           <p key={n.text}>
-            {t(n.text, n.vars)} {'typed' in n && n.typed && <button type="button" onClick={openSources}>{t('See which ones')}</button>}
+            {t(n.text, n.vars)} {'typed' in n && n.typed && <button type="button" className="tap" onClick={openSources}>{t('See which ones')}</button>}
           </p>
         ))}
         {quiet.length > 1 && (
-          <button type="button" onClick={() => setAll(!all)}>
+          <button type="button" className="tap" onClick={() => setAll(!all)}>
             {all ? t('Show less') : tn(quiet.length - 1, '{n} more note', '{n} more notes')}
           </button>
         )}

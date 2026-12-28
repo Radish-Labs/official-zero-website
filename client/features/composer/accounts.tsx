@@ -28,7 +28,7 @@ export function AccountChips({ accounts, chosen, media, onChange, wrong }: { acc
       <Label
         action={
           accounts.length > 2 && (
-            <Button kind="plain" small className="push" onClick={() => onChange(full ? [] : accounts.filter((one) => fits.includes(one) || chosen.includes(one.id)).map((one) => one.id))}>
+            <Button kind="plain" small className="push tap" onClick={() => onChange(full ? [] : accounts.filter((one) => fits.includes(one) || chosen.includes(one.id)).map((one) => one.id))}>
               {full ? t('Choose none') : t('All')}
             </Button>
           )
@@ -233,7 +233,7 @@ function OwnPart({ part, own, share, label, children }: { part: Part; own: Part[
         note={mine ? undefined : t('Shared')}
         action={
           mine && (
-            <Button kind="plain" small icon="undo" className="push" onClick={() => share(part)}>
+            <Button kind="plain" small icon="undo" className="push tap" onClick={() => share(part)}>
               {t('Back to shared')}
             </Button>
           )

@@ -81,7 +81,7 @@ export function Missing({ why }: { why: string }) {
   const close = useCallback(() => setAnchor(null), [])
   return (
     <>
-      <button type="button" className="cp-missing" aria-label={t('Not known. Why?')} title={why} onClick={(e) => (e.stopPropagation(), setAnchor(anchor ? null : e.currentTarget))}>
+      <button type="button" className="cp-missing tap" aria-label={t('Not known. Why?')} title={why} onClick={(e) => (e.stopPropagation(), setAnchor(anchor ? null : e.currentTarget))}>
         {MISSING}
       </button>
       {anchor && (

@@ -824,7 +824,7 @@ function Words({ live }: { live: LiveFull }) {
         )}
         {live.campaign && (
           <p className="lv-hint">
-            {t('Campaign')}: <Link to={go('/campaigns/' + live.campaign.id)}>{live.campaign.name}</Link>
+            {t('Campaign')}: <Link to={go('/campaigns/' + live.campaign.id)} className="tap">{live.campaign.name}</Link>
           </p>
         )}
       </div>

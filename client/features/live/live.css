@@ -13,6 +13,7 @@ html[data-device='computer'] .so-tools > .icb:hover { background: var(--so-fon);
 .lv-step { max-width: 60ch; font-size: 14px; line-height: 1.45; text-wrap: pretty; }
 .lv-hint { color: var(--so-ink2); font-size: 12.5px; line-height: 1.5; text-wrap: pretty; }
 .lv-hint b { color: var(--so-ink); font-weight: 600; }
+.lv-hint .tap { display: inline-block; }
 .lv-hint.t-amber { color: var(--so-amber); }
 .lv-h3 { font-size: 14px; font-weight: 600; }
 .lv-ready { display: inline-flex; align-items: center; gap: 10px; color: var(--so-ink2); font: 500 12px/1 var(--so-mono); white-space: nowrap; }
@@ -29,7 +30,7 @@ html[data-device='computer'] .so-tools > .icb:hover { background: var(--so-fon);
 .lv-next-cover .lv-cover { border-radius: 14px; }
 .lv-next-text { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-width: 0; }
 .lv-next-text h2 { font-size: 21px; font-weight: 650; letter-spacing: -0.022em; line-height: 1.22; text-wrap: balance; }
-.lv-next-text h2 a { text-decoration: none; }
+.lv-next-text h2 a { display: inline-block; text-decoration: none; }
 .lv-next-text .row { margin-top: 4px; gap: 10px 16px; }
 .lv-next .lv-count { justify-content: center; }
 .lv-next > .alert { grid-column: 1 / -1; }
@@ -192,7 +193,7 @@ html[data-device='phone'] .lv-run > li:not(:last-child)::before { top: 28px; bot
 .lv-results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--so-line); border-radius: 16px; background: var(--so-line); }
 .lv-results.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lv-results > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 11px 14px; background: var(--so-card); }
-.lv-results dt { overflow: hidden; color: var(--so-ink2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.lv-results dt { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--so-ink2); font-size: 12px; }
 .lv-results dd { margin: 0; overflow: hidden; font: 600 19px/1.3 var(--so-mono); letter-spacing: -0.025em; text-overflow: ellipsis; white-space: nowrap; }
 .lv-results small { color: var(--so-ink3); font-size: 11.5px; line-height: 1.4; }
 html[data-device='phone'] .lv-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }

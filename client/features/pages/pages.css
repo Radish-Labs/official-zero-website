@@ -49,7 +49,7 @@ html[data-device='phone'] .pg-templates strong { font-size: 15px; }
 html[data-device='phone'] .pg-address .combo { flex-wrap: wrap; padding-block: 8px 2px; border-radius: 24px; }
 html[data-device='phone'] .pg-address .combo > span { flex: 1 1 100%; max-width: 100%; }
 /* Without a width to begin with, the field would still fit on the full first row, with nothing left for it. */
-html[data-device='phone'] .pg-address .combo > input { flex-basis: 60%; height: 36px; }
+html[data-device='phone'] .pg-address .combo > input { flex-basis: 60%; height: 40px; }
 
 /* ---- The editor: a bar, the blocks and the page beside them ---- */
 .pg-editor { background: var(--so-frame); }

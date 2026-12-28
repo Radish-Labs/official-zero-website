@@ -1,4 +1,4 @@
-import { app, check, misfits } from './kit.mjs'
+import { app, check, fits } from './kit.mjs'
 
 /**
  * A landing page that Claude writes and people decide about. The website only ever sees the version that a person published, and an
@@ -126,7 +126,7 @@ export async function run({ demo, as, phone, picture }) {
   check((await address.inputValue()) === 'paket-hemat-untuk-kantor', 'the title gives the address', await address.inputValue())
   await address.scrollIntoViewIfNeeded()
   await picture(putri, '6-address')
-  check(!(await misfits(putri)).length, 'every field has room', await misfits(putri))
+  await fits(putri, 'the new page')
   await address.fill('paket kantor')
   await fresh.getByRole('button', { name: 'Create and open' }).click()
   await putri.waitForURL(/\/editor\//)

@@ -172,7 +172,7 @@ function Head({ data, fixed, onPeriod }: { data: CampaignPageData; fixed: boolea
         <State of={c} />
         {left && phaseOf(c, today()) !== 'over' && <span className="soft">{left}</span>}
         <span className="soft cp-dates">{dates(c)}</span>
-        <button type="button" className="pill cp-code" title={t('Copy the code')} aria-label={t('Copy the code {code}', { code: c.code })} onClick={() => void copyText(c.code).then(() => toast(t('Copied')))}>
+        <button type="button" className="pill cp-code tap" title={t('Copy the code')} aria-label={t('Copy the code {code}', { code: c.code })} onClick={() => void copyText(c.code).then(() => toast(t('Copied')))}>
           {c.code}
           <Icon name="copy" size={12} />
         </button>

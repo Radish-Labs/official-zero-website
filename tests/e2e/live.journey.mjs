@@ -1,4 +1,4 @@
-import { app, check, until } from './kit.mjs'
+import { app, check, fits, until } from './kit.mjs'
 
 /**
  * A live stream from the plan to the results. With YouTube the dashboard does it itself and only says “on air” after YouTube said
@@ -97,6 +97,7 @@ export async function run({ browser, demo, as, phone, picture }) {
   await dimas.reload()
   await dimas.getByText('Picture and sound are good').waitFor()
   await picture(dimas, '2-ready')
+  await fits(dimas, 'a live before it starts')
 
   // 4. Going live needs a second, deliberate yes. The page says “on air” when YouTube has confirmed it.
   await press(dimas, 'Go live')
@@ -123,6 +124,7 @@ export async function run({ browser, demo, as, phone, picture }) {
   await dimas.reload()
   await dimas.getByText('The live is over, and the results are in.').waitFor()
   await picture(dimas, '5-results')
+  await fits(dimas, 'a live with its results')
   await obs.context().close()
 
   // 6. TikTok has no way in from outside. The dashboard says so instead of pretending, and the team keeps the clock.

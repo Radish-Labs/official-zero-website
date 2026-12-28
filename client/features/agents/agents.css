@@ -94,7 +94,7 @@ html[data-device='phone'] .ag-door h1 { font-size: 23px; }
 html[data-device='phone'] .ag-door > footer { padding-inline: 16px; }
 html[data-device='phone'] .ag-door > footer .btn { flex: 1; }
 html[data-device='phone'] .ag-door > footer p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 7px; width: 100%; margin: 0; text-align: center; }
-html[data-device='phone'] .ag-door > footer .ag-other { display: inline; margin: 0; padding-block: 7px; }
+html[data-device='phone'] .ag-door > footer .ag-other { display: inline; margin: 0; }
 html[data-device='phone'] .ag-door .ag-side { flex-direction: column; align-items: stretch; gap: 9px; }
 html[data-device='phone'] .ag-list > li { padding-left: 16px; }
 html[data-device='phone'] .ag-tab > .seg, html[data-device='phone'] .ag-how > .seg { align-self: stretch; }

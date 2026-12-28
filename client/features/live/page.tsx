@@ -115,7 +115,7 @@ function Next({ live }: { live: LiveFull }) {
           <StateWord live={live} now={now} strong />
         </p>
         <h2>
-          <Link to={go('/live/' + live.id)}>{live.title}</Link>
+          <Link to={go('/live/' + live.id)} className="tap">{live.title}</Link>
         </h2>
         <p className="lv-meta">
           <Where live={live} />

@@ -1,4 +1,4 @@
-import { app, check, misfits, until } from './kit.mjs'
+import { app, check, fits, until } from './kit.mjs'
 
 /**
  * The way of a post: the calendar, the review, back with a note, a revision by Claude, the review again, approved, scheduled at
@@ -45,13 +45,10 @@ export async function run({ demo, as, phone, picture }) {
   await about.getByText(`ZERO · ${items.length} left to review`).waitFor()
   await page.locator('.rv-steps').getByText(`1 of ${items.length}`, { exact: true }).waitFor()
   await page.locator('.rv-acts').getByRole('button', { name: /^Approve/ }).waitFor()
-  if (!phone) {
-    // On a tablet that stands upright, the last button is on the screen too.
-    await page.setViewportSize({ width: 768, height: 1024 })
-    const wrong = await misfits(page)
-    check(!wrong.length, 'the review fits on a tablet', wrong)
-    await page.setViewportSize({ width: 1440, height: 900 })
-  }
+  // On a tablet that stands upright, the last button is on the screen too.
+  if (!phone) await page.setViewportSize({ width: 768, height: 1024 })
+  await fits(page, 'the review')
+  if (!phone) await page.setViewportSize({ width: 1440, height: 900 })
   await page.getByRole('button', { name: 'Close' }).first().click()
   await page.waitForURL(/\/zero\/calendar/)
 

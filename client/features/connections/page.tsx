@@ -220,7 +220,7 @@ function AccountRow({ account, connected, phone, open, done }: { account: Accoun
         {account.last && <span className="cn-label">{t('Last post')}</span>}
         {account.last ? (
           <>
-            {account.last.url ? <a href={account.last.url} target="_blank" rel="noreferrer" className="clip">{account.last.title}</a> : <span className="clip">{account.last.title}</span>}
+            {account.last.url ? <a href={account.last.url} target="_blank" rel="noreferrer" className="tap"><span className="clip">{account.last.title}</span></a> : <span className="clip">{account.last.title}</span>}
             <small>{ago(account.last.at)}</small>
           </>
         ) : (

@@ -25,7 +25,7 @@
 .pv-words { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pv-words em { color: var(--tag); font-style: normal; }
 .pv-words .pv-more { padding: 0; border: 0; background: transparent; color: var(--ink2); font: inherit; white-space: nowrap; }
-.pv-words > .pv-more::after { content: ''; position: absolute; inset: 0; }
+.pv-words > .pv-more::after { content: ''; position: absolute; inset: -4px 0; }
 .pv-words > small { display: block; }
 .pv-probe { position: absolute; inset: 0 0 auto; visibility: hidden; pointer-events: none; }
 
@@ -40,6 +40,8 @@
 .is-paused > .pv-play > span { opacity: 1; transform: none; }
 .pv-sound { position: absolute; right: 12px; bottom: 14px; z-index: 6; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.62); color: #fff; }
 .pv-sound::after { content: ''; position: absolute; inset: -6px; }
+/* On a phone the preview is drawn smaller than it is, and in a frame the bar for moving through the video begins right below. */
+html[data-device='phone'] .pv-sound::after { inset: -20px -12px; }
 .pv-sound svg.ic { width: 16px; height: 16px; stroke-width: 2.2; }
 .pv[data-full] .pv-sound { top: 62px; right: 14px; bottom: auto; }
 .pv[data-full][data-device='computer'] .pv-sound { top: 14px; }
@@ -129,6 +131,8 @@ html[data-device='phone'] .pv-turn { display: none; }
 .pv-over.is-foot { bottom: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; padding: 0 84px 22px 14px; }
 .pv-player .is-foot { padding-right: 24px; }
 .pv-over .pv-words { max-width: 100%; max-height: 330px; overflow: hidden auto; line-height: 19px; pointer-events: auto; }
+/* Folded words do not move: what is hidden behind them only measures how much fits. Their edge takes a thumb where one line is left. */
+.pv-over .pv-words:has(> .pv-probe) { margin-block: -16px; padding-block: 16px; overflow: clip; }
 .pv-over .pv-words em { font-weight: 600; }
 .pv-over .pv-words .pv-more { color: #fff; font-weight: 600; opacity: 0.85; }
 .pv-over .pv-hint { color: rgba(255, 255, 255, 0.75); }
