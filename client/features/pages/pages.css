@@ -14,11 +14,14 @@
 .pg-state .is-second { color: var(--so-ink3); font-size: 11.5px; }
 .pg-foot { font-size: 12.5px; }
 .table .pg-cell { max-width: 520px; }
-html[data-device='phone'] .pg-filters { align-items: stretch; flex-direction: column; }
-html[data-device='phone'] .pg-states { flex-wrap: nowrap; margin-inline: -14px; padding-inline: 14px; overflow-x: auto; scrollbar-width: none; }
+html[data-device='phone'] .pg-filters { flex-flow: column nowrap; align-items: stretch; }
+html[data-device='phone'] .pg-states { flex-wrap: nowrap; margin-inline: -12px; padding-inline: 12px; overflow-x: auto; scrollbar-width: none; }
 html[data-device='phone'] .pg-search { width: 100%; }
 html[data-device='phone'] .pg-cell > .thumb { width: 52px; height: 52px; }
 html[data-device='phone'] .pg-cell strong { font-size: 15px; }
+html[data-device='phone'] .table.is-cards td:has(> .pg-state) { grid-column: 1 / -1; }
+html[data-device='phone'] .table.is-cards td:has(> .pg-state)::before { content: none; }
+html[data-device='phone'] .table.is-cards td:has(> .pg-none) { display: none; }
 
 /* ---- A new page ---- */
 .pg-templates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -41,7 +44,11 @@ html[data-device='phone'] .pg-templates strong { font-size: 15px; }
 .pg-address .combo { gap: 0; }
 .pg-address .combo > .ic { flex: none; width: 15px; height: 15px; }
 .pg-address .combo.is-wrong { border-color: var(--so-red); }
-.pg-address .combo[data-locked] { background: transparent; }
+.pg-address output { padding: 11px 16px; border: 1px solid var(--so-line); border-radius: 22px; color: var(--so-ink3); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.pg-address output b { color: var(--so-ink); font-weight: 600; }
+html[data-device='phone'] .pg-address .combo { flex-wrap: wrap; padding-block: 8px 2px; border-radius: 24px; }
+html[data-device='phone'] .pg-address .combo > span { flex: 1 1 100%; max-width: 100%; }
+html[data-device='phone'] .pg-address .combo > input { height: 34px; }
 
 /* ---- The editor: a bar, the blocks and the page beside them ---- */
 .pg-editor { background: var(--so-frame); }
@@ -189,8 +196,10 @@ button.pg-shot { cursor: pointer; }
 .pg-drop { display: flex; flex-direction: column; gap: 14px; min-height: min(520px, 60svh); border-radius: 20px; }
 .pg-drop.is-over { outline: 2px dashed var(--so-ink3); outline-offset: 6px; }
 .pg-pickbar { display: flex; gap: 10px; }
-.pg-pickbar > .combo { flex: 1; }
+.pg-pickbar > .combo { flex: 1; min-width: 0; }
+.pg-pickbar > :last-child { flex: none; }
 .pg-pickbar .btn { min-height: 44px; }
+html[data-device='phone'] .pg-pickbar .btn { min-height: 48px; }
 .pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px 10px; }
 .pg-grid > button { position: relative; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--so-ink2); font-size: 12px; text-align: left; }
 .pg-grid .thumb { display: grid; width: 100%; aspect-ratio: 1; border-radius: 16px; transition: box-shadow 0.2s; }
@@ -279,6 +288,8 @@ html[data-device='phone'] .pg-compare .icb { width: 30px; height: 38px; }
 .is-phone .pg-bar { min-height: 60px; padding: calc(8px + var(--safe-t)) 8px 6px 4px; background: var(--so-frame); }
 .is-phone .pg-name { margin-right: 0; }
 .is-phone .pg-name .pg-state { gap: 8px; }
+.is-phone .pg-name .is-second { display: none; }
+html[data-device='phone'] .no-dock:has(.pg-actions:not(:empty)) ~ .toasts { bottom: calc(82px + var(--safe-b)); }
 .is-phone .pg-tabs { flex: none; padding: 4px 12px 12px; background: var(--so-frame); }
 .is-phone .pg-tabs .seg { display: flex; border-color: var(--so-fline); background: transparent; }
 .is-phone .pg-tabs .seg > button { color: var(--so-fink2); }

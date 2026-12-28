@@ -140,6 +140,9 @@ export function PageState({ page, plain }: { page: PageCard; plain?: boolean }) 
   )
 }
 
+/** A page that was never online has no numbers. Phones leave the place out. */
+const None = () => <span className="pg-none">{MISSING}</span>
+
 function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; open: (page: PageCard) => void }) {
   const at = useAt()
   const can = useCan()
@@ -174,8 +177,8 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
     { key: 'state', label: t('Status'), width: 230, sort: (p) => ['review', 'sent_back', 'approved', 'draft', 'live'].indexOf(p.board), render: (p) => <PageState page={p} /> },
     ...(counted
       ? ([
-          { key: 'visits', label: t('Visits'), num: true, width: 90, why: t('Visits in the last 30 days, as the website counted them. A line means that this page has not been online.'), sort: (p) => p.visits, render: (p) => (p.visits === null || (!p.wasOnline && !p.visits) ? MISSING : num(p.visits)) },
-          { key: 'orders', label: t('Orders'), num: true, width: 90, why: t('Visits in the last 30 days that ended with an order on the website. Orders at Shopee and other marketplaces are not in here.'), sort: (p) => p.orders, render: (p) => (p.orders === null || (!p.wasOnline && !p.orders) ? MISSING : num(p.orders)) },
+          { key: 'visits', label: t('Visits'), num: true, width: 90, why: t('Visits in the last 30 days, as the website counted them. A line means that this page has not been online.'), sort: (p) => p.visits, render: (p) => (p.visits === null || (!p.wasOnline && !p.visits) ? <None /> : num(p.visits)) },
+          { key: 'orders', label: t('Orders'), num: true, width: 90, why: t('Visits in the last 30 days that ended with an order on the website. Orders at Shopee and other marketplaces are not in here.'), sort: (p) => p.orders, render: (p) => (p.orders === null || (!p.wasOnline && !p.orders) ? <None /> : num(p.orders)) },
         ] satisfies Column<PageCard>[])
       : []),
     { key: 'updated', label: t('Last change'), width: 150, hidePhone: true, sort: (p) => p.updatedAt, render: (p) => <span className="soft">{ago(p.updatedAt)}</span> },
@@ -343,17 +346,28 @@ export function AddressField({ brand, kind, topic, value, onChange, wrong, free,
   const { site } = useBrand()
   const host = new URL(site).hostname
   const path = pagePath(brand, { kind, slug: '', topic }).replace(/\/$/, '')
+  if (disabled)
+    return (
+      <div className="field pg-address">
+        <label htmlFor="pg-address">{t('Address')}</label>
+        <output id="pg-address">
+          {host}
+          {path}
+          <b>{value}</b>/
+        </output>
+        {hint && <span className="hint">{hint}</span>}
+      </div>
+    )
   return (
     <div className={cx('field', 'pg-address')}>
       <label htmlFor="pg-address">{t('Address')}</label>
-      <div className={cx('combo', wrong && 'is-wrong')} data-locked={disabled || undefined}>
+      <div className={cx('combo', wrong && 'is-wrong')}>
         <span className="faint">
           {host}
           {path}
         </span>
-        <input id="pg-address" value={value} disabled={disabled} maxLength={80} spellCheck={false} autoCapitalize="none" autoComplete="off" aria-invalid={!!wrong || undefined} onChange={(e) => onChange(e.target.value.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, ''))} />
-        {!wrong && free && value && !disabled && <Icon name="check" className="ic t-mint" />}
-        {disabled && <Icon name="lock" className="ic faint" />}
+        <input id="pg-address" value={value} maxLength={80} spellCheck={false} autoCapitalize="none" autoComplete="off" aria-invalid={!!wrong || undefined} onChange={(e) => onChange(e.target.value.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, ''))} />
+        {!wrong && free && value && <Icon name="check" className="ic t-mint" />}
       </div>
       {wrong ? <span className="wrong" role="alert">{wrong}</span> : hint ? <span className="hint">{hint}</span> : null}
     </div>
