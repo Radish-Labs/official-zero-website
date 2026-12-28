@@ -286,6 +286,23 @@ describe('never twice', () => {
     assert.equal(w.asked('createPost'), 1)
   })
 
+  test('the process dies while a post is on its way: the next one finishes it, and nobody has to press anything', async () => {
+    const w = await world()
+    const id = w.approved()
+    w.fake.control({ fail: { op: 'createPost', how: 'slow', ms: 200 } })
+    const dead = w.app
+    void publish.schedulePost(w.ctx('approver'), id, version(w, id)).catch(() => {})
+    while (!w.asked('createPost')) await new Promise((done) => setTimeout(done, 5))
+    dead.log = () => {}
+    dead.db.close()
+    w.restart()
+    assert.equal(w.post(id).delivery, 'sending')
+    await w.live(MINUTE)
+    assert.equal(w.post(id).delivery, 'scheduled')
+    assert.equal(w.fake.state.posts.length, 1)
+    assert.equal(w.asked('createPost'), 1)
+  })
+
   test('an answer gets lost while publishing now: still one post, and it becomes live', async () => {
     const w = await world()
     const id = w.approved({ scheduledAt: null })
