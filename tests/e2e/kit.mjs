@@ -227,7 +227,8 @@ export async function flick(page, target, by) {
 
 /** Files from the computer: held over the middle of something, where `look` can look around, and dropped there. */
 export async function drop(page, target, paths, look) {
-  const { x, y, width, height } = await target.boundingBox()
+  // While the page puts something newer in its place, it is nowhere for a moment.
+  const { x, y, width, height } = await until('there is a place to drop on', () => target.boundingBox())
   const hand = await page.context().newCDPSession(page)
   const at = (type) => hand.send('Input.dispatchDragEvent', { type, x: x + width / 2, y: y + height / 2, data: { items: [], files: paths, dragOperationsMask: 1 } })
   await at('dragEnter')

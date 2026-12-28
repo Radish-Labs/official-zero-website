@@ -4,7 +4,7 @@ import { navigate } from '../../app/router.tsx'
 import { useAt, useBrandId, useGo, useMe } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { dropToast, toast, toastError } from '../../ui/toast.tsx'
-import { sameWords, type PageDoc, type PageFull } from '../../../shared/pages.ts'
+import { newBlockId, sameWords, type PageDoc, type PageFull } from '../../../shared/pages.ts'
 import type { BrandId } from '../../../shared/brands.ts'
 import { dropWords, keepWords, meeting, placeOf, unsaved, type Unsaved } from './keep.ts'
 
@@ -64,7 +64,7 @@ export function useWork(first: PageFull, writes: boolean) {
   const go = useGo()
   const brand = useBrandId()
   const place = placeOf(useMe().id, brand, first.id)
-  const [id] = useState(() => crypto.randomUUID())
+  const [id] = useState(newBlockId)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const held = useRef<Now>(undefined)
   const now = (held.current ??= begin(first, brand, writes ? unsaved(place)[0] : undefined))

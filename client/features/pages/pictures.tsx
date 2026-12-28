@@ -8,7 +8,7 @@ import { Dialog } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { DropZone, Thumb, useUploads } from '../../ui/media.tsx'
 import type { Asset } from '../../../shared/types.ts'
-import { LIMITS, type Picture } from '../../../shared/pages.ts'
+import { LIMITS, newBlockId, type Picture } from '../../../shared/pages.ts'
 import { useDesk } from './desk.ts'
 import { limit } from './limit.tsx'
 
@@ -47,7 +47,7 @@ export function PicturePicker({ many, most = 1, done, close }: { many?: boolean;
     close()
   }
   const [refused, setRefused] = useState<{ key: string; name: string; error: string }[]>([])
-  const refuse = (name: string, error: string) => setRefused((old) => [...old, { key: crypto.randomUUID(), name, error: t(error) }])
+  const refuse = (name: string, error: string) => setRefused((old) => [...old, { key: newBlockId(), name, error: t(error) }])
   const uploads = useUploads(brand, (asset) => {
     if (asset.kind !== 'image') return refuse(asset.title, 'Choose a picture here, not a video or a document.')
     // The library may have had this very picture before.
