@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useGo } from '../../app/session.tsx'
 import { Link } from '../../app/router.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
-import { Dot, Empty } from '../../ui/data.tsx'
+import { Dot, Empty, Typed } from '../../ui/data.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { cx } from '../../ui/controls.tsx'
 import { Thumb } from '../../ui/media.tsx'
@@ -95,7 +95,7 @@ export function BestPosts({ items }: { items: PostResult[] }) {
   const go = useGo()
   return (
     <ul className="ov-best">
-      {items.map(({ post, value, times: n, sample }) => (
+      {items.map(({ post, value, typed, times: n, sample }) => (
         <li key={post.id}>
           <Link to={go(`/analytics/post/${post.id}`)}>
             <Thumb media={post.cover} count={post.mediaCount} />
@@ -104,6 +104,7 @@ export function BestPosts({ items }: { items: PostResult[] }) {
               <small className="row tight">
                 <PlatformIcon platform={post.platform} />
                 {tn(value, '{views} view', '{views} views', { views: numShort(value) })}
+                {typed && <Typed by={typed} />}
               </small>
             </span>
             <span className="ov-times" title={t('Compared with the middle of {n} posts of the same kind on this account', { n: sample })}>

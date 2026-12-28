@@ -164,6 +164,7 @@ export function Behind({ word, cell, report, apart }: { word: Word; cell: Cell |
         </ul>
       )}
       {!!silent.length && <p className="faint">{t('Not reported by {names}.', { names: silent.map((a) => shortName(a, report.accounts)).join(', ') })}</p>}
+      {cell?.typed && <p>{t('Partly typed in: {names}.', { names: report.accounts.filter((a) => cell.typed!.includes(a.id)).map((a) => shortName(a, report.accounts)).join(', ') })}</p>}
       {cell?.fair ? (
         <p className="faint">
           {t('Before: {value}.', { value: signed(word.key, cell.before ?? cell.fair.before, word.unit) })}{' '}

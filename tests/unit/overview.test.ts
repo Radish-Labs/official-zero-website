@@ -7,6 +7,9 @@ import { openSeed } from '../../dev/seed/kit.ts'
 import { ENOUGH_SPEND, judge } from '../../shared/overview.ts'
 import { addUp, attentionOf, overview, together, withoutProfit } from '../../server/modules/overview/service.ts'
 import { createPosts, getPost, sendBackPost } from '../../server/modules/posts/service.ts'
+import { addNumbers } from '../../server/modules/metrics/manual.ts'
+import { savePoints } from '../../server/modules/metrics/facade.ts'
+import { createCampaign, getCampaign } from '../../server/modules/campaigns/service.ts'
 import { actorFor } from '../../dev/seed/kit.ts'
 import { addDays, at, dayOf } from '../../shared/time.ts'
 
@@ -94,4 +97,22 @@ test('the overview of a brand and the page of all brands stay inside the rights 
   assert.deepEqual(all.brands.map((b) => b.id), ['zero', 'zfit'])
   assert.throws(() => overview(kit.app.ctx(actorFor('zero', 'creator'), 'jenang-gemi')))
   assert.throws(() => overview(kit.ctx('zero'), { from: '2026-12-28', to: '2026-12-01' }), /shorter period/)
+})
+
+test('numbers that somebody typed are marked on the overview, on the page of all brands and at the campaign', () => {
+  const ctx = kit.ctx('zero', 'manager')
+  const accountId = kit.account('zero', 'tiktok')
+  const span = { from: '2026-12-01', to: '2026-12-28' }
+  const seen = () => [overview(ctx, span).social.typed, together(kit.app, ctx.actor, span).brands.map((b) => b.typed)]
+  savePoints(ctx, 'tiktok', [{ subject: 'account', subjectId: accountId, accountId, metric: 'follows', kind: 'day', day: '2026-12-20', value: 4 }])
+  assert.deepEqual(seen(), [[], [[], []]])
+  addNumbers(ctx, { accountId, day: '2026-12-20', values: { views: 9000 } })
+  assert.deepEqual(seen(), [['views'], [['views'], []]])
+  const campaignId = createCampaign(ctx, { name: 'Kopi susu' }).campaign.id
+  const { ids } = createPosts(ctx, { posts: [{ accountId, format: 'video', title: 'Resep', caption: 'Resep.', media: [] }], campaignId } as any) as any
+  kit.app.db.run("UPDATE posts SET status='approved', delivery='live', live_at=? WHERE id=?", at('2026-12-21'), ids[0])
+  assert.deepEqual(getCampaign(ctx, campaignId).estimates.typed, [])
+  addNumbers(ctx, { postId: ids[0], day: '2026-12-22', values: { views: 800 } })
+  const { posts, typed } = getCampaign(ctx, campaignId).estimates
+  assert.deepEqual([posts.views, typed], [800, ['views']])
 })

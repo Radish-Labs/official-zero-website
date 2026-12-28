@@ -86,6 +86,8 @@ export type MetricKey = keyof typeof defs
 export const METRICS = defs as unknown as Record<MetricKey, MetricDef>
 export const METRIC_KEYS = Object.keys(defs) as MetricKey[]
 export const isMetric = (value: unknown): value is MetricKey => typeof value === 'string' && Object.hasOwn(defs, value)
+/** A number that a person or an app typed, as opposed to one that a network reported or a file of the network held. */
+export const isTyped = (source: string) => source === 'person' || source === 'assistant'
 
 /** A value, or null when nobody reported it. Zero means that it was counted and was zero. */
 export type Values = Partial<Record<MetricKey, number | null>>

@@ -1,12 +1,14 @@
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { check, fail } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
-import { METRICS, isMetric, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { METRICS, isMetric, isTyped, type MetricKey } from '../../../shared/metrics.ts'
+import type { LiveResults } from '../../../shared/live.ts'
+import type { Stamp } from '../../../shared/types.ts'
 import { ENOUGH, HOURS, LENGTHS, LIVE_KEYS, POST_KEYS, hourPart, lengthPart, median, type ContentRow, type LiveRow, type PostReport, type Works, type WorksGroup } from '../../../shared/analytics.ts'
 import { addDays, at, dayOf, daysBetween, weekday, weekdayNames } from '../../../shared/time.ts'
 import { formatRule, type Format, type Platform } from '../../../shared/platforms.ts'
 import { moneyByCampaign, moneyByLink } from '../profit/facade.ts'
-import { completed, countedSince, postValues, siteValues } from './facade.ts'
+import { completed, countedSince, postResults, siteValues } from './facade.ts'
 import { reports } from './grid.ts'
 import { allowed, readScope, type Ask, type Scope } from './scope.ts'
 import { History, mainKey, usualOf } from './usual.ts'
@@ -16,7 +18,7 @@ SELECT p.id, p.title, p.caption, p.account_id, p.format, p.live_at, p.live_url, 
   (SELECT count(*) FROM post_media m WHERE m.post_id=p.id) AS media_count,
   (SELECT max(v.duration_ms) FROM post_media m JOIN assets v ON v.id=m.asset_id WHERE m.post_id=p.id AND v.kind='video') AS duration_ms,
   c.id AS cover_id, c.kind AS cover_kind, c.thumb AS cover_thumb, k.code AS campaign_code, k.name AS campaign_name,
-  (SELECT max(read_at) FROM metric_points r WHERE r.subject='post' AND r.subject_id=p.id) AS read_at
+  (SELECT max(read_at) FROM metric_points r WHERE r.subject='post' AND r.subject_id=p.id AND r.source NOT IN ('person','assistant')) AS read_at
 FROM posts p JOIN accounts a ON a.id=p.account_id
 LEFT JOIN post_media f ON f.post_id=p.id AND f.position=0
 LEFT JOIN assets c ON c.id=f.asset_id
@@ -27,7 +29,7 @@ const excerptOf = (row: Row) => {
   const text = String(row.caption).replace(/\s+/g, ' ').trim()
   return text.length > 140 ? text.slice(0, 139).trimEnd() + '…' : text
 }
-const toRow = (row: Row, values: Values, usual: ContentRow['usual']): ContentRow => ({
+const toRow = (row: Row, results: Pick<ContentRow, 'values' | 'typed'> = { values: {}, typed: {} }, usual: ContentRow['usual']): ContentRow => ({
   id: row.id,
   title: row.title,
   excerpt: excerptOf(row),
@@ -41,7 +43,7 @@ const toRow = (row: Row, values: Values, usual: ContentRow['usual']): ContentRow
   mediaCount: row.media_count,
   durationMs: row.duration_ms,
   campaign: row.campaign_id && row.campaign_code ? { id: row.campaign_id, code: row.campaign_code, name: row.campaign_name } : null,
-  values,
+  ...results,
   usual,
   readAt: row.read_at,
 })
@@ -60,11 +62,11 @@ export function content(ctx: Ctx, ask: ContentAsk): { rows: ContentRow[]; total:
   const rows = ctx.db
     .all(POSTS + ' AND p.live_at>=? AND p.live_at<? ORDER BY p.live_at DESC', ctx.brand, ...inPeriod(scope))
     .filter((r) => scope.accounts.some((a) => a.id === r.account_id) && (!only || only.has(r.id)) && (!q || `${r.title} ${r.caption}`.toLocaleLowerCase('id').includes(q)))
-  const values = postValues(ctx, rows.map((r) => r.id))
+  const results = postResults(ctx, rows.map((r) => r.id))
   const history = new History(ctx, { from: rows.at(-1)?.live_at ?? ctx.now, to: rows[0]?.live_at ?? ctx.now })
   const list = rows.map((r) => {
     const usual = usualOf(history, r.id, mainKey(r.platform))
-    return toRow(r, values.get(r.id) ?? {}, usual && { times: usual.times, n: usual.n, age: usual.age })
+    return toRow(r, results.get(r.id), usual && { times: usual.times, n: usual.n, age: usual.age })
   })
   const sort = ask.sort ?? 'views'
   check(sort === 'live' || sort === 'usual' || isMetric(sort), 'This number does not exist any more.')
@@ -172,9 +174,14 @@ export function lives(ctx: Ctx, ask: Ask): { rows: LiveRow[]; totals: Partial<Re
     .filter((s) => scope.accounts.some((a) => a.id === s.account_id) && (!scope.campaign || s.campaign_id === scope.campaign.id))
     .map((s): LiveRow => {
       const start = s.started_at ?? s.starts_at
-      const values: Values = {}
-      for (const [key, found] of Object.entries(json<Record<string, { value?: unknown }>>(s.results, {}))) if (isMetric(key) && typeof found?.value === 'number') values[key] = found.value
-      for (const p of ctx.db.all<{ metric: string; value: number }>("SELECT metric, value, max(day) FROM metric_points WHERE subject='stream' AND subject_id=? AND brand_id=? GROUP BY metric", s.id, ctx.brand)) if (isMetric(p.metric)) values[p.metric] = p.value
+      const results = json<LiveResults>(s.results, {})
+      const values: LiveRow['values'] = {}
+      const typed: LiveRow['typed'] = {}
+      for (const [key, found] of Object.entries(results)) {
+        values[key] = found.value
+        // A length that came from the two buttons was measured, not typed.
+        if (isTyped(found.source) && found.by && found.how !== 'clock') typed[key] = found.by
+      }
       if (values.live_minutes == null && s.started_at && s.ended_at) values.live_minutes = s.ended_at - s.started_at
       // What happened through the link of a live: on its day and the six days after it.
       const span = { from: dayOf(start), to: addDays(dayOf(start), 6) }
@@ -191,6 +198,7 @@ export function lives(ctx: Ctx, ask: Ask): { rows: LiveRow[]; totals: Partial<Re
         host: s.host,
         campaign: s.campaign_code ? { id: s.campaign_id, code: s.campaign_code, name: s.campaign_name } : null,
         values: Object.fromEntries(LIVE_KEYS.filter((k) => values[k] != null).map((k) => [k, values[k]])),
+        typed,
         visits,
         orders,
       }
@@ -213,7 +221,8 @@ export function postReport(ctx: Ctx, id: string): PostReport {
   guard(ctx, 'view', 'read')
   const row = ctx.db.get(POSTS + ' AND p.id=?', ctx.brand, id) ?? fail(404, '{what} is not here any more.', { what: 'This post' }, 'missing')
   const history = new History(ctx, { from: row.live_at, to: row.live_at, account: row.account_id })
-  const values = postValues(ctx, [id]).get(id) ?? {}
+  const results = postResults(ctx, [id]).get(id)
+  const values = results?.values ?? {}
   const post = history.posts.find((p) => p.id === id)!
   const age = daysBetween(post.born, dayOf(ctx.now))
   const peers = history.posts.filter((p) => p.id !== id && p.account === post.account && p.format === post.format)
@@ -238,13 +247,19 @@ export function postReport(ctx: Ctx, id: string): PostReport {
   }
   const main = usualOf(history, id, mainKey(row.platform))
   return {
-    post: toRow(row, values, main && { times: main.times, n: main.n, age: main.age }),
+    post: toRow(row, results, main && { times: main.times, n: main.n, age: main.age }),
     curves,
     usual,
     silent: POST_KEYS.filter((k) => ['views', 'reach', 'saves', 'clicks', 'watch_ms', 'plays', 'completions', 'retention', 'shares'].includes(k) && values[k] == null && !reports(row.platform, k)),
     link: linkOf(ctx, row),
     campaign: campaignOf(ctx, row),
-    source: ctx.db.get<{ source: string }>("SELECT source FROM metric_points WHERE subject='post' AND subject_id=? AND brand_id=? ORDER BY read_at DESC LIMIT 1", id, ctx.brand)?.source ?? '',
+    typed: ctx.db
+      .all<{ run: number; at: number; day: string; by: string; keys: string }>(
+        `SELECT p.run, r.started_at AS at, p.day, json_extract(r.counts, '$.by') AS by, group_concat(p.metric) AS keys FROM metric_points p JOIN sync_runs r ON r.id=p.run
+         WHERE p.subject='post' AND p.subject_id=? AND p.brand_id=? AND r.source='typed' GROUP BY p.run, p.day ORDER BY p.run DESC`,
+        id, ctx.brand,
+      )
+      .map((r) => ({ run: r.run, at: r.at, day: r.day, by: json<Stamp>(r.by, { type: 'system', id: '', name: '' }), keys: POST_KEYS.filter((k) => r.keys.split(',').includes(k)) })),
   }
 }
 

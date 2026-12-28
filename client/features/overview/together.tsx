@@ -8,7 +8,7 @@ import { Settings } from '../../app/settings.tsx'
 import { ThemeButton, Tool } from '../../app/shell.tsx'
 import { Toned } from './toned.tsx'
 import { Button } from '../../ui/controls.tsx'
-import { Bone, Delta, Ready, Table, type Column } from '../../ui/data.tsx'
+import { Bone, Delta, Ready, Table, Typed, type Column } from '../../ui/data.tsx'
 import { PeriodPicker, today } from '../../ui/dates.tsx'
 import { Why, usePhone } from '../../ui/overlay.tsx'
 import { Spark } from '../../charts/plot.tsx'
@@ -152,7 +152,7 @@ function Side({ all }: { all: Together }) {
         num: true,
         render: (r) => (
           <Toned>
-            {show(r.key, read(r.key, b.now), false)}
+            <span>{show(r.key, read(r.key, b.now), false)}{b.typed.includes(r.key) && <Typed />}</span>
             <Delta now={read(r.key, b.now)} before={read(r.key, b.before)} good={METRICS[r.key].good} />
           </Toned>
         ),

@@ -8,7 +8,7 @@ import { METRICS, withRatios, type MetricKey, type Unit, type Values } from '../
 import { ACCOUNT_KEYS, SITE_KEYS, emptyCell, lengthOf, type Cell, type CustomMetric } from '../../../shared/analytics.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { loadGrid, together, type Grid } from './grid.ts'
+import { loadGrid, together, typedIn, type Grid } from './grid.ts'
 import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandValues, type Scope } from './scope.ts'
 
 /** A formula that cannot be read is told in words, never as a code. */
@@ -85,7 +85,8 @@ export function customCell(formula: string, { scope, now, old, brand }: Loaded):
   cell.days = names.platform.length ? mine.days : mine.value === null ? 0 : size
   cell.silent = names.platform.length ? scope.accounts.filter((a) => !mine.from.includes(a.id)).map((a) => a.id) : []
   if (mine.value !== null && past.value !== null) cell.fair = { now: mine.value, before: past.value, days: size, all: mine.from.length === past.from.length }
-  return cell
+  const typed = typedIn(now, mine.from, names.platform)
+  return typed.length ? { ...cell, typed } : cell
 }
 
 const notesOn = (node: Node, formula: string) => [...formulaNotes(node), ...(mixesChannels(valuesOf(formula).brand) ? [MIXED] : [])]

@@ -4,9 +4,9 @@ import { can, isAgent, type Actor } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
 import { board, listPosts, toCard, CARD } from '../posts/service.ts'
 import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, type Span } from '../profit/facade.ts'
-import { accountValues, againstUsual, postValues, siteValues } from '../metrics/facade.ts'
+import { accountResults, againstUsual, postResults, siteValues } from '../metrics/facade.ts'
 import { BRANDS, BRAND_IDS, type BrandId } from '../../../shared/brands.ts'
-import { METRICS, METRIC_KEYS, type Values } from '../../../shared/metrics.ts'
+import { METRICS, METRIC_KEYS, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { judge, type CampaignResult, type Overview, type PostResult, type Together } from '../../../shared/overview.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import type { Attention } from '../../../shared/types.ts'
@@ -37,6 +37,12 @@ export function addUp(parts: Iterable<Values>): Values {
       out[key] = (out[key] ?? 0) + value
     }
   return out
+}
+
+/** What all accounts reported together, and which of these numbers somebody typed for at least one of them. */
+function socialOf(ctx: Ctx, span: Span): { values: Values; typed: MetricKey[] } {
+  const accounts = [...accountResults(ctx, span).values()]
+  return { values: addUp(accounts.map((a) => a.values)), typed: [...new Set(accounts.flatMap((a) => a.typed))] }
 }
 
 /** Without the permission, no number that shows a cost or a margin leaves the server. */
@@ -77,13 +83,14 @@ function campaignsOf(ctx: Ctx, period: Span): CampaignResult[] {
 function bestPosts(ctx: Ctx, period: Span): PostResult[] {
   const rows = ctx.db.all(`${CARD} AND p.delivery='live' AND p.live_at >= ? AND p.live_at < ? ORDER BY p.live_at DESC LIMIT 600`, ctx.brand, at(period.from), at(addDays(period.to, 1)))
   const ids = rows.map((r) => r.id)
-  const values = postValues(ctx, ids)
+  const results = postResults(ctx, ids)
   const usual = againstUsual(ctx, ids)
   return rows
     .flatMap((row) => {
       const found = usual.get(row.id)
-      const value = values.get(row.id)?.views ?? null
-      return found && value != null && found.times >= 1.3 ? [{ post: toCard(row), value, times: found.times, usual: found.median, sample: found.n }] : []
+      const { values, typed } = results.get(row.id) ?? {}
+      const value = values?.views ?? null
+      return found && value != null && found.times >= 1.3 ? [{ post: toCard(row), value, ...(typed?.views ? { typed: typed.views } : {}), times: found.times, usual: found.median, sample: found.n }] : []
     })
     .sort((a, b) => b.times - a.times)
     .slice(0, 3)
@@ -108,14 +115,14 @@ export function overview(ctx: Ctx, input: { from?: string; to?: string } = {}): 
   const clean = mayProfit(ctx) ? (v: Values) => v : withoutProfit
   const money = moneyOfBrand(ctx, period)
   const campaigns = campaignsOf(ctx, period)
-  const social = (s: Span) => addUp(accountValues(ctx, s).values())
+  const social = socialOf(ctx, period)
   const weight = (c: CampaignResult) => c.judged.amount ?? c.values.net_sales ?? 0
   return {
     now: ctx.now,
     ...period,
     before: past,
     money: { now: clean(money.values), before: clean(moneyOfBrand(ctx, past).values), complete: money.complete, notes: money.notes },
-    social: { now: social(period), before: social(past) },
+    social: { now: social.values, before: socialOf(ctx, past).values, typed: social.typed },
     site: { now: siteValues(ctx, period).brand, before: siteValues(ctx, past).brand },
     days: moneyByDay(ctx, period).map((d) => ({ day: d.day, values: clean(d.values) })),
     todo: attentionOf(ctx),
@@ -141,7 +148,8 @@ export function together(app: App, actor: Actor, input: { from?: string; to?: st
       const ctx = app.ctx(actor, brand)
       const profit = mayProfit(ctx)
       const clean = profit ? (v: Values) => v : withoutProfit
-      const all = (s: Span) => ({ ...addUp(accountValues(ctx, s).values()), ...siteValues(ctx, s).brand, ...clean(moneyOfBrand(ctx, s).values) })
+      const social = socialOf(ctx, period)
+      const all = (s: Span) => ({ ...(s === period ? social : socialOf(ctx, s)).values, ...siteValues(ctx, s).brand, ...clean(moneyOfBrand(ctx, s).values) })
       const todo = attentionOf(ctx)
       const { posts } = board(ctx, { from: dayOf(now), to: addDays(dayOf(now), 6) })
       const planned = posts.filter((p) => p.scheduledAt != null && p.scheduledAt >= now && p.delivery !== 'live')
@@ -151,6 +159,7 @@ export function together(app: App, actor: Actor, input: { from?: string; to?: st
         profit,
         now: all(period),
         before: all(past),
+        typed: social.typed,
         complete: moneyOfBrand(ctx, period).complete,
         days: moneyByDay(ctx, period).map((d) => ({ day: d.day, values: clean(d.values) })),
         review: reviewOf(ctx),

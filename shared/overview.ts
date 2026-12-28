@@ -1,7 +1,8 @@
 import type { Attention } from './types.ts'
 import type { BrandId } from './brands.ts'
 import type { PostCard } from './posts.ts'
-import type { Values } from './metrics.ts'
+import type { MetricKey, Values } from './metrics.ts'
+import type { Stamp } from './types.ts'
 import type { Day } from './time.ts'
 
 export type Note = { text: string; vars?: Record<string, string | number> }
@@ -50,7 +51,8 @@ export function judge(values: Values, complete: boolean, targetRoas: number | nu
 /* ---- What the page shows ---- */
 
 export type CampaignResult = { id: string; code: string; name: string; values: Values; complete: boolean; judged: Judgement }
-export type PostResult = { post: PostCard; value: number; times: number; usual: number; sample: number }
+/** `typed` is who typed the value, when no network reported it. */
+export type PostResult = { post: PostCard; value: number; typed?: Stamp; times: number; usual: number; sample: number }
 export type DayPlan = { day: Day; posts: PostCard[]; lives: { id: string; title: string; at: number }[] }
 
 export type Overview = {
@@ -59,7 +61,8 @@ export type Overview = {
   to: Day
   before: { from: Day; to: Day }
   money: { now: Values; before: Values; complete: boolean; notes: Note[] }
-  social: { now: Values; before: Values }
+  /** `typed` has the numbers of this period that somebody typed, at least in part. */
+  social: { now: Values; before: Values; typed: MetricKey[] }
   site: { now: Values; before: Values }
   days: { day: Day; values: Values }[]
   todo: Attention[]
@@ -81,6 +84,7 @@ export type Together = {
     profit: boolean
     now: Values
     before: Values
+    typed: MetricKey[]
     complete: boolean
     days: { day: Day; values: Values }[]
     review: { count: number; first: string | null }

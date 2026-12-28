@@ -1,26 +1,44 @@
 import type { Ctx } from '../../core/ctx.ts'
-import { METRICS, METRIC_KEYS, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { json } from '../../core/db.ts'
+import { METRICS, METRIC_KEYS, isTyped, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, POST_KEYS, SITE_KEYS } from '../../../shared/analytics.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
-import { loadGrid } from './grid.ts'
+import type { Stamp } from '../../../shared/types.ts'
+import { PARTS, basics, loadGrid } from './grid.ts'
 import { History, mainKey, usualOf } from './usual.ts'
 
 /** What the rest of the app may ask about results. A number that nobody reported is null or absent, never zero. */
 export type Span = { from: Day; to: Day }
 
-/** Lifetime results of posts, by post id. */
-export function postValues(ctx: Ctx, postIds: string[]): Map<string, Values> {
-  const out = new Map<string, Values>()
+/** Which numbers somebody typed, and who. */
+export type TypedBy = Partial<Record<MetricKey, Stamp>>
+
+/** Lifetime results of posts, by post id, with who typed the ones that no network reported. */
+export function postResults(ctx: Ctx, postIds: string[]): Map<string, { values: Values; typed: TypedBy }> {
+  const out = new Map<string, { values: Values; typed: TypedBy }>()
   for (const id of new Set(postIds)) {
     const values: Values = {}
+    const typed: TypedBy = {}
     for (const key of POST_KEYS) {
-      const row = ctx.db.get<{ value: number }>("SELECT value FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND brand_id=? ORDER BY day DESC LIMIT 1", id, key, ctx.brand)
-      if (row) values[key] = row.value
+      const row = ctx.db.get<{ value: number; source: string; run: number }>("SELECT value, source, run FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND brand_id=? ORDER BY day DESC LIMIT 1", id, key, ctx.brand)
+      if (!row) continue
+      values[key] = row.value
+      if (isTyped(row.source)) typed[key] = whoBrought(ctx, row.run)
     }
-    if (Object.keys(values).length) out.set(id, completed(values))
+    if (!Object.keys(values).length) continue
+    const all = completed(values)
+    // What follows from a typed number is no better than that number.
+    for (const key of Object.keys(all) as MetricKey[]) {
+      const from = values[key] == null && (key === 'interactions' ? PARTS : basics(key)).find((k) => typed[k])
+      if (from) typed[key] = typed[from]
+    }
+    out.set(id, { values: all, typed })
   }
   return out
 }
+export const postValues = (ctx: Ctx, postIds: string[]): Map<string, Values> => new Map([...postResults(ctx, postIds)].map(([id, { values }]) => [id, values]))
+const whoBrought = (ctx: Pick<Ctx, 'db' | 'brand'>, run: number): Stamp =>
+  json<{ by?: Stamp }>(ctx.db.get<{ counts: string }>('SELECT counts FROM sync_runs WHERE id=? AND brand_id=?', run, ctx.brand)?.counts, {}).by ?? { type: 'system', id: '', name: '' }
 
 /**
  * How far posts went against the usual post of the same account and format, at the same age: 1.5 is half as much again. A post
@@ -49,19 +67,27 @@ export function completed(values: Values): Values {
 }
 
 /** What happened in a period, by account id. Reach is only there when the network gave one number for exactly this period. */
-export function accountValues(ctx: Ctx, span: Span, accountId?: string): Map<string, Values> {
+export const accountValues = (ctx: Ctx, span: Span, accountId?: string): Map<string, Values> => new Map([...accountResults(ctx, span, accountId)].map(([id, { values }]) => [id, values]))
+/** The same with the numbers that were typed, at least for some of the days. */
+export function accountResults(ctx: Ctx, span: Span, accountId?: string): Map<string, { values: Values; typed: MetricKey[] }> {
   const accounts = ctx.db.all<{ id: string; platform: string }>('SELECT id, platform FROM accounts WHERE brand_id=? ORDER BY sort', ctx.brand).filter((a) => !accountId || a.id === accountId)
   const grid = loadGrid(ctx, span, accounts, ACCOUNT_KEYS)
-  const out = new Map<string, Values>()
+  const out = new Map<string, { values: Values; typed: MetricKey[] }>()
   for (const { id } of accounts) {
     const values: Values = {}
+    const typed: MetricKey[] = []
     for (const [key, line] of grid.lines.get(id) ?? []) {
       const value = METRICS[key].sum === 'last' ? line.last : METRICS[key].sum === 'add' ? line.sum : null
-      if (value !== null) values[key] = value
+      if (value === null) continue
+      values[key] = value
+      if (line.typed) typed.push(key)
     }
     const people = grid.people.get(id)
-    if (people?.exact) values.reach = people.value
-    if (Object.keys(values).length) out.set(id, completed(values))
+    if (people?.exact) {
+      values.reach = people.value
+      if (people.typed) typed.push('reach')
+    }
+    if (Object.keys(values).length) out.set(id, { values: completed(values), typed })
   }
   return out
 }
@@ -115,22 +141,36 @@ export function siteValues(ctx: Ctx, span: Span): { brand: Values; byLink: Map<s
 /**
  * Stores values that a provider, a file or a person gave. Each caller says its source; a later reading of the same day replaces
  * the earlier one. The people that a network counted for 7 or 28 days as one number are stored as 'reach:7' and 'reach:28' on the
- * last of those days.
+ * last of those days. `run` is the file or the typed set that the values came with, and nothing for what a network reported.
  */
 export type Point = { subject: 'account' | 'post' | 'stream' | 'campaign' | 'link'; subjectId: string; accountId?: string | null; metric: string; kind: 'day' | 'total'; day: Day; value: number }
-export function savePoints(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, source: string, points: Point[]): void {
+export function savePoints(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, source: string, points: Point[], run: number | null = null): void {
   const known = new Set<string>([...METRIC_KEYS, 'reach:7', 'reach:28'])
   ctx.db.tx(() => {
     for (const p of points) {
       if (!Number.isFinite(p.value)) continue
       if (!known.has(p.metric)) throw new Error(`No such number: ${p.metric}`)
       ctx.db.run(
-        `INSERT INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (subject, subject_id, metric, kind, day) DO UPDATE SET value=excluded.value, source=excluded.source, read_at=excluded.read_at WHERE brand_id=excluded.brand_id`,
-        ctx.brand, p.subject, p.subjectId, p.accountId ?? null, p.metric, p.kind, p.day, p.value, source, ctx.now,
+        `INSERT INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, run, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (subject, subject_id, metric, kind, day) DO UPDATE SET value=excluded.value, source=excluded.source, run=excluded.run, read_at=excluded.read_at WHERE brand_id=excluded.brand_id`,
+        ctx.brand, p.subject, p.subjectId, p.accountId ?? null, p.metric, p.kind, p.day, p.value, source, run, ctx.now,
       )
     }
   })
+}
+
+/**
+ * Did the network itself report this number? Then what it said stays, and nothing that comes by hand takes its place. That also goes
+ * for a total between two of its readings, or in the week after the newest one: it would change what they say together. When the
+ * network has been silent for more than a week, people may go on by hand.
+ */
+export function isReported(ctx: Pick<Ctx, 'db' | 'brand'>, p: Point): boolean {
+  const newest = (until: Day) =>
+    ctx.db.get<{ day: Day | null }>('SELECT max(day) AS day FROM metric_points WHERE brand_id=? AND subject=? AND subject_id=? AND metric=? AND kind=? AND run IS NULL AND day<=?', ctx.brand, p.subject, p.subjectId, p.metric, p.kind, until)?.day ?? null
+  const day = newest(p.day)
+  if (day === p.day) return true
+  const level = p.kind === 'total' || p.metric.includes(':')
+  return level && !!day && (day >= addDays(p.day, -7) || day !== newest('9999-12-31'))
 }
 
 /** Says which days a source has covered for an account, also when nothing happened on them. `part` marks days that can still change. */

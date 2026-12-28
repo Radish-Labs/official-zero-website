@@ -324,6 +324,10 @@ html[data-device='phone'] .cal-grid > button { height: 46px; font-size: 14px; }
 html[data-device='phone'] .why { position: relative; }
 html[data-device='phone'] .why::after { content: ''; position: absolute; inset: -13px; }
 
+/* ---- A number that somebody typed ---- */
+.typed { display: inline-block; margin-left: 4px; color: var(--so-ink3); vertical-align: baseline; }
+.typed svg { width: 11px; height: 11px; stroke-width: 2.2; }
+
 /* ---- Two columns that become one ---- */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .split.is-main { grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); }

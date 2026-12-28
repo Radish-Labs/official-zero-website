@@ -6,7 +6,7 @@ import { Link, useQuery } from '../../app/router.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t } from '../../app/i18n.ts'
 import { Button } from '../../ui/controls.tsx'
-import { Alert, Bone, Delta, Empty, Kpis, Ready, ago, type Kpi } from '../../ui/data.tsx'
+import { Alert, Bone, Delta, Empty, Kpis, Ready, Typed, ago, type Kpi } from '../../ui/data.tsx'
 import { PeriodPicker, periodLabel, today, type Period } from '../../ui/dates.tsx'
 import { usePhone } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
@@ -109,7 +109,12 @@ function Body({ o, old, plan, children }: { o: Overview; old: boolean; plan?: (d
     .filter((x): x is [MetricKey, Values, Values] => !!x)
     // Until Executive is connected, a row of empty boxes would only be in the way.
     .filter(([key, values]) => !(o.fresh.state === 'never' && METRICS[key].from !== 'platform' && METRICS[key].from !== 'site') || (values[key] ?? null) != null)
-    .map(([key, values, past]) => figure(key, values, past, key === 'contribution' && values.contribution != null && !o.money.complete ? { foot: <span className="t-amber">{t('A cost is missing')}</span> } : {}))
+    .map(([key, values, past]) =>
+      figure(key, values, past, {
+        ...(key === 'contribution' && values.contribution != null && !o.money.complete ? { foot: <span className="t-amber">{t('A cost is missing')}</span> } : {}),
+        ...(values === o.social.now && o.social.typed.includes(key) ? { value: <>{show(key, values[key], true)}<Typed /></> } : {}),
+      }),
+    )
   const todo = (
     <section className="card" aria-labelledby="ov-todo">
       <header className="card-head">

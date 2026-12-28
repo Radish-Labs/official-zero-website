@@ -1,11 +1,12 @@
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { check } from '../../core/errors.ts'
-import { METRICS, isMetric, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, ENOUGH, HOURS, POST_KEYS, SITE_KEYS, hourPart, isProfitKey, median, type Cell, type Note, type Period } from '../../../shared/analytics.ts'
+import { METRICS, isMetric, type MetricKey, type Unit } from '../../../shared/metrics.ts'
+import { ACCOUNT_KEYS, ENOUGH, HOURS, POST_KEYS, SITE_KEYS, hourPart, isProfitKey, median, type Cell, type ContentRow, type Note, type Period } from '../../../shared/analytics.ts'
 import { addDays, addMonths, dayLabel, dayOf, monthName, monthOf, monthStart, weekStart, weekday, weekdayNames, type Day } from '../../../shared/time.ts'
 import { cellOf, loadGrid } from './grid.ts'
 import { belongsToBrand, brandValues, inPlay, readScope, seesProfit, type Ask, type Scope } from './scope.ts'
-import { coverageOf, nameOf, optionsOf, series, totalsFor } from './service.ts'
+import { nameOfStamp } from '../../core/actor.ts'
+import { coverageOf, nameOf, optionsOf, series, totalsFor, typedNote } from './service.ts'
 import { listCustom } from './custom.ts'
 import { content, formatName } from './content.ts'
 
@@ -25,6 +26,8 @@ export type AnswerCell = {
   of?: number
   /** Accounts that are not in the value. */
   without?: string[]
+  /** Accounts of which somebody typed a part of the value, or who typed the number of a post. */
+  typed?: string[]
 }
 export type Answer = {
   period: Period
@@ -80,10 +83,11 @@ export function ask(ctx: Ctx, question: Question): Answer {
           days: cell.days,
           of: cell.of,
           ...(without.length ? { without } : {}),
+          ...(cell.typed ? { typed: cell.typed.map(name) } : {}),
         }]
       }),
     )
-  const plain = (values: Values): Record<string, AnswerCell> => Object.fromEntries(keys.map((key) => [key, { value: values[key as MetricKey] ?? null }]))
+  const plain = ({ values, typed }: ContentRow): Record<string, AnswerCell> => Object.fromEntries(keys.map((key) => [key, { value: values[key] ?? null, ...(typed[key] ? { typed: [nameOfStamp(typed[key])] } : {}) }]))
   const accountOnly = keys.filter((k) => !isMetric(k) || belongsToBrand(k))
   let rows: Answer['rows'] = []
 
@@ -134,7 +138,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     const cannot = keys.filter((k) => !isMetric(k) || belongsToBrand(k) || METRICS[k].from === 'site')
     if (cannot.length) warnings.push({ text: 'A single post has no visits, orders or money of its own. Ask by campaign for those.' })
     if (by === 'post') {
-      rows = posts.rows.map((p) => ({ key: p.id, label: `${p.title} (${nameOf(p.platform)}, ${dayOf(p.liveAt)})`, values: plain(p.values as Values) }))
+      rows = posts.rows.map((p) => ({ key: p.id, label: `${p.title} (${nameOf(p.platform)}, ${dayOf(p.liveAt)})`, values: plain(p) }))
       warnings.push({ text: 'Posts count everything that they collected since they went live. Older posts had more time.' })
     } else {
       const sets = by === 'weekday' ? weekdayNames('en', false).map((label, i) => ({ key: String(i), label })) : HOURS.map(({ key, label }) => ({ key, label }))
@@ -156,6 +160,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
   const limit = question.limit ?? (by === 'day' ? 400 : 50)
   const coverage = coverageOf(ctx, scope.period, scope.accounts)
   const size = scope.accounts.length ? Math.max(1, Math.round((Date.parse(scope.period.to) - Date.parse(scope.period.from)) / 86_400_000) + 1) : 0
+  warnings.unshift(...typedNote(ctx, scope))
   if (scope.choice && !['post', 'weekday', 'hour'].includes(by)) warnings.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
   if (scope.accounts.length > 1 && keys.some((k) => isMetric(k) && METRICS[k].sum === 'never')) warnings.push({ text: 'The same person can follow you on several networks. That is why reach is never added up: you see the highest single number.' })
   if (keys.some((k) => isMetric(k) && METRICS[k].estimate)) warnings.push({ text: 'Orders and sales that a platform claims are its own estimate and not confirmed money.' })

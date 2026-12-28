@@ -27,6 +27,9 @@ export const stampOf = (actor: Actor): Stamp =>
     ? { type: 'agent', id: actor.id, name: actor.name, userId: actor.userId, userName: actor.userName }
     : { type: actor.type, id: actor.id, name: actor.name }
 
+/** For sentences and files that the server writes, the same in every language: Claude (Putri). */
+export const nameOfStamp = (by: Stamp): string => (by.userName ? `${by.name} (${by.userName})` : by.name)
+
 export function can(actor: Actor, brand: BrandId, need: Need): boolean {
   if (actor.type === 'system') return true
   if (actor.type === 'user' && actor.owner) return true

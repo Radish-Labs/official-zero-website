@@ -4,7 +4,7 @@ import { navigate } from '../../app/router.tsx'
 import { useAt, useGo } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, IconButton, Search, Select, cx } from '../../ui/controls.tsx'
-import { Empty, Ready } from '../../ui/data.tsx'
+import { Empty, Ready, Typed } from '../../ui/data.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { Why, usePhone } from '../../ui/overlay.tsx'
@@ -98,7 +98,7 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
                         </td>
                         {columns.map((k) => (
                           <td key={k} className={cx('num', k === sort && 'an-sorted')} data-label={t(METRICS[k].label)} data-off={(phone && k !== sort && !['views', 'interactions'].includes(k)) || undefined}>
-                            {row.values[k] == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : say(row.values[k], METRICS[k].unit)}
+                            {row.values[k] == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : <>{say(row.values[k], METRICS[k].unit)}{row.typed[k] && <Typed by={row.typed[k]} />}</>}
                           </td>
                         ))}
                         <td className={cx('num', sort === 'usual' && 'an-sorted')} data-label={t('Usual')}>

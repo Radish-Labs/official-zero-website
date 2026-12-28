@@ -1,6 +1,7 @@
 import { METRICS, type MetricKey, type Unit } from './metrics.ts'
 import { addDays, addMonths, at, daysBetween, minutesOf, monthStart, type Day } from './time.ts'
 import type { Platform } from './platforms.ts'
+import type { Stamp } from './types.ts'
 
 /** The words and rules of Analytics that the server and the page share. */
 export type Period = { from: Day; to: Day }
@@ -65,10 +66,13 @@ export type Cell = {
   best?: { account: string; day: Day; until?: Day }
   /** True when this comes from the posts, because the network gives no number for the whole account. */
   posts?: boolean
+  /** Accounts of which somebody typed at least one of the numbers in it. */
+  typed?: string[]
 }
 export const emptyCell = (how: How = 'sum'): Cell => ({ value: null, how, before: null, fair: null, days: 0, of: 0, from: [], silent: [] })
 
-export type Note = { text: string; vars?: Record<string, string | number>; level?: 'info' | 'amber' }
+/** `typed` marks the note about numbers that somebody typed; the page offers the list where they can be taken back. */
+export type Note = { text: string; vars?: Record<string, string | number>; level?: 'info' | 'amber'; typed?: boolean }
 
 export type ReportAccount = {
   id: string
@@ -140,8 +144,8 @@ export type SeriesReport = {
   before: { days: Day[]; values: (number | null)[] } | null
   /** Days on which some accounts are missing, with their names. */
   missing: Record<Day, string[]>
-  /** Days on which a network changed the way it counts. */
-  marks: { day: Day; platform: Platform; text: string }[]
+  /** Days on which a network changed the way it counts, and days whose numbers somebody typed. */
+  marks: { day: Day; to?: Day; platform: Platform; text: string; vars?: Record<string, string | number> }[]
 }
 
 export type ContentRow = {
@@ -159,6 +163,8 @@ export type ContentRow = {
   durationMs: number | null
   campaign: { id: string; code: string; name: string } | null
   values: Partial<Record<string, number | null>>
+  /** Who typed a number that no network reported. */
+  typed: Partial<Record<string, Stamp>>
   /** Compared with the median of the same account and format at the same age. */
   usual: { times: number; n: number; age: number } | null
   readAt: number | null
@@ -186,6 +192,7 @@ export type LiveRow = {
   host: string
   campaign: { id: string; code: string; name: string } | null
   values: Partial<Record<string, number | null>>
+  typed: Partial<Record<string, Stamp>>
   visits: number | null
   orders: number | null
 }
@@ -199,7 +206,8 @@ export type PostReport = {
   /** What came through the link of this post since it went live. `posts` counts the posts that share it. */
   link: { label: string; posts: number; visits: number | null; orders: number | null; net_sales: number | null } | null
   campaign: { id: string; code: string; name: string; values: Partial<Record<string, number | null>>; links: number } | null
-  source: string
+  /** What was typed for this post and still counts, the newest first. Each set can be taken back. */
+  typed: { run: number; at: number; day: Day; by: Stamp; keys: MetricKey[] }[]
 }
 
 /* ---- Small calculations ---- */

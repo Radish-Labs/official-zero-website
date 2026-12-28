@@ -1,5 +1,5 @@
 import type { Stamp } from './types.ts'
-import type { Values } from './metrics.ts'
+import type { MetricKey, Values } from './metrics.ts'
 import type { Day } from './time.ts'
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'ended'
@@ -105,8 +105,8 @@ export type CampaignPageData = {
   values: Values
   complete: boolean
   notes: Note[]
-  /** What the networks and ad accounts say themselves. Never added to confirmed sales. */
-  estimates: { ads: Values; posts: Values; sources: string[]; readAt: number | null }
+  /** What the networks and ad accounts say themselves. Never added to confirmed sales. `typed` has the numbers of posts that somebody typed, at least in part. */
+  estimates: { ads: Values; posts: Values; typed: MetricKey[]; sources: string[]; readAt: number | null }
   costs: {
     items: CampaignCost[]
     /** Bills in Executive that nobody paid yet. */
