@@ -84,7 +84,7 @@ The overview, the reminders, the Profit page and connected apps give the same an
 - A loss is a loss, also when a cost is still missing. A gain is not promised while the product cost of more than a fifth of the sales is missing.
 - Nothing is judged while days are missing. A campaign whose money mostly went into marketplace ads is not called a loss, because the orders they bring cannot be traced.
 - A campaign that is over is looked back on: nobody is told to stop it.
-- People without the profit permission read whether it reaches the ROAS that the team set as its goal. Without a goal there is no verdict.
+- People without the profit permission read whether its ads cost more than they sell, and whether it reaches the ROAS that the team set as its goal. When neither says anything, there is no verdict.
 
 ## Which spend counts
 
