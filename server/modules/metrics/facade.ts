@@ -1,36 +1,130 @@
 import type { Ctx } from '../../core/ctx.ts'
-import type { Values } from '../../../shared/metrics.ts'
-import type { Day } from '../../../shared/time.ts'
+import { METRICS, METRIC_KEYS, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { ACCOUNT_KEYS, POST_KEYS, SITE_KEYS } from '../../../shared/analytics.ts'
+import { addDays, dayOf, type Day } from '../../../shared/time.ts'
+import { loadGrid } from './grid.ts'
 
 /** What the rest of the app may ask about results. A number that nobody reported is null or absent, never zero. */
 export type Span = { from: Day; to: Day }
 
 /** Lifetime results of posts, by post id. */
 export function postValues(ctx: Ctx, postIds: string[]): Map<string, Values> {
-  void ctx
-  void postIds
-  return new Map()
+  const out = new Map<string, Values>()
+  for (const id of new Set(postIds)) {
+    const values: Values = {}
+    for (const key of POST_KEYS) {
+      const row = ctx.db.get<{ value: number }>("SELECT value FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND brand_id=? ORDER BY day DESC LIMIT 1", id, key, ctx.brand)
+      if (row) values[key] = row.value
+    }
+    if (Object.keys(values).length) out.set(id, completed(values))
+  }
+  return out
 }
+
+/** Fills in what follows from the other numbers: interactions, and every rate. */
+export function completed(values: Values): Values {
+  const parts = (['likes', 'comments', 'shares', 'saves'] as const).map((k) => values[k]).filter((v): v is number => v != null)
+  if (values.interactions == null && values.likes != null && parts.length > 1) values = { ...values, interactions: parts.reduce((s, v) => s + v, 0) }
+  const all = withRatios(values)
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v != null))
+}
+
 /** What happened in a period, by account id. Reach is only there when the network gave one number for exactly this period. */
 export function accountValues(ctx: Ctx, span: Span, accountId?: string): Map<string, Values> {
-  void ctx
-  void span
-  void accountId
-  return new Map()
+  const accounts = ctx.db.all<{ id: string; platform: string }>('SELECT id, platform FROM accounts WHERE brand_id=? ORDER BY sort', ctx.brand).filter((a) => !accountId || a.id === accountId)
+  const grid = loadGrid(ctx, span, accounts, ACCOUNT_KEYS)
+  const out = new Map<string, Values>()
+  for (const { id } of accounts) {
+    const values: Values = {}
+    for (const [key, line] of grid.lines.get(id) ?? []) {
+      const value = METRICS[key].sum === 'last' ? line.last : METRICS[key].sum === 'add' ? line.sum : null
+      if (value !== null) values[key] = value
+    }
+    const people = grid.people.get(id)
+    if (people?.exact) values.reach = people.value
+    if (Object.keys(values).length) out.set(id, completed(values))
+  }
+  return out
 }
+
+const EVENTS: Record<string, MetricKey> = { visit: 'visits', cart: 'carts', checkout: 'checkouts', handoff: 'handoffs' }
+
+/** By link id. Asking with the short code of a link works too. */
+class ByLink extends Map<string, Values> {
+  codes = new Map<string, string>()
+  override get(key: string) {
+    return super.get(key) ?? super.get(this.codes.get(key) ?? '')
+  }
+}
+
+/** The first day on which this brand's website counted anything. Before that day the numbers are unknown, not zero. */
+export const countedSince = (ctx: Pick<Ctx, 'db' | 'brand'>): Day | null => ctx.db.get<{ day: Day | null }>('SELECT min(day) AS day FROM site_counts WHERE brand_id=?', ctx.brand)?.day ?? null
+
 /** Visits, carts, checkouts and handoffs that our websites counted. */
 export function siteValues(ctx: Ctx, span: Span): { brand: Values; byLink: Map<string, Values>; byPage: Map<string, Values> } {
-  void ctx
-  void span
-  return { brand: {}, byLink: new Map(), byPage: new Map() }
+  const byLink = new ByLink()
+  const byPage = new Map<string, Values>()
+  const since = countedSince(ctx)
+  if (!since || since > span.to) return { brand: {}, byLink, byPage }
+  const none = (): Values => Object.fromEntries(SITE_KEYS.map((k) => [k, 0]))
+  const brand = none()
+  for (const link of ctx.db.all<{ id: string; code: string; created_at: number }>('SELECT id, code, created_at FROM links WHERE brand_id=?', ctx.brand)) {
+    byLink.codes.set(link.code, link.id)
+    // The website was counting and this link existed, so nothing really means zero.
+    if (dayOf(link.created_at) <= span.to) byLink.set(link.id, none())
+  }
+  for (const row of ctx.db.all<{ link_code: string; event: string; page_id: string; n: number }>(
+    'SELECT link_code, event, page_id, sum(n) AS n FROM site_counts WHERE brand_id=? AND day>=? AND day<=? GROUP BY link_code, event, page_id',
+    ctx.brand, span.from, span.to,
+  )) {
+    const key = EVENTS[row.event]
+    if (!key) continue
+    brand[key] = brand[key]! + row.n
+    const linkId = byLink.codes.get(row.link_code)
+    if (linkId) {
+      if (!byLink.has(linkId)) byLink.set(linkId, none())
+      byLink.get(linkId)![key]! += row.n
+    }
+    if (row.page_id) {
+      if (!byPage.has(row.page_id)) byPage.set(row.page_id, none())
+      byPage.get(row.page_id)![key]! += row.n
+    }
+  }
+  return { brand, byLink, byPage }
 }
-/** Stores values that a provider, a file or a person gave. Each caller says its source; a later reading of the same day replaces the earlier one. */
+
+/**
+ * Stores values that a provider, a file or a person gave. Each caller says its source; a later reading of the same day replaces
+ * the earlier one. The people that a network counted for 7 or 28 days as one number are stored as 'reach:7' and 'reach:28' on the
+ * last of those days.
+ */
 export type Point = { subject: 'account' | 'post' | 'stream' | 'campaign' | 'link'; subjectId: string; accountId?: string | null; metric: string; kind: 'day' | 'total'; day: Day; value: number }
 export function savePoints(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, source: string, points: Point[]): void {
-  for (const p of points)
-    ctx.db.run(
-      `INSERT INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (subject, subject_id, metric, kind, day) DO UPDATE SET value=excluded.value, source=excluded.source, read_at=excluded.read_at`,
-      ctx.brand, p.subject, p.subjectId, p.accountId ?? null, p.metric, p.kind, p.day, p.value, source, ctx.now,
-    )
+  const known = new Set<string>([...METRIC_KEYS, 'reach:7', 'reach:28'])
+  ctx.db.tx(() => {
+    for (const p of points) {
+      if (!Number.isFinite(p.value)) continue
+      if (!known.has(p.metric)) throw new Error(`No such number: ${p.metric}`)
+      ctx.db.run(
+        `INSERT INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (subject, subject_id, metric, kind, day) DO UPDATE SET value=excluded.value, source=excluded.source, read_at=excluded.read_at WHERE brand_id=excluded.brand_id`,
+        ctx.brand, p.subject, p.subjectId, p.accountId ?? null, p.metric, p.kind, p.day, p.value, source, ctx.now,
+      )
+    }
+  })
 }
+
+/** Says which days a source has covered for an account, also when nothing happened on them. `part` marks days that can still change. */
+export function saveCoverage(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, accountId: string, source: string, days: { day: Day; part: boolean }[]): void {
+  ctx.db.tx(() => {
+    for (const { day, part } of days)
+      ctx.db.run(
+        `INSERT INTO metric_coverage (account_id, source, day, brand_id, part, read_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (account_id, source, day) DO UPDATE SET part=excluded.part, read_at=excluded.read_at WHERE brand_id=excluded.brand_id`,
+        accountId, source, day, ctx.brand, part ? 1 : 0, ctx.now,
+      )
+  })
+}
+
+/** Yesterday, the last day that is over. */
+export const lastFullDay = (ctx: Pick<Ctx, 'now'>): Day => addDays(dayOf(ctx.now), -1)

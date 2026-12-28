@@ -1,0 +1,168 @@
+import type { App } from '../../core/app.ts'
+import { s, type Schema } from '../../../shared/schema.ts'
+import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
+import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
+import { decimal, duration, idr, num, percent } from '../../../shared/money.ts'
+import { clockOf, dayOf } from '../../../shared/time.ts'
+import { formatName, content, lives, works } from './content.ts'
+import { GROUP_BY, ask, definitions, type AnswerCell } from './question.ts'
+import { nameOf, report } from './service.ts'
+import { addNumbers } from './manual.ts'
+import { numbersOf } from './routes.ts'
+import { sources } from './collect/run.ts'
+
+const day = (what: string) => s.text(10, `${what} day, YYYY-MM-DD in Jakarta. Leave it out for the last 28 days.`)
+const filters: Record<string, Schema> = {
+  from: day('First'),
+  to: day('Last'),
+  compare: s.pick(COMPARE, 'before: the period just before it (default). year: the same days one year earlier. none: no comparison.'),
+  accounts: s.list(s.text(40), 20, 'Account ids. Leave it out for all accounts. analytics_overview lists them.'),
+  formats: s.list(s.pick(['feed', 'carousel', 'reel', 'story', 'short', 'video', 'text']), 7, 'Only posts of these formats. Then numbers of whole accounts, visits and money are not available.'),
+  campaign: s.text(40, 'Id or code of one campaign, for example ZERO-2612-01.'),
+}
+/** The value as a person would read it. Agents quote this instead of working out units themselves. */
+export function say(key: string, value: number | null | undefined, unit = METRICS[key as MetricKey]?.unit): string {
+  if (value == null) return 'unknown'
+  if (unit === 'percent') return percent(value, 1)
+  if (unit === 'idr') return idr(value)
+  if (unit === 'ms') return duration(value)
+  if (unit === 'times') return `${decimal(value, 1)}×`
+  return num(Math.round(value * 10) / 10)
+}
+const RULES = 'Unknown is not zero: a number without a value was not reported. Reach counts people and is never added up. Always mention coverage when days or accounts are missing.'
+
+export function metricTools(app: App) {
+  app.tools.add(
+    {
+      name: 'analytics_overview',
+      title: 'Results of a period',
+      description: `The main numbers of a brand for a period with the change against the period before, how many days each account covers, the best posts, what works by format and time, and results of lives. Start here for "how are we doing?". ${RULES}`,
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object(filters),
+      readOnly: true,
+      run: (ctx, args) => {
+        const shown = report(ctx, args)
+        const keys = [...new Set([...shown.strip, ...DEFAULT_STRIP, ...GROUPS.flatMap((g) => g.keys)])].filter((k) => shown.totals[k] && shown.totals[k].value !== null)
+        const name = (id: string) => {
+          const a = shown.accounts.find((x) => x.id === id)
+          return a ? `${nameOf(a.platform)} ${a.handle}` : id
+        }
+        const top = content(ctx, { ...args, sort: 'views', limit: 5 })
+        const best = works(ctx, args)
+        const live = lives(ctx, args)
+        return {
+          period: shown.period,
+          compared_with: shown.before,
+          numbers: keys.map((key) => {
+            const c = shown.totals[key]
+            const own = shown.custom.find((m) => m.id === key)
+            return {
+              key,
+              label: own?.name ?? METRICS[key as MetricKey].label,
+              value: c.value,
+              text: say(key, c.value, own?.unit),
+              before: c.before,
+              change: c.fair && c.fair.before ? percent((c.fair.now - c.fair.before) / Math.abs(c.fair.before), 1) : null,
+              ...(c.of ? { days_with_numbers: `${c.days} of ${c.of}` } : {}),
+              ...(c.how === 'best' && c.best ? { note: `At least this many people: best single day ${c.best.day} on ${name(c.best.account)}.` } : c.how === 'period' && c.best ? { note: `People counted by ${name(c.best.account)} for the whole period.` } : {}),
+            }
+          }),
+          not_reported: METRIC_KEYS.filter((k) => shown.totals[k] && shown.totals[k].value === null).map((k) => METRICS[k].label),
+          accounts: shown.accounts.map((a) => ({ id: a.id, name: name(a.id), days_with_numbers: `${a.known} of ${a.of}`, newest_day: a.newest, last_read: a.readAt ? `${dayOf(a.readAt)} ${clockOf(a.readAt)}` : null, posts: a.posts })),
+          best_posts: top.rows.map((r) => ({ id: r.id, title: r.title, account: `${nameOf(r.platform)} ${r.handle}`, format: formatName(r.platform, r.format), live: dayOf(r.liveAt), views: r.values.views ?? null, interactions: r.values.interactions ?? null, compared_with_usual: r.usual ? `${decimal(r.usual.times, 1)}× the usual post of this account and format after ${r.usual.age} days (n=${r.usual.n})` : null })),
+          what_works: best.sets.map((set) => ({ by: set.title, best: set.groups.find((g) => g.key === set.best)?.label ?? 'no clear winner', groups: set.groups.map((g) => ({ name: g.label, posts: g.n, times_the_usual_post: g.times === null ? 'too few posts' : Math.round(g.times * 100) / 100 })) })),
+          lives: { count: live.rows.length, most_viewers_at_once: live.totals.live_peak ?? null, platform_orders_not_confirmed: live.totals.est_orders ?? null },
+          warnings: [...shown.notes, ...shown.money.notes].map((n) => n.text.replace(/\{(\w+)\}/g, (w, k) => String(n.vars?.[k] ?? w))),
+          money_from_executive: shown.money.at ? `${dayOf(shown.money.at)} ${clockOf(shown.money.at)}` : 'not connected yet',
+        }
+      },
+    },
+    {
+      name: 'analytics_content',
+      title: 'Results of posts',
+      description: `Posts that went live in a period with everything they collected until today, sorted by any number. Use sort "usual" to find posts that do better than the usual post of the same account and format at the same age. ${RULES}`,
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object({ ...filters, sort: s.text(30, 'A metric key such as views, interactions, saves or engagement; "usual"; or "live" for the newest first.'), order: s.pick(['down', 'up']), search: s.text(100, 'Words in the title or caption.'), limit: s.int(1, 100, 'How many posts. 20 when left out.') }),
+      readOnly: true,
+      run: (ctx, { search, ...args }) => {
+        const { rows, total } = content(ctx, { ...args, q: search, limit: args.limit ?? 20 })
+        return {
+          total,
+          posts: rows.map((r) => ({
+            id: r.id,
+            title: r.title,
+            caption: r.excerpt,
+            account: `${nameOf(r.platform)} ${r.handle}`,
+            format: formatName(r.platform, r.format),
+            live: `${dayOf(r.liveAt)} ${clockOf(r.liveAt)}`,
+            url: r.liveUrl,
+            campaign: r.campaign?.code ?? null,
+            values: Object.fromEntries(Object.entries(r.values).filter(([k]) => !isProfitKey(k)).map(([k, v]) => [k, { value: v, text: say(k, v) }])),
+            usual: r.usual ? { times: Math.round(r.usual.times * 100) / 100, after_days: r.usual.age, compared_with_posts: r.usual.n } : null,
+            numbers_read: r.readAt ? `${dayOf(r.readAt)} ${clockOf(r.readAt)}` : null,
+          })),
+          note: 'Values are totals since the post went live. Older posts had more time.',
+        }
+      },
+    },
+    {
+      name: 'analytics_question',
+      title: 'Ask for exact numbers',
+      description: `Answers one precise question: up to 8 numbers, grouped by day, week, month, account, platform, format, campaign, post, weekday or hour, for a period with filters. Every value comes with its unit, days covered and what is missing. ${RULES} Profit numbers need the profit permission.`,
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object({ measures: s.list(s.text(60), 8, `Metric keys, or the name of an own number. Keys: ${METRIC_KEYS.join(', ')}.`), by: s.pick(GROUP_BY, 'How to group. none gives one total.'), ...filters, order: s.pick(['down', 'up'], 'Sort by the first number.'), limit: s.int(1, 400) }, ['measures']),
+      readOnly: true,
+      run: (ctx, args) => {
+        const answer = ask(ctx, args)
+        const unit = new Map(answer.measures.map((m) => [m.key, m.unit]))
+        const tell = (key: string, c: AnswerCell) => ({ ...c, text: say(key, c.value, unit.get(key)) })
+        return {
+          ...answer,
+          rows: answer.rows.map((r) => ({ ...r, values: Object.fromEntries(Object.entries(r.values).map(([k, c]) => [k, tell(k, c)])) })),
+          warnings: answer.warnings.map((n) => n.text.replace(/\{(\w+)\}/g, (w, k) => String(n.vars?.[k] ?? w))),
+        }
+      },
+    },
+    {
+      name: 'analytics_definitions',
+      title: 'What the numbers mean',
+      description: 'The meaning, unit and adding rule of every number, the own formulas of the brand, and how the numbers of each account arrive. Read this before explaining a number to somebody.',
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object({}),
+      readOnly: true,
+      run: (ctx) => ({ ...definitions(ctx), sources: sources(ctx).map((x) => ({ account_id: x.accountId, account: `${nameOf(x.platform)} ${x.handle}`, arrives_through: x.via === 'network' ? 'the network itself' : x.via === 'buffer' ? 'Buffer, posts only' : 'nothing yet: connect the account or import a file', last_visit: x.state, note: x.note.replace('{platform}', x.vars.platform) })) }),
+    },
+    {
+      name: 'metrics_add',
+      title: 'Add numbers by hand',
+      description: 'Saves numbers that a person gives you, for example from a screenshot of TikTok Studio. Say exactly one of account_id, post_id or live_id. A number for the same day is replaced. Only save numbers that the person gave or showed you in this chat, never an estimate of your own. Leave out what is not shown; do not write 0 for it.',
+      scope: 'metrics.write',
+      need: 'create',
+      brand: 'one',
+      input: s.object(
+        {
+          account_id: s.text(40, 'For numbers of a whole account on one day.'),
+          post_id: s.text(40, 'For everything a post collected until that day.'),
+          live_id: s.text(40, 'For the results of a live.'),
+          day: s.text(10, 'The day the numbers belong to, YYYY-MM-DD. Today when left out.'),
+          reach_days: s.int(1, 28, 'For reach of an account: 7 or 28 when the network shows the people of 7 or 28 days together.'),
+          numbers: s.list(s.object({ metric: s.text(30, 'A metric key, for example views.'), value: s.number(-1e12, 1e12, 'Times in milliseconds, shares as a fraction (0.45 is 45%), money in whole rupiah.') }, ['metric', 'value']), 30),
+        },
+        ['numbers'],
+      ),
+      readOnly: false,
+      run: (ctx, args) => {
+        const done = addNumbers(ctx, { accountId: args.account_id, postId: args.post_id, streamId: args.live_id, day: args.day, reachDays: args.reach_days, values: numbersOf(Object.fromEntries(args.numbers.map((n: { metric: string; value: number }) => [n.metric, n.value]))) })
+        return { saved: done.saved, replaced: done.replaced, about: done.about }
+      },
+    },
+  )
+}
