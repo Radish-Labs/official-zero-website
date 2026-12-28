@@ -348,6 +348,9 @@ h1, h2, h3 { color: var(--text-dark); line-height: 1.1; letter-spacing: -.04em; 
   .mk-hero:has(img) { grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); column-gap: clamp(40px, 5vw, 72px); }
   .mk-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+@media (max-width: 980px) {
+  .mk-hero img { margin-top: 28px; }
+}
 @media (max-width: 720px) {
   .mk-page { grid-template-columns: 20px minmax(0, 1fr) 20px; }
   .mk-page .mk-button { padding: 16px 28px; }

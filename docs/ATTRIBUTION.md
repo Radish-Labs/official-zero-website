@@ -110,7 +110,7 @@ Something that is not known is "–" with a reason, never 0.
   own or the short address.
 - **Marketplaces and WhatsApp do not report buyers.** For them we know the clicks only.
 - **Visits are a little too low.** Some browsers block counting. Orders do not have this problem: their code travels with the checkout.
-- **Visits can be made up.** Anybody can send one. So one address counts for 600 a day at most, and Analytics says how many were left out.
+- **Visits can be made up.** Anybody can send one. So one internet address counts for 2,000 steps a day at most, and Analytics says how many were left out.
   Paid orders cannot be made up: they come from Executive.
 - **The older checkout knows customers only by name and address.** The rule does not need to know who a customer is, but "new customers" and
   the cost per new customer are estimates there.

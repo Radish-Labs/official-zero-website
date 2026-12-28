@@ -18,11 +18,11 @@ const MOST_EVENTS = 10
 
 /**
  * Anybody can send us these. So one address alone must not shape the numbers of a campaign, and what all of them together make us keep
- * has an end. One address can be a whole office or a mobile network, so the limits are wide. A click on /go/ is reported by the
+ * has an end. One address can be a whole office or many phones of a mobile network, so the limits are wide. A click on /go/ is reported by the
  * website's own server, which is one address for everybody.
  */
 const REQUESTS = { address: 300, site: 6000 } // in a minute
-export const COUNTED = { address: 600, handoffs: 5000, site: 200_000 } // on a day
+export const COUNTED = { address: 2000, handoffs: 5000, site: 200_000 } // on a day
 
 /** How many came in the present minute or on this day, only in memory. An address is only kept while its website has room, so they cannot pile up. */
 export class Tally {
