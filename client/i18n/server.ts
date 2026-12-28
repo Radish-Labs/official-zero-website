@@ -31,6 +31,9 @@ export const server: Record<string, string> = {
   '{field} must be true or false.': '{field} harus ya atau tidak.',
   '{field} is not something this accepts.': '{field} tidak dikenali di sini.',
 
+  'The daily backup is not running': 'Cadangan harian tidak berjalan',
+  'Check the cron job of the host and the free space.': 'Periksa cron job di hosting dan sisa ruang penyimpanan.',
+
   // Accounts
   'This account does not belong to this brand.': 'Akun ini bukan milik brand ini.',
   'Enter the name of the account, for example @zerofoods.id.': 'Tulis nama akunnya, misalnya @zerofoods.id.',
