@@ -302,7 +302,6 @@ export const campaigns: Record<string, string> = {
   'budget {amount}': 'anggaran {amount}',
   'target {value}': 'target {value}',
   'What is left of net sales after product cost, packing, fees, ad spend and other campaign costs.': 'Sisa penjualan bersih setelah biaya produk, kemasan, biaya admin, iklan, dan biaya kampanye lainnya.',
-  'What we receive for the products after discounts, vouchers, marketplace fees and refunds. Shipping is not included.': 'Yang kita terima untuk produk setelah diskon, voucher, biaya marketplace, dan refund. Ongkir tidak termasuk.',
   'On our website': 'Di website kita',
   'Everybody who came through a link of this campaign': 'Semua yang datang lewat link kampanye ini',
   Confirmed: 'Pasti',

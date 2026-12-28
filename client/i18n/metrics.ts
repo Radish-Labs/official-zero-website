@@ -61,13 +61,16 @@ export const metrics: Record<string, string> = {
   'Repeat orders': 'Pesanan ulang',
   'Paid orders of somebody who bought before, matched by phone or by name.': 'Pesanan lunas dari orang yang pernah membeli, dicocokkan lewat telepon atau nama.',
   'Net sales': 'Penjualan bersih',
-  'What we receive for the products after discounts, vouchers, marketplace fees and refunds. Shipping is not included.': 'Yang kita terima untuk produk setelah diskon, voucher, biaya marketplace, dan refund. Ongkir tidak termasuk.',
+  'What we receive for the products after discounts, vouchers, marketplace fees and refunds, without shipping. A brand counts every channel, a campaign or an account only the orders that it brought.':
+    'Yang kita terima untuk produk setelah diskon, voucher, biaya marketplace, dan refund, tanpa ongkir. Untuk brand dihitung semua kanal, untuk kampanye atau akun hanya pesanan yang datang lewat kampanye atau akun itu.',
   Refunds: 'Refund',
   'Money that went back to customers, on the day it was booked in Executive.': 'Uang yang kembali ke pelanggan, di hari dibukukan di Executive.',
   'Ad spend': 'Biaya iklan',
-  'Money spent on ads, as booked in Executive. Topping up a wallet is not spending.': 'Uang yang dipakai untuk iklan, seperti dibukukan di Executive. Isi saldo iklan belum termasuk pengeluaran.',
+  'Money spent on ads and the tax on them, as booked in Executive. Topping up a wallet is not spending.':
+    'Uang yang dipakai untuk iklan beserta pajaknya, seperti dibukukan di Executive. Isi saldo iklan belum termasuk pengeluaran.',
   'Other campaign costs': 'Biaya kampanye lain',
-  'Creators, samples, printing and other costs that belong to a campaign.': 'Kreator, sampel, cetak, dan biaya lain yang menjadi bagian kampanye.',
+  'Creators, samples, printing and other marketing costs that are not ads. A brand also counts those that no campaign has.':
+    'Kreator, sampel, cetak, dan biaya pemasaran lain di luar iklan. Untuk brand dihitung juga yang tidak dimiliki kampanye mana pun.',
   'Product cost': 'Harga pokok produk',
   'What the sold products cost to make or buy, as Executive uses it in Profit and Loss.': 'Biaya membuat atau membeli produk yang terjual, seperti dipakai Executive di Laba Rugi.',
   Packing: 'Kemasan',
@@ -79,7 +82,8 @@ export const metrics: Record<string, string> = {
   'Interaction rate': 'Tingkat interaksi',
   'Interactions divided by views, over the days and accounts that report both.': 'Interaksi dibagi tayangan, dari hari dan akun yang melaporkan keduanya.',
   'Click rate': 'Rasio klik (CTR)',
-  'Link clicks divided by impressions, over the days and accounts that report both. Of all the times it was shown, how often somebody clicked.': 'Klik link dibagi impresi, dari hari dan akun yang melaporkan keduanya. Dari semua yang ditampilkan, seberapa sering orang mengklik.',
+  'Link clicks divided by impressions, over the days and accounts that report both. On YouTube it is how often people opened a video after they saw its picture, as YouTube Studio says.':
+    'Klik link dibagi impresi, dari hari dan akun yang melaporkan keduanya. Di YouTube, ini seberapa sering orang membuka video setelah melihat gambarnya, menurut YouTube Studio.',
   'Average watch time': 'Rata-rata waktu tonton',
   'Watch time divided by plays, over the days and accounts that report both.': 'Waktu tonton dibagi pemutaran, dari hari dan akun yang melaporkan keduanya.',
   'The share of plays that reached the end, over the days and accounts that report both.': 'Bagian pemutaran yang sampai ke akhir, dari hari dan akun yang melaporkan keduanya.',
