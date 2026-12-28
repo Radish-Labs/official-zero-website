@@ -8,6 +8,7 @@ import { Thumb } from '../../ui/media.tsx'
 import { useApi } from '../../app/api.ts'
 import type { MediaItem, PostContent, PostFull } from '../../../shared/posts.ts'
 import type { Account, Stamp } from '../../../shared/types.ts'
+import { optionTexts } from '../previews/options.ts'
 import { compare, compareMedia, type SlideChange } from './diff.ts'
 import { formatWords, momentWords } from './words.ts'
 
@@ -55,6 +56,8 @@ type Props = {
   onLook: (before: boolean) => void
   onSlide: (slide: number) => void
 }
+const optionText = (options: PostContent['options']) => optionTexts(options).join(' · ') || t('As usual')
+
 export function Changes({ post, before, live, looking, onLook, onSlide }: Props) {
   const at = useAt()
   const accounts = useApi<Account[]>(at('/accounts')).data
@@ -93,7 +96,7 @@ export function Changes({ post, before, live, looking, onLook, onSlide }: Props)
   if (account) rows.push([t('Account'), arrow(account.handle, post.handle)])
   if (before.format !== post.format) rows.push([t('Format'), arrow(formatWords(post.platform, before), formatWords(post.platform, post))])
   if (time !== undefined) rows.push([t('Send time'), arrow(momentWords(time), momentWords(post.scheduledAt))])
-  if (JSON.stringify(before.options) !== JSON.stringify(post.options)) rows.push([t('Settings'), <p>{t('Settings of the network changed.')}</p>])
+  if (JSON.stringify(before.options) !== JSON.stringify(post.options)) rows.push([t('Options'), arrow(optionText(before.options), optionText(post.options))])
 
   return (
     <section className="rv-part" id="rv-changes" tabIndex={-1}>

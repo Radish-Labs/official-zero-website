@@ -4,6 +4,7 @@ import { check } from '../../core/errors.ts'
 import { fromWib, say, wib } from '../../core/tools.ts'
 import { PLATFORMS, type Format } from '../../../shared/platforms.ts'
 import { blocks, BOARD, type BoardStatus, type Issue, type MediaItem, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { CATEGORIES, optionWords, type PublishOptions } from '../../../shared/publish.ts'
 import { s } from '../../../shared/schema.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import * as posts from './service.ts'
@@ -85,6 +86,7 @@ function detail(ctx: Ctx, p: PostFull) {
         first_comment: before.firstComment !== p.firstComment ? before.firstComment : undefined,
         link: before.link !== p.link ? before.link || '(none)' : undefined,
         format: before.format !== p.format ? before.format : undefined,
+        options: JSON.stringify(before.options) !== JSON.stringify(p.options) ? optionList(before.options) : undefined,
         files: JSON.stringify(before.media.map((m) => [m.assetId, m.alt])) !== JSON.stringify(p.media.map((m) => [m.assetId, m.alt])) ? before.media.map(file) : undefined,
       }
     : undefined
@@ -97,6 +99,7 @@ function detail(ctx: Ctx, p: PostFull) {
     first_comment: p.firstComment || undefined,
     link: p.link || undefined,
     link_with_tracking: p.trackingUrl ?? undefined,
+    options: optionList(p.options).length ? optionList(p.options) : undefined,
     files: p.media.map(file),
     reviewer_note: p.note ? { text: p.note.text, by: who(p.note.by), at: wib(p.note.at), about: 'What the reviewer asks to change in this post.' } : null,
     writer_note: p.reply ? { text: p.reply.text, by: who(p.reply.by), at: wib(p.reply.at) } : null,
@@ -127,6 +130,40 @@ const files = s.list(
   35,
   'Photos and videos from the library of the same brand, in the order in which they show',
 )
+const options = s.object(
+  {
+    made_with_ai: s.bool('true when AI made pictures, voices or scenes in it that look real. Instagram, TikTok, YouTube and X then show their label.'),
+    advertising: s.pick(['no', 'own_business', 'paid_partnership'], 'TikTok only: whether it promotes the own business, or somebody paid for it'),
+    cover_second: s.number(0, 86_400, 'Instagram and TikTok videos: the second of the video that is its cover'),
+    in_profile_grid: s.bool('Instagram Reels: false shows it only among the Reels'),
+    who_can_see: s.pick(['public', 'unlisted', 'private'], 'YouTube only'),
+    category: s.pick(Object.keys(CATEGORIES), 'YouTube only: ' + Object.entries(CATEGORIES).map(([id, label]) => `${id} ${label}`).join(', ')),
+    made_for_children: s.bool('YouTube only: true for videos that are meant for children'),
+    tell_subscribers: s.bool('YouTube only: false sends them no message'),
+    topic: s.text(50, 'Threads only: its topic'),
+  },
+  [],
+  'What a network asks besides text and files. Leave it out for the usual way. A choice that a network does not have is ignored there.',
+)
+type Options = { made_with_ai?: boolean; advertising?: string; cover_second?: number; in_profile_grid?: boolean; who_can_see?: PublishOptions['privacy']; category?: string; made_for_children?: boolean; tell_subscribers?: boolean; topic?: string }
+/** Only what the app said. The service drops what a network does not have. */
+const toOptions = (o: Options): PublishOptions =>
+  Object.fromEntries(
+    Object.entries({
+      aiGenerated: o.made_with_ai,
+      paidPartnership: o.advertising && o.advertising === 'paid_partnership',
+      ownBusiness: o.advertising && o.advertising === 'own_business',
+      coverMs: o.cover_second === undefined ? undefined : Math.round(o.cover_second * 1000),
+      shareToFeed: o.in_profile_grid,
+      privacy: o.who_can_see,
+      category: o.category,
+      madeForKids: o.made_for_children,
+      notifySubscribers: o.tell_subscribers,
+      topic: o.topic,
+    }).filter(([, value]) => value !== undefined),
+  )
+/** The choices of a post as sentences, such as 'Marked as made with AI'. */
+const optionList = (o: PublishOptions) => optionWords(o).map(([text, vars]) => text.replace(/\{(\w+)\}/g, (_, name) => vars?.[name] ?? ''))
 const time = s.moment('Jakarta date and time, such as 2026-12-30T19:00')
 const campaign = s.text(40, 'The code of a campaign, such as ZERO-0012')
 const title = s.text(200, 'A short working title. On YouTube this is the public title.')
@@ -213,6 +250,7 @@ export function postTools(app: App) {
           first_comment: firstComment,
           link,
           files,
+          options,
           campaign,
           scheduled_for: s.moment('The planned time for all of them in Jakarta, such as 2026-12-30T19:00. Leave it out when nobody named one, or suggest one of the usual times of the account.'),
           submit: s.bool('true sends them to a reviewer right away, which only works when nothing has to be fixed. Leave it out for a draft.'),
@@ -230,6 +268,7 @@ export function postTools(app: App) {
           first_comment?: string
           link?: string
           files?: Files
+          options?: Options
           campaign?: string
           scheduled_for?: string
           submit?: boolean
@@ -248,6 +287,7 @@ export function postTools(app: App) {
               firstComment: args.first_comment,
               link: args.link,
               media: toMedia(args.files),
+              options: args.options && toOptions(args.options),
               scheduledAt: when ? fromWib(when) : null,
             }
           }),
@@ -280,6 +320,7 @@ export function postTools(app: App) {
           link,
           files,
           format,
+          options,
           account_id: s.text(40, 'Moves the post to another account of the same brand'),
           campaign: s.orNull(s.text(40, 'The code of a campaign, or null to take it out of its campaign')),
           scheduled_for: s.orNull(s.moment('Another planned time in Jakarta, or null for no date. For an approved post use posts_propose_time.')),
@@ -300,6 +341,7 @@ export function postTools(app: App) {
           link?: string
           files?: Files
           format?: Format
+          options?: Options
           account_id?: string
           campaign?: string | null
           scheduled_for?: string | null
@@ -310,7 +352,7 @@ export function postTools(app: App) {
         const now = posts.getPost(ctx, args.post_id)
         if (args.submit) notHeld(now)
         const publicTitle = args.title !== undefined && !!PLATFORMS[now.platform].title
-        const material = publicTitle || [args.caption, args.first_comment, args.link, args.files, args.format, args.account_id].some((one) => one !== undefined)
+        const material = publicTitle || [args.caption, args.first_comment, args.link, args.files, args.format, args.options, args.account_id].some((one) => one !== undefined)
         check(
           !(now.version === args.version && now.approved && material && !args.give_up_approval),
           'This post is approved, and this change would take the approval away. Nothing was saved. Ask the person first. If they want it, repeat this with give_up_approval: true. For another time use posts_propose_time.',
@@ -327,6 +369,7 @@ export function postTools(app: App) {
           link: args.link,
           media: toMedia(args.files),
           format: args.format,
+          options: args.options && { ...now.options, ...toOptions(args.options) },
           accountId: args.account_id,
           campaignId: args.campaign,
           scheduledAt: args.scheduled_for === undefined ? undefined : args.scheduled_for === null ? null : fromWib(args.scheduled_for),

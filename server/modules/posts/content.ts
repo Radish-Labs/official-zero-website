@@ -3,6 +3,8 @@ import { check, fail } from '../../core/errors.ts'
 import { digestOf } from '../../core/ids.ts'
 import { json, type Row } from '../../core/db.ts'
 import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
+import { chooseFormat } from '../../../shared/compose.ts'
+import { tidyOptions } from '../../../shared/publish.ts'
 import type { Media, MediaItem, PostContent } from '../../../shared/posts.ts'
 
 /** What somebody may send for a post. Media is a list of library files. */
@@ -87,8 +89,9 @@ export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent): 
   if (!formatRule(account.platform, format)) {
     // Moving a post to another network keeps what fits there best.
     if (input.format) fail(400, '{platform} has no such format. Choose another one.', { platform: rule.name })
-    format = suggestFormat(account.platform, media)
+    format = chooseFormat(account.platform, media)
   }
+  const options = input.options ?? before?.options ?? {}
   return {
     platform: account.platform,
     accountId,
@@ -97,30 +100,9 @@ export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent): 
     caption: text(input.caption ?? before?.caption ?? '', 65_000).trimEnd(),
     firstComment: text(input.firstComment ?? before?.firstComment ?? '', 5000).trimEnd(),
     link: input.link === undefined ? (before?.link ?? '') : cleanLink(input.link),
-    options: input.options === undefined ? (before?.options ?? {}) : cleanOptions(input.options),
+    options: tidyOptions({ platform: account.platform, format: format as PostContent['format'], media }, options),
     media,
   }
-}
-
-function cleanOptions(options: Record<string, unknown>) {
-  const out: Record<string, string | number | boolean> = {}
-  for (const [key, value] of Object.entries(options).slice(0, 20)) {
-    if (/^[a-zA-Z][a-zA-Z0-9]{0,39}$/.test(key) && (typeof value === 'boolean' || typeof value === 'number' || (typeof value === 'string' && value.length <= 300))) out[key] = value
-  }
-  return out
-}
-
-export function suggestFormat(platform: Platform, media: Pick<MediaItem, 'kind' | 'width' | 'height' | 'durationMs'>[]): PostContent['format'] {
-  const fits = PLATFORMS[platform].formats.filter(
-    (f) => media.length >= f.media[0] && media.length <= f.media[1] && media.every((m) => f.kinds.includes(m.kind)),
-  )
-  const first = media[0]
-  if (first?.kind === 'video') {
-    const tall = (first.width ?? 9) <= (first.height ?? 16)
-    const pick = fits.find((f) => (tall ? ['reel', 'short', 'video'] : ['video', 'feed']).includes(f.id))
-    if (pick) return pick.id
-  }
-  return (fits.find((f) => f.id !== 'story') ?? fits[0] ?? PLATFORMS[platform].formats[0]).id
 }
 
 /**

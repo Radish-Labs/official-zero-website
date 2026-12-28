@@ -1,3 +1,4 @@
+import { tidyOptions, type PublishOptions } from './publish.ts'
 import { PLATFORMS, formatRule, type Format, type FormatRule, type Platform } from './platforms.ts'
 import { hashtagsIn, issuesOf, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
 import { MINUTE, addDays, at, dayOf, type Day } from './time.ts'
@@ -21,8 +22,8 @@ export type Parts = {
   linkId: string | null
   when: number | null
 }
-/** A part that is missing here is shared. */
-export type Own = Partial<Parts> & { format?: Format }
+/** A part that is missing here is shared. The options of a network are never shared, because every network has others. */
+export type Own = Partial<Parts> & { format?: Format; options?: PublishOptions }
 export type Draft = {
   shared: Parts
   accountIds: string[]
@@ -32,7 +33,7 @@ export type Draft = {
   usual: boolean
 }
 /** What one account gets in the end. */
-export type Version = Parts & { accountId: string; platform: Platform; format: Format }
+export type Version = Parts & { accountId: string; platform: Platform; format: Format; options: PublishOptions }
 
 export const emptyDraft = (): Draft => ({
   shared: { media: [], caption: '', firstComment: '', title: '', link: '', linkId: null, when: null },
@@ -144,6 +145,7 @@ export function versionOf(draft: Draft, target: Target, now: number): Version {
     link: link.link,
     linkId: link.linkId,
     when: own.when === undefined ? sharedWhen(draft, target, now) : own.when,
+    options: tidyOptions({ platform: target.platform, format, media }, own.options ?? {}),
   }
 }
 
@@ -161,14 +163,15 @@ export function adapt(draft: Draft, target: Target, patch: Own, now: number): Dr
   if (own.media && sameMedia(own.media, shared.media)) delete own.media
   if (own.format === chooseFormat(target.platform, own.media ?? shared.media)) delete own.format
   if (own.when !== undefined && own.when === sharedWhen(draft, target, now)) delete own.when
+  if (own.options && !Object.keys(own.options).length) delete own.options
   for (const key of Object.keys(own) as (keyof Own)[]) if (own[key] === undefined) delete own[key]
   return withOwn(draft, target.id, own)
 }
 
-/** Back to what everybody has: one part, or everything. A tracking link is made for one account, so only its own button takes it out. */
+/** Back to what everybody has: one part, or everything. A tracking link and the options of a network belong to one account and stay. */
 export function shareAgain(draft: Draft, accountId: string, part?: Part): Draft {
   const own = { ...draft.own[accountId] }
-  if (!part) return withOwn(draft, accountId, own.linkId ? { link: own.link, linkId: own.linkId } : {})
+  if (!part) return withOwn(draft, accountId, { ...(own.linkId ? { link: own.link, linkId: own.linkId } : {}), ...(own.options ? { options: own.options } : {}) })
   delete own[part]
   if (part === 'link') delete own.linkId
   return withOwn(draft, accountId, own)
@@ -350,7 +353,7 @@ export const placementFor = ({ platform, format }: Pick<Version, 'platform' | 'f
 /** The name for the calendar when there is no text, for example a story: what the file is called. */
 const nameOf = (version: Version) => version.title.trim() || (version.caption.trim() ? '' : (version.media[0]?.title ?? ''))
 
-export type PostBody = { accountId: string; format: Format; title?: string; caption: string; firstComment: string; link: string; media: Media[]; scheduledAt: number | null }
+export type PostBody = { accountId: string; format: Format; title?: string; caption: string; firstComment: string; link: string; media: Media[]; scheduledAt: number | null; options?: PublishOptions }
 export const bodyOf = (version: Version): PostBody => ({
   accountId: version.accountId,
   format: version.format,
@@ -360,6 +363,7 @@ export const bodyOf = (version: Version): PostBody => ({
   link: version.link.trim(),
   media: version.media.map(({ assetId, alt }) => ({ assetId, alt })),
   scheduledAt: version.when,
+  ...(Object.keys(version.options).length ? { options: version.options } : {}),
 })
 
 /* ---- Changing a post that exists ---- */
@@ -369,18 +373,25 @@ export function draftOf(post: PostFull): Draft {
   return {
     shared: { media: post.media, caption: linkPlace(post) === 'caption' ? asTyped(post.caption, post.link) : post.caption, firstComment: post.firstComment, title: post.title, link: post.link, linkId: post.linkId, when: post.scheduledAt },
     accountIds: [post.accountId],
-    own: post.format === chooseFormat(post.platform, post.media) ? {} : { [post.accountId]: { format: post.format } },
+    own: ownOf(post.accountId, post.platform, post.media, post.format, post.options),
     campaignId: post.campaign?.id ?? null,
     usual: false,
   }
 }
 
+/** What the only account of a post has beyond the text: a format that is not the automatic one, and the options of its network. */
+function ownOf(accountId: string, platform: Platform, media: Shape[], format: Format, options: PublishOptions): Draft['own'] {
+  const own: Own = { ...(format === chooseFormat(platform, media) ? {} : { format }), ...(Object.keys(options).length ? { options } : {}) }
+  return Object.keys(own).length ? { [accountId]: own } : {}
+}
+
 /** Everything about one post that can change, in one flat piece. */
 export type Shot = Version & { campaignId: string | null }
 export type Change = Exclude<keyof Shot, 'platform' | 'linkId'>
-const CHANGES: Change[] = ['accountId', 'media', 'caption', 'format', 'title', 'firstComment', 'link', 'when', 'campaignId']
+const CHANGES: Change[] = ['accountId', 'media', 'caption', 'format', 'title', 'firstComment', 'link', 'when', 'campaignId', 'options']
 const same = (part: Change, a: Shot, b: Shot) => {
   if (part === 'media') return sameMedia(a.media, b.media)
+  if (part === 'options') return JSON.stringify(a.options) === JSON.stringify(b.options)
   const [x, y] = [a[part], b[part]]
   return typeof x === 'string' && typeof y === 'string' ? x.trimEnd() === y.trimEnd() : x === y
 }
@@ -402,6 +413,7 @@ export function patchOf(before: Shot, now: Shot, name = '') {
     if (part === 'when') patch.scheduledAt = now.when
     else if (part === 'campaignId') patch.campaignId = now.campaignId
     else if (part === 'title') patch.title = now.title.trim()
+    else if (part === 'options') patch.options = now.options
     else Object.assign(patch, { [part]: body[part] })
   }
   // Another link, or files that came or went, also changes what stands under the caption.
@@ -455,8 +467,8 @@ export function mergeTheirs(base: Shot, mine: Shot, theirs: Shot): { merged: Sho
 
 /** The other way round: a flat version as a draft with one account again. */
 export function draftFrom(shot: Shot): Draft {
-  const { accountId, platform, format, campaignId, ...shared } = shot
-  return { shared, accountIds: [accountId], own: format === chooseFormat(platform, shared.media) ? {} : { [accountId]: { format } }, campaignId, usual: false }
+  const { accountId, platform, format, campaignId, options, ...shared } = shot
+  return { shared, accountIds: [accountId], own: ownOf(accountId, platform, shared.media, format, options), campaignId, usual: false }
 }
 
 /* ---- Unsent drafts in the browser ---- */
@@ -480,7 +492,7 @@ export function readDraft(value: unknown): Draft | null {
   return {
     shared: { ...blank.shared, ...parts(record.shared) } as Parts,
     accountIds: record.accountIds.filter((id) => typeof id === 'string'),
-    own: Object.fromEntries(Object.entries(record.own ?? {}).filter(([, own]) => own && typeof own === 'object').map(([id, own]) => [id, { ...parts(own), ...(typeof own.format === 'string' ? { format: own.format } : {}) }])),
+    own: Object.fromEntries(Object.entries(record.own ?? {}).filter(([, own]) => own && typeof own === 'object').map(([id, own]) => [id, { ...parts(own), ...(typeof own.format === 'string' ? { format: own.format } : {}), ...(own.options && typeof own.options === 'object' ? { options: own.options } : {}) }])),
     campaignId: typeof record.campaignId === 'string' ? record.campaignId : null,
     usual: record.usual === true,
   }

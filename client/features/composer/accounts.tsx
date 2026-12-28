@@ -1,15 +1,17 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button, Select, TextArea, TextField, cx } from '../../ui/controls.tsx'
 import { MoreMenu, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { t } from '../../app/i18n.ts'
 import type { Account } from '../../../shared/types.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
+import { optionsOf } from '../../../shared/publish.ts'
 import { at as momentAt, clockOf } from '../../../shared/time.ts'
 import { blocks, type MediaItem } from '../../../shared/posts.ts'
 import { ONLY_VIDEOS, adapt, canTake, formatChoices, gather, isMissing, ownParts, shareAgain, startMoment, takesComment, titleFrom, type Checked, type Draft, type Fix, type FormatChoice, type Own, type Part, type Spot, type Target } from '../../../shared/compose.ts'
 import { Counters, Label, Remarks, ownWords } from './bits.tsx'
 import { Files } from './files.tsx'
+import { OptionsDialog, OptionsLine } from './options.tsx'
 import { Moment } from './when.tsx'
 
 /** 'Instagram', or 'Instagram · zfit.id' when the brand has two of them. */
@@ -84,6 +86,7 @@ type RowProps = {
 export function AccountRow({ account, accounts, checked, draft, setDraft, now, asked, alone, ownTitle, open, onOpen, onLook, onLibrary, onFix, menu }: RowProps) {
   const { target, version, issues } = checked
   const phone = usePhone()
+  const [asking, setAsking] = useState(false)
   const own = ownParts(draft, target.id).filter((part) => part !== 'format')
   const change = (patch: Own) => setDraft((old) => adapt(old, target, patch, Date.now()))
   const share = (part?: Part) => setDraft((old) => shareAgain(old, target.id, part))
@@ -94,6 +97,7 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
   const title = (text: string) => (ownTitle && !alone && (open || own.includes('title')) ? change({ title: text }) : setDraft((old) => ({ ...old, shared: { ...old.shared, title: text } })))
   const spots = (spot: Spot) => gather([checked], spot, !asked)
   const remarks = (spot: Spot) => <Remarks list={spots(spot)} checked={[checked]} all={1} onFix={onFix} />
+  const more: MenuItem[] = [...(optionsOf(version).length ? [{ label: t('Options for {platform}', { platform: account.platformName }), icon: 'settings' as const, onClick: () => setAsking(true) }] : []), ...(menu ?? [])]
   const suggestion = titled && !version.title.trim() ? titleFrom(version.caption) : ''
   return (
     <section className={cx('cmp-row', open && 'is-open')} aria-label={accountName(account, accounts)}>
@@ -127,8 +131,10 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
             {open ? t('Done') : phone ? t('Adapt') : t('Adapt for {platform}', { platform: account.platformName })}
           </Button>
         )}
-        {!!menu?.length && <MoreMenu items={menu} small label={t('More for {platform}', { platform: account.platformName })} />}
+        {more.length > 0 && <MoreMenu items={more} small label={t('More for {platform}', { platform: account.platformName })} />}
       </div>
+      <OptionsLine options={version.options} onOpen={() => setAsking(true)} />
+      {asking && <OptionsDialog version={version} onChange={(options) => change({ options })} close={() => setAsking(false)} />}
       {remarks('format')}
       {!alone && !open && !!draft.own[target.id]?.media && remarks('media')}
       {titled && !open && (

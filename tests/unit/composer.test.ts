@@ -11,6 +11,8 @@ import type { Problem } from '../../server/core/errors.ts'
 import { PLATFORMS, PLATFORM_IDS, type Platform } from '../../shared/platforms.ts'
 import { blocks, issuesOf, type MediaItem } from '../../shared/posts.ts'
 import type { TrackLink } from '../../shared/campaigns.ts'
+import { CATEGORIES, optionWords, optionsOf, tidyOptions } from '../../shared/publish.ts'
+import { indonesian } from '../../client/i18n/index.ts'
 import { DAY, HOUR, at, clockOf } from '../../shared/time.ts'
 import {
   BAD_LINK,
@@ -454,4 +456,65 @@ test('a file in a planned post cannot leave the library', () => {
   assert.equal(media.listAssets(ctx, { archived: true }).items.some((one) => one.id === free.id), true)
   media.changeAsset(ctx, free.id, { archived: false })
   assert.equal(media.listAssets(ctx, {}).items.some((one) => one.id === free.id), true)
+})
+
+/* ---- What a network asks besides text and files ---- */
+
+const EVERY = { aiGenerated: true, paidPartnership: true, ownBusiness: true, shareToFeed: false, coverMs: 3000, privacy: 'unlisted', category: '22', madeForKids: true, notifySubscribers: false, topic: ' Kopi   pagi ' }
+
+test('a post keeps only the options that its network has and that change something', () => {
+  const video = [file('video', 1080, 1920)]
+  const keep = (platform: Platform, format: Shot['format'], media = video, options: Record<string, unknown> = EVERY) => tidyOptions({ platform, format, media }, options)
+  assert.deepEqual(keep('instagram', 'reel'), { coverMs: 3000, shareToFeed: false, aiGenerated: true })
+  assert.deepEqual(keep('instagram', 'story'), { aiGenerated: true })
+  assert.deepEqual(keep('instagram', 'feed', [file('image')]), { aiGenerated: true })
+  // Somebody paid for it, so the weaker label goes.
+  assert.deepEqual(keep('tiktok', 'video'), { coverMs: 3000, paidPartnership: true, aiGenerated: true })
+  assert.deepEqual(keep('youtube', 'short'), { privacy: 'unlisted', category: '22', notifySubscribers: false, madeForKids: true, aiGenerated: true })
+  assert.deepEqual(keep('threads', 'feed'), { topic: 'Kopi pagi' })
+  assert.deepEqual(keep('facebook', 'reel'), {})
+  // What the network does by itself is no choice, so an approval does not see it as a change.
+  assert.deepEqual(keep('youtube', 'short', video, { privacy: 'public', category: '26', madeForKids: false, notifySubscribers: true, aiGenerated: false }), {})
+  assert.deepEqual(keep('instagram', 'reel', video, { shareToFeed: true, coverMs: 0 }), {})
+  // Nonsense from outside, and a cover behind the end of a shorter video.
+  assert.deepEqual(keep('youtube', 'short', video, { privacy: 'secret', category: '<b>', madeForKids: 'yes', location: 'Jakarta' }), {})
+  assert.deepEqual(keep('tiktok', 'video', [file('video', 1080, 1920, { durationMs: 2000 })]), { paidPartnership: true, aiGenerated: true })
+})
+
+test('every option has words in both languages', () => {
+  const all = [{ ...EVERY, privacy: 'unlisted' as const }, { privacy: 'private' as const }].flatMap((options) => optionWords(options))
+  for (const text of [...all.map(([words]) => words), ...Object.values(CATEGORIES)]) assert.ok(indonesian[text], text)
+  assert.equal(all.length, 11)
+  // Nothing that a person can choose is missing from the words.
+  const shown = new Set((['instagram', 'tiktok', 'youtube', 'threads', 'x'] as const).flatMap((platform) => optionsOf({ platform, format: 'reel', media: [{ kind: 'video' }] })))
+  for (const name of shown) assert.ok(optionWords({ [name]: EVERY[name] }).length === 1, name)
+})
+
+test('options belong to one account, travel to the server and come back when somebody changes the post', () => {
+  const reel = file('video', 1080, 1920)
+  let draft: Draft = { ...emptyDraft(), accountIds: ['ac_ig', 'ac_yt'] }
+  draft = { ...draft, shared: { ...draft.shared, media: [reel], caption: 'Kopi', title: 'Kopi' } }
+  const ig: Target = { id: 'ac_ig', platform: 'instagram', slots: [] }
+  const yt: Target = { id: 'ac_yt', platform: 'youtube', slots: [] }
+  draft = adapt(draft, ig, { options: { aiGenerated: true } }, NOW)
+  assert.deepEqual(versionOf(draft, ig, NOW).options, { aiGenerated: true })
+  assert.deepEqual(versionOf(draft, yt, NOW).options, {})
+  assert.deepEqual(bodyOf(versionOf(draft, ig, NOW)).options, { aiGenerated: true })
+  assert.equal('options' in bodyOf(versionOf(draft, yt, NOW)), false)
+  // They are no difference of the text, and going back to the shared text leaves them alone.
+  assert.deepEqual(ownParts(draft, 'ac_ig'), [])
+  assert.deepEqual(versionOf(shareAgain(adapt(draft, ig, { caption: 'Lain' }, NOW), 'ac_ig'), ig, NOW).options, { aiGenerated: true })
+  assert.equal(adapt(draft, ig, { options: {} }, NOW).own.ac_ig, undefined)
+  assert.deepEqual(readDraft(JSON.parse(JSON.stringify(draft)))?.own.ac_ig.options, { aiGenerated: true })
+
+  const before: Shot = { ...versionOf(draft, ig, NOW), campaignId: null }
+  const after: Shot = { ...before, options: { aiGenerated: true, shareToFeed: false } }
+  assert.deepEqual(changesOf(before, after), ['options'])
+  assert.equal(isMaterial(['options']), true)
+  assert.deepEqual(patchOf(before, after), { options: { aiGenerated: true, shareToFeed: false } })
+  assert.deepEqual(patchOf(before, { ...before, options: {} }), { options: {} })
+  assert.deepEqual(versionOf(draftFrom(after), ig, NOW).options, after.options)
+  // Two people: the other one only touched the caption, so my option stays.
+  assert.deepEqual(mergeTheirs(before, after, { ...before, caption: 'Teks lain' }).merged.options, after.options)
+  assert.deepEqual(mergeTheirs(before, after, { ...before, options: {} }).clashes, ['options'])
 })

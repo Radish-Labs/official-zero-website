@@ -1,4 +1,4 @@
-import type { Platform } from './platforms.ts'
+import type { Format, Platform } from './platforms.ts'
 import type { Account, Stamp } from './types.ts'
 
 /**
@@ -111,6 +111,74 @@ export type PublishOptions = {
   notifySubscribers?: boolean
   /** Threads: its topic. */
   topic?: string
+}
+
+export type OptionName = keyof PublishOptions
+type Shape = { platform: Platform; format: Format; media: { kind: string; durationMs?: number | null }[] }
+
+/** What a person can choose for this post besides text and files. Nothing else in `options` is kept. */
+export function optionsOf({ platform, format, media }: Shape): OptionName[] {
+  const cover: OptionName[] = media.length === 1 && media[0].kind === 'video' && format !== 'story' ? ['coverMs'] : []
+  switch (platform) {
+    case 'instagram':
+      return format === 'reel' ? [...cover, 'shareToFeed', 'aiGenerated'] : [...cover, 'aiGenerated']
+    case 'tiktok':
+      return [...cover, 'paidPartnership', 'ownBusiness', 'aiGenerated']
+    case 'youtube':
+      return ['privacy', 'category', 'notifySubscribers', 'madeForKids', 'aiGenerated']
+    case 'threads':
+      return ['topic']
+    case 'x':
+      return ['aiGenerated']
+    default:
+      return []
+  }
+}
+/** The categories of YouTube that fit food and drinks. 26 is what a video gets when nobody chooses. */
+export const CATEGORIES: Record<string, string> = { '26': 'How-to and style', '22': 'People and blogs', '24': 'Entertainment', '27': 'Education', '17': 'Sports', '19': 'Travel and events', '28': 'Science and technology', '23': 'Comedy' }
+export const USUAL_CATEGORY = '26'
+
+/** Says something other than what the network does by itself. */
+const TELLS: { [K in OptionName]-?: (value: unknown) => boolean } = {
+  aiGenerated: (v) => v === true,
+  paidPartnership: (v) => v === true,
+  ownBusiness: (v) => v === true,
+  shareToFeed: (v) => v === false,
+  coverMs: (v) => Number.isInteger(v) && (v as number) > 0 && (v as number) < 86_400_000,
+  privacy: (v) => v === 'unlisted' || v === 'private',
+  category: (v) => typeof v === 'string' && v in CATEGORIES && v !== USUAL_CATEGORY,
+  madeForKids: (v) => v === true,
+  notifySubscribers: (v) => v === false,
+  topic: (v) => typeof v === 'string' && !!v.trim(),
+}
+/** Only the choices that this post can have and that change something, always in the same order. So an approval sees every real change and no other. */
+export function tidyOptions(shape: Shape, options: Record<string, unknown>): PublishOptions {
+  const out: Record<string, unknown> = {}
+  for (const name of optionsOf(shape)) if (TELLS[name](options[name])) out[name] = name === 'topic' ? String(options.topic).replace(/\s+/g, ' ').trim().slice(0, 50) : options[name]
+  if (out.paidPartnership) delete out.ownBusiness
+  // Another video can be shorter than the one the cover came from.
+  const length = shape.media[0]?.durationMs
+  if (length && Number(out.coverMs) >= length) delete out.coverMs
+  return out as PublishOptions
+}
+
+/** '0:03' for the moment of a cover. */
+const minutes = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+/** The choices as short sentences for people: English texts that are also the translation keys. */
+export function optionWords(options: PublishOptions): [text: string, vars?: Record<string, string>][] {
+  const words: [string, Record<string, string>?][] = []
+  if (options.privacy === 'unlisted') words.push(['Only people with the link can see it'])
+  if (options.privacy === 'private') words.push(['Nobody else can see it'])
+  if (options.paidPartnership) words.push(['Marked as a paid partnership'])
+  if (options.ownBusiness) words.push(['Marked as advertising for ourselves'])
+  if (options.aiGenerated) words.push(['Marked as made with AI'])
+  if (options.coverMs) words.push(['Cover from {time}', { time: minutes(options.coverMs) }])
+  if (options.shareToFeed === false) words.push(['Only among the Reels, not in the grid'])
+  if (options.category) words.push(['Category: {name}', { name: CATEGORIES[options.category] }])
+  if (options.notifySubscribers === false) words.push(['Subscribers get no message'])
+  if (options.madeForKids) words.push(['Made for children'])
+  if (options.topic) words.push(['Topic: {topic}', { topic: options.topic }])
+  return words
 }
 
 export type Channel = {

@@ -89,7 +89,7 @@ test('a material change takes the approval away, whoever makes it', async () => 
     { version: 0, format: 'carousel', media: media('zero-slide-1', 'zero-slide-2') },
     { version: 0, link: 'https://zerofoods.id/p/kopi/' },
     { version: 0, firstComment: '#tanpagula' },
-    { version: 0, options: { location: 'Jakarta' } },
+    { version: 0, options: { aiGenerated: true } },
   ]
   for (const change of changes)
     for (const who of ['claude', 'approver'] as const) {

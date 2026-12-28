@@ -83,7 +83,8 @@ export function Fold({ text, lines, more, before, platform, className }: { text:
   const [cut, setCut] = useState<number | null>(null)
   useEffect(() => setOpen(false), [text])
   useLayoutEffect(() => {
-    if (open) return
+    // Without any text there is nothing on the screen to measure.
+    if (open || !box.current) return
     const measure = () => {
       const line = probe.current
       if (!box.current || !line) return
@@ -109,7 +110,7 @@ export function Fold({ text, lines, more, before, platform, className }: { text:
     }
     measure()
     const watcher = new ResizeObserver(measure)
-    watcher.observe(box.current!)
+    watcher.observe(box.current)
     void document.fonts?.ready.then(measure)
     return () => watcher.disconnect()
   }, [text, lines, more, open])

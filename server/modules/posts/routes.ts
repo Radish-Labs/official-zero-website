@@ -19,7 +19,7 @@ const fields = {
   scheduledAt: time,
 }
 
-/** `options` holds a few platform extras with free names, so it is cleaned by the service instead of listed here. */
+/** What `options` may hold depends on the network, so the service sorts it out (see `tidyOptions`) instead of a list here. */
 function split(body: any) {
   const { options: extra, ...rest } = body ?? {}
   return { extra: extra && typeof extra === 'object' && !Array.isArray(extra) ? extra : undefined, rest }

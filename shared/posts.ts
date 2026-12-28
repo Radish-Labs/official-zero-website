@@ -1,4 +1,5 @@
 import { PLATFORMS, formatRule, type Format, type Platform } from './platforms.ts'
+import type { PublishOptions } from './publish.ts'
 import type { Stamp } from './types.ts'
 
 /**
@@ -45,7 +46,7 @@ export type Material = {
   caption: string
   firstComment: string
   link: string
-  options: Record<string, string | number | boolean>
+  options: PublishOptions
   media: { sha256: string; alt: string }[]
 }
 
@@ -100,7 +101,7 @@ export type PostContent = {
   caption: string
   firstComment: string
   link: string
-  options: Record<string, string | number | boolean>
+  options: PublishOptions
   media: MediaItem[]
 }
 

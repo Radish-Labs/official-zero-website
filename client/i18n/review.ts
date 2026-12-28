@@ -159,7 +159,6 @@ export const review: Record<string, string> = {
   Account: 'Akun',
   Format: 'Format',
   Settings: 'Pengaturan',
-  'Settings of the network changed.': 'Pengaturan untuk platform ini berubah.',
 
   // History
   History: 'Riwayat',

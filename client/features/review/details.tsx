@@ -9,6 +9,7 @@ import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Why } from '../../ui/overlay.tsx'
 import type { PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
+import { optionTexts } from '../previews/options.ts'
 import { rich } from '../previews/parts.tsx'
 import { Changes, type Before } from './changes.tsx'
 import { Publishing, type Step } from './publishing.tsx'
@@ -47,6 +48,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
   const past = !settled && post.scheduledAt !== null && post.scheduledAt <= now && post.delivery === 'none'
   const compared: Before | null = replaced ?? (open ? post.before : null)
   const captionShown = compared && compared.caption !== post.caption
+  const options = compared && JSON.stringify(compared.options) !== JSON.stringify(post.options) ? [] : optionTexts(post.options)
   const last = post.events.find((event) => ['created', 'submitted', 'revised', 'approved', 'sent_back', 'held', 'released', 'restored', 'undone'].includes(event.kind))
   const date = !settled && can.create && (
     <Button kind="ghost" small onClick={onDate} aria-label={post.scheduledAt === null ? t('Choose a time') : post.status === 'approved' && !can.approve ? t('Suggest a different time') : t('Change the date')}>
@@ -194,6 +196,14 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
       {(post.trackingUrl || post.link) && !(compared && compared.link !== post.link) && (
         <Part title={post.trackingUrl ? t('Tracking link') : t('Link')}>
           <p className="rv-words mono">{post.trackingUrl ?? post.link}</p>
+        </Part>
+      )}
+
+      {options.length > 0 && (
+        <Part title={t('Options')}>
+          {options.map((text) => (
+            <p key={text} className="rv-words">{text}</p>
+          ))}
         </Part>
       )}
 

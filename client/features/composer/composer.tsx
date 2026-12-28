@@ -683,7 +683,7 @@ function Story({ post }: { post: PostFull }) {
   )
 }
 
-const CHANGE_WORD: Record<Change, string> = { accountId: 'Account', media: 'Photos and videos', caption: 'Caption', format: 'Format', title: 'Title', firstComment: 'First comment', link: 'Link', when: 'Time', campaignId: 'Campaign' }
+const CHANGE_WORD: Record<Change, string> = { accountId: 'Account', media: 'Photos and videos', caption: 'Caption', format: 'Format', title: 'Title', firstComment: 'First comment', link: 'Link', when: 'Time', campaignId: 'Campaign', options: 'Options' }
 function NewsAlert({ news, take, close }: { news: News; take: (part: Change) => void; close: () => void }) {
   const title = news.by ? t('{name} changed this post while you were writing', { name: news.by }) : t('This post changed in the meantime')
   const theirs = (part: Change) => {

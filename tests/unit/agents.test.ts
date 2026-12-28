@@ -429,7 +429,7 @@ describe('the tools', () => {
       'posts_revise: content.write, create, replaces',
       'posts_submit: content.write, create, adds',
     ])
-    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'e03b82a54150')
+    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'b15d4621601c')
   })
 
   test('an app starts with where it is and who for', async () => {
