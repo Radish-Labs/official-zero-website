@@ -4,12 +4,13 @@ import { useAt, useCan } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, Chip, Field, Segmented, Select, TextField, cx } from '../../ui/controls.tsx'
 import { Alert, Empty } from '../../ui/data.tsx'
-import { Dialog, MoreMenu } from '../../ui/overlay.tsx'
+import { Dialog, MoreMenu, Why } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { GROUPS, STRIP_MAX, isProfitKey, type Cell, type CustomMetric, type Report } from '../../../shared/analytics.ts'
 import { METRICS, isMetric, type MetricKey, type Unit } from '../../../shared/metrics.ts'
 import { decimal } from '../../../shared/money.ts'
-import { Change, inWords, say, wordOf, type Filters } from './bits.tsx'
+import { amountOf, partsOf, writeAmount } from '../../../shared/formula.ts'
+import { Behind, Change, inWords, say, wordOf, type Filters } from './bits.tsx'
 
 /** Our own formulas with their value for this period. */
 export function OwnNumbers({ report, filters, onShow }: { report: Report; filters: Filters; onShow: (key: string) => void }) {
@@ -42,13 +43,21 @@ export function OwnNumbers({ report, filters, onShow }: { report: Report; filter
     <li key={m.id} className={cx('an-own', m.archived && 'is-off')}>
       <button type="button" className="an-own-name" disabled={m.archived} onClick={() => onShow(m.id)} title={m.archived ? undefined : t('Show in the chart')}>
         <strong>{m.name}</strong>
-        <small>{inWords(m.formula)}</small>
+        <small>
+          {inWords(m.formula)}
+          {m.website && ` · ${t('website sales only')}`}
+        </small>
       </button>
       {!m.archived && (
-        <span className="an-own-value">
-          <b className="mono">{say(report.totals[m.id]?.value, m.unit)}</b>
-          <small>{report.totals[m.id] && <Change cell={report.totals[m.id]} word={wordOf(m.id, report.custom)} />}</small>
-        </span>
+        <>
+          <span className="an-own-value">
+            <b className="mono">{say(report.totals[m.id]?.value, m.unit)}</b>
+            <small>{report.totals[m.id] && <Change cell={report.totals[m.id]} word={wordOf(m.id, report.custom)} />}</small>
+          </span>
+          <Why label={m.name}>
+            <Behind word={wordOf(m.id, report.custom)} cell={report.totals[m.id]} report={report} />
+          </Why>
+        </>
       )}
       {can('create') && (
         <MoreMenu
@@ -100,7 +109,7 @@ const EXAMPLES: { name: string; formula: string; unit: Unit }[] = [
   { name: 'Sales per visit', formula: 'net_sales / visits', unit: 'idr' },
   { name: 'Cost per visit', formula: '( ad_spend + campaign_costs ) / visits', unit: 'idr' },
 ]
-const split = (formula: string): string[] => formula.match(/\d+(?:[.,]\d+)?|[a-z_][a-z0-9_]*|[-+*/()×÷]/gi)?.map((x) => (x === '×' ? '*' : x === '÷' ? '/' : x)) ?? []
+const split = (formula: string): string[] => partsOf(formula).map((x) => (x === '×' ? '*' : x === '÷' ? '/' : x))
 
 function Editor({ metric, filters, close, saved }: { metric: CustomMetric | null; filters: Filters; close: () => void; saved: () => void }) {
   const at = useAt()
@@ -212,21 +221,23 @@ function Builder({ tokens, setTokens }: { tokens: string[]; setTokens: (tokens: 
   }
   const all = GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => !isProfitKey(k) || can('profit')) }))
   const wanted = text.trim().toLowerCase()
-  const isAmount = /^\d+(?:[.,]\d*)?$/.test(wanted)
+  // While somebody types, '1,' is on its way to 1,5.
+  const typed = amountOf(wanted.replace(/[.,]$/, ''))
+  const isAmount = typed !== null
   const found = wanted && !isAmount ? all.flatMap((g) => g.keys).filter((k) => t(METRICS[k].label).toLowerCase().includes(wanted) || k.includes(wanted)) : null
   const list = found ?? all.find((g) => g.id === group)!.keys
   const type = (value: string) => {
     const last = value.at(-1) ?? ''
     if ('+-*/()×÷'.includes(last) && last) {
-      const before = value.slice(0, -1).trim().replace(',', '.')
+      const before = amountOf(value.slice(0, -1).trim())
       const sign = last === '×' ? '*' : last === '÷' ? '/' : last
-      return add(...(/^\d+(?:\.\d+)?$/.test(before) ? [before] : []), sign)
+      return add(...(before === null ? [] : [writeAmount(before)]), sign)
     }
     setText(value)
   }
   const keys = (event: KeyboardEvent) => {
     if ((event.key === 'Enter' || event.key === ' ' || event.key === 'Tab') && wanted) {
-      if (isAmount) event.preventDefault(), add(wanted.replace(',', '.'))
+      if (isAmount) event.preventDefault(), add(writeAmount(typed))
       else if (found?.length && event.key !== ' ') event.preventDefault(), add(found[0])
       else if (event.key === 'Enter') event.preventDefault()
     } else if (event.key === 'Backspace' && !text && caret) {
@@ -236,7 +247,7 @@ function Builder({ tokens, setTokens }: { tokens: string[]; setTokens: (tokens: 
     } else if (!text && event.key === 'ArrowLeft') setCaret(Math.max(0, caret - 1))
     else if (!text && event.key === 'ArrowRight') setCaret(Math.min(tokens.length, caret + 1))
   }
-  const field = <input key="field" ref={input} value={text} onChange={(e) => type(e.target.value)} onKeyDown={keys} onBlur={() => isAmount && add(wanted.replace(',', '.'))} aria-label={t('Write a name, an amount or a sign')} placeholder={tokens.length ? '' : t('Write or choose, for example Saves')} style={{ width: tokens.length ? `${Math.max(3, text.length + 2)}ch` : '100%' }} autoComplete="off" />
+  const field = <input key="field" ref={input} value={text} onChange={(e) => type(e.target.value)} onKeyDown={keys} onBlur={() => isAmount && add(writeAmount(typed))} aria-label={t('Write a name, an amount or a sign')} placeholder={tokens.length ? '' : t('Write or choose, for example Saves')} style={{ width: tokens.length ? `${Math.max(3, text.length + 2)}ch` : '100%' }} autoComplete="off" />
   return (
     <div className="stack tight">
       <span className="an-label">{t('Formula')}</span>
@@ -244,7 +255,7 @@ function Builder({ tokens, setTokens }: { tokens: string[]; setTokens: (tokens: 
         {tokens.flatMap((token, i) => [
           ...(i === caret ? [field] : []),
           <button key={`${i}-${token}`} type="button" className={isMetric(token) ? 'is-name' : 'is-sign'} onClick={() => (setCaret(i + 1), input.current?.focus())} title={isMetric(token) ? t(METRICS[token].about) : undefined}>
-            {isMetric(token) ? t(METRICS[token].label) : /^\d/.test(token) ? decimal(Number(token), 2) : (SIGNS.find((s) => s[0] === token)?.[1] ?? token)}
+            {isMetric(token) ? t(METRICS[token].label) : amountOf(token) !== null ? decimal(amountOf(token), 2) : (SIGNS.find((s) => s[0] === token)?.[1] ?? token)}
           </button>,
         ])}
         {caret >= tokens.length && field}

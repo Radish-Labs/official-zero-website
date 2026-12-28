@@ -14,9 +14,26 @@ export class FormulaError extends Error {
   }
 }
 
+/**
+ * Amounts are written as everywhere in the dashboard: 1.000 is a thousand and 0,5 is a half. A dot that does not stand in front of
+ * groups of three digits can only be a decimal, as in 1.5 and 0.001.
+ */
+const THOUSANDS = '[1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d+)?'
+const DECIMAL = '\\d+(?:[.,]\\d+)?'
+const PARTS = new RegExp(`${THOUSANDS}(?![\\d.,])|${DECIMAL}|[a-z_][a-z0-9_]*|[-+*/()×÷]|\\S`, 'gi')
+/** The names, amounts and signs of a formula, one by one and as they were written. */
+export const partsOf = (text: string): string[] => text.match(PARTS) ?? []
+/** The value of an amount, or null when this part is something else. */
+export function amountOf(part: string): number | null {
+  if (new RegExp(`^${THOUSANDS}$`).test(part)) part = part.replaceAll('.', '')
+  return new RegExp(`^${DECIMAL}$`).test(part) ? Number(part.replace(',', '.')) : null
+}
+/** An amount for a formula. With a comma, because 1.125 would be read as more than a thousand. */
+export const writeAmount = (value: number) => String(value).replace('.', ',')
+
 export function parseFormula(text: string): Node {
   if (text.length > 300) throw new FormulaError('This formula is too long.')
-  const tokens = text.match(/\d+(?:[.,]\d+)?|[a-z_][a-z0-9_]*|[-+*/()×÷]|\S/gi) ?? []
+  const tokens = partsOf(text)
   if (!tokens.length) throw new FormulaError('Write a formula, for example shares / views.')
   if (tokens.length > 60) throw new FormulaError('This formula is too long.')
   let i = 0
@@ -33,7 +50,8 @@ export function parseFormula(text: string): Node {
       depth--
       return inside
     }
-    if (/^\d/.test(token)) return { kind: 'number', value: Number(token.replace(',', '.')) }
+    const amount = amountOf(token)
+    if (amount !== null) return { kind: 'number', value: amount }
     const key = token.toLowerCase()
     if (/^[a-z_]/.test(key)) {
       if (!isMetric(key)) throw new FormulaError('“{name}” is not a number that the dashboard knows.', { name: token })

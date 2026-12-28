@@ -11,6 +11,8 @@ export type Span = { from: Day; to: Day }
 
 /** Our own websites. Every other channel only reports totals per day, so its sales cannot be traced to a campaign. */
 export const WEBSITE = 'website'
+/** In the place of a campaign: everything that belongs to none. */
+export const NO_CAMPAIGN = 'none'
 export const CHANNELS: Record<string, string> = {
   website: 'Website',
   shopee: 'Shopee',

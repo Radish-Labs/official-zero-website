@@ -1,9 +1,11 @@
 import type { Ctx } from '../../core/ctx.ts'
 import { METRICS, METRIC_KEYS, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, POST_KEYS, SITE_KEYS } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, POST_KEYS } from '../../../shared/analytics.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
 import { loadGrid } from './grid.ts'
 import { History, mainKey, usualOf } from './usual.ts'
+
+export { countedSince, siteValues } from './site.ts'
 
 /** What the rest of the app may ask about results. A number that nobody reported is null or absent, never zero. */
 export type Span = { from: Day; to: Day }
@@ -64,52 +66,6 @@ export function accountValues(ctx: Ctx, span: Span, accountId?: string): Map<str
     if (Object.keys(values).length) out.set(id, completed(values))
   }
   return out
-}
-
-const EVENTS: Record<string, MetricKey> = { visit: 'visits', cart: 'carts', checkout: 'checkouts', handoff: 'handoffs' }
-
-/** By link id. Asking with the short code of a link works too. */
-class ByLink extends Map<string, Values> {
-  codes = new Map<string, string>()
-  override get(key: string) {
-    return super.get(key) ?? super.get(this.codes.get(key) ?? '')
-  }
-}
-
-/** The first day on which this brand's website counted anything. Before that day the numbers are unknown, not zero. */
-export const countedSince = (ctx: Pick<Ctx, 'db' | 'brand'>): Day | null => ctx.db.get<{ day: Day | null }>('SELECT min(day) AS day FROM site_counts WHERE brand_id=?', ctx.brand)?.day ?? null
-
-/** Visits, carts, checkouts and handoffs that our websites counted. */
-export function siteValues(ctx: Ctx, span: Span): { brand: Values; byLink: Map<string, Values>; byPage: Map<string, Values> } {
-  const byLink = new ByLink()
-  const byPage = new Map<string, Values>()
-  const since = countedSince(ctx)
-  if (!since || since > span.to) return { brand: {}, byLink, byPage }
-  const none = (): Values => Object.fromEntries(SITE_KEYS.map((k) => [k, 0]))
-  const brand = none()
-  for (const link of ctx.db.all<{ id: string; code: string; created_at: number }>('SELECT id, code, created_at FROM links WHERE brand_id=?', ctx.brand)) {
-    byLink.codes.set(link.code, link.id)
-    // The website was counting and this link existed, so nothing really means zero.
-    if (dayOf(link.created_at) <= span.to) byLink.set(link.id, none())
-  }
-  for (const row of ctx.db.all<{ link_code: string; event: string; page_id: string; n: number }>(
-    'SELECT link_code, event, page_id, sum(n) AS n FROM site_counts WHERE brand_id=? AND day>=? AND day<=? GROUP BY link_code, event, page_id',
-    ctx.brand, span.from, span.to,
-  )) {
-    const key = EVENTS[row.event]
-    if (!key) continue
-    brand[key] = brand[key]! + row.n
-    const linkId = byLink.codes.get(row.link_code)
-    if (linkId) {
-      if (!byLink.has(linkId)) byLink.set(linkId, none())
-      byLink.get(linkId)![key]! += row.n
-    }
-    if (row.page_id) {
-      if (!byPage.has(row.page_id)) byPage.set(row.page_id, none())
-      byPage.get(row.page_id)![key]! += row.n
-    }
-  }
-  return { brand, byLink, byPage }
 }
 
 /**

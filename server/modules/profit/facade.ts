@@ -2,14 +2,14 @@ import type { Ctx } from '../../core/ctx.ts'
 import { guard } from '../../core/ctx.ts'
 import type { Values } from '../../../shared/metrics.ts'
 import type { Remark, Result } from '../../../shared/profit.ts'
-import { WEBSITE, wordVars } from '../../../shared/profit.ts'
+import { NO_CAMPAIGN, WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { add, advise, blindSpend, group, type Entry } from './contribution.ts'
 import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit } from './service.ts'
-import { freshnessOf } from './sync.ts'
+import { comparable, freshnessOf } from './sync.ts'
 
-/** Which days are known, and which days of two periods can be compared. The same answer as on the profit page. */
-export { comparable, knownDays } from './sync.ts'
+/** Which days of a period are known, and which day is only known until the last answer of Executive. */
+export { knownDays, openDay } from './sync.ts'
 
 /** What the rest of the app may ask about money. Everything comes from the copy of Executive's records. */
 export type Span = { from: Day; to: Day }
@@ -22,7 +22,7 @@ export type Money = {
    * says. The ratios that would mix the two (cost_per_order, cac, aov) are therefore worked out here and must not be divided again.
    */
   values: Values
-  /** Only our own website, for example to compare orders with visits. Only for a whole brand. */
+  /** Only our own website, for example to compare orders with visits. For a whole brand and for its part without a campaign. */
   website?: Values
   /** The days that the values are about. null: nothing is known, and there are no values. */
   known: Span | null
@@ -61,13 +61,13 @@ const notesOf = (remarks: Remark[]) =>
     .filter((r) => r.level === 'missing' || r.key === 'fees' || r.key === 'before')
     .map(({ key, text, vars = {} }) => (key.startsWith('gap:') ? gapSentence(key.slice(4), { source: String(vars.source), month: vars.month as string | undefined, note: String(vars.note) }) : { text, vars: wordVars(vars) }))
 
-/** `before` is the period that the page compares with, because what is missing there changes the comparison. */
+/** `before` is the period that a page compares with, because what is missing there changes the comparison. */
 export function moneyOfBrand(ctx: Ctx, span: Span, before: Span | null = null): Money {
   guard(ctx, 'view', 'read')
   const sees = seesProfit(ctx)
   const book = bookOf(ctx, span)
   const result = book.known && brandResult(book.mine)
-  const remarks = remarksOf(ctx, span, book, result, sees, before)
+  const remarks = remarksOf(ctx, span, book, result, sees, before && comparable(ctx, span, before)?.before)
   return {
     values: result ? valuesOf(result, sees) : {},
     ...(result ? { website: valuesOf(add(website(book.mine)), sees) } : {}),
@@ -77,38 +77,49 @@ export function moneyOfBrand(ctx: Ctx, span: Span, before: Span | null = null): 
   }
 }
 
-/** By campaign id. Campaigns without any order or cost are not in the map. */
+/**
+ * Every campaign of the brand by its id, and under NO_CAMPAIGN what belongs to none, so that all of them together are the whole brand. On
+ * known days a campaign without an order or a cost has zeros; when no day is known it has no values.
+ */
 export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
   guard(ctx, 'view', 'read')
   const sees = seesProfit(ctx)
-  const status = new Map(ctx.db.all('SELECT id, status, archived_at FROM campaigns WHERE brand_id=?', ctx.brand).map((c) => [c.id as string, (c.archived_at ? 'ended' : c.status) as string]))
   const { known, mine } = bookOf(ctx, span)
   const until = missingAfter(ctx, span, known)
   const days = notesOf(dayRemarks(ctx, span))
-  const out = new Map<string, Money>()
-  for (const [id, entries] of group(mine, (e) => e.campaignId)) {
-    const result = add(entries)
-    const missing = sees && result.no_cost!.units ? [{ text: 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: wordVars(result.no_cost) }] : []
-    const advice = sees ? advise(result, { status: status.get(id) ?? '', blind: blindSpend(entries), until }) : undefined
-    const notes = [...days, ...missing]
-    out.set(id, { values: valuesOf(result, sees), known, complete: !notes.length, notes, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) }, breakEvenRoas: result.break_even_roas } : {}) })
+  const parts = group(mine, (e) => e.campaignId ?? NO_CAMPAIGN)
+  const money = (id: string, status: string): Money => {
+    const entries = parts.get(id) ?? []
+    const result = id === NO_CAMPAIGN ? brandResult(entries) : add(entries)
+    const notes = [...days, ...(sees && result.no_cost!.units ? [{ text: 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: wordVars(result.no_cost) }] : [])]
+    const out: Money = { values: known ? valuesOf(result, sees) : {}, known, complete: !notes.length, notes }
+    if (!known) return out
+    if (id === NO_CAMPAIGN) return { ...out, website: valuesOf(add(website(entries)), sees) }
+    const advice = sees && advise(result, { status, blind: blindSpend(entries), until })
+    return advice ? { ...out, advice: { ...advice, vars: wordVars(advice.vars) }, breakEvenRoas: result.break_even_roas } : out
   }
-  return out
+  const campaigns = ctx.db.all<{ id: string; status: string; archived_at: number | null }>('SELECT id, status, archived_at FROM campaigns WHERE brand_id=?', ctx.brand)
+  return new Map([...campaigns.map((c) => [c.id, money(c.id, c.archived_at ? 'ended' : c.status)] as const), [NO_CAMPAIGN, money(NO_CAMPAIGN, '')]])
 }
 
-/** By link id: orders, net_sales, new_customers. Costs belong to campaigns, not to single links. */
+/**
+ * By link id: orders and their sales. Costs belong to campaigns, not to single links. A link to our own website that brought nothing has
+ * zeros. What is bought behind a link to a marketplace or a chat is never known, so such a link is not in the map.
+ */
 export function moneyByLink(ctx: Ctx, span: Span): Map<string, Values> {
   guard(ctx, 'view', 'read')
-  const out = new Map<string, Values>()
+  const { known, mine } = bookOf(ctx, span)
+  if (!known) return new Map()
   // Only what counts for the campaign of the link. Products of another brand are shown with the campaign, as an extra.
-  for (const [id, entries] of group(bookOf(ctx, span).mine, (e) => (e.place === 'campaign' && e.source !== 'charge' ? e.linkId : null))) {
-    const r = add(entries)
-    out.set(id, { orders: r.orders, net_sales: r.net_sales, new_customers: r.new_customers, repeat_customers: r.repeat_customers, refunds: r.refunds, aov: r.aov })
-  }
-  return out
+  const parts = group(mine, (e) => (e.place === 'campaign' && e.source !== 'charge' ? e.linkId : null))
+  const own = ctx.db.all<{ id: string }>("SELECT id FROM links WHERE brand_id=? AND dest_kind IN ('page', 'url')", ctx.brand).map((l) => l.id)
+  return new Map([...new Set([...own, ...parts.keys()])].map((id) => {
+    const r = add(parts.get(id) ?? [])
+    return [id, { orders: r.orders, net_sales: r.net_sales, new_customers: r.new_customers, repeat_customers: r.repeat_customers, refunds: r.refunds, aov: r.aov }]
+  }))
 }
 
-/** One value per day, for charts. Days that were never read from Executive are not in the list. */
+/** One value per day, for charts, also for one campaign or for NO_CAMPAIGN. Days that were never read from Executive are not in the list. */
 export function moneyByDay(ctx: Ctx, span: Span, campaignId?: string): { day: Day; values: Values }[] {
   const sees = seesProfit(ctx)
   return profitDays(ctx, { ...span, campaign: campaignId }).map((d) => ({ day: d.day, values: valuesOf(d.result, sees) }))

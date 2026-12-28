@@ -6,7 +6,7 @@ import { limit } from '../../core/limits.ts'
 import { readPeriod } from '../../core/period.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import {
-  CHANNELS, WEBSITE, executiveWords, wordVars,
+  CHANNELS, NO_CAMPAIGN, WEBSITE, executiveWords, wordVars,
   type CampaignResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
 } from '../../../shared/profit.ts'
 import { comparison } from '../../../shared/analytics.ts'
@@ -502,7 +502,7 @@ export function profitDays(ctx: Ctx, input: { from?: string | null; to?: string 
   const sees = seesProfit(ctx)
   const { known, mine } = bookOf(ctx, spanOf(input, ctx.now))
   if (!known) return []
-  const days = group(input.campaign ? mine.filter((e) => e.campaignId === input.campaign) : mine, (e) => e.day)
+  const days = group(input.campaign ? mine.filter((e) => (e.campaignId ?? NO_CAMPAIGN) === input.campaign) : mine, (e) => e.day)
   return daysFrom(known.from, known.to).map((day) => ({ day, result: cut(input.campaign ? add(days.get(day) ?? []) : brandResult(days.get(day) ?? []), sees) }))
 }
 

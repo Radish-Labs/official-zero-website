@@ -164,7 +164,9 @@ function About({ data }: { data: PostReport }) {
             {link && <p>{link.posts > 1 ? t('{label}, shared by {n} posts', { label: link.label, n: link.posts }) : link.label}</p>}
           </div>
         </header>
-        {link ? (
+        {link?.handoffs != null ? (
+          line(t(METRICS.handoffs.label), num(link.handoffs), t(METRICS.handoffs.about))
+        ) : link ? (
           <>
             {line(t('Visits'), num(link.visits), t(METRICS.visits.about))}
             {line(t('Paid orders'), num(link.orders), t(METRICS.orders.about))}

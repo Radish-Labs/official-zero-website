@@ -369,12 +369,13 @@ export function coveredTo(db: Db, now: number): Pick<Fresh, 'to' | 'at' | 'late'
 type Asks = { db: Db; now: number }
 /** The days of a period for which sales and costs are known, or null when there is none. */
 export const knownDays = ({ db, now }: Asks, span: Span): Span | null => cutTo(span, coveredFrom(db), coveredTo(db, now).to)
-/** Which days of two periods can be compared, or null when the earlier one is not known from its first to its last day. */
-export function comparable(ask: Asks, span: Span, before: Span): ReturnType<typeof pairOf> {
-  const old = knownDays(ask, before)
-  if (old?.from !== before.from || old.to !== before.to) return null
-  return pairOf(span, before, knownDays(ask, span), dayOf(coveredTo(ask.db, ask.now).at!))
+/** The day of the last answer. It may only be known until the hour at which Executive was asked, so no comparison uses it. */
+export function openDay({ db, now }: Asks): Day | null {
+  const { at } = coveredTo(db, now)
+  return at === null ? null : dayOf(at)
 }
+/** Which days of two periods can be compared, see `pairOf`. */
+export const comparable = (ask: Asks, span: Span, before: Span): ReturnType<typeof pairOf> => pairOf(span, before, knownDays(ask, span), knownDays(ask, before), openDay(ask) ?? dayOf(ask.now))
 
 export function freshnessOf(app: App): Fresh {
   const { db } = app

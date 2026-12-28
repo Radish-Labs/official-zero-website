@@ -7,10 +7,12 @@ import { Popover } from '../../ui/overlay.tsx'
 import { Delta } from '../../ui/data.tsx'
 import { cx } from '../../ui/controls.tsx'
 import { COLORS } from '../../charts/scale.ts'
-import { METRICS, isMetric, type MetricKey, type Unit } from '../../../shared/metrics.ts'
-import { MISSING, decimal, duration, idr, idrShort, num, numShort, percent, times } from '../../../shared/money.ts'
+import { METRICS, isMetric, type Unit } from '../../../shared/metrics.ts'
+import { MISSING, decimal, duration, idr, idrShort, num, numShort, percent, plain, times } from '../../../shared/money.ts'
+import { amountOf, partsOf } from '../../../shared/formula.ts'
 import { dayLabel, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
+import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { COMPARE, comparison, type Cell, type Compare, type CustomMetric, type Period, type Report, type ReportAccount } from '../../../shared/analytics.ts'
 
 /** A number in the words of its unit. `short` is for axes and small places. */
@@ -21,7 +23,7 @@ export function say(value: number | null | undefined, unit: Unit, short = false)
   if (unit === 'times') return times(value)
   if (unit === 'ms') return Math.abs(value) >= 10 * 3600_000 ? t('{n} h', { n: (short ? numShort : num)(value / 3600_000) }) : duration(value)
   if (short) return numShort(value)
-  return !Number.isInteger(value) && Math.abs(value) < 100 ? decimal(value) : num(value)
+  return plain(value)
 }
 /** Growth can go both ways, so it carries its sign. */
 export const signed = (key: string, value: number | null | undefined, unit: Unit, short = false) => (key === 'growth' && value != null && value > 0 ? '+' : '') + say(value, unit, short)
@@ -35,17 +37,22 @@ export function wordOf(key: string, custom: CustomMetric[] = []): Word {
 }
 /** 'saves / views * 1000' becomes 'Saves ÷ Views × 1.000'. */
 export const inWords = (formula: string) =>
-  formula
-    .replace(/[a-z_]+/gi, (name) => (isMetric(name.toLowerCase()) ? t(METRICS[name.toLowerCase() as MetricKey].label) : name))
-    .replace(/\d+(?:[.,]\d+)?/g, (n) => decimal(Number(n.replace(',', '.')), 2))
-    .replace(/\s*\*\s*/g, ' × ')
-    .replace(/\s*\/\s*/g, ' ÷ ')
+  partsOf(formula)
+    .map((part) => {
+      const [name, amount] = [part.toLowerCase(), amountOf(part)]
+      return isMetric(name) ? t(METRICS[name].label) : amount !== null ? decimal(amount, 2) : part === '*' ? '×' : part === '/' ? '÷' : part
+    })
+    .join(' ')
+    .replace(/\( /g, '(')
+    .replace(/ \)/g, ')')
 
 export const platformName = (platform: string) => PLATFORMS[platform as Platform]?.name ?? platform
 export const colourOf = (account: { place: number }) => COLORS[account.place % COLORS.length]
 export const nameOf = (a: { platform: string; handle: string }) => `${platformName(a.platform)} ${a.handle}`
 /** '@zerofoods.id' is enough when no other account of the same name is around. */
 export const shortName = (a: ReportAccount, all: ReportAccount[]) => (all.filter((x) => x.platform === a.platform).length > 1 ? nameOf(a) : platformName(a.platform))
+/** A campaign by its code and name. The part of the brand that belongs to no campaign stands in the same lists. */
+export const campaignName = (id: string, label: string) => (id === NO_CAMPAIGN ? t('Without a campaign') : label)
 /** Formats go by one name here, also when two networks call them differently. */
 const FORMATS: Record<string, string> = { feed: 'Post', carousel: 'Carousel', reel: 'Reel', story: 'Story', short: 'Short', video: 'Video', text: 'Text' }
 export const formatName = (format: string) => t(FORMATS[format] ?? format)
@@ -143,9 +150,16 @@ export function Behind({ word, cell, report, apart }: { word: Word; cell: Cell |
       {cell?.value != null && word.unit === 'idr' && <b className="mono">{signed(word.key, cell.value, word.unit)}</b>}
       <p>{word.about}</p>
       {word.custom && word.custom.note && <p className="faint">{inWords(word.custom.formula)}</p>}
+      {word.custom?.notes.map((text) => <p key={text}>{t(text)}</p>)}
       {best && cell?.how === 'period' && <p>{t('Counted by {name} itself for the whole period until {day}. Other networks may have reached the same people.', { name: nameOf(best), day: plainDay(cell.best!.until ?? cell.best!.day) })}</p>}
-      {best && cell?.how === 'best' && <p>{t('At least this many: the best single day was {day} on {name}. People of two days cannot be added.', { day: plainDay(cell.best!.day), name: nameOf(best) })}</p>}
-      {cell?.posts && report.basis === 'accounts' && <p>{t('Added up from the posts, because the network gives no number for the whole account.')}</p>}
+      {best && cell?.how === 'best' && (
+        <p>
+          {cell.best!.days
+            ? t('At least this many: {name} counted them in {n} days until {day}. It gives no number for the whole period.', { name: nameOf(best), n: cell.best!.days, day: plainDay(cell.best!.day) })
+            : t('At least this many: the best single day was {day} on {name}. People of two days cannot be added.', { day: plainDay(cell.best!.day), name: nameOf(best) })}
+        </p>
+      )}
+      {cell?.posts && report.basis === 'accounts' && <p>{t('Added up from the posts for the days on which there is no number for the whole account.')}</p>}
       {cell?.value == null && <p>{apart ? apart : silent.length && !lines.some((l) => l.known) ? t('None of the chosen networks reports this.') : t('Nobody reported this for the period, so it is unknown and not zero.')}</p>}
       {!!lines.length && (
         <ul>
@@ -158,14 +172,22 @@ export function Behind({ word, cell, report, apart }: { word: Word; cell: Cell |
           ))}
         </ul>
       )}
+      {wide && cell?.value != null && cell.days < cell.of && (
+        <ul>
+          <li>
+            <span>{t('Days with numbers')}</span>
+            <b className="mono t-amber">{t('{n} of {of} days', { n: cell.days, of: cell.of })}</b>
+          </li>
+        </ul>
+      )}
       {!!silent.length && <p className="faint">{t('Not reported by {names}.', { names: silent.map((a) => shortName(a, report.accounts)).join(', ') })}</p>}
       {cell?.fair ? (
         <p className="faint">
           {t('Before: {value}.', { value: signed(word.key, cell.before ?? cell.fair.before, word.unit) })}{' '}
-          {!cell.fair.all && !wide && t('The change only compares days that both periods know, so it is like with like.')}
+          {!cell.fair.all && t('The change only compares days that both periods know, so it is like with like.')}
         </p>
       ) : (
-        report.before && cell?.value != null && <p className="faint">{t('There is nothing to compare with: the period before has no numbers.')}</p>
+        report.before && cell?.value != null && <p className="faint">{t('There is nothing to compare with: too few days are known in both periods.')}</p>
       )}
     </div>
   )

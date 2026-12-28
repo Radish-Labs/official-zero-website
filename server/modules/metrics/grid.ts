@@ -1,5 +1,5 @@
 import type { Ctx } from '../../core/ctx.ts'
-import { METRICS, REPORTED, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { METRICS, REPORTED, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { lengthOf, type Cell, type How, type Period } from '../../../shared/analytics.ts'
 import { addDays, dayOf, daysBetween, daysFrom, type Day } from '../../../shared/time.ts'
 
@@ -22,8 +22,8 @@ export type Line = {
   sum: number | null
   /** For levels: the newest reading. */
   last: number | null
-  /** The account itself gives no such number, so this is what its posts collected. */
-  posts: boolean
+  /** Days for which the account itself gave no such number, so this is what its posts collected. */
+  posts: boolean[]
 }
 export type Grid = {
   period: Period
@@ -31,8 +31,8 @@ export type Grid = {
   lines: Map<string, Map<MetricKey, Line>>
   /** People that a network counted itself for the whole period. `until` differs from the end when the newest days are not in yet. */
   people: Map<string, { value: number; until: Day; exact: boolean }>
-  /** The highest single value for numbers that cannot be added. */
-  best: Map<string, Map<MetricKey, { value: number; day: Day; post?: string }>>
+  /** The highest value for numbers that cannot be added: of one day, or of `days` days in a row that a network counted as one. */
+  best: Map<string, Map<MetricKey, { value: number; day: Day; days?: number; post?: string }>>
 }
 
 export type Reading = { day: Day; value: number }
@@ -92,7 +92,7 @@ export type AccountRef = { id: string; platform: string }
  * the day before `first` there was none, so nothing could be counted and zero is the truth.
  */
 export type Choice = { ids: Set<string>; owners: Map<string, { since: Day; first: Day }> }
-const blank = (size: number): Line => ({ values: Array(size).fill(null), covered: Array(size).fill(false), open: Array(size).fill(false), sum: null, last: null, posts: false })
+const blank = (size: number): Line => ({ values: Array(size).fill(null), covered: Array(size).fill(false), open: Array(size).fill(false), sum: null, last: null, posts: Array(size).fill(false) })
 const PARTS: MetricKey[] = ['likes', 'comments', 'shares', 'saves']
 
 /** Does this network report the number at all? */
@@ -175,17 +175,21 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
       values.forEach((v, i) => v !== null && (top < 0 || v > values[top]!) && (top = i))
       if (top >= 0) grid.best.get(id)!.set(key, { value: values[top]!, day: days[top] })
     }
-    for (const key of add) if (!lines.has(key) && (choice || (reports(platform, key) && !everOwn(ctx, id, key)))) put2(needPosts, key).add(id)
+    const whole = (key: MetricKey) => !!lines.get(key)?.covered.every(Boolean)
+    for (const key of add) if (choice || (!whole(key) && reports(platform, key) && !once(cache, `own ${id} ${key}`, () => everOwn(ctx, id, key)))) put2(needPosts, key).add(id)
   }
   if (choice || needPosts.size) fillFromPosts(ctx, grid, accounts, open, today, needPosts, choice, wanted, cache)
   if (!choice && wanted.has('reach')) loadPeople(ctx, grid, ids, size)
   return grid
 }
 
-/** Did the account itself ever report this number? Then a gap is a gap, and the posts do not fill it. */
+/**
+ * Did the network itself ever report this number for the whole account? Then a gap is a gap, and the posts do not fill it. A file with a
+ * few days, or a number that somebody typed, counts for its own days only: it must not take away what the posts collected on the others.
+ */
 const everOwn = (ctx: Base, id: string, key: MetricKey) =>
-  !!ctx.db.get("SELECT 1 FROM metric_points WHERE subject='account' AND subject_id=? AND metric=? LIMIT 1", id, key) ||
-  (key === 'growth' && !!ctx.db.get("SELECT 1 FROM metric_points WHERE subject='account' AND subject_id=? AND metric='followers' LIMIT 1", id))
+  [key, ...(key === 'growth' ? ['followers'] : key === 'interactions' ? ['likes'] : [])].some((metric) =>
+    ctx.db.get("SELECT 1 FROM metric_points WHERE subject='account' AND subject_id=? AND metric=? AND source NOT LIKE 'file:%' AND source NOT IN ('person', 'assistant') LIMIT 1", id, metric))
 
 function put<K, T>(map: Map<string, Map<K, T>>, id: string, key: K, make: () => T): T {
   let inner = map.get(id)
@@ -214,7 +218,7 @@ function addParts(lines: Map<MetricKey, Line>, open: boolean[]): Line | null {
   // Two readings some days apart are only known together. That works when all kinds were read on the same days.
   const same = parts.every((p) => p.sum !== null && p.covered.every((v, i) => v === likes.covered[i]))
   const known = values.filter((v): v is number => v !== null)
-  return { values, covered: same ? likes.covered : values.map((v) => v !== null), open, sum: same ? parts.reduce((s, p) => s + p.sum!, 0) : known.length ? known.reduce((s, v) => s + v, 0) : null, last: null, posts: false }
+  return { values, covered: same ? likes.covered : values.map((v) => v !== null), open, sum: same ? parts.reduce((s, p) => s + p.sum!, 0) : known.length ? known.reduce((s, v) => s + v, 0) : null, last: null, posts: open.map(() => false) }
 }
 
 function openDays(ctx: Base, period: Period, days: Day[], today: Day): Map<string, boolean[]> {
@@ -262,23 +266,18 @@ function fillFromPosts(ctx: Base, grid: Grid, all: AccountRef[], open: Map<strin
         post, ...kinds, period.from, kinds.length,
       ) ?? null)
   for (const [key, accounts] of need) {
+    const lines = new Map<string, Line>()
     for (const [post, { account, kinds, list }] of read(key)) {
       if (!accounts.has(account) || (only && !only.has(post))) continue
       const born = live.get(post)!
       // A post starts from nothing on the day it goes live. An older one needs a reading from before the period.
       const grown = growthOf(list, born >= period.from ? { day: addDays(born, -1), value: 0 } : earlier(post, kinds), period, true)
-      const lines = grid.lines.get(account)!
-      let line = lines.get(key)
-      if (!line) lines.set(key, (line = { ...blank(size), open: open.get(account) ?? days.map((d) => d >= today), posts: true }))
-      if (grown.sum !== null) line.sum = (line.sum ?? 0) + grown.sum
+      let line = lines.get(account)
+      if (!line) lines.set(account, (line = { ...blank(size), open: open.get(account) ?? days.map((d) => d >= today) }))
       grown.values.forEach((v, i) => v !== null && (line.values[i] = (line.values[i] ?? 0) + v))
       for (const r of list) line.covered[daysBetween(period.from, r.day)] = true
     }
-    for (const id of accounts) {
-      const line = grid.lines.get(id)!.get(key)
-      // On a day on which nothing was read, an even share would look like a real number.
-      if (line?.posts) line.values = line.values.map((v, i) => (line.covered[i] ? v : null))
-    }
+    for (const [id, line] of lines) grid.lines.get(id)!.set(key, onTop(grid.lines.get(id)!.get(key), line))
   }
   if (!choice || !only) return
   for (const { id, platform } of all) {
@@ -289,7 +288,7 @@ function fillFromPosts(ctx: Base, grid: Grid, all: AccountRef[], open: Map<strin
     for (const [key, accounts] of need) {
       if (!accounts.has(id)) continue
       const lines = grid.lines.get(id)!
-      if (own.first > period.to && reports(platform, key)) lines.set(key, { ...blank(size), sum: 0, posts: true })
+      if (own.first > period.to && reports(platform, key)) lines.set(key, { ...blank(size), sum: 0, posts: Array(size).fill(true) })
       const line = lines.get(key)
       // Posts that went live and were never read stay unknown, also before they went live.
       if (line?.sum == null) continue
@@ -309,6 +308,19 @@ function fillFromPosts(ctx: Base, grid: Grid, all: AccountRef[], open: Map<strin
   }
 }
 
+/** What the account itself gave on its days, and what its posts collected on the others. */
+function onTop(own: Line | undefined, posts: Line): Line {
+  const free = posts.covered.map((_, i) => !own?.covered[i])
+  return {
+    ...posts,
+    // On a day on which nothing was read, an even share would look like a real number. In the sum it counts.
+    values: posts.values.map((v, i) => (free[i] ? (posts.covered[i] ? v : null) : own!.values[i])),
+    covered: posts.covered.map((v, i) => v || !free[i]),
+    sum: posts.values.reduce((s, v, i) => (v === null || !free[i] ? s : (s ?? 0) + v), own?.sum ?? null),
+    posts: free,
+  }
+}
+
 /** Likes, comments, shares and saves of each post together, for posts whose network gives no number for all of them. Likes alone are not enough. */
 function partsOf(read: (key: MetricKey) => Map<string, Track>): Map<string, Track> {
   const out = new Map<string, Track>()
@@ -322,8 +334,21 @@ function partsOf(read: (key: MetricKey) => Map<string, Track>): Map<string, Trac
   return out
 }
 
-/** Networks give the people of 7 and of 28 days as one number. It is stored as reach:7 and reach:28 on the last day of the period. */
+/**
+ * Networks give the people of 7 and of 28 days as one number. It is stored as reach:7 and reach:28 on the last of those days. For a period
+ * of that length it is the answer. A longer period holds such days and reached at least as many people, so there it is the highest value.
+ */
 function loadPeople(ctx: Base, grid: Grid, ids: Set<string>, size: number) {
+  for (const length of [7, 28]) {
+    if (length > size) continue
+    for (const row of ctx.db.all<{ subject_id: string; day: Day; value: number }>(
+      "SELECT subject_id, day, value FROM metric_points WHERE brand_id=? AND subject='account' AND metric=? AND day>=? AND day<=? AND kind='day' ORDER BY day",
+      ctx.brand, `reach:${length}`, addDays(grid.period.from, length - 1), grid.period.to,
+    )) {
+      const best = ids.has(row.subject_id) ? grid.best.get(row.subject_id)! : null
+      if (best && row.value > (best.get('reach')?.value ?? -1)) best.set('reach', { value: row.value, day: row.day, days: length })
+    }
+  }
   for (const row of ctx.db.all<{ subject_id: string; day: Day; value: number }>(
     "SELECT subject_id, day, value FROM metric_points WHERE brand_id=? AND subject='account' AND metric=? AND day>=? AND day<=? AND kind='day' ORDER BY day",
     ctx.brand, `reach:${size}`, addDays(grid.period.to, -4), grid.period.to,
@@ -349,43 +374,79 @@ export function cellOf(key: MetricKey, now: Grid, before: Grid | null, accounts:
   cell.of = talk.length * size
   if (def.sum === 'ratio') return ratioCell(cell, key, now, before, talk)
   if (def.sum === 'never') return peopleCell(cell, key, now, before, talk)
-  const old = (id: string) => before?.lines.get(id)?.get(key)
-  let whole = !!before
-  const fair = { now: 0, before: 0, days: 0 }
-  let known = 0
   for (const { id } of talk) {
     const line = now.lines.get(id)?.get(key)
-    const last = old(id)
+    const last = before?.lines.get(id)?.get(key)
     const value = def.sum === 'last' ? line?.last : line?.sum
     const past = def.sum === 'last' ? last?.last : last?.sum
     if (past != null) cell.before = (cell.before ?? 0) + past
     if (line) cell.days += count(line.covered)
-    if (value == null) {
-      if (past != null) whole = false
-      continue
-    }
+    if (value == null) continue
     cell.value = (cell.value ?? 0) + value
     cell.from.push(id)
-    if (line!.posts) cell.posts = true
-    if (def.sum === 'last') {
-      if (past != null) (fair.now += value), (fair.before += past), fair.days++
-      known++
-      continue
-    }
-    if (!last || past == null || !complete(line!) || !complete(last)) whole = false
-    line!.values.forEach((v, i) => {
-      if (v === null || line!.open[i]) return
-      known++
-      const w = last?.values[i]
-      if (w != null && !last!.open[i]) (fair.now += v), (fair.before += w), fair.days++
-    })
+    if (line!.posts.some(Boolean)) cell.posts = true
   }
-  if (cell.value === null || !before) return cell
-  if (def.sum === 'last') cell.fair = fair.days ? { ...fair, all: fair.days === known } : null
-  else if (whole && cell.before !== null) cell.fair = { now: cell.value, before: cell.before, days: size, all: true }
-  // Fewer than half of the days say too little to call it a change.
-  else if (fair.days && fair.days * 2 >= known) cell.fair = { ...fair, all: false }
+  const pair = before && pairSums(now, before, talk, [key])
+  if (pair) cell.fair = { now: pair.now[key]!, before: pair.before[key]!, days: pair.days, all: pair.all }
   return cell
+}
+
+/**
+ * The sums of two periods over the same accounts and days: like with like. When every account reported everything in both, the whole
+ * periods are compared. Otherwise only the days that both know for good are added up, and fewer than half of the days say too little to
+ * call it a change. The numbers of the page, its rates and the own formulas all get their change here.
+ */
+export function pairSums(now: Grid, before: Grid, accounts: AccountRef[], keys: MetricKey[]): { now: Values; before: Values; days: number; all: boolean } | null {
+  const flows = keys.filter((k) => METRICS[k].sum === 'add')
+  const levels = keys.filter((k) => METRICS[k].sum !== 'add')
+  const read = (grid: Grid, id: string) => {
+    const lines = flows.map((k) => grid.lines.get(id)?.get(k))
+    const level = levels.map((k) => levelOf(grid, id, k))
+    return lines.every((l): l is Line => !!l && l.sum !== null) && level.every((v): v is number => v !== null) ? { lines, level } : null
+  }
+  const sides = accounts.map(({ id }) => ({ a: read(now, id), b: read(before, id) }))
+  // What an account says about itself and what its posts collected are two different numbers, so one is never compared with the other.
+  const alike = (a: Line, b: Line) => [...a.posts, ...b.posts].every((v) => v === a.posts[0])
+  const all = sides.every(({ a, b }) => (!a && !b) || (a && b && [...a.lines, ...b.lines].every(complete) && a.lines.every((l, k) => alike(l, b.lines[k]))))
+  const out = { now: {} as Values, before: {} as Values, days: 0, all }
+  let known = 0
+  let both = 0
+  for (const { a, b } of sides) {
+    const mine = a ? now.days.map((_, i) => a.lines.every((l) => l.values[i] !== null && !l.open[i])) : []
+    known += count(mine)
+    if (!a || !b) continue
+    both++
+    const shared = mine.map((ok, i) => ok && b.lines.every((l, k) => l.values[i] != null && !l.open[i] && l.posts[i] === a.lines[k].posts[i]))
+    out.days += count(shared)
+    const sum = (l: Line) => (all ? l.sum! : l.values.reduce<number>((s, v, i) => s + (shared[i] ? v! : 0), 0))
+    for (const [side, { lines, level }] of [[out.now, a], [out.before, b]] as const) {
+      flows.forEach((k, i) => (side[k] = (side[k] ?? 0) + sum(lines[i])))
+      levels.forEach((k, i) => (side[k] = (side[k] ?? 0) + level[i]))
+    }
+  }
+  if (!both || (flows.length && !all && (!out.days || out.days * 2 < known))) return null
+  // The people of two accounts overlap, so there is no number for both together.
+  if (both > 1) for (const k of levels) if (METRICS[k].sum === 'never') out.now[k] = out.before[k] = null
+  return { ...out, days: !flows.length ? both : all ? now.days.length : out.days }
+}
+
+/** A level such as followers, or the people that a network counted itself for exactly this period. */
+const levelOf = (grid: Grid, id: string, key: MetricKey): number | null => {
+  if (METRICS[key].sum === 'last') return grid.lines.get(id)?.get(key)?.last ?? null
+  const people = key === 'reach' ? grid.people.get(id) : undefined
+  return people?.exact ? people.value : null
+}
+
+/** The last day for which these accounts know all of these numbers for good. Networks are late by a day or two, our own website is not. */
+export function closedOn(grid: Grid, accounts: AccountRef[], keys: MetricKey[]): Day | null {
+  const known = accounts
+    .map(({ id }) => keys.map((k) => grid.lines.get(id)?.get(k)))
+    .filter((lines): lines is Line[] => lines.every(Boolean))
+    .map((lines) => grid.days.map((_, i) => lines.every((l) => l.covered[i] && !l.open[i])))
+  // An account that stopped weeks ago must not take the others with it. Its days are missing in the sum anyway, and that is shown.
+  const regular = known.filter((days) => count(days) * 2 >= grid.days.length)
+  const last = grid.days.findLastIndex((_, i) => (regular.length ? regular : known).every((days) => days[i]))
+  return known.length && last >= 0 ? grid.days[last] : null
 }
 
 const hasData = (grid: Grid, id: string, key: MetricKey) => {
@@ -395,7 +456,7 @@ const hasData = (grid: Grid, id: string, key: MetricKey) => {
 
 function peopleCell(cell: Cell, key: MetricKey, now: Grid, before: Grid | null, accounts: AccountRef[]): Cell {
   const pick = (grid: Grid, how: How) => {
-    let best: { value: number; account: string; day: Day; until?: Day; post?: string } | null = null
+    let best: { value: number; account: string; day: Day; days?: number; until?: Day; post?: string } | null = null
     for (const { id } of accounts) {
       if (how === 'period') {
         const own = grid.people.get(id)
@@ -412,19 +473,19 @@ function peopleCell(cell: Cell, key: MetricKey, now: Grid, before: Grid | null, 
     if (line) (cell.days += count(line.covered)), cell.from.push(id)
     else if (now.best.get(id)?.has(key)) cell.from.push(id)
   }
-  // The network's own number for the whole period when there is one. Without it, the best single day; the two are never compared.
+  // The network's own number for the whole period when there is one. Without it, the highest that is known; the two are never compared.
   const whole = key === 'reach' ? pick(now, 'period') : null
   const how: How = whole ? 'period' : 'best'
   const found = whole ?? pick(now, 'best')
   if (!found) return cell
   cell.how = how
   cell.value = found.value
-  cell.best = { account: found.account, day: found.day, ...(found.until ? { until: found.until } : {}) }
+  cell.best = { account: found.account, day: found.day, ...(found.days ? { days: found.days } : {}), ...(found.until ? { until: found.until } : {}) }
   const past = before && pick(before, how)
   if (past) {
     cell.before = past.value
-    // The same account in both periods; otherwise this would compare two networks.
-    if (past.account === found.account) cell.fair = { now: found.value, before: past.value, days: 1, all: true }
+    // The same account and as many days in both periods; otherwise this would compare two networks, or a day with a month.
+    if (past.account === found.account && past.days === found.days) cell.fair = { now: found.value, before: past.value, days: 1, all: true }
   }
   return cell
 }
@@ -433,17 +494,17 @@ function peopleCell(cell: Cell, key: MetricKey, now: Grid, before: Grid | null, 
  * Sums of several numbers over the same accounts and the same days. An account that lacks one of them is left out completely:
  * otherwise clicks of one network would be divided by the impressions of another.
  */
-export function together(grid: Grid, accounts: AccountRef[], keys: MetricKey[], closed = false): { values: Values; from: string[]; days: number } {
+export function together(grid: Grid, accounts: AccountRef[], keys: MetricKey[]): { values: Values; from: string[]; days: number } {
   const values: Values = {}
   const from: string[] = []
   let days = 0
   for (const { id } of accounts) {
     const lines = keys.map((k) => grid.lines.get(id)?.get(k))
-    const people = keys.map((k) => (METRICS[k].sum === 'never' ? (k === 'reach' && grid.people.get(id)?.exact ? grid.people.get(id)!.value : null) : undefined))
+    const people = keys.map((k) => (METRICS[k].sum === 'never' ? levelOf(grid, id, k) : undefined))
     if (keys.some((_, i) => (people[i] === undefined ? !lines[i] || (lines[i]!.sum === null && lines[i]!.last === null) : people[i] === null))) continue
     const flows = lines.filter((l, i): l is Line => !!l && METRICS[keys[i]].sum === 'add')
-    const same = !closed && flows.every((l) => l.covered.every((v, i) => v === flows[0].covered[i]))
-    const shared = grid.days.map((_, i) => flows.every((l) => l.values[i] !== null && !(closed && l.open[i])))
+    const same = flows.every((l) => l.covered.every((v, i) => v === flows[0].covered[i]))
+    const shared = grid.days.map((_, i) => flows.every((l) => l.values[i] !== null))
     if (!same && !shared.some(Boolean)) continue
     keys.forEach((k, i) => {
       const line = lines[i]
@@ -470,18 +531,10 @@ function ratioCell(cell: Cell, key: MetricKey, now: Grid, before: Grid | null, a
   cell.from = mine.from
   cell.days = mine.days
   if (before && mine.value !== null) {
-    const past = work(before)
-    cell.before = past.value
-    const both = mine.from.filter((id) => past.from.includes(id))
-    if (past.value !== null && both.length) {
-      const same = accounts.filter((a) => both.includes(a.id))
-      const sums = (grid: Grid) => {
-        const { values } = together(grid, same, [...top, bottom])
-        return values[bottom] ? top.reduce((s, k) => s + (values[k] ?? 0), 0) / values[bottom]! : null
-      }
-      const [a, b] = [sums(now), sums(before)]
-      if (a !== null && b !== null) cell.fair = { now: a, before: b, days: mine.days, all: both.length === mine.from.length }
-    }
+    cell.before = work(before).value
+    const pair = pairSums(now, before, accounts, [...top, bottom])
+    const [a, b] = pair ? [ratio(key, pair.now), ratio(key, pair.before)] : [null, null]
+    if (a !== null && b !== null) cell.fair = { now: a, before: b, days: pair!.days, all: pair!.all }
   }
   return cell
 }

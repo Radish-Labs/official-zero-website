@@ -1,4 +1,4 @@
-import { METRICS, type MetricKey, type Unit } from './metrics.ts'
+import { METRICS, type MetricKey, type Unit, type Values } from './metrics.ts'
 import { addDays, addMonths, at, daysBetween, minutesOf, monthStart, type Day } from './time.ts'
 import type { Platform } from './platforms.ts'
 
@@ -34,12 +34,13 @@ export function comparison(period: Period, compare: Compare): Period | null {
 }
 
 /**
- * The days of two periods that can be compared: like with like. `known` are the days of this period that have numbers. `open` is the
- * day that is not over yet, or that was read halfway: half a day would always look like a fall, so it is left out on both sides, and so
- * is every day that nobody has read yet. Null when less than half of the period is left.
+ * The days of two periods that can be compared: like with like. `known` and `old` are the days of each period that have numbers. `open`
+ * is the day that is not over yet, or that was read halfway: half a day would always look like a fall, so it is left out on both sides,
+ * and so is every day that nobody has read yet. Null when the earlier period is not known from its first to its last day, because a
+ * change since days that nobody counted would be made up, and when less than half of this period is left.
  */
-export function pairOf(period: Period, before: Period, known: Period | null, open: Day): { now: Period; before: Period; all: boolean } | null {
-  if (!known) return null
+export function pairOf(period: Period, before: Period, known: Period | null, old: Period | null, open: Day): { now: Period; before: Period; all: boolean } | null {
+  if (!known || old?.from !== before.from || old.to !== before.to) return null
   const to = known.to < open ? known.to : addDays(open, -1)
   // Whole periods are compared as a whole, also when a month has more days than the one before.
   if (known.from === period.from && to === period.to) return { now: period, before, all: true }
@@ -85,8 +86,8 @@ export type Cell = {
   from: string[]
   /** Accounts whose network does not report this at all. */
   silent: string[]
-  /** For the highest single value: which account and which day. */
-  best?: { account: string; day: Day; until?: Day }
+  /** For the highest value: which account and which day, or how many days in a row until that day. */
+  best?: { account: string; day: Day; days?: number; until?: Day }
   /** True when this comes from the posts, because the network gives no number for the whole account. */
   posts?: boolean
 }
@@ -123,6 +124,8 @@ export type CustomMetric = {
   note: string
   archived: boolean
   profit: boolean
+  /** It mixes sales with visits, orders or customers, so its sales are only those of our own website. */
+  website: boolean
   /** What to be careful about. */
   notes: string[]
   by: string
@@ -148,8 +151,9 @@ export type Report = {
   strip: string[]
   readAt: number | null
   money: { at: number | null; state: 'ok' | 'part' | 'failed' | 'never'; note: string; complete: boolean; notes: Note[] }
-  site: { counted: boolean }
-  options: { formats: string[]; campaigns: { id: string; code: string; name: string }[] }
+  /** `steps`: from a visit to a paid order, all of them over the same days. */
+  site: { counted: boolean; steps: { days: Period | null; values: Values } }
+  options: { formats: string[]; campaigns: { id: string; code: string; name: string; archived: boolean }[] }
   /** Why there is nothing to see. */
   empty: 'accounts' | 'numbers' | null
 }
@@ -211,7 +215,11 @@ export type LiveRow = {
   campaign: { id: string; code: string; name: string } | null
   values: Partial<Record<string, number | null>>
   visits: number | null
+  /** Clicks, for a link that goes to a marketplace or WhatsApp. Visits and orders are not known for those. */
+  handoffs: number | null
   orders: number | null
+  /** The link of this live is also used elsewhere, for example as the link in bio. Then visits and orders are at most these. */
+  shared: boolean
 }
 
 export type PostReport = {
@@ -221,7 +229,7 @@ export type PostReport = {
   usual: Record<string, { times: number; median: number; n: number; age: number } | null>
   silent: string[]
   /** What came through the link of this post since it went live. `posts` counts the posts that share it. */
-  link: { label: string; posts: number; visits: number | null; orders: number | null; net_sales: number | null } | null
+  link: { label: string; posts: number; visits: number | null; handoffs: number | null; orders: number | null; net_sales: number | null } | null
   campaign: { id: string; code: string; name: string; values: Partial<Record<string, number | null>>; links: number } | null
   source: string
 }
@@ -277,6 +285,8 @@ export const GROUPS: { id: string; label: string; keys: MetricKey[] }[] = [
 export const DEFAULT_STRIP: string[] = ['views', 'reach', 'interactions', 'growth', 'visits', 'orders', 'net_sales']
 export const STRIP_MAX = 8
 
+/** A page with more posts than this is slow on a phone. The file for Excel holds all of them. */
+export const POSTS_SHOWN = 500
 /** Numbers that a single post can have. */
 export const POST_KEYS: MetricKey[] = ['views', 'impressions', 'reach', 'likes', 'comments', 'shares', 'saves', 'interactions', 'clicks', 'watch_ms', 'plays', 'completions', 'retention', 'follows', 'profile_visits']
 /** Numbers of a whole account. */

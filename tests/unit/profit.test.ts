@@ -539,7 +539,8 @@ describe('the copy of Executive', () => {
         assert.deepEqual([page.result, page.known, page.compared, page.campaigns, page.sources], [null, null, null, [], []])
         assert.deepEqual(saysOf(page), [[`unread:${part}`, undefined]])
         assert.deepEqual([profit.listOrders(ctx, week).total, profit.listCosts(ctx, week).counted, profit.campaignProfit(ctx, 'ca_zero_kopi', week).campaign], [null, null, null])
-        assert.deepEqual([moneyOfBrand(ctx, week).values, moneyByCampaign(ctx, week).size, moneyByDay(ctx, week).length], [{}, 0, 0])
+        assert.deepEqual([moneyOfBrand(ctx, week).values, moneyByDay(ctx, week).length, moneyByLink(ctx, week).size], [{}, 0, 0])
+        for (const [id, money] of moneyByCampaign(ctx, week)) assert.deepEqual([money.values, money.advice, money.complete], [{}, undefined, false], id)
         assert.ok(kit.app.attention.flatMap((look) => look(ctx)).every((a) => !a.key.startsWith('campaign-loss')))
         // As soon as it answers everything is there.
         fake.broken.clear()
