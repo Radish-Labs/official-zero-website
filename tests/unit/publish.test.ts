@@ -825,6 +825,51 @@ describe('when Buffer says no', () => {
     assert.equal(w.fake.state.posts.length, 1)
   })
 
+  test('Buffer lost an account: its refusal is enough to know it, the post waits, and it goes out when the account is back', async () => {
+    const w = await world()
+    const id = w.approved()
+    const [other, third] = [w.approved({ title: 'Es kopi' }), w.approved({ title: 'Teh tarik' })]
+    const account = () => connections.page(w.ctx('manager')).accounts.find((a) => a.id === 'ac_zero_ig')!
+    const warning = () => attention(w.ctx('approver')).find((a) => a.key === 'publish:account:ac_zero_ig')
+    w.fake.control({ channel: { id: 'ch_zero_ig', isDisconnected: true } })
+    assert.equal(account().mode, 'connected', 'nobody has asked Buffer since')
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    assert.deepEqual([w.post(id).delivery, w.post(id).delivery_code], ['waiting', 'page'], 'it is the account and not the post, so nobody has to try again')
+    assert.deepEqual([account().mode, account().why], ['attention', w.post(id).delivery_note], 'the page of the connections says the same as the post')
+    assert.equal(warning()?.note, 'Buffer lost its access to this account. Reconnect it in Buffer.')
+    assert.equal(w.asked('createPost'), 1)
+    await assert.rejects(publish.schedulePost(w.ctx('approver'), other, version(w, other)), /Buffer lost its access/)
+    const all = await publish.schedulePosts(w.ctx('approver'), [other, third].map((one) => ({ id: one, version: version(w, one).version })))
+    assert.equal(all.refused.length, 2)
+    const looks = w.asked('channels')
+
+    // It is solved at Buffer, and nobody tells us. The next person who wants to send gets there, also without the right to test a key.
+    w.fake.control({ channel: { id: 'ch_zero_ig', isDisconnected: false } })
+    await publish.schedulePost(w.ctx('approver'), other, version(w, other))
+    assert.equal(w.post(other).delivery, 'scheduled')
+    assert.equal(w.asked('channels'), looks + 1, 'one question is enough')
+    assert.deepEqual([account().mode, warning()], ['connected', undefined])
+    await w.live(MINUTE)
+    assert.equal(w.post(id).delivery, 'scheduled', 'the first one goes on by itself')
+    assert.equal(w.fake.state.posts.length, 2)
+  })
+
+  test('the warning about an account goes away by itself soon after somebody solved it at Buffer', async () => {
+    const w = await world()
+    const warned = () => attention(w.ctx('approver')).some((a) => a.key === 'publish:account:ac_zero_ig')
+    w.fake.control({ channel: { id: 'ch_zero_ig', isLocked: true } })
+    // As the first request to the live address does.
+    w.app.jobs.add('publish-check', 'publish-check', w.app.now() + 30 * MINUTE)
+    await w.live(12 * HOUR + 31 * MINUTE, 5 * MINUTE)
+    assert.ok(warned(), 'known without any post, twice a day')
+    const asked = w.asked('channels')
+    w.fake.control({ channel: { id: 'ch_zero_ig', isLocked: false } })
+    await w.live(31 * MINUTE, 5 * MINUTE)
+    assert.ok(!warned(), 'nobody waits half a day for it')
+    await w.live(6 * HOUR, 5 * MINUTE)
+    assert.ok(w.asked('channels') - asked <= 2, 'and then it is quiet again')
+  })
+
   test('a post never goes out long after its time by itself', async () => {
     const w = await world()
     const id = w.approved()

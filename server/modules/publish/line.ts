@@ -6,7 +6,7 @@ import { unseal } from '../../core/seal.ts'
 import { BRAND_IDS, type BrandId } from '../../../shared/brands.ts'
 import type { Channel, DeliveryCode } from '../../../shared/publish.ts'
 import { HOUR, MINUTE } from '../../../shared/time.ts'
-import { Refusal, Silence, type Budget, type Line } from './buffer.ts'
+import { Refusal, Silence, readChannels, type Budget, type Line } from './buffer.ts'
 
 /** What we know about a Buffer key, without the key. Kept in connections.info. */
 export type Info = {
@@ -15,6 +15,8 @@ export type Info = {
   channels?: Channel[]
   /** When the channels were read. */
   readAt?: number
+  /** When the whole key was read: who it belongs to and the channels of every organization. */
+  wholeAt?: number
   /** The day on which the key stops working. Buffer does not tell us, so a person enters it. */
   expiresOn?: string | null
   /** Nothing is asked before this moment. */
@@ -119,8 +121,38 @@ export function learn(app: App, id: string, organizationId: string, channels: Ch
       if (JSON.stringify(now) === JSON.stringify(before)) continue
       app.db.run('UPDATE accounts SET external=? WHERE id=?', JSON.stringify(now), account.id)
       touch({ db: app.db, brand: account.brand_id }, 'accounts', 'posts')
+      // The account is back, so what waited for it goes on at once.
+      if (blockOf(before) && !blockOf(now) && app.db.run("UPDATE deliveries SET next_at=? WHERE state='waiting' AND code IN ('page','plan') AND account_id=?", app.now(), account.id)) app.jobs.add('publish', 'publish', app.now())
     }
   })
+}
+
+/** Bad news about a channel. It keeps posts here until somebody solves it at Buffer. */
+export const blockOf = (channel: Partial<Channel> | null): 'page' | 'plan' | '' => (channel?.disconnected ? 'page' : channel?.locked ? 'plan' : '')
+
+/**
+ * Somebody wants to send now, and the last thing we heard about the account was bad news. It may be solved by now, so Buffer is asked
+ * before anybody reads a refusal. Without an answer the old news stays.
+ */
+export async function lookAgain(app: App, accountIds: string[]) {
+  const asked = new Set<string>()
+  for (const accountId of new Set(accountIds)) {
+    const account = app.db.get('SELECT connection_id, external FROM accounts WHERE id=? AND connection_id IS NOT NULL AND archived_at IS NULL', accountId)
+    const channel = json<Channel | null>(account?.external, null)
+    // One answer holds every channel of an organization.
+    const place = `${account?.connection_id} ${channel?.organizationId}`
+    if (!account || !channel || !blockOf(channel) || asked.has(place)) continue
+    asked.add(place)
+    clearRest(app, account.connection_id)
+    const row = app.db.get('SELECT * FROM connections WHERE id=? AND removed_at IS NULL', account.connection_id)
+    if (!row || restOf(row).until > app.now()) continue
+    try {
+      learn(app, row.id, channel.organizationId, await readChannels(lineFor(app, row.id), channel.organizationId))
+    } catch (error) {
+      if (!(error instanceof Refusal || error instanceof Silence)) throw error
+      stumble(app, row.id, error)
+    }
+  }
 }
 
 /** One sentence for a person who is setting something up. */
