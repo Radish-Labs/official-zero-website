@@ -147,21 +147,21 @@ export const shell: Record<string, string> = {
 
   // Rights of a connection
   'Look at posts, campaigns, pages and results': 'Melihat posting, kampanye, halaman, dan hasil',
-  'Needed for everything else': 'Dibutuhkan untuk semua yang lain',
+  'Needed for everything else': 'Diperlukan untuk semua hal lainnya',
   'Write and revise posts': 'Menulis dan merevisi posting',
   'They always come back to a person for review': 'Selalu kembali ke orang untuk ditinjau',
-  'Add photos and videos to the library': 'Menambah foto dan video ke pustaka',
+  'Add photos and videos to the library': 'Menambahkan foto dan video ke pustaka',
   'Up to 1 GB a file': 'Maksimal 1 GB per file',
   'Create campaigns and tracking links': 'Membuat kampanye dan link pelacakan',
   'Budgets are plans. Nothing is bought': 'Anggaran hanya rencana. Tidak ada yang dibeli',
   'Write landing pages and articles': 'Menulis landing page dan artikel',
-  'A person approves before anything goes online': 'Orang menyetujui dulu sebelum ada yang tayang',
-  'Plan live streams': 'Merencanakan live streaming',
+  'A person approves before anything goes online': 'Harus disetujui orang sebelum tayang',
+  'Plan live streams': 'Merencanakan live',
   'It cannot start or stop a broadcast': 'Tidak bisa memulai atau menghentikan siaran',
   'Save custom metrics': 'Menyimpan metrik buatan sendiri',
   'Formulas over numbers you already have': 'Rumus dari angka yang sudah ada',
-  'Read campaign profit': 'Membaca profit kampanye',
-  'Only for brands where you can see profit yourself': 'Hanya untuk brand yang profitnya bisa Anda lihat sendiri',
+  'Read campaign profit': 'Melihat profit kampanye',
+  'Only for brands where you can see profit yourself': 'Hanya untuk brand yang profitnya boleh Anda lihat',
 
   // Brands
   'Zero sugar sauces and syrups': 'Saus dan sirup tanpa gula',

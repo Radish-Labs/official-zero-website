@@ -176,7 +176,7 @@ export const BLOCKS: BlockRule[] = [
     type: 'image', name: 'Picture', about: 'One picture across the page', icon: 'image', kinds: BOTH,
     fields: [
       { key: 'image', kind: 'picture', label: 'Picture', max: 1, needed: true },
-      { key: 'caption', kind: 'line', label: 'Caption', max: 300 },
+      { key: 'caption', kind: 'line', label: 'Picture caption', max: 300 },
     ],
   },
   {

@@ -116,12 +116,12 @@ export const calendar: Record<string, string> = {
   'Take off the date': 'Hapus tanggalnya',
   'See it on {platform}': 'Lihat di {platform}',
   'Delete': 'Hapus',
-  'Deleted': 'Sudah dihapus',
+  'Deleted': 'Dihapus',
   'Undo': 'Urungkan',
   'Cancel': 'Batal',
   'Close': 'Tutup',
   'Done': 'Selesai',
-  'Day and time in Jakarta': 'Hari dan waktu Jakarta (WIB)',
+  'Day and time in Jakarta': 'Hari dan jam (WIB)',
   'Save the time': 'Simpan waktu',
   'Suggest this time': 'Usulkan waktu ini',
   'Why? (optional)': 'Mengapa? (boleh dikosongkan)',
@@ -132,7 +132,7 @@ export const calendar: Record<string, string> = {
   'Also on this account that day: {times}.': 'Di akun ini pada hari itu juga ada: {times}.',
   '“{title}” goes out on this account at {time}, so close together that they compete.': '“{title}” tayang di akun ini pukul {time}. Jaraknya terlalu dekat, jadi keduanya bersaing.',
   'Buffer already has this post. The new time counts as soon as Buffer confirms it.': 'Buffer sudah memegang posting ini. Waktu baru berlaku setelah Buffer mengonfirmasinya.',
-  'This time has passed. Choose a later one.': 'Waktu ini sudah lewat. Pilih yang lebih nanti.',
+  'This time has passed. Choose a later one.': 'Waktu ini sudah lewat. Pilih waktu lain.',
 
   // Moving
   'Moved to {when}': 'Dipindahkan ke {when}',

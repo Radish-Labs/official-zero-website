@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 // @ts-expect-error a plain script without types
 import { words } from '../../scripts/words.mjs'
 
@@ -12,4 +13,18 @@ test('every text has an Indonesian translation', () => {
 
 test('a translation uses the same placeholders as the English text', () => {
   assert.deepEqual(broken, [])
+})
+
+test('an English text has one translation, not another one in each part', async () => {
+  const folder = new URL('../../client/i18n/', import.meta.url)
+  const known = new Map<string, [text: string, part: string]>()
+  const clashes: string[] = []
+  for (const file of readdirSync(folder).filter((name) => name.endsWith('.ts') && name !== 'index.ts'))
+    for (const part of Object.values(await import(new URL(file, folder).href)) as Record<string, string>[])
+      for (const [english, text] of Object.entries(part)) {
+        const other = known.get(english)
+        if (other && other[0] !== text) clashes.push(`${english}: “${other[0]}” in ${other[1]}, “${text}” in ${file}`)
+        known.set(english, [text, file])
+      }
+  assert.deepEqual(clashes, [])
 })

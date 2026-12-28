@@ -40,7 +40,7 @@ export function Trend({ report, filters, metric, onMetric, split, onSplit }: { r
             ? [{ key: 'now', label: word.label, values: data.together.values, color: 'var(--c1)', openFrom: data.together.openFrom ?? data.days.length }]
             : []
         const before = data.before && lines.length <= 1 ? data.days.map((_, i) => data.before!.values[i] ?? null) : null
-        if (before) lines.push({ key: 'before', label: t('Before'), values: before, before: true })
+        if (before) lines.push({ key: 'before', label: t('Period before'), values: before, before: true })
         const known = lines.some((l) => l.values.some((v) => v !== null))
         const open = lines.some((l) => !l.before && l.openFrom !== undefined && l.openFrom < data.days.length)
         const legend: Mark[] = [

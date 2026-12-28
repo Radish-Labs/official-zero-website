@@ -274,7 +274,7 @@ export const profit: Record<string, string> = {
 
   // Giving an order to a campaign
   'Give to a campaign': 'Berikan ke kampanye',
-  Change: 'Ganti',
+  Change: 'Ubah',
   'Take back': 'Batalkan',
   Undo: 'Urungkan',
   '{person} gave it to this campaign, {when}: “{note}”': '{person} memberikannya ke kampanye ini, {when}: “{note}”',
