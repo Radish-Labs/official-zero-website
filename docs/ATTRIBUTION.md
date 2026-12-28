@@ -93,7 +93,7 @@ estimates. They are never added to the paid orders and never replace them.
 
 | On the campaign page | Where it comes from | Is it a sale? |
 |---|---|---|
-| Visits, added to cart, checkouts | Counted on our website, by link | No |
+| Visits, added to cart, checkouts | Counted on our website. For a campaign only those who came through one of its links | No |
 | Paid orders, net sales | Executive, matched by the rule above | **Yes** |
 | Handed over to Shopee, Tokopedia, TikTok Shop, WhatsApp | Clicks, counted by the short address | No, unknown |
 | What the platforms say | Buffer, YouTube, Facebook, imported ad reports | No, an estimate |
