@@ -50,6 +50,7 @@ makes `dist/preview.html`, about 6 MB: the whole dashboard with the invented dat
 
 | | |
 |---|---|
+| [docs/STATUS.md](docs/STATUS.md) | what works, what waits for an outside account, and what the owner has to decide |
 | [docs/SETUP.md](docs/SETUP.md) | putting it on Hostinger, connecting Executive, the websites, Buffer, YouTube, Facebook, Claude and ChatGPT; staging, going back, backups |
 | [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | which campaign gets a sale, with examples, and what the rule cannot do |
 | [docs/HOW-IT-COUNTS.md](docs/HOW-IT-COUNTS.md) | what counts as a sale, a cost and profit, and what is only an estimate |
