@@ -1,0 +1,156 @@
+import type { Platform } from './platforms.ts'
+import type { Account, Stamp } from './types.ts'
+
+/**
+ * What happens to a post after its approval, in words. The server stores the code, and every screen says the same sentence for it.
+ * Each sentence is also the key of its translation.
+ */
+export const DELIVERY_WORDS = {
+  files: 'The photos and videos are on their way to Buffer.',
+  preparing: 'Buffer is preparing the file.',
+  busy: 'Buffer asked us to slow down. It continues by itself.',
+  silent: 'Buffer does not answer. We keep trying.',
+  key: 'Buffer does not accept the key any more. It needs a new one.',
+  rights: 'The Buffer key may not do this. Make a new key with every permission.',
+  page: 'Buffer lost its access to this account. Reconnect it in Buffer.',
+  plan: 'This account is locked in Buffer, because the plan has fewer accounts.',
+  full: 'The Buffer plan has no room for another scheduled post. It goes in as soon as there is room.',
+  paused: 'The queue of this account is paused in Buffer. Resume it there.',
+  unsure: 'Buffer did not confirm this post. We look there before anything is sent again.',
+  sending: 'Buffer is publishing it now.',
+  'no-link': 'Buffer sent it, but gave no link yet. Look at the account to be sure.',
+  reminded: 'Buffer reminded your phone. Post it there, then mark it as posted.',
+  edited: 'Somebody changed the words in Buffer. They no longer match what was approved.',
+  unknown: 'Buffer gives a state that we do not know. Look in Buffer.',
+  off: 'Buffer has this post, but Buffer is not connected any more.',
+  recall: 'We asked Buffer to take it back and wait for the answer.',
+  // From here on: it did not go out.
+  post: 'Buffer refused this post.',
+  limit: 'Buffer takes no more posts for this account right now.',
+  network: 'The network refused this post.',
+  file: 'Buffer could not use a file of this post.',
+  missing: 'A file of this post is missing from the library.',
+  missed: 'It did not reach Buffer in time, so it did not go out.',
+  late: 'Buffer did not answer several times, so we stopped. It is not in Buffer.',
+  check: 'Buffer has another post at this time, and we cannot tell if it is this one. Look in Buffer first.',
+  gone: 'Somebody removed it in Buffer, so it does not go out.',
+  drafted: 'Somebody turned it into a draft in Buffer, so it does not go out.',
+  account: 'The account of this post is connected to something else now, so it was not sent.',
+  unapproved: 'The approval no longer fits this version, so it was not sent.',
+  bug: 'Buffer did not understand the request. Tell the person who looks after this dashboard.',
+} as const
+export type DeliveryCode = '' | keyof typeof DELIVERY_WORDS
+
+/** The sentence for a code. Buffer’s own words stand beside it in `note`. */
+export const deliveryWords = (code: string): string => (DELIVERY_WORDS as Record<string, string>)[code] ?? ''
+
+/** Codes for which somebody has to do something, although the post is not lost. */
+export const NEEDS_PERSON = ['key', 'rights', 'page', 'plan', 'full', 'paused', 'reminded', 'edited', 'no-link', 'unknown', 'off']
+
+/** What the history of a post says for each step of its delivery. */
+export const DELIVERY_EVENTS: Record<string, string> = {
+  queued: 'Waits for Buffer',
+  scheduled: 'Buffer has it',
+  reminded: 'Buffer sent a reminder',
+  live: 'Published',
+  failed: 'Not published',
+  taken_back: 'Taken back from Buffer',
+}
+
+/** The networks that Buffer can post to, by the name that Buffer uses. Shopee is not one of them. */
+export const BUFFER_SERVICE: Partial<Record<Platform, string>> = {
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+  facebook: 'facebook',
+  youtube: 'youtube',
+  threads: 'threads',
+  x: 'twitter',
+  linkedin: 'linkedin',
+}
+export const platformOfService = (service: string) => (Object.keys(BUFFER_SERVICE) as Platform[]).find((p) => BUFFER_SERVICE[p] === service) ?? null
+
+/** Buffer cannot post to these by itself. It sends a reminder to a phone, and a person posts. */
+export const remindsOnly = (service: string, type: string) =>
+  (service === 'instagram' && type.toLowerCase() === 'profile') || (service === 'facebook' && type.toLowerCase() === 'group')
+
+export type Channel = {
+  id: string
+  organizationId: string
+  service: string
+  type: string
+  /** The handle. */
+  name: string
+  title: string
+  link: string
+  disconnected: boolean
+  locked: boolean
+  paused: boolean
+  /** Somebody has the Buffer app, so a reminder can arrive. */
+  phone: boolean
+}
+
+/** One Buffer key as a page may show it. The key itself never leaves the server. */
+export type ConnectionView = {
+  id: string
+  label: string
+  /** The Buffer account behind the key. */
+  owner: string
+  /** Works for several brands, so only the owner of the dashboard may change it. */
+  shared: boolean
+  /** This person may change it. */
+  mine: boolean
+  state: 'ok' | 'trouble'
+  trouble: string
+  checkedAt: number | null
+  expiresOn: string | null
+  daysLeft: number | null
+  by: Stamp | null
+  /** Only for people who may change it. `usedBy` is the name of the brand that has it, or of the account in this brand. */
+  channels: (Channel & { platform: Platform | null; accountId: string | null; elsewhere: string | null })[]
+}
+
+export type AccountView = Account & {
+  mode: 'connected' | 'reminder' | 'planning' | 'attention'
+  /** What to do, when something is wrong. */
+  why: string
+  /** Buffer cannot reach this network at all. */
+  byHand: boolean
+  waiting: number
+  /** Approved posts with a time ahead that nobody scheduled. */
+  ready: number
+  last: { postId: string; title: string; at: number; url: string } | null
+}
+
+export type DeliveryStep = { id: 'queued' | 'files' | 'scheduled' | 'live'; state: 'done' | 'now' | 'ahead' | 'wrong'; at: number | null }
+export type DeliveryView = {
+  id: string
+  postId: string
+  title: string
+  version: number
+  /** The newest delivery of its post, so the buttons work on this one. */
+  current: boolean
+  platform: Platform
+  handle: string
+  cover: { assetId: string; kind: 'image' | 'video' | 'document'; thumb: boolean } | null
+  mode: 'time' | 'now'
+  dueAt: number
+  state: 'waiting' | 'sending' | 'unsure' | 'handed' | 'sent' | 'failed' | 'recalled'
+  code: string
+  /** Buffer’s or the network’s own words. */
+  said: string
+  liveAt: number | null
+  liveUrl: string
+  by: Stamp
+  steps: DeliveryStep[]
+  updatedAt: number
+}
+
+export type ConnectionsPage = {
+  connections: ConnectionView[]
+  accounts: AccountView[]
+  deliveries: DeliveryView[]
+  /** May add a Buffer key for this brand. */
+  mayConnect: boolean
+  /** May share a key between the brands. */
+  owner: boolean
+}
