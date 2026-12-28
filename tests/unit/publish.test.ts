@@ -18,8 +18,10 @@ import { postInput, retryAfter } from '../../server/modules/publish/buffer.ts'
 import { actorFor, openSeed } from '../../dev/seed/kit.ts'
 import { KEYS, start, type Fake } from '../../dev/fakes/buffer.ts'
 import type { BrandId } from '../../shared/brands.ts'
-import { blocks, issuesOf } from '../../shared/posts.ts'
-import { DELIVERY_WORDS, deliverySentence } from '../../shared/publish.ts'
+import { can } from '../../server/core/actor.ts'
+import { attentionOf } from '../../server/modules/overview/service.ts'
+import { blocks, issuesOf, waitingFor } from '../../shared/posts.ts'
+import { DELIVERY_WORDS, deliverySentence, needsEdit } from '../../shared/publish.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 
 /**
@@ -811,6 +813,39 @@ describe('when Buffer says no', () => {
     )
   })
 
+  test('a refused file is refused again, so its writer hears about it, and another file goes out', async () => {
+    const w = await world()
+    const id = w.approved()
+    w.fake.control({ refusals: [{ contains: 'Kopi susu', file: assets['zero-coffee'], message: 'The music in this video is not available for business accounts.' }] })
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    await w.live(2 * HOUR + 5 * MINUTE, 30_000)
+    await publish.retryPost(w.ctx('approver'), id, version(w, id))
+    await w.live(5 * MINUTE)
+    const post = w.post(id)
+    assert.equal(post.delivery, 'failed', 'the stand-in does not take the same file at the second attempt')
+    assert.equal(needsEdit(post.delivery_note, post.delivery_code), true)
+
+    // The approver goes to the delivery. The writer goes to the post itself, which has the button for another file.
+    const [approver, creator] = [w.ctx('approver'), w.ctx('creator')]
+    const viewer = { ...creator, actor: { ...creator.actor, memberships: { zero: { role: 'viewer', profit: false } } } } as Ctx
+    const told = (ctx: Ctx) => attentionOf(ctx).find((a) => a.key === `publish:failed:${id}`)
+    assert.deepEqual([told(approver)?.to, told(creator)?.to, told(viewer)], [`/connections?delivery=${id}`, `/review/${id}?from=overview`, undefined])
+    assert.deepEqual([told(creator)?.level, told(creator)?.note], ['red', told(approver)?.note])
+    // The number on the calendar: what an approver reviews, and what a writer works on.
+    const back = w.write()
+    await posts.sendBackPost(w.ctx('approver'), back, { ...version(w, back), note: 'Lebih pendek.' })
+    w.write()
+    const number = (ctx: Ctx) => waitingFor(posts.counts(ctx), (need) => can(ctx.actor, 'zero', need))
+    assert.deepEqual([approver, creator, viewer].map(number), [1, 2, 0])
+
+    const media = [{ assetId: assets['zero-group'], alt: 'Semua rasa berjajar' }]
+    await posts.revisePost(w.ctx('creator'), id, { ...version(w, id), media, scheduledAt: w.app.now() + HOUR, submit: true })
+    w.approve(id)
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    await w.live(HOUR + 5 * MINUTE, 30_000)
+    assert.equal(w.post(id).delivery, 'live')
+  })
+
   test('Buffer is away for a while: the post waits, and goes out when Buffer is back', async () => {
     const w = await world()
     const id = w.approved()
@@ -1377,6 +1412,13 @@ test('a refusal says whose words it holds, and the usual ones say what to do', (
   // Words that sound alike and mean something else are not explained wrongly.
   for (const other of ['The caption is too long.', 'The video file is too large.', 'The video must be at least 540 pixels wide.', 'You reached the maximum number of videos for today.', 'The video title is too long.'])
     assert.equal(sentence(other), `TikTok says: “${other}”`)
+})
+
+test('it is known which failures only another file or text can cure', () => {
+  for (const note of ['The music in this video is not available for business accounts.', 'Video is too long.', 'The video is too short']) assert.equal(needsEdit(note, 'network'), true, note)
+  assert.equal(needsEdit(DELIVERY_WORDS.missing, 'missing'), true, 'a file that is gone does not come back')
+  // Here the next attempt can work, because something outside of the post was in the way.
+  for (const [note, code] of [['The account is restricted.', 'network'], [DELIVERY_WORDS.page, 'page'], [DELIVERY_WORDS.missed, 'missed'], [DELIVERY_WORDS.file, 'file'], ['', '']]) assert.equal(needsEdit(note, code), false, note)
 })
 
 test('every sentence of this part exists in Indonesian too, with the same blanks', async () => {

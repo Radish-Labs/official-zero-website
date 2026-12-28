@@ -10,7 +10,8 @@ import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { PostFull } from '../../../shared/posts.ts'
-import { deliveryWords, type DeliveryView } from '../../../shared/publish.ts'
+import { deliveryWords, needsEdit, type DeliveryView } from '../../../shared/publish.ts'
+import { Composer } from '../composer/composer.tsx'
 import { exactWords, momentWords, noteWords, stateWords, stepWords } from './words.ts'
 
 type Act = 'retry' | 'take-back' | 'publish-now' | 'let-go'
@@ -18,6 +19,7 @@ type Act = 'retry' | 'take-back' | 'publish-now' | 'let-go'
 /** Everything that somebody can do about a delivery. The server decides again, so a second click or an old page does no harm. */
 function useActs(d: DeliveryView) {
   const at = useAt()
+  const [asking, setAsking] = useState<'mark' | 'edit' | null>(null)
   const again = () => refresh(at('/'))
   const [run, busy] = useAction(
     async (act: Act) => {
@@ -35,11 +37,20 @@ function useActs(d: DeliveryView) {
       again()
     },
   )
-  return { run, busy, again }
+  const close = () => setAsking(null)
+  return {
+    act: (name: Choice) => (name === 'mark' || name === 'edit' ? setAsking(name) : void run(name)),
+    busy,
+    over: asking === 'edit' ? <Composer postId={d.postId} close={close} onSaved={again} /> : asking === 'mark' ? <MarkDialog d={d} close={close} /> : null,
+  }
 }
 
+type Choice = Act | 'mark' | 'edit'
 /** What stands beside a delivery: one main step, and the rest in the menu. */
-function choices(d: DeliveryView, may: boolean): { main: Act | 'mark' | null; more: (Act | 'mark')[] } {
+function choices(d: DeliveryView, can: ReturnType<typeof useCan>): { main: Choice | null; more: Choice[] } {
+  const may = can('approve')
+  // Whoever writes can solve this too, and trying again would only be refused again.
+  if (d.state === 'failed' && can('create') && needsEdit(d.said, d.code)) return { main: 'edit', more: may ? ['retry', 'mark'] : [] }
   if (!may || d.state === 'sent' || d.state === 'recalled') return { main: null, more: [] }
   if (d.state === 'failed') return { main: 'retry', more: ['mark'] }
   if (d.code === 'off') return { main: 'let-go', more: ['mark'] }
@@ -49,7 +60,7 @@ function choices(d: DeliveryView, may: boolean): { main: Act | 'mark' | null; mo
   if (d.state === 'waiting') return { main: null, more: ['retry', 'publish-now', 'take-back'] }
   return { main: null, more: ['retry'] }
 }
-const LABEL: Record<Act | 'mark', string> = { retry: 'Try again', 'take-back': 'Take it back', 'publish-now': 'Publish now', 'let-go': 'I removed it in Buffer', mark: 'Mark as posted' }
+const LABEL: Record<Choice, string> = { edit: 'Edit', retry: 'Try again', 'take-back': 'Take it back', 'publish-now': 'Publish now', 'let-go': 'I removed it in Buffer', mark: 'Mark as posted' }
 
 function Steps({ d }: { d: DeliveryView }) {
   return (
@@ -69,10 +80,9 @@ const timeOf = (d: DeliveryView) => (d.liveAt ? momentWords(d.liveAt) : d.mode =
 function One({ d, open }: { d: DeliveryView; open: () => void }) {
   const can = useCan()
   const phone = usePhone()
-  const [marking, setMarking] = useState(false)
-  const { run, busy } = useActs(d)
+  const { act, busy, over } = useActs(d)
   const state = stateWords(d)
-  const { main } = choices(d, can('approve'))
+  const { main } = choices(d, can)
   return (
     <li className="cn-delivery">
       <button type="button" className="cn-hit" onClick={open} aria-label={t('Open {title}', { title: d.title })} />
@@ -94,7 +104,7 @@ function One({ d, open }: { d: DeliveryView; open: () => void }) {
       </div>
       <div className="cn-act">
         {main && (
-          <Button small busy={busy} onClick={() => (main === 'mark' ? setMarking(true) : void run(main))}>
+          <Button small busy={busy} onClick={() => act(main)}>
             {t(LABEL[main])}
           </Button>
         )}
@@ -104,7 +114,7 @@ function One({ d, open }: { d: DeliveryView; open: () => void }) {
           </Button>
         )}
       </div>
-      {marking && <MarkDialog d={d} close={() => setMarking(false)} />}
+      {over}
     </li>
   )
 }
@@ -159,11 +169,9 @@ export function Deliveries({ list, chosen, choose }: { list: DeliveryView[]; cho
 function DeliverySheet({ d, close }: { d: DeliveryView; close: () => void }) {
   const can = useCan()
   const go = useGo()
-  const [marking, setMarking] = useState(false)
-  const { run, busy } = useActs(d)
+  const { act, busy, over } = useActs(d)
   const state = stateWords(d)
-  const { main, more } = choices(d, can('approve'))
-  const act = (name: Act | 'mark') => (name === 'mark' ? setMarking(true) : void run(name))
+  const { main, more } = choices(d, can)
   const menu: MenuItem[] = more.filter((m) => m !== 'take-back' || main).map((m) => ({ label: t(LABEL[m]), onClick: () => act(m), icon: m === 'mark' ? 'check' : m === 'take-back' ? 'undo' : m === 'publish-now' ? 'send' : 'refresh' }))
   const other = !main && more.includes('take-back') ? ('take-back' as const) : null
   // Our sentence says what helps. Below it stands what was really written, or what our sentence for the code adds to that.
@@ -208,7 +216,7 @@ function DeliverySheet({ d, close }: { d: DeliveryView; close: () => void }) {
           ))}
         </ol>
       </div>
-      {marking && <MarkDialog d={d} close={() => setMarking(false)} />}
+      {over}
     </Sheet>
   )
 }
