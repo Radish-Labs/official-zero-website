@@ -170,6 +170,11 @@ html[data-device='phone'] .so-nav .so-item { position: relative; display: flex; 
 html[data-device='phone'] .so-nav .so-item svg { width: 22px; height: 22px; stroke-width: 2; color: var(--so-ink2); }
 html[data-device='phone'] .so-count { position: absolute; top: 10px; right: 10px; background: var(--so-raise); color: var(--so-ink); }
 html[data-device='phone'] .so-foot { display: contents; }
+.so-brands { display: flex; flex: none; gap: 4px; padding: 4px; border-radius: 16px; background: var(--so-card); }
+.so-brands a { display: grid; flex: 1 1 auto; place-items: center; min-height: 44px; padding: 0 10px; border-radius: 12px; color: var(--so-ink2, var(--so-ink)); font-size: 14px; font-weight: 550; text-decoration: none; white-space: nowrap; }
+.so-brands a.is-active { background: var(--so-ink); color: var(--so-panel); }
+.so-brands a.is-all { flex: none; width: 48px; padding: 0; }
+.so-brands a.is-all svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 html[data-device='phone'] .so-profile { order: -1; position: relative; display: flex; align-items: center; gap: 12px; flex: none; width: 100%; height: 68px; padding: 0 16px 0 12px; border: 0; border-radius: 18px; background: var(--so-card); color: var(--so-ink); text-align: left; }
 html[data-device='phone'] .so-profile .so-face { width: 44px; height: 44px; background: var(--so-ink); box-shadow: none; color: var(--so-panel); font-size: 17px; }
 html[data-device='phone'] .so-profile strong { font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; }

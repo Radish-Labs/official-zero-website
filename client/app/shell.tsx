@@ -112,6 +112,18 @@ function Side({ open, close, active, narrow, toggle, counts, onSettings, onBrand
           )}
         </div>
       )}
+      {phone && me.brands.length > 1 && (
+        <div className="so-brands" role="group" aria-label={t('Brands')}>
+          {me.brands.map((b) => (
+            <Link key={b.id} to={`/${b.id}`} className={cx(b.id === brand.id && 'is-active')} aria-current={b.id === brand.id ? 'true' : undefined} onClick={close}>
+              {b.name}
+            </Link>
+          ))}
+          <Link to="/" className="is-all" aria-label={t('All brands together')} onClick={close}>
+            <Icon name="grid" />
+          </Link>
+        </div>
+      )}
       <nav
         className="so-nav"
         ref={box}
