@@ -14,7 +14,7 @@ import { AddressField } from './page.tsx'
 import { sayIssue, type Change } from './blocks.tsx'
 import { useDesk } from './desk.ts'
 import { PicturePicker } from './pictures.tsx'
-import { shortDay } from './words.ts'
+import { shortDay, useSeePage } from './words.ts'
 
 const size = (text: string) => [...text].length
 
@@ -74,6 +74,7 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
   const at = useAt()
   const { site, name } = useBrand()
   const can = useCan()
+  const see = useSeePage()
   const fixed = page.wasOnline
   const [slug, setSlug] = useState(doc.slug)
   const [answer, setAnswer] = useState<{ slug: string; free: boolean; problem: string | null; next: string | null } | null>(null)
@@ -177,7 +178,7 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
         <p className="soft pg-small">{t('Shows this page on the {name} website before it is published. Only people with the link can open it, until {day}.', { name, day: shortDay(page.previewUntil) })}</p>
         <div className="row tight">
           <CopyButton small text={page.previewUrl} label={t('Copy the preview link')} />
-          <Button small href={page.previewUrl} icon="open">{t('Open')}</Button>
+          <Button small href={see(page.id, page.previewUrl, 'newest')} icon="open">{t('Open')}</Button>
           {can('create') && <Button small kind="plain" busy={renewing} onClick={() => void renew()}>{t('New link')}</Button>}
         </div>
       </section>

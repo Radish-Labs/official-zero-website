@@ -22,6 +22,16 @@ export async function run({ demo, as, phone, picture }) {
 
   // 1. TikTok refused a video an hour ago. The first page says so, and the reason is in the words of the network.
   const refused = await find('Es kopi susu versi dapur kantor')
+  const reason = 'TikTok does not allow the music in this video. Upload it with other music and ask for approval again.'
+  // Whoever wrote it hears about it too, and comes straight to the button that helps. Only an approver may send it once more.
+  const writer = await as('putri')
+  await writer.goto('/zero')
+  await writer.getByText('“Es kopi susu versi dapur kantor” was not published').click()
+  await writer.waitForURL(new RegExp(`/zero/review/${refused.id}`))
+  await writer.locator(phone ? '.rv-acts' : '.rv-out').getByText(reason).waitFor()
+  await writer.locator('.rv-acts .btn.is-main').filter({ hasText: 'Edit' }).waitFor()
+  check(!(await writer.getByRole('button', { name: 'Try again' }).count()), 'a writer cannot send it')
+  await picture(writer, '0-writer')
   await dimas.goto('/zero')
   await dimas.getByText('“Es kopi susu versi dapur kantor” was not published').waitFor()
   await picture(dimas, '1-overview')
@@ -39,10 +49,23 @@ export async function run({ demo, as, phone, picture }) {
   await sari.getByRole('dialog').getByText('Kata TikTok: “The music in this video is not available for business accounts.”').waitFor()
   const before = await atBuffer('dapur kantor')
   check(before.length === 1 && before[0].status === 'error', 'Buffer has it once, as a failure', before)
-  await dimas.getByRole('dialog').getByRole('button', { name: 'Try again' }).click()
-  await work('the second attempt is live', async () => (await read(refused.id)).delivery === 'live')
+  // Only another video helps, so that comes first. The same video once more is a rare choice, and TikTok refuses it again.
+  const retry = async () => {
+    await dimas.getByRole('dialog').getByRole('button', { name: 'More' }).click()
+    await dimas.getByRole('menuitem', { name: 'Try again' }).click()
+  }
+  await dimas.getByRole('dialog').locator('.btn.is-main').filter({ hasText: 'Edit' }).waitFor()
+  await retry()
+  await until('Buffer has it again', async () => (await read(refused.id)).delivery !== 'failed')
+  await work('it is refused again', async () => (await read(refused.id)).delivery === 'failed')
+  check((await atBuffer('dapur kantor')).length === 1, 'it is still the same post', await atBuffer('dapur kantor'))
+  // TikTok has changed its mind.
+  await tell({ refusals: [] })
+  await dimas.goto(`/zero/connections?delivery=${refused.id}`)
+  await retry()
+  await work('the next attempt is live', async () => (await read(refused.id)).delivery === 'live')
   const after = await atBuffer('dapur kantor')
-  check(after.length === 1 && after[0].id === before[0].id && after[0].status === 'sent', 'the second attempt sent the same post, not another one', after)
+  check(after.length === 1 && after[0].id === before[0].id && after[0].status === 'sent', 'every attempt sent the same post, not another one', after)
 
   // 2. Buffer takes a post, and its answer gets lost on the way. The screen does not claim anything before it has looked.
   // The next approved post that nobody scheduled yet. Not one of today, because its hour may have passed, and not a story, which has no

@@ -8,7 +8,7 @@ import { useNow } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Why } from '../../ui/overlay.tsx'
 import { STATUS } from '../../ui/status.ts'
-import { stands, type PostFull } from '../../../shared/posts.ts'
+import { isUntouched, stands, type PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { optionTexts } from '../previews/options.ts'
 import { rich } from '../previews/parts.tsx'
@@ -23,6 +23,10 @@ export const State = ({ board }: { board: PostFull['board'] }) => (
   </span>
 )
 
+/** Whether the post is still what the approver saw last time. */
+export const Since = ({ post }: { post: PostFull }) =>
+  post.changed ? <span className="tag">{t('Changed')}</span> : post.status === 'review' && isUntouched(post) ? <span className="tag">{t('Not changed')}</span> : null
+
 type Props = {
   post: PostFull
   account?: Account
@@ -34,6 +38,7 @@ type Props = {
   onSlide: (slide: number) => void
   can: { create: boolean; approve: boolean }
   doing: string
+  onEdit: () => void
   onDate: () => void
   onProposal: (accept: boolean) => void
   onStep: (step: Step, body?: object) => void
@@ -41,7 +46,7 @@ type Props = {
 }
 
 /** Everything beside the preview: what it is, when and where it goes, what was said about it and what happened to it. */
-export function Details({ post, account, replaced, onSeen, looking, onLook, onSlide, can, doing, onDate, onProposal, onStep, onOpen }: Props) {
+export function Details({ post, account, replaced, onSeen, looking, onLook, onSlide, can, doing, onEdit, onDate, onProposal, onStep, onOpen }: Props) {
   const go = useGo()
   const now = useNow()
   const settled = post.delivery === 'live'
@@ -75,7 +80,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
       <header className="rv-head">
         <div className="rv-line">
           <State board={post.board} />
-          {post.changed && <span className="tag">{t('Changed')}</span>}
+          <Since post={post} />
           <span className="rv-version mono">{t('Version {n}', { n: post.revision })}</span>
         </div>
         <h2>{post.title}</h2>
@@ -166,7 +171,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
         </Alert>
       )}
 
-      {(post.status === 'approved' || settled) && <Publishing post={post} may={can.approve} doing={doing} onStep={onStep} onDate={onDate} />}
+      {(post.status === 'approved' || settled) && <Publishing post={post} may={can.approve} doing={doing} onStep={onStep} onEdit={can.create ? onEdit : undefined} onDate={onDate} />}
 
       {post.note && (
         <section className="rv-part">
@@ -179,6 +184,12 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
             {post.note.at && ` · ${ago(post.note.at)}`}
           </small>
           {post.status === 'sent_back' && !post.changed && <p className="rv-hint">{t('Claude, ChatGPT or somebody from the team can change it now. It then comes back here for review.')}</p>}
+          {post.status === 'review' && isUntouched(post) && (
+            <p className="rv-hint">
+              {t('It was sent for review again without a change.')}
+              {post.reply?.text && ` ${nameOf(post.reply.by)}: “${post.reply.text}”`}
+            </p>
+          )}
         </section>
       )}
 

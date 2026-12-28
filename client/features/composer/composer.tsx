@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Dialog, usePhone } from '../../ui/overlay.tsx'
+import { Confirm, Dialog, usePhone } from '../../ui/overlay.tsx'
 import { Alert, Bone, Empty, Ready, ago, nameOf } from '../../ui/data.tsx'
 import { Button, Segmented, TextField, cx } from '../../ui/controls.tsx'
 import { PublicArea } from '../../ui/public.tsx'
@@ -11,7 +11,7 @@ import { api, make, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useBrand, useBrandId, useCan, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { PLATFORMS, showsTitle, takesComment } from '../../../shared/platforms.ts'
-import { blocks, type PostFull } from '../../../shared/posts.ts'
+import { blocks, isUntouched, type PostFull } from '../../../shared/posts.ts'
 import { dayOf, momentLabel, weekdayName, dayLabel } from '../../../shared/time.ts'
 import type { Account, Asset } from '../../../shared/types.ts'
 import { cut } from '../../../shared/text.ts'
@@ -206,7 +206,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const [touched, setTouched] = useState(timed)
   const [reply, setReply] = useState('')
   const [picking, setPicking] = useState<'' | 'shared' | string>('')
-  const [question, setQuestion] = useState<'close' | 'change' | null>(null)
+  const [question, setQuestion] = useState<'close' | 'change' | 'same' | null>(null)
   const [more, setMore] = useState({ comment: !!start.shared.firstComment, link: !!start.shared.link && !start.shared.linkId })
   const [news, setNews] = useState<News | null>(null)
   const accounts = useMemo(() => byLastUse(list, lastAccounts(me.id, brand.id).order), [list, me.id, brand.id])
@@ -394,6 +394,8 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const ask = (submit: boolean) => {
     // The button says that a new approval is needed. Only taking something back from Buffer deserves a question.
     if (outcome?.takesBack && !held(true)) return setQuestion('change')
+    // It came back with a note, and nothing was done about it. That can be meant, so one question is enough.
+    if (submit && post?.status === 'sent_back' && !dirty && isUntouched(post) && !held(true)) return setQuestion('same')
     void save(submit)
   }
   const leave = () => (dirty && !finished.current ? setQuestion('close') : coming ? setQuestion('close') : (finished.current = true, close()))
@@ -529,8 +531,8 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
               (accounts.length ? (
                 <AccountChips accounts={accounts} chosen={draft.accountIds} media={draft.shared.media} onChange={(accountIds) => setDraft((old) => ({ ...old, accountIds }))} wrong={asked && !checked.length ? t('Choose at least one account.') : null} />
               ) : (
-                <Empty small icon="connections" title={t('There is no account yet.')} note={t('Add the accounts of this brand first.')}>
-                  <Button to={`/${brand.id}/connections`}>{t('Add an account')}</Button>
+                <Empty small icon="connections" title={t('There is no account yet.')} note={can('manage') ? t('Add the accounts of this brand first.') : t('Ask the brand manager to add the accounts.')}>
+                  {can('manage') && <Button to={`/${brand.id}/connections`}>{t('Add an account')}</Button>}
                 </Empty>
               ))}
             {checked.length > 0 && (
@@ -609,6 +611,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
           </p>
         </Dialog>
       )}
+      {question === 'same' && <Confirm title={t('Send it anyway?')} note={t('Nothing has changed since it came back.')} yes={t('Yes, send it')} busy={saving} onYes={() => void save(true)} close={() => setQuestion(null)} />}
       {question === 'change' && post && outcome && (
         <Dialog
           title={t('Take it back and change it?')}

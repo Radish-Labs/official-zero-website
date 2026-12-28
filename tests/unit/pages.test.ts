@@ -18,7 +18,7 @@ import { factsFor, mediaFor } from '../../server/modules/pages/content.ts'
 import { report } from '../../server/modules/metrics/service.ts'
 import { COUNTED, Tally } from '../../server/modules/site/collect.ts'
 import {
-  BLOCKS, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, youtubeId,
+  BLOCKS, articleHead, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, youtubeId,
   type Block, type PageDoc, type PageFacts, type PageFull, type PageKind, type RenderEnv,
 } from '../../shared/pages.ts'
 import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
@@ -205,6 +205,26 @@ describe('the HTML for the websites', () => {
     const preview = renderPage({ blocks: blocks.filter((b) => !['products', 'video'].includes(b.type)) }, env('landing', { preview: true }))
     assert.equal(strip(preview), live)
     for (const block of blocks) assert.ok(renderPage({ blocks: [block] }, env('landing', { preview: true })).includes(`data-block="${block.id}"`), block.type)
+  })
+  test('whoever decides sees what goes online, and only the writer sees pale examples in empty parts', () => {
+    const [done, open] = [{ title: 'Satu', text: 'Isi.' }, { title: '', text: '' }]
+    const blocks = [
+      ...BLOCKS.map((rule) => newBlock(rule.type)),
+      newBlock('steps', { title: 'Cara', items: [done, done, open] }),
+      newBlock('faq', { title: 'Tanya', items: [done, open] }),
+      newBlock('quote', { text: 'Enak', name: '' }),
+      newBlock('button', { buttons: [newButton('page', 'pg_deleted', 'Baca')] }),
+      newBlock('compare', { title: 'Beda', columns: ['A', ''], rows: [{ label: 'Gula', cells: ['0 g', ''] }, { label: '', cells: ['', ''] }] }),
+    ]
+    const strip = (html: string) => html.replace(/ data-block="[a-z0-9]+"/g, '')
+    for (const block of blocks) {
+      const [live, read, written] = [{}, { preview: true }, { preview: true, examples: true }].map((more) => strip(renderPage({ blocks: [block] }, env('landing', more))))
+      assert.equal(read, live, block.type)
+      assert.notEqual(written, live, `${block.type} shows its writer what is still open`)
+    }
+    const nameless = { ...emptyDoc('article'), blocks: [newBlock('text', { text: 'Isi.' })] }
+    assert.doesNotMatch(articleHead(nameless, env('article', { preview: true }), ''), /data-hint|<p><\/p>/)
+    assert.match(articleHead(nameless, env('article', { preview: true, examples: true }), ''), /data-hint/)
   })
 })
 
@@ -452,7 +472,29 @@ describe('approving', () => {
     refuses(() => pages.publishPage(strong, page.id, vr(page)), 403, 'person-only')
     refuses(() => pages.publishPage(kit.ctx('zero'), page.id, vr(page)), 403)
     const names = kit.app.tools.list.map((t) => t.name).filter((n) => n.startsWith('page'))
-    assert.deepEqual(names.sort(), ['page_guide', 'pages_create', 'pages_get', 'pages_list', 'pages_save', 'pages_submit'])
+    assert.deepEqual(names.sort(), ['page_guide', 'pages_create', 'pages_delete_draft', 'pages_get', 'pages_list', 'pages_save', 'pages_submit'])
+  })
+  test('an app deletes only a draft of its own', async () => {
+    const claude = kit.ctx('zero', 'claude')
+    const run = (args: object) => kit.app.tools.find('pages_delete_draft')!.run(claude, args) as any
+    const wrote = (title: string, more = {}) => pages.createPage(claude, { ...landing('zero', title), ...more } as any)
+    const draft = wrote('Salah tulis')
+    refuses(() => run({ page_id: draft.id, version: draft.version + 1 }), 409, 'stale')
+    assert.equal(run({ page_id: draft.id, version: draft.version }).deleted, true)
+    refuses(() => pages.getPage(claude, draft.id), 404)
+    // What a reviewer sent back is still being written.
+    let page = wrote('Tidak jadi', { submit: true })
+    refuses(() => run({ page_id: page.id, version: page.version }), 409)
+    page = pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note: 'Tidak perlu.' })
+    assert.equal(run({ page_id: page.id, version: page.version }).deleted, true)
+    // Approved, online, or written by a person: only people take it away. A change of an approved version is no draft of the app either.
+    page = wrote('Disetujui', { submit: true })
+    page = pages.approvePage(kit.ctx('zero', 'approver'), page.id, vr(page))
+    refuses(() => run({ page_id: page.id, version: page.version }), 403)
+    page = pages.publishPage(kit.ctx('zero', 'approver'), page.id, vr(page))
+    refuses(() => run({ page_id: page.id, version: page.version }), 409, 'online')
+    const hers = pages.createPage(kit.ctx('zero'), landing('zero', 'Tulisan Putri') as any)
+    refuses(() => run({ page_id: hers.id, version: hers.version }), 403)
   })
   test('an approval belongs to one version and ends with a change', () => {
     let page = pages.createPage(kit.ctx('zero'), { ...landing('zero', 'Persetujuan'), submit: true } as any)
@@ -504,7 +546,7 @@ describe('approving', () => {
   })
   test('a page comes back with a note, and its next version is marked as changed', () => {
     let page = pages.createPage(kit.ctx('zero'), { ...landing('zero', 'Dikembalikan'), submit: true } as any)
-    refuses(() => pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note: ' ' }), 400)
+    for (const note of [' ', 'Teks:', 'Teks:\nGambar: ']) refuses(() => pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note }), 400)
     page = pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note: 'Judulnya terlalu panjang.' })
     assert.equal(page.status, 'sent_back')
     assert.equal(page.note?.text, 'Judulnya terlalu panjang.')
@@ -872,6 +914,18 @@ describe('the editor and the demo', () => {
     assert.equal((await call(media.src.replace(/k=.*/, 'k=wrong'))).status, 404)
     assert.equal((await call(`/api/pages/frame/${page.id}`)).status, 401)
     assert.ok(frameHtml('zfit', 'article', 'id', 'n', '', '').includes('data-mk-brand="zfit"'))
+  })
+  test('a page opens in a tab of its own as visitors see it, or as its newest draft, and never with examples', () => {
+    const steps = newBlock('steps', { title: 'Cara', items: [{ title: 'Tuang', text: '' }, { title: '', text: '' }] })
+    let page = online('zero', 'Di tab sendiri', { blocks: [...landing('zero', 'Di tab sendiri').blocks, steps] })
+    page = pages.savePage(kit.ctx('zero'), page.id, { ...v(page), ...retext(page, 'Isi kedua halaman ini.') })
+    const found = kit.app.router.match('GET', `/api/pages/frame/${page.id}`)
+    assert.ok(found && found !== 'method')
+    const open = (query: string) => (found.route.handler({ app: kit.app, actor: kit.ctx('zero').actor, params: { id: page.id }, query: new URLSearchParams(query) } as any) as any).body as string
+    const [shown, draft, inside] = [open('look=online'), open('look=newest'), open('')]
+    assert.ok(shown.includes('Isi pertama halaman ini.') && draft.includes('Isi kedua halaman ini.'))
+    assert.deepEqual([shown, draft, inside].map((html) => /<html[^>]* data-quiet>/.test(html)), [true, true, false], 'there is nothing to press outside of the editor')
+    for (const html of [shown, draft, inside]) assert.doesNotMatch(html.replace(/<(style|script)[^]*?<\/\1>/g, ''), /data-hint/, 'the editor adds the examples itself')
   })
   test('the demo has every state for the brands', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'zfm-pages-demo-'))

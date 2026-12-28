@@ -28,9 +28,29 @@ export function boardStatus(post: { status: PostStatus; delivery: Delivery }): B
  */
 export const stands = (post: { status: PostStatus; heldFrom?: PostStatus | null }) => post.status === 'approved' || (post.status === 'hold' && post.heldFrom === 'approved')
 
+/** The number beside the calendar: the posts that wait for this person. Approvers decide, writers go on with what came back or did not go out. */
+export const waitingFor = (counts: Record<'review' | 'sent_back' | 'failed', number>, can: (need: 'approve' | 'create') => boolean) => (can('approve') ? counts.review : can('create') ? counts.sent_back + counts.failed : 0)
+
 /** A post changed after a reviewer last decided on it. */
 export const isChanged = (post: { revision: number; seenRevision: number; status: PostStatus }) =>
   post.seenRevision > 0 && post.revision > post.seenRevision && post.status !== 'approved'
+
+/** What an approver decides about a post, as it stands in its history. */
+export const DECISIONS = ['approved', 'sent_back', 'held', 'released']
+/**
+ * An approver sent this post back, and since then nobody changed what people see or when it goes out. That stays true when somebody
+ * sends it for review again as it is, so that the approver sees it too.
+ */
+export function isUntouched(post: { events: Pick<PostEvent, 'kind'>[] }): boolean {
+  let undone = 0
+  for (const { kind } of post.events) {
+    if (kind === 'undone') undone++
+    // A decision that somebody took back never happened.
+    else if (DECISIONS.includes(kind) && undone) undone--
+    else if (DECISIONS.includes(kind) || kind === 'revised' || kind === 'moved') return kind === 'sent_back'
+  }
+  return false
+}
 
 export type Media = { assetId: string; alt: string }
 

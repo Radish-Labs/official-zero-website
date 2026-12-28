@@ -7,7 +7,10 @@ import { Icon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { Dialog, useLayer } from '../../ui/overlay.tsx'
 import { STATUS } from '../../ui/status.ts'
-import { blocks, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { blocks, isUntouched, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { needsEdit } from '../../../shared/publish.ts'
+import { saysMore } from '../../../shared/text.ts'
+import { noteWords } from '../connections/words.ts'
 import { calm } from '../previews/parts.tsx'
 import { brief, dayShort, eventWords, momentWords, names } from './words.ts'
 
@@ -43,7 +46,8 @@ export function Strip({ items, id, onOpen }: { items: PostCard[]; id?: string; o
 }
 
 export type Decision = 'approve' | 'send-back' | 'hold' | 'release' | 'submit'
-export type Asking = 'send-back' | 'hold' | 'sure' | null
+/** What the bar or the form over it asks before something is decided. 'same': it came back, and nobody changed it. */
+export type Asking = 'send-back' | 'hold' | 'sure' | 'same' | null
 
 const Key = ({ children }: { children: string }) => <kbd className="kbd">{children}</kbd>
 
@@ -64,7 +68,7 @@ type Props = {
   onDecide: (decision: Decision, note?: string) => void
   onEdit: () => void
   /** What comes after the approval. Only on a phone, where the card about publishing is below the edge of the screen. */
-  onward: { label: string; say: string; run: () => void; busy: boolean } | null
+  onward: { label: string; say: ReactNode; run: () => void; busy: boolean } | null
   /** Your own last decision, while it can still be taken back. */
   undo: { event: PostFull['events'][number]; run: () => void } | null
 }
@@ -86,12 +90,20 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
       {t('Undo')}
     </button>
   )
-  const edit = can.create && (
-    <Button key="edit" tall icon="edit" disabled={busy} onClick={onEdit}>
-      {t('Edit')}
-      <Key>E</Key>
-    </Button>
+  const edit = (main = false) =>
+    can.create && (
+      <Button key="edit" tall kind={main ? 'main' : 'ghost'} icon="edit" disabled={busy} onClick={onEdit}>
+        {t('Edit')}
+        <Key>E</Key>
+      </Button>
+    )
+  // On a computer all of this stands beside the preview. On a phone it is below the edge of the screen, and nobody looks there first.
+  const said = phone && ['sent_back', 'hold'].includes(post.status) && !!post.note?.text && line(
+    <>
+      <b>{nameOf(post.note.by)}:</b> {post.note.text}
+    </>,
   )
+  const failed = post.status === 'approved' && post.delivery === 'failed'
   if (old)
     return (
       <div className="rv-acts">
@@ -116,28 +128,54 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
       </div>
     )
   const submit = can.create && ['draft', 'sent_back'].includes(post.status) && (!can.approve || post.status === 'draft')
-  if (submit)
+  if (submit) {
+    // Somebody asked for a change, so that comes first. The note can also be answered in another way, so it still goes out unchanged.
+    const same = post.status === 'sent_back' && isUntouched(post)
+    if (asking === 'same')
+      return (
+        <div className="rv-acts" role="alertdialog" aria-label={t('Send it anyway?')}>
+          {said}
+          {line(`${t('Nothing has changed since it came back.')} ${t('Send it anyway?')}`)}
+          <div>
+            <Button tall onClick={() => onAsk(null)}>
+              {t('Not yet')}
+            </Button>
+            <Button tall kind="main" autoFocus busy={doing === 'submit'} onClick={() => onDecide('submit')}>
+              {t('Yes, send it')}
+            </Button>
+          </div>
+        </div>
+      )
+    const hand = word('submit', t('Send for review'), { kind: same ? 'ghost' : 'main', disabled: busy || !!stop, onClick: () => (same ? onAsk('same') : onDecide('submit')) })
     return (
       <div className="rv-acts">
+        {said}
         {stop && line(<span className="t-red">{t('First: {problem}', { problem: t(stop.message, stop.vars) })}</span>)}
-        {!stop && post.status === 'sent_back' && line(t('Change what the note asks for, then send it for review again.'))}
+        {!stop && !said && post.status === 'sent_back' && line(t('Change what the note asks for, then send it for review again.'))}
         <div>
-          {edit}
-          {word('submit', t('Send for review'), { kind: 'main', disabled: busy || !!stop, onClick: () => onDecide('submit') })}
+          {!same && edit()}
+          {hand}
+          {same && edit(true)}
         </div>
       </div>
     )
+  }
   if (!can.approve)
     return (
       <div className="rv-acts">
+        {said}
         {line(
-          post.status === 'approved'
-            ? t('Approved by {name}, {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })
-            : approvers.length
-              ? t('{names} can approve this post.', { names: names(approvers) })
-              : t('Only an approver of this brand can decide about this post.'),
+          failed && phone ? (
+            <span className="t-red">{noteWords(post.deliveryNote, post.deliveryCode, post.platform) || t('It did not go out')}</span>
+          ) : post.status === 'approved' ? (
+            t('Approved by {name}, {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })
+          ) : approvers.length ? (
+            t('{names} can approve this post.', { names: names(approvers) })
+          ) : (
+            t('Only an approver of this brand can decide about this post.')
+          ),
         )}
-        {edit && <div>{edit}</div>}
+        {can.create && <div>{edit(failed && needsEdit(post.deliveryNote, post.deliveryCode))}</div>}
       </div>
     )
   const hold =
@@ -195,6 +233,7 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
     )
   return (
     <div className="rv-acts" inert={doing === 'done'}>
+      {said}
       {stop && line(<span className="t-red">{t('Cannot be approved yet: {problem}', { problem: t(stop.message, stop.vars) })}</span>)}
       {!stop &&
         takeBack &&
@@ -224,7 +263,7 @@ export function NoteForm({ post, kind, phone, busy, close, onSend }: { post: Pos
   const key = kind + post.id
   const [text, setText] = useState(() => drafts.get(key) ?? (kind === 'send-back' && post.status === 'sent_back' ? (post.note?.text ?? '') : ''))
   const back = kind === 'send-back'
-  const ready = !back || text.trim().length >= 2
+  const ready = !back || saysMore(text)
   useEffect(() => void drafts.set(key, text), [key, text])
   useLayer(box, close, !phone)
   const topics = back ? [t('Text'), post.media.some((one) => one.kind === 'video') ? t('Video') : t('Picture'), t('Date')] : [t('Stock'), t('Price'), t('Date')]
@@ -239,7 +278,7 @@ export function NoteForm({ post, kind, phone, busy, close, onSend }: { post: Pos
     el.setSelectionRange(stop < 0 ? el.value.length : stop, stop < 0 ? el.value.length : stop)
   }
   const title = back ? t('What should change?') : t('Why does it wait?')
-  const hint = back ? t('Claude, ChatGPT and the team can read this. The post comes back to you when it is changed.') : t('You can leave this empty.')
+  const hint = !back ? t('You can leave this empty.') : text.trim() && !ready ? t('Write what should change.') : t('Claude, ChatGPT and the team can read this. The post comes back to you when it is changed.')
   const fields = (
     <>
       <div className="chips">

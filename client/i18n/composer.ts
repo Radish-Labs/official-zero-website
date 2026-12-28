@@ -68,6 +68,7 @@ export const composer: Record<string, string> = {
   'Choose at least one account.': 'Pilih minimal satu akun.',
   'There is no account yet.': 'Belum ada akun.',
   'Add the accounts of this brand first.': 'Tambahkan akun brand ini lebih dulu.',
+  'Ask the brand manager to add the accounts.': 'Minta manajer brand menambahkan akunnya.',
   'Add an account': 'Tambah akun',
   'Show the preview': 'Tampilkan pratinjau',
   'Format on {platform}': 'Format di {platform}',
@@ -325,7 +326,7 @@ export const composer: Record<string, string> = {
   'Sent back': 'Dikembalikan',
   'On hold': 'Ditahan',
   Scheduled: 'Terjadwal',
-  'Not sent': 'Tidak terkirim',
+  'Not sent': 'Tidak tayang',
   Live: 'Tayang',
 
   // What the server says about files

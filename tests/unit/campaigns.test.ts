@@ -531,7 +531,7 @@ describe('who may do what', () => {
   })
   it('offers tools that match the rules', async () => {
     const tools = kit.app.tools.list.filter((tool) => /^(campaigns|links)_/.test(tool.name))
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['campaigns_change', 'campaigns_create', 'campaigns_get', 'campaigns_list', 'links_change', 'links_create'])
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['campaigns_archive', 'campaigns_change', 'campaigns_create', 'campaigns_get', 'campaigns_list', 'links_change', 'links_create'])
     for (const tool of tools) assert.equal(tool.scope, tool.readOnly ? 'read' : 'campaigns.write')
     const run = async (name: string, args: object): Promise<any> => {
       const tool = kit.app.tools.find(name)!
@@ -638,6 +638,28 @@ describe('a link that something approved uses', () => {
     assert.deepEqual([said.level, said.title, said.vars?.title, said.to], ['red', '“{title}” uses the link “{place}”, which is switched off', 'Es kopi pagi', `/review/${post.id}`])
     campaigns.changeLink(kit.ctx('zero', 'approver'), link.id, { version: off.version, active: true })
     assert.deepEqual(about(), [])
+  })
+})
+
+describe('a campaign with many posts', () => {
+  it('counts the views of all of them, and lists the ones closest to now', () => {
+    const { campaign } = make('Setahun penuh')
+    const ctx = kit.ctx('zero')
+    const media = [{ assetId: kit.asset('zero', 'zero-coffee'), alt: '' }]
+    const account = { accountId: kit.account('zero', 'facebook'), caption: 'Setiap hari satu', media }
+    const past = Array.from({ length: 70 }, (_, i) => i).flatMap((i) => (i % 20 ? [] : [posts.createPosts(ctx, { campaignId: campaign.id, posts: Array.from({ length: Math.min(20, 70 - i) }, (_, n) => ({ ...account, title: `Hari ke-${i + n}` })) }).ids])).flat()
+    for (const [i, id] of past.entries()) {
+      kit.app.db.run("UPDATE posts SET status='approved', delivery='live', live_at=? WHERE id=?", kit.now - (i + 1) * DAY, id)
+      kit.app.db.run("INSERT INTO metric_points (brand_id, subject, subject_id, metric, kind, day, value, source, read_at) VALUES ('zero', 'post', ?, 'views', 'total', ?, 100, 'buffer', ?)", id, today, kit.now)
+    }
+    const [soon] = posts.createPosts(ctx, { campaignId: campaign.id, posts: [{ ...account, title: 'Besok', scheduledAt: kit.now + DAY }] }).ids
+    const data = campaigns.getCampaign(ctx, campaign.id)
+    assert.equal(data.estimates.posts.views, 7_000)
+    assert.deepEqual([data.posts.length, data.postCount], [60, 71])
+    const shown = new Set(data.posts.map((p) => p.id))
+    assert.ok(shown.has(soon) && past.slice(0, 59).every((id) => shown.has(id)), 'what is planned and what is newest')
+    for (const id of [...past, soon]) kit.app.db.run('UPDATE posts SET deleted_at=? WHERE id=?', kit.now, id)
+    assert.deepEqual([campaigns.getCampaign(ctx, campaign.id).postCount, campaigns.getCampaign(ctx, campaign.id).estimates.posts], [0, {}])
   })
 })
 

@@ -15,7 +15,7 @@ import { clearToasts, lastUndo, toast, toastError } from '../../ui/toast.tsx'
 import { STATUS } from '../../ui/status.ts'
 import { BOARD, stands, type BoardStatus, type PostContent, type PostFull } from '../../../shared/posts.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
-import { NEEDS_PERSON } from '../../../shared/publish.ts'
+import { NEEDS_PERSON, needsEdit } from '../../../shared/publish.ts'
 import type { Account } from '../../../shared/types.ts'
 import { Composer } from '../composer/composer.tsx'
 import { noteWords } from '../connections/words.ts'
@@ -23,7 +23,7 @@ import { calm } from '../previews/parts.tsx'
 import { PostPreview, isFull, slidesIn, togglePlay, useTheme } from '../previews/preview.tsx'
 import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type Decision, type Which } from './bar.tsx'
 import { CopyDialog, DateDialog, KeysDialog } from './dialogs.tsx'
-import { Details, State } from './details.tsx'
+import { Details, Since, State } from './details.tsx'
 import { canSchedule, type Step } from './publishing.tsx'
 import { nextToReview, undoable, unscheduled, wayBack, type Unscheduled } from './order.ts'
 import { ScheduleAll } from './schedule.tsx'
@@ -190,7 +190,8 @@ export default function Place({ rest }: PlaceProps) {
   const settle = (saved: PostFull, decided?: boolean) => {
     if (saved.id === id) loaded.set(saved)
     queue.put(saved, decided)
-    for (const part of ['/board', '/counts', '/overview', '/posts?', '/campaigns']) refresh(at(part))
+    // The copies on other accounts show the state of this one, and the next of them may be loaded already.
+    for (const part of ['/board', '/counts', '/overview', '/posts?', '/campaigns', ...saved.siblings.map((one) => `/posts/${one.id}`)]) refresh(at(part))
   }
 
   const [takeBack] = useAction(async (work: () => Promise<void>) => work(), (error) => failed(error))
@@ -500,20 +501,27 @@ export default function Place({ rest }: PlaceProps) {
       onSlide={(n) => (setSlide(n), phone && setPulled(false))}
       can={can}
       doing={doing}
+      onEdit={() => setDialog('edit')}
       onDate={() => setDialog('date')}
       onProposal={answer}
       onStep={publish}
       onOpen={(next) => (setPulled(false), open(next))}
     />
   )
+  const refused = post?.delivery === 'failed'
   const waits = !!post && NEEDS_PERSON.includes(post.deliveryCode)
-  const unsent = phone && can.approve && post?.status === 'approved' && (waits || ['none', 'failed'].includes(post.delivery))
+  const unsent = phone && can.approve && post?.status === 'approved' && (waits || refused || post.delivery === 'none')
+  const why = unsent && (waits || refused) ? noteWords(post.deliveryNote, post.deliveryCode, post.platform) : ''
   const onward = !unsent
     ? null
     : {
-        say: waits ? noteWords(post.deliveryNote, post.deliveryCode, post.platform) : post.delivery === 'failed' ? t('It did not go out') : t('Approved, not published yet'),
+        say: refused ? <span className="t-red">{why || t('It did not go out')}</span> : waits ? why : t('Approved, not published yet'),
         busy: doing === 'schedule',
-        ...(canSchedule(post, Date.now()) ? { label: t('Schedule'), run: () => void publish('schedule') } : { label: t('Publishing'), run: () => go('rv-publishing') }),
+        ...(refused && can.create && needsEdit(post.deliveryNote, post.deliveryCode)
+          ? { label: t('Edit'), run: () => setDialog('edit') }
+          : canSchedule(post, Date.now())
+            ? { label: t('Schedule'), run: () => void publish('schedule') }
+            : { label: t('Publishing'), run: () => go('rv-publishing') }),
       }
   const decisions = post && (
     <Decide
@@ -722,7 +730,7 @@ const Peek = ({ post }: { post: PostFull }) => (
   <>
     <span className="rv-line">
       <State board={post.board} />
-      {post.changed && <span className="tag">{t('Changed')}</span>}
+      <Since post={post} />
       <span className="faint clip">{post.scheduledAt === null && !post.liveAt ? t('No date yet') : `${momentWords(post.liveAt ?? post.scheduledAt)} · ${away((post.liveAt ?? post.scheduledAt)!)}`}</span>
     </span>
     <strong className="clip">{post.title}</strong>

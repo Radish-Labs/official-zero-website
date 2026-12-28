@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { encode } from 'uqr'
 import { t } from '../../app/i18n.ts'
+import { useSession } from '../../app/session.tsx'
 import { Button, CopyButton } from '../../ui/controls.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import type { TrackLink } from '../../../shared/campaigns.ts'
@@ -32,6 +33,7 @@ function save(blob: Blob, name: string) {
 }
 
 export function QrDialog({ link, campaign, close }: { link: TrackLink; campaign: string; close: () => void }) {
+  const demo = useSession().mode === 'demo'
   const code = useMemo(() => squares(link.shortUrl), [link.shortUrl])
   const name = `${campaign}-${link.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || link.code}`
   const png = () => {
@@ -66,7 +68,7 @@ export function QrDialog({ link, campaign, close }: { link: TrackLink; campaign:
       <div className="setting">
         <div>
           <strong className="mono cp-break">{link.shortUrl.replace(/^https?:\/\//, '')}</strong>
-          <small>{t('The short address behind this code. You can still change where it leads after printing.')}</small>
+          <small>{t('The short address behind this code. You can still change where it leads after printing.')}{demo && ` ${t('This address exists only in the demo.')}`}</small>
         </div>
         <CopyButton small text={link.shortUrl} />
       </div>

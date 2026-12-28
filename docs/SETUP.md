@@ -119,7 +119,7 @@ One address for all brands: `https://marketing.zerofoods.id/mcp`.
 
 In the dashboard, Settings → Claude & ChatGPT → **Connect an app** shows the steps for both and copies the address. Claude has it under Customize → Connectors → Add custom connector, ChatGPT under Plugins. Not every ChatGPT plan offers it.
 
-A page of this dashboard opens and asks which brands and which rights the app gets; never more than the person has. An app can read, write drafts, revise what was sent back, plan times and prepare campaigns, pages and streams. It **cannot** approve, publish, switch on automatic publishing, or connect accounts. Every step is listed in Settings → Claude & ChatGPT → Activity, and one button ends the access.
+A page of this dashboard opens and asks which brands and which rights the app gets; never more than the person has. An app can read, write drafts, revise what was sent back, plan times, describe files, work out formulas, and prepare campaigns, pages and streams. It can also take back a planned stream, put a campaign away and delete drafts that it wrote. It **cannot** approve, publish, switch on automatic publishing, or connect accounts. Every step is listed in Settings → Claude & ChatGPT → Activity, and one button ends the access.
 
 ## 6. Live streams
 

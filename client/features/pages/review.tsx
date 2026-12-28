@@ -6,6 +6,7 @@ import { Button, Select, TextArea, cx } from '../../ui/controls.tsx'
 import { Alert, Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
+import { saysMore } from '../../../shared/text.ts'
 import { comparePages, diffWords, stops, type Change, type PageDoc, type PageFull, type PageLead, type PageMedia } from '../../../shared/pages.ts'
 
 type Act = { page: PageFull; busy: boolean; close: () => void }
@@ -40,7 +41,7 @@ export function SendBackDialog({ note, write, busy, close, send }: Omit<Act, 'pa
       footer={
         <>
           <Button onClick={close}>{t('Cancel')}</Button>
-          <Button kind="main" busy={busy} disabled={note.trim().length < 2} onClick={send}>{t('Send back')}</Button>
+          <Button kind="main" busy={busy} disabled={!saysMore(note)} onClick={send}>{t('Send back')}</Button>
         </>
       }
     >

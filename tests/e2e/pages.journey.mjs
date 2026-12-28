@@ -124,6 +124,15 @@ export async function run({ demo, as, phone, picture }) {
   await sari.getByText(/is online again/).first().waitFor()
   check((await feed()).page.html.includes('Tiga bahan'), 'the old version is online again')
 
+  // The real website has no pages of the demo. The link to it shows our own drawing of what is online, not an error page.
+  await sari.goto(`/zero/editor/${id}`)
+  await sari.getByRole('button', { name: /^More/ }).first().click()
+  const [website] = await Promise.all([sari.context().waitForEvent('page'), sari.getByRole('menuitem', { name: 'See it on the website' }).click()])
+  await website.getByText('Tiga bahan').waitFor()
+  check(new URL(website.url()).origin === new URL(demo.url).origin, 'nothing opens the real website', website.url())
+  await picture(website, '5b-website')
+  await website.close()
+
   // Taken off the website: gone, not only missing, so that the website throws its copy away.
   const page = (await sari.api(`/api/b/zero/pages/${id}`)).body
   const off = await sari.api(`/api/b/zero/pages/${id}/offline`, 'POST', { version: page.version })
@@ -146,5 +155,25 @@ export async function run({ demo, as, phone, picture }) {
   await putri.waitForURL(/\/editor\//)
   const own = (await putri.api(`/api/b/zero/pages/${putri.url().match(/editor\/([^/?]+)/)[1]}`)).body
   check(own.doc.slug === 'paket-kantor' && own.title === 'Paket hemat untuk kantor', 'the page has the address that was typed', [own.doc.slug, own.title])
+
+  // A step that she left empty shows her a pale example. Whoever decides sees the page without it, as visitors will.
+  const three = [
+    { id: 'pembuka', type: 'hero', title: own.title, text: 'Untuk rapat pagi.', buttons: [{ label: 'Lihat produk', kind: 'product', value: product }] },
+    { id: 'langkah', type: 'steps', title: 'Cara pesan', items: [{ title: 'Pilih rasa', text: 'Lima rasa.' }, { title: 'Isi alamat', text: 'Alamat kantor.' }, { title: '', text: '' }] },
+  ]
+  const filled = await putri.api(`/api/b/zero/pages/${own.id}`, 'PATCH', { version: own.version, summary: 'Paket untuk kantor.', blocks: three })
+  check(filled.status === 200, 'the page has three steps', filled)
+  const handed = await putri.api(`/api/b/zero/pages/${own.id}/submit`, 'POST', { version: filled.body.version })
+  check(handed.status === 200, 'it waits for a review', handed)
+  const thirdStep = async (who) => {
+    await who.goto(`/zero/editor/${own.id}`)
+    const list = who.frameLocator('iframe').first().locator('[data-block=langkah] li')
+    await list.getByText('Alamat kantor.').waitFor()
+    return list.count()
+  }
+  check((await thirdStep(putri)) === 3, 'the writer sees where something is still empty')
+  await picture(putri, '7-writer')
+  check((await thirdStep(sari)) === 2, 'the approver sees only what goes online')
+  await picture(sari, '8-approver')
   await claude.leave()
 }

@@ -49,12 +49,13 @@ export const deliveryWords = (code: string): string => (DELIVERY_WORDS as Record
 
 /**
  * What networks refuse most often, with a sentence of ours that says what to do. They send words and no code, so only words that can
- * mean nothing else count. A video of the wrong size, for example, is not a video that is too long.
+ * mean nothing else count. A video of the wrong size, for example, is not a video that is too long. With `edit` only a change of the
+ * post helps: sent again as it is, it is refused again.
  */
-const USUAL: { said: RegExp; text: string }[] = [
-  { said: /\bmusic\b|\bcopyrighted (?:audio|sound|song)/i, text: '{name} does not allow the music in this video. Upload it with other music and ask for approval again.' },
-  { said: /\bvideo (?:duration )?(?:is |was )?too long\b|\bexceed\w* the maximum (?:video )?duration\b/i, text: '{name} finds this video too long. Upload a shorter one and ask for approval again.' },
-  { said: /\bvideo (?:duration )?(?:is |was )?too short\b|\bbelow the minimum (?:video )?duration\b/i, text: '{name} finds this video too short. Upload a longer one and ask for approval again.' },
+const USUAL: { said: RegExp; text: string; edit?: boolean }[] = [
+  { said: /\bmusic\b|\bcopyrighted (?:audio|sound|song)/i, text: '{name} does not allow the music in this video. Upload it with other music and ask for approval again.', edit: true },
+  { said: /\bvideo (?:duration )?(?:is |was )?too long\b|\bexceed\w* the maximum (?:video )?duration\b/i, text: '{name} finds this video too long. Upload a shorter one and ask for approval again.', edit: true },
+  { said: /\bvideo (?:duration )?(?:is |was )?too short\b|\bbelow the minimum (?:video )?duration\b/i, text: '{name} finds this video too short. Upload a longer one and ask for approval again.', edit: true },
   { said: /\b(?:token|session) (?:has |is |was |been )*(?:expired|invalid)|\bre-?(?:connect|authori[sz]e|authenticate) (?:the|your|this) /i, text: DELIVERY_WORDS.page },
 ]
 
@@ -72,6 +73,9 @@ export function deliverySentence(note: string, code: string, platform: Platform)
   const usual = USUAL.find(({ said }) => said.test(note))
   return usual ? { text: usual.text, vars: { name: theirs.name } } : { text: '{name} says: “{words}”', vars: theirs }
 }
+
+/** It failed for a reason that trying again does not change. Only another video, picture or text helps, and that is a new version. */
+export const needsEdit = (note: string, code: string): boolean => code === 'missing' || USUAL.some(({ said, edit }) => edit && said.test(note))
 
 /** Codes for which somebody has to do something, although the post is not lost. */
 export const NEEDS_PERSON = ['key', 'rights', 'page', 'plan', 'full', 'paused', 'reminded', 'edited', 'not-now', 'no-link', 'unknown', 'off']

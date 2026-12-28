@@ -95,6 +95,26 @@ async function claude(kit) {
   return changed
 }
 
+/** A page as the website draws it. A tab of its own could not ask this page for its pictures, so it opens over the dashboard. */
+const isSite = (to) => String(to).startsWith('/api/pages/frame/')
+function show(path) {
+  const box = document.createElement('dialog')
+  box.className = 'ip-site'
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.textContent = words().close
+  close.onclick = () => box.close()
+  const frame = document.createElement('iframe')
+  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.src = path
+  box.append(frame, close)
+  box.onclose = () => box.remove()
+  document.body.append(box)
+  box.showModal()
+}
+const openTab = window.open.bind(window)
+window.open = (to, ...how) => (isSite(to) ? (show(to), null) : openTab(to, ...how))
+
 const fresh = () => dispatchEvent(new Event('visibilitychange'))
 async function save(url) {
   const name = decodeURIComponent((await send(url, {}, true)).headers.get('content-disposition')?.match(/filename\*=UTF-8''([^;]+)/)?.[1] ?? '') || url.split('/').at(-1).split('?')[0]
@@ -147,7 +167,8 @@ try {
     (event) => {
       const link = event.target.closest?.('a[href]')
       const to = link?.getAttribute('href') ?? ''
-      if (to.startsWith('/api/')) event.preventDefault(), void save(to)
+      if (isSite(to)) event.preventDefault(), show(to)
+      else if (to.startsWith('/api/')) event.preventDefault(), void save(to)
       else if (/^http:\/\/(localhost|127\.0\.0\.1)/.test(to)) event.preventDefault(), say(words().outside)
     },
     true,

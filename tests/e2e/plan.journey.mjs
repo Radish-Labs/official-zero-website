@@ -66,6 +66,23 @@ export async function run({ as, phone, picture }) {
     await page.locator('.pl-month').click()
   }
 
+  // When nobody can say what a filter finds, the page says so. It does not show the numbers of all posts instead.
+  let down = true
+  await page.route('**/api/b/zero/posts?*', (route) => (down ? route.abort() : route.continue()))
+  await page.goto('/zero/calendar?account=youtube')
+  const again = page.locator('.pl-found').getByRole('button', { name: 'Try again' })
+  const numbers = async () => (await page.locator('.pl-states b, .pl-chips .chip:not([aria-haspopup]) b').allInnerTexts()).filter((text) => /\d/.test(text)).map(Number)
+  await again.waitFor()
+  check((await numbers()).length === 0 && !/\d/.test(await page.locator('.pl-found').innerText()), 'no number without an answer', await numbers())
+  await picture(page, '2-no-answer')
+  down = false
+  await again.click()
+  const { counts } = (await page.api('/api/b/zero/posts?limit=1&account=youtube')).body
+  const own = Object.entries(counts).filter(([key, n]) => n > 0 && !['changed', 'missed'].includes(key)).map(([, n]) => n).sort()
+  await until('the numbers of the filter are there', async () => (await numbers()).filter((n) => n > 0).sort().join() === own.join())
+  await page.unroute('**/api/b/zero/posts?*')
+  await page.goto('/zero/calendar')
+
   // Without a connection a move is turned back, and only that is said.
   const says = () => page.locator('.toasts .toast').evaluateAll((all) => all.map((one) => one.innerText.replace(/\s+/g, ' ')))
   const post = posts.find((p) => p.title === 'Isi kulkas tim ZERO')

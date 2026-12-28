@@ -91,8 +91,10 @@ export function useCalendar() {
   /* ---- What the filters show ---- */
 
   // The server looks through everything, also through weeks that are not loaded, and says how many there are of each status.
-  const search = useApi<Answer>(filtered ? at(`/posts?${queryOf({ limit: '200', board: filters.status, account: filters.account, campaign: filters.campaign, q: filters.q.trim() })}`) : null, { keep: true })
+  const search = useApi<Answer>(filtered ? at(`/posts?${queryOf({ limit: '200', order: 'near', board: filters.status, account: filters.account, campaign: filters.campaign, q: filters.q.trim() })}`) : null, { keep: true })
   const answer = search.kept ? undefined : search.data
+  /** Nobody could say what this filter finds. The numbers from before it would look like an answer, so there are none. */
+  const lost = filtered && !answer && search.error !== null
   const ids = useMemo(() => answer?.ids && new Set(answer.ids), [answer])
   const shown = useMemo(() => posts.filter((post) => matches(post, filters, ids)), [posts, filters, ids])
   const found = useMemo(() => {
@@ -106,9 +108,9 @@ export function useCalendar() {
   // The numbers stay as they are until the new ones are there.
   const numbers = useRef<Counts>(undefined)
   numbers.current = (filtered ? answer : board.data)?.counts ?? numbers.current ?? board.data?.counts
-  const counts = numbers.current ?? NOTHING
+  const counts = lost ? null : (numbers.current ?? NOTHING)
   /** How many the filter finds. The list itself ends at 200. Nothing while nobody knows yet. */
-  const total = answer ? (filters.status ? answer.counts[filters.status] : BOARD.reduce((sum, id) => sum + answer.counts[id], 0)) : found.length || null
+  const total = lost ? null : answer ? (filters.status ? answer.counts[filters.status] : BOARD.reduce((sum, id) => sum + answer.counts[id], 0)) : found.length || null
   const campaigns = useMemo(() => {
     const out = new Map<string, NonNullable<PostCard['campaign']>>()
     for (const { campaign } of board.data?.groups ?? []) if (campaign) out.set(campaign.id, campaign)
@@ -352,7 +354,7 @@ export function useCalendar() {
 
   return {
     brand, now, today, writer, approver, query, change,
-    filters, setFilters, filtered, clear: () => setFilters(NONE), found, total, search,
+    filters, setFilters, filtered, clear: () => setFilters(NONE), found, total, search, lost,
     board, accounts, campaigns, posts, shown, days, counts, todo, back, work, unscheduled: open_, inFilter, streams: filtered ? NO_STREAMS : streams, complete,
     window: window_, reach, keep: keep.current, memory,
     tools, dayTools: filtered ? { ...dayTools, streams: NO_STREAMS } : dayTools, held: carry.held, layers, tip,

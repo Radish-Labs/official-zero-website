@@ -300,18 +300,20 @@ export const blindSpend = (entries: Iterable<Entry>) => {
   return sum
 }
 
-/** `blind`: see blindSpend. `until`: sales and costs are only known until this day, although the period goes on. */
-type Judged = { status: string; blind?: number; until?: Day | null }
+/** `blind`: see blindSpend. `until`: sales and costs are only known until this day, although the period goes on. `others`: what it sold for other brands. */
+type Judged = { status: string; blind?: number; until?: Day | null; others?: number }
 const say = (tone: Advice['tone'], text: string, vars: Advice['vars'] = {}): Advice => ({ tone, text, vars })
 
 /** What can be said about a campaign without its margin, or null when its sales decide. `short`: as far as anybody can see, they are not enough. */
-function beforeSales(result: Result, { status, blind = 0, until }: Judged, short: boolean): Advice | null {
+function beforeSales(result: Result, { status, blind = 0, until, others = 0 }: Judged, short: boolean): Advice | null {
   const spent = result.ad_spend + result.campaign_costs
   if (until) return say('amber', 'Not judged: sales and costs are only known until {day}.', { day: until })
   // Telling somebody to stop would be wrong when most of what the campaign sells is invisible here.
   if (short && spent && blind * 2 >= spent) return say('amber', 'Cannot be judged here: {blind} went to marketplace ads, and orders there cannot be traced.', { blind })
   if (result.orders) return null
-  if (!spent) return say('', result.refunds ? 'Only refunds in this period.' : 'Nothing sold and nothing spent.')
+  if (!spent) return say('', others ? 'It sold only products of other brands: {sold}.' : result.refunds ? 'Only refunds in this period.' : 'Nothing sold and nothing spent.', { sold: others })
+  // It did bring buyers, only not for this brand. Somebody has to see that before the campaign is stopped.
+  if (others) return say(others < spent && (status === 'ended' || spent >= LITTLE_SPEND) ? 'red' : 'amber', 'No order for this brand. It cost {spent} and sold {sold} for other brands.', { spent, sold: others })
   if (status === 'ended') return say('red', 'Ended without an order. It cost {spent}.', { spent })
   return spent < LITTLE_SPEND ? say('amber', 'Too early to say. {spent} spent, no order yet.', { spent }) : say('red', 'Stop or change: {spent} spent and no order.', { spent })
 }
@@ -344,10 +346,19 @@ export function advise(result: Result, campaign: Judged): Advice {
 }
 
 /**
- * The same for somebody who may not see margins: only what sales and ads say for themselves, and the ROAS that the team set as its goal,
- * because a margin must not leak through a sentence. null: neither of them says anything.
+ * The same for somebody who may not see margins. A campaign can miss the goal of the team and still keep money. “Below its goal” would
+ * then say the opposite of what the others read, so it says nothing, and whoever sees the profit judges it.
  */
-export function againstGoal(result: Result, campaign: Judged, goal: number | null): Advice | null {
+export function adviseWithoutProfit(result: Result, campaign: Judged, goal: number | null): Advice | null {
+  const advice = againstGoal(withoutCosts(result), campaign, goal)
+  return advice?.tone === 'red' && result.contribution != null && result.contribution >= 0 ? null : advice
+}
+
+/**
+ * Only what sales and ads say for themselves, and the ROAS that the team set as its goal, because a margin must not leak through a
+ * sentence. null: neither of them says anything.
+ */
+function againstGoal(result: Result, campaign: Judged, goal: number | null): Advice | null {
   const { roas, orders } = result
   const first = beforeSales(result, campaign, roas == null || !goal || roas < goal)
   if (first) return first

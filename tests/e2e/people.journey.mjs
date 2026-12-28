@@ -70,6 +70,16 @@ export async function run({ demo, as, device, phone, browser, picture }) {
   await bayu.locator('[data-day] [data-post]').first().waitFor()
   await picture(bayu, '3-at-work')
 
+  // While a brand has no account yet, only its manager can add one. Everybody else reads whom to ask, and gets no button that leads nowhere.
+  const none = '**/api/b/zero/accounts'
+  await bayu.route(none, (route) => route.fulfill({ json: [] }))
+  await bayu.goto(demo.url + '/zero/calendar')
+  await bayu.getByRole('button', { name: 'Posting baru' }).first().click()
+  const accounts = bayu.locator('[data-spot=accounts]')
+  await accounts.getByText('Minta manajer brand menambahkan akunnya.').waitFor()
+  check(!(await accounts.getByRole('link').count()), 'there is no button for something that a creator may not do')
+  await bayu.unroute(none)
+
   // The link is used up, also for somebody else who finds it.
   const stranger = await browser.newContext({ ...DEVICES[device], locale: 'en-GB' })
   const late = await stranger.newPage()

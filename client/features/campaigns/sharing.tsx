@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { t, tn } from '../../app/i18n.ts'
 import { useApi } from '../../app/api.ts'
-import { useAt, useGo } from '../../app/session.tsx'
+import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { Button, Chip, IconButton, MoneyField } from '../../ui/controls.tsx'
 import { Empty, Ready } from '../../ui/data.tsx'
 import { Dialog, MoreMenu } from '../../ui/overlay.tsx'
@@ -58,6 +58,7 @@ export const linksOf = (spots: Spot[]) =>
 export function Sharing({ spots, onChange, to }: { spots: Spot[]; onChange: (spots: Spot[]) => void; to: string }) {
   const at = useAt()
   const go = useGo()
+  const can = useCan()
   const accounts = useApi<Account[]>(at('/accounts'))
   const change = (key: string, next: Partial<Spot>) => onChange(spots.map((s) => (s.key === key ? { ...s, ...next } : s)))
   const press = (placement: Placement, account?: Account) => {
@@ -98,7 +99,7 @@ export function Sharing({ spots, onChange, to }: { spots: Spot[]; onChange: (spo
                 </ul>
               ) : (
                 <Empty small icon="connections" title={t('No accounts yet')} note={t('You can still make links for creators, WhatsApp, email or print.')}>
-                  <Button small to={go('/connections')}>{t('Open connections')}</Button>
+                  {can('manage') && <Button small to={go('/connections')}>{t('Open connections')}</Button>}
                 </Empty>
               )}
             </section>
