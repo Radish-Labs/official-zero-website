@@ -81,7 +81,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
       }
     })
     const links = linksOf(ctx, scope)
-    const site = scope.formats.length ? {} : siteByDay(ctx, scope.period, links && new Set(links.map((l) => l.code)))
+    const site = scope.formats.length ? {} : siteByDay(ctx, scope.period, links && new Set(links.map((l) => l.code)), scope.cache)
     const money = moneyDays(ctx, scope.period, scope) ?? {}
     const brand = [...SITE_KEYS, ...MONEY_KEYS].filter((k) => (site[k] ?? money[k])?.some((v) => v !== null) && (seesProfit(ctx) || !isProfitKey(k)))
     if (brand.length) {

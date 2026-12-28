@@ -124,6 +124,8 @@ export function Lives({ filters }: { filters: Filters }) {
   const lives = useApi<{ rows: LiveRow[] } | LiveRow[]>(at(`/analytics/lives${askText(filters)}`), { keep: true })
   const rows = Array.isArray(lives.data) ? lives.data : lives.data?.rows
   if (!rows?.length) return null
+  // A column in which no live has a number only takes room.
+  const known = (key: MetricKey) => rows.some((r) => r.values[key] != null)
   const number = (row: LiveRow, key: MetricKey) => (row.values[key] == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : say(row.values[key], METRICS[key].unit))
   const metric = (key: MetricKey): Column<LiveRow> => ({ key, label: t(METRICS[key].label), num: true, why: t(METRICS[key].about), sort: (r) => r.values[key], render: (r) => number(r, key) })
   const columns: Column<LiveRow>[] = [
@@ -145,11 +147,11 @@ export function Lives({ filters }: { filters: Filters }) {
     { key: 'minutes', label: t('Minutes'), num: true, hidePhone: true, sort: (r) => r.minutes, render: (r) => (r.minutes == null ? MISSING : num(r.minutes)) },
     { ...metric('live_viewers'), label: t('Viewers') },
     { ...metric('live_peak'), label: t('Most at once') },
-    { ...metric('comments'), hidePhone: true },
-    { ...metric('follows'), hidePhone: true },
+    ...(known('comments') ? [{ ...metric('comments'), hidePhone: true }] : []),
+    ...(known('follows') ? [{ ...metric('follows'), hidePhone: true }] : []),
     { key: 'visits', label: t('Visits'), num: true, sort: (r) => r.visits, why: t('Through the link of this live.'), render: (r) => (r.visits == null ? MISSING : num(r.visits)) },
     { key: 'orders', label: t('Paid orders'), num: true, sort: (r) => r.orders, why: t('Through the link of this live, confirmed by Executive.'), render: (r) => (r.orders == null ? MISSING : num(r.orders)) },
-    { key: 'est', label: t('Platform’s orders'), num: true, hidePhone: true, why: t(METRICS.est_orders.about), sort: (r) => r.values.est_orders, render: (r) => number(r, 'est_orders') },
+    ...(known('est_orders') ? [{ ...metric('est_orders'), label: t('Platform’s claim'), hidePhone: true }] : []),
   ]
   return (
     <section className="card" aria-label={t('Live streams')}>

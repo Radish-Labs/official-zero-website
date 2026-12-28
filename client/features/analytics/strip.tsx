@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { refresh, send, useAction } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
@@ -7,16 +7,16 @@ import { Icon } from '../../ui/icons.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { toastError } from '../../ui/toast.tsx'
 import { DEFAULT_STRIP, GROUPS, STRIP_MAX, isProfitKey, type Report } from '../../../shared/analytics.ts'
-import { Behind, Change, Info, Ring, shortName, signed, wordOf } from './bits.tsx'
+import { Behind, Change, Info, Ring, cannotSplit, shortName, signed, wordOf, type Filters } from './bits.tsx'
 
 /** The numbers on top. A press on one shows it in the chart below. */
-export function Strip({ report, chosen, onChoose, old }: { report: Report; chosen: string; onChoose: (key: string) => void; old?: boolean }) {
+export function Strip({ report, filters, chosen, onChoose, old }: { report: Report; filters: Filters; chosen: string; onChoose: (key: string) => void; old?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <div className={cx('an-strip', old && 'is-old')} role="group" aria-label={t('The most important numbers')}>
+      <div className={cx('an-strip', old && 'is-old')} style={{ '--n': report.strip.length } as CSSProperties} role="group" aria-label={t('The most important numbers')}>
         {report.strip.map((key) => (
-          <Tile key={key} id={key} report={report} pressed={key === chosen} onChoose={() => onChoose(key)} />
+          <Tile key={key} id={key} report={report} filters={filters} pressed={key === chosen} onChoose={() => onChoose(key)} />
         ))}
         <button type="button" className="an-choose" onClick={() => setOpen(true)} title={t('Choose numbers')}>
           <Icon name="edit" />
@@ -28,12 +28,13 @@ export function Strip({ report, chosen, onChoose, old }: { report: Report; chose
   )
 }
 
-function Tile({ id, report, pressed, onChoose }: { id: string; report: Report; pressed: boolean; onChoose: () => void }) {
+function Tile({ id, report, filters, pressed, onChoose }: { id: string; report: Report; filters: Filters; pressed: boolean; onChoose: () => void }) {
   const [info, setInfo] = useState<HTMLElement | null>(null)
   const word = wordOf(id, report.custom)
   const cell = report.totals[id]
   const best = cell?.best && report.accounts.find((a) => a.id === cell.best!.account)
   const part = cell?.of ? cell.days / cell.of : 1
+  const apart = cell?.value == null ? cannotSplit(id, filters) : null
   const long = word.unit === 'idr' && Math.abs(cell?.value ?? 0) >= 1e7
   return (
     <div className={cx('an-tile', pressed && 'is-on')}>
@@ -41,7 +42,7 @@ function Tile({ id, report, pressed, onChoose }: { id: string; report: Report; p
       <span className="an-tile-label">
         <span className="clip">{word.label}</span>
         <Info label={word.label} open={info} setOpen={setInfo}>
-          <Behind word={word} cell={cell} report={report} />
+          <Behind word={word} cell={cell} report={report} apart={apart?.long} />
         </Info>
       </span>
       <strong className={cell?.value == null ? 'faint' : undefined}>
@@ -51,7 +52,7 @@ function Tile({ id, report, pressed, onChoose }: { id: string; report: Report; p
       <small>
         {cell && <Change cell={cell} word={word} />}
         {best ? <span className="clip">{shortName(best, report.accounts)}</span> : null}
-        {cell?.value == null && <span className="clip">{t('not reported')}</span>}
+        {cell?.value == null && <span className="clip">{apart?.short ?? t('not reported')}</span>}
         {cell?.value != null && !best && part < 0.995 && (
           <span className="an-part" title={t('{n} of {of} days are known', { n: cell.days, of: cell.of })}>
             <Ring part={part} />

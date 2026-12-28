@@ -90,8 +90,8 @@ export function ask(ctx: Ctx, question: Question): Answer {
 
   if (by === 'none') rows = [{ key: 'all', label: 'Everything together', values: tell(totalsFor(ctx, scope).totals, scope.owners ? withPosts(scope) : scope.accounts) }]
   else if (by === 'account' || by === 'platform') {
-    const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts)
-    const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts)
+    const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
+    const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
     const groups = by === 'account' ? scope.accounts.map((a) => ({ key: a.id, label: name(a.id), list: [a] })) : [...new Set(scope.accounts.map((a) => a.platform))].map((p) => ({ key: p, label: nameOf(p), list: scope.accounts.filter((a) => a.platform === p) }))
     rows = groups.map((g) => ({ key: g.key, label: g.label, values: tell(Object.fromEntries(keys.filter((k) => !accountOnly.includes(k)).map((k) => [k, cellOf(k as MetricKey, now, old, g.list)])), g.list) }))
     if (accountOnly.length) warnings.push({ text: 'Visits, orders and money belong to links and campaigns, not to an account. Ask by campaign for those.' })
@@ -117,7 +117,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     })
   } else if (by === 'format') {
     rows = optionsOf(ctx).formats.filter((f) => !scope.formats.length || scope.formats.includes(f)).map((format) => {
-      const part = readScope(ctx, { ...question, formats: [format] })
+      const part = readScope(ctx, { ...question, formats: [format] }, scope.cache)
       const platform = ctx.db.get<{ platform: string }>('SELECT a.platform FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.brand_id=? AND p.format=? LIMIT 1', ctx.brand, format)?.platform ?? 'instagram'
       return { key: format, label: formatName(platform, format), posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
     })
@@ -126,7 +126,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     const list = ctx.db.all<{ id: string; code: string; name: string }>('SELECT id, code, name FROM campaigns WHERE brand_id=? AND archived_at IS NULL ORDER BY seq DESC LIMIT 60', ctx.brand).filter((c) => !scope.campaign || c.id === scope.campaign.id)
     rows = list
       .map((c) => {
-        const part = readScope(ctx, { ...question, campaign: c.id })
+        const part = readScope(ctx, { ...question, campaign: c.id }, scope.cache)
         return { key: c.id, label: `${c.code} ${c.name}`, posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
       })
       .filter((r) => r.posts > 0 || Object.values(r.values).some((v) => v.value))

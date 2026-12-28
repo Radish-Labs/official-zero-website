@@ -37,6 +37,13 @@ export type Grid = {
 
 export type Reading = { day: Day; value: number }
 
+/** What was already read for the same question. A question about twelve campaigns needs the same rows twelve times. */
+export type Cache = Map<string, unknown>
+export function once<T>(cache: Cache, key: string, make: () => T): T {
+  if (!cache.has(key)) cache.set(key, make())
+  return cache.get(key) as T
+}
+
 /**
  * Turns running totals into growth per day. `before` is the last reading before the period. Several days between two readings are
  * only known together: they count in the sum, but no single day gets a value. With `spread` they are shared out evenly, which is
@@ -92,7 +99,7 @@ export const reports = (platform: string, key: MetricKey) => {
  * Loads the numbers of these accounts. With `posts`, only those posts count: a format or a campaign was chosen, and the numbers of
  * a whole account cannot be split that way.
  */
-export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys: MetricKey[], posts: string[] | null = null): Grid {
+export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys: MetricKey[], posts: string[] | null = null, cache: Cache = new Map()): Grid {
   const days = daysFrom(period.from, period.to)
   const size = days.length
   const today = dayOf(ctx.now)
@@ -100,7 +107,7 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
   const grid: Grid = { period, days, lines: new Map(accounts.map((a) => [a.id, new Map()])), people: new Map(), best: new Map(accounts.map((a) => [a.id, new Map()])) }
   if (!accounts.length || !size) return grid
   const ids = new Set(accounts.map((a) => a.id))
-  const open = openDays(ctx, period, days, today)
+  const open = once(cache, `open ${period.from} ${period.to}`, () => openDays(ctx, period, days, today))
   const wanted = new Set(keys)
   if (wanted.has('growth')) for (const k of ['follows', 'unfollows', 'followers'] as const) wanted.add(k)
   if (wanted.has('interactions')) for (const k of PARTS) wanted.add(k)
@@ -163,8 +170,8 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
     }
     for (const key of add) if (!lines.has(key) && (posts || (reports(platform, key) && !everOwn(ctx, id, key)))) put2(needPosts, key).add(id)
   }
-  if (posts) fillFromPosts(ctx, grid, open, today, needPosts, new Set(posts), wanted)
-  else if (needPosts.size) fillFromPosts(ctx, grid, open, today, needPosts, null, new Set())
+  if (posts) fillFromPosts(ctx, grid, open, today, needPosts, new Set(posts), wanted, cache)
+  else if (needPosts.size) fillFromPosts(ctx, grid, open, today, needPosts, null, new Set(), cache)
   if (!posts && wanted.has('reach')) loadPeople(ctx, grid, ids, size)
   return grid
 }
@@ -210,28 +217,32 @@ function openDays(ctx: Base, period: Period, days: Day[], today: Day): Map<strin
 }
 
 /** Adds up what the posts of an account collected on each day. */
-function fillFromPosts(ctx: Base, grid: Grid, open: Map<string, boolean[]>, today: Day, need: Map<MetricKey, Set<string>>, only: Set<string> | null, wanted: Set<MetricKey>) {
+function fillFromPosts(ctx: Base, grid: Grid, open: Map<string, boolean[]>, today: Day, need: Map<MetricKey, Set<string>>, only: Set<string> | null, wanted: Set<MetricKey>, cache: Cache) {
   const { period, days } = grid
   const size = days.length
-  const live = new Map(ctx.db.all<{ id: string; live_at: number }>("SELECT id, live_at FROM posts WHERE brand_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL", ctx.brand).map((p) => [p.id, dayOf(p.live_at)]))
+  const live = once(cache, 'live', () => new Map(ctx.db.all<{ id: string; live_at: number }>("SELECT id, live_at FROM posts WHERE brand_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL", ctx.brand).map((p) => [p.id, dayOf(p.live_at)])))
   for (const [key, accounts] of need) {
-    const readings = new Map<string, { account: string; list: Reading[] }>()
-    for (const row of ctx.db.all<{ subject_id: string; account_id: string | null; day: Day; value: number }>(
-      "SELECT subject_id, account_id, day, value FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND day>=? AND day<=? AND kind='total' ORDER BY day",
-      ctx.brand, key, period.from, period.to,
-    )) {
-      if (!row.account_id || !accounts.has(row.account_id) || !live.has(row.subject_id) || (only && !only.has(row.subject_id))) continue
-      let entry = readings.get(row.subject_id)
-      if (!entry) readings.set(row.subject_id, (entry = { account: row.account_id, list: [] }))
-      entry.list.push({ day: row.day, value: row.value })
-    }
+    const readings = once(cache, `${key} ${period.from} ${period.to}`, () => {
+      const found = new Map<string, { account: string; list: Reading[] }>()
+      for (const row of ctx.db.all<{ subject_id: string; account_id: string | null; day: Day; value: number }>(
+        "SELECT subject_id, account_id, day, value FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND day>=? AND day<=? AND kind='total' ORDER BY day",
+        ctx.brand, key, period.from, period.to,
+      )) {
+        if (!row.account_id || !live.has(row.subject_id)) continue
+        let entry = found.get(row.subject_id)
+        if (!entry) found.set(row.subject_id, (entry = { account: row.account_id, list: [] }))
+        entry.list.push({ day: row.day, value: row.value })
+      }
+      return found
+    })
     for (const [post, { account, list }] of readings) {
+      if (!accounts.has(account) || (only && !only.has(post))) continue
       const born = live.get(post)!
       // A post starts from nothing on the day it goes live. An older one needs a reading from before the period.
       const start =
         born >= period.from
           ? { day: addDays(born, -1), value: 0 }
-          : (ctx.db.get<Reading>("SELECT day, value FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND day<? ORDER BY day DESC LIMIT 1", post, key, period.from) ?? null)
+          : once(cache, `${key} ${post} ${period.from}`, () => ctx.db.get<Reading>("SELECT day, value FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND day<? ORDER BY day DESC LIMIT 1", post, key, period.from) ?? null)
       const grown = growthOf(list, start, period, true)
       const lines = grid.lines.get(account)!
       let line = lines.get(key)

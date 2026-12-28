@@ -25,8 +25,8 @@
 .an-page .table td .an-account small { font-family: var(--so-font); font-size: 11.5px; }
 
 /* ---- The strip on top ---- */
-.an-strip { display: flex; overflow: hidden; border: 1px solid var(--so-line2); border-radius: 16px; }
-.an-tile { position: relative; display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; padding: 12px 14px 11px 16px; border-left: 1px solid var(--so-line2); transition: background-color 0.25s; }
+.an-strip { display: grid; grid-template-columns: repeat(var(--n), auto) 44px; overflow: hidden; border: 1px solid var(--so-line2); border-radius: 16px; }
+.an-tile { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 12px 14px 11px 16px; border-left: 1px solid var(--so-line2); transition: background-color 0.25s; }
 .an-tile:first-child { border-left: 0; }
 .an-tile:has(.an-tile-hit):hover { background: var(--so-card); }
 .an-tile.is-on { background: var(--so-card2); }
@@ -41,13 +41,13 @@
 .an-ring circle { fill: none; stroke: var(--so-line2); stroke-width: 2; }
 .an-ring circle + circle { stroke: var(--so-ink2); }
 .an-ring.is-low circle + circle { stroke: var(--so-amber); }
-.an-choose { display: grid; flex: none; place-items: center; width: 44px; border: 0; border-left: 1px solid var(--so-line2); background: transparent; color: var(--so-ink3); cursor: pointer; transition: color 0.2s, background-color 0.25s; }
+.an-choose { display: grid; place-items: center; border: 0; border-left: 1px solid var(--so-line2); background: transparent; color: var(--so-ink3); cursor: pointer; transition: color 0.2s, background-color 0.25s; }
 .an-choose:hover { background: var(--so-card); color: var(--so-ink); }
 .an-choose svg { width: 15px; height: 15px; }
 .an-choose > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.an-strip.is-post { display: grid; grid-template-columns: repeat(auto-fit, minmax(172px, 1fr)); }
+.an-strip.is-post { grid-template-columns: repeat(auto-fit, minmax(172px, 1fr)); }
 .an-strip.is-post > .an-tile { border: 0; box-shadow: 1px 0 0 var(--so-line2), 0 1px 0 var(--so-line2); }
-html[data-device='phone'] .an-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html[data-device='phone'] .an-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html[data-device='phone'] .an-strip:not(.is-post) > .an-tile:nth-last-child(2):nth-child(odd), html[data-device='phone'] .an-strip.is-post > .an-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 html[data-device='phone'] .an-tile { border: 0; box-shadow: 1px 0 0 var(--so-line2), 0 1px 0 var(--so-line2); }
 html[data-device='phone'] .an-choose { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; border: 0; font-size: 13px; }
@@ -102,9 +102,10 @@ html[data-device='phone'] .an-content .an-find { flex: 1 1 100%; width: auto; }
 html[data-device='phone'] .an-post strong, html[data-device='phone'] .an-post-of { max-width: none; }
 
 /* ---- What works ---- */
-.an-works { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 34px; }
+.an-works { columns: 2; column-gap: 34px; }
+.an-works > div { margin-bottom: 22px; break-inside: avoid; }
 .an-works h3 { margin-bottom: 4px; color: var(--so-ink3); font-size: 12px; font-weight: 500; }
-html[data-device='phone'] .an-works { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+html[data-device='phone'] .an-works { columns: 1; }
 
 .an-side { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--so-line); color: var(--so-ink2); font-size: 13px; }
 .an-side > b { color: var(--so-ink); font-size: 12.5px; font-weight: 600; }

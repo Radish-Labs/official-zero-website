@@ -73,7 +73,12 @@ export function metricTools(app: App) {
           not_reported: METRIC_KEYS.filter((k) => shown.totals[k] && shown.totals[k].value === null).map((k) => METRICS[k].label),
           accounts: shown.accounts.map((a) => ({ id: a.id, name: name(a.id), days_with_numbers: `${a.known} of ${a.of}`, newest_day: a.newest, last_read: a.readAt ? `${dayOf(a.readAt)} ${clockOf(a.readAt)}` : null, posts: a.posts })),
           best_posts: top.rows.map((r) => ({ id: r.id, title: r.title, account: `${nameOf(r.platform)} ${r.handle}`, format: formatName(r.platform, r.format), live: dayOf(r.liveAt), views: r.values.views ?? null, interactions: r.values.interactions ?? null, compared_with_usual: r.usual ? `${decimal(r.usual.times, 1)}× the usual post of this account and format after ${r.usual.age} days (n=${r.usual.n})` : null })),
-          what_works: best.sets.map((set) => ({ by: set.title, best: set.groups.find((g) => g.key === set.best)?.label ?? 'no clear winner', groups: set.groups.map((g) => ({ name: g.label, posts: g.n, times_the_usual_post: g.times === null ? 'too few posts' : Math.round(g.times * 100) / 100 })) })),
+          what_works: {
+            posts: best.posts,
+            period: best.period,
+            about: 'Each post one week after it went live, divided by the usual post of its own account. Fewer than 5 posts in a group say nothing.',
+            sets: best.sets.map((set) => ({ by: set.title, best: set.groups.find((g) => g.key === set.best)?.label ?? 'no clear winner', groups: set.groups.map((g) => ({ name: g.label, posts: g.n, times_the_usual_post: g.times === null ? 'too few posts' : Math.round(g.times * 100) / 100 })) })),
+          },
           lives: { count: live.rows.length, most_viewers_at_once: live.totals.live_peak ?? null, platform_orders_not_confirmed: live.totals.est_orders ?? null },
           warnings: [...shown.notes, ...shown.money.notes].map((n) => n.text.replace(/\{(\w+)\}/g, (w, k) => String(n.vars?.[k] ?? w))),
           money_from_executive: shown.money.at ? `${dayOf(shown.money.at)} ${clockOf(shown.money.at)}` : 'not connected yet',

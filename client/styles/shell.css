@@ -112,6 +112,8 @@ html[data-device='computer'] .so-title::after { content: ''; position: absolute;
 button.so-stat { transition: transform 0.35s var(--so-ease); }
 button.so-stat:hover { transform: translateY(-1px); }
 .so-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; align-self: center; gap: 6px; min-width: 0; margin: 0 6px 8px 14px; }
+html[data-device='computer'] .so-tools > .icb { width: 42px; height: 42px; border-color: transparent; background: var(--so-fitem); color: var(--so-fink); }
+html[data-device='computer'] .so-tools > .icb:hover { background: var(--so-fon); }
 .so-theme { position: relative; display: grid; place-items: center; flex: none; width: 42px; height: 42px; padding: 0; overflow: hidden; border: 0; border-radius: 50%; background: var(--so-fitem); color: var(--so-fink); transition: transform 0.35s var(--so-ease); }
 .so-theme:hover { transform: translateY(-1px); }
 .so-theme:active { transform: scale(0.94); transition-duration: 0.08s; }

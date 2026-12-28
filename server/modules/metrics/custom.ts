@@ -5,11 +5,11 @@ import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { FormulaError, formulaNotes, namesIn, needsProfit, parseFormula, runFormula, type Node } from '../../../shared/formula.ts'
 import { METRICS, withRatios, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, emptyCell, lengthOf, type Cell, type CustomMetric } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, SITE_KEYS, emptyCell, lengthOf, type Cell, type CustomMetric } from '../../../shared/analytics.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { loadGrid, together, type Grid } from './grid.ts'
-import { belongsToBrand, brandCells, readScope, seesProfit, type Ask, type Scope } from './scope.ts'
+import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandValues, type Scope } from './scope.ts'
 
 /** A formula that cannot be read is told in words, never as a code. */
 export function readFormula(text: string): Node {
@@ -21,19 +21,40 @@ export function readFormula(text: string): Node {
   }
 }
 
-/** The numbers that a formula needs, split by where they come from. Rates are taken apart, so that they are worked out from sums. */
+/**
+ * The numbers that a formula needs, split by where they come from. Rates are taken apart, so that they are worked out from sums. Rates
+ * over money arrive ready: only the profit part knows which orders belong to which sales.
+ */
 export function valuesOf(formula: string): { platform: MetricKey[]; brand: MetricKey[]; run: (values: Values) => number | null } {
   const node = readFormula(formula)
   const base = new Set<MetricKey>()
   const open = (key: MetricKey) => {
     const parts = METRICS[key].parts
-    if (parts) [...parts.top, parts.bottom].forEach(open)
+    if (parts && !MONEY_RATES.includes(key)) [...parts.top, parts.bottom].forEach(open)
     else base.add(key)
   }
   namesIn(node).forEach(open)
   const all = [...base]
-  return { platform: all.filter((k) => !belongsToBrand(k)), brand: all.filter(belongsToBrand), run: (values) => runFormula(node, withRatios(values)) }
+  return { platform: all.filter((k) => !belongsToBrand(k)), brand: all.filter(belongsToBrand), run: (values) => runFormula(node, complete(values)) }
 }
+
+const COUNTED_HERE: MetricKey[] = [...SITE_KEYS, 'orders', 'new_customers', 'repeat_customers']
+const EVERY_CHANNEL: MetricKey[] = ['net_sales', 'refunds', 'product_cost', 'packing', 'variable_costs', 'contribution']
+/** Does it mix sales, which hold every channel, with visits, orders or customers, which only our own website can count? */
+export const mixesChannels = (names: MetricKey[]) => names.some((k) => COUNTED_HERE.includes(k)) && names.some((k) => EVERY_CHANNEL.includes(k))
+const MIXED = 'Visits, orders and customers are only known for our own website. So the sales in this formula are also only those of the website. Ad spend holds every channel.'
+
+/** The values for a formula: the sales of the website alone when it is mixed with what only the website counts. */
+export function ownPart(names: MetricKey[], values: Values, website: Values | undefined): Values {
+  if (!website || !mixesChannels(names)) return values
+  const marketing = (values.ad_spend ?? 0) + (values.campaign_costs ?? 0)
+  const own: Values = { ...values, ...Object.fromEntries(EVERY_CHANNEL.map((k) => [k, website[k] ?? null])) }
+  // The website's own entries know no ad spend, so it is taken off here.
+  if (website.contribution != null) own.contribution = website.contribution + (website.ad_spend ?? 0) + (website.campaign_costs ?? 0) - marketing
+  return own
+}
+
+const complete = (values: Values): Values => ({ ...withRatios(values), ...Object.fromEntries(MONEY_RATES.filter((k) => values[k] !== undefined).map((k) => [k, values[k]])) })
 
 type Loaded = { scope: Scope; now: Grid; old: Grid | null; brand: ReturnType<typeof brandCells> }
 
@@ -47,15 +68,16 @@ export function customCell(formula: string, { scope, now, old, brand }: Loaded):
     return cell
   }
   const size = lengthOf(scope.period)
-  const work = (grid: Grid | null, values: Values | undefined) => {
+  const work = (grid: Grid | null, values: BrandValues | null) => {
     if (!grid || !values) return { value: null, from: [] as string[], days: 0 }
     const parts = names.platform.length ? together(grid, scope.accounts, names.platform) : { values: {}, from: [], days: 0 }
     const all: Values = { ...parts.values }
-    for (const key of names.brand) all[key] = values[key] ?? null
+    const part = ownPart(names.brand, values.values, values.website)
+    for (const key of names.brand) all[key] = part[key] ?? null
     return { value: names.platform.length && !parts.from.length ? null : names.run(all), from: parts.from, days: parts.days }
   }
-  const mine = work(now, brand.now.values)
-  const past = work(old, brand.before?.values)
+  const mine = work(now, brand.now)
+  const past = work(old, brand.before)
   cell.value = mine.value
   cell.before = past.value
   cell.from = mine.from
@@ -66,12 +88,13 @@ export function customCell(formula: string, { scope, now, old, brand }: Loaded):
   return cell
 }
 
+const notesOn = (node: Node, formula: string) => [...formulaNotes(node), ...(mixesChannels(valuesOf(formula).brand) ? [MIXED] : [])]
 const toCustom = (row: Row): CustomMetric => {
   let notes: string[] = []
   let profit = false
   try {
     const node = parseFormula(row.formula)
-    notes = formulaNotes(node)
+    notes = notesOn(node, row.formula)
     profit = needsProfit(node)
   } catch {
     notes = ['This formula cannot be read any more. Open it and write it again.']
@@ -145,12 +168,12 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested 
   check(!needsProfit(node) || seesProfit(ctx), 'This formula uses profit numbers, and you cannot see those for this brand.', 403)
   const scope = readScope(ctx, input)
   const names = valuesOf(input.formula)
-  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts)
-  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts)
+  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
+  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
   const brand = brandCells(ctx, scope)
   const cell = customCell(input.formula, { scope, now, old, brand })
   const used = names.platform.length ? together(now, scope.accounts, names.platform) : { values: {} as Values, from: [] as string[], days: 0 }
-  const all = withRatios({ ...brand.now.values, ...used.values })
+  const all = complete({ ...ownPart(names.brand, brand.now.values, brand.now.website), ...used.values })
   const lacks = (id: string) => names.platform.filter((k) => {
     const line = now.lines.get(id)?.get(k)
     return METRICS[k].sum === 'never' ? !now.people.get(id)?.exact : !line || (line.sum === null && line.last === null)
@@ -162,7 +185,7 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested 
     parts: namesIn(node).map((key) => ({ key, value: all[key] ?? null })),
     from: used.from,
     silent: names.platform.length ? scope.accounts.filter((a) => !used.from.includes(a.id)).map((a) => ({ account: `${PLATFORMS[a.platform as Platform]?.name ?? a.platform} ${a.handle}`, lacks: lacks(a.id) })) : [],
-    notes: formulaNotes(node),
+    notes: notesOn(node, input.formula),
     profit: needsProfit(node),
   }
 }
