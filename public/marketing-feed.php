@@ -12,6 +12,9 @@ const ZERO_MARKETING_LINK_FRESH = 300;
 const ZERO_MARKETING_LINK_KEEP = 30 * 86400;
 // After a timeout nobody waits for Marketing again for this many seconds.
 const ZERO_MARKETING_PAUSE = 10;
+// And for this many seconds, a visitor who can see a copy waits for one second at most.
+const ZERO_MARKETING_HURRY = 300;
+const ZERO_MARKETING_MAX_BYTES = 4 * 1024 * 1024;
 
 /** The private folder next to the web root. A release replaces the web root, never this folder. */
 function zero_marketing_folders(): array
@@ -42,6 +45,8 @@ function zero_marketing_base(): string
         if (!is_file($folder . '/config.php')) continue;
         // The file decides as soon as it exists, so an empty value there is a sure way to switch off.
         $url = '';
+        // PHP can keep the old file in its memory for a while, but switching off has to work at once.
+        if (time() - (int) @filemtime($folder . '/config.php') < 300 && function_exists('opcache_invalidate')) @opcache_invalidate($folder . '/config.php', true);
         ob_start();
         try {
             $settings = require $folder . '/config.php';
@@ -69,7 +74,7 @@ function zero_marketing_origin(): string
 }
 
 /** @return array{0:int, 1:?array} the HTTP status (0: no answer) and the JSON answer */
-function zero_marketing_request(string $path, ?array $body = null): array
+function zero_marketing_request(string $path, ?array $body = null, int $seconds = ZERO_MARKETING_TIMEOUT): array
 {
     if (zero_marketing_base() === '') return [0, null];
     // Callers build $path from checked values. A visitor never chooses the address.
@@ -78,19 +83,25 @@ function zero_marketing_request(string $path, ?array $body = null): array
     if ($body !== null) array_push($headers, 'Content-Type: text/plain;charset=UTF-8', 'Origin: ' . zero_marketing_origin());
     if (function_exists('curl_init')) {
         $curl = curl_init($url);
+        $answer = '';
         curl_setopt_array($curl, [
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_NOSIGNAL => true,
-            CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => ZERO_MARKETING_TIMEOUT, CURLOPT_HTTPHEADER => $headers,
+            // No page is this large. PHP would run out of memory, and the visitor would not even see the copy.
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $part) use (&$answer): int {
+                $answer .= $part;
+                return strlen($answer) > ZERO_MARKETING_MAX_BYTES ? 0 : strlen($part);
+            },
+            CURLOPT_FOLLOWLOCATION => false, CURLOPT_NOSIGNAL => true,
+            CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => $seconds, CURLOPT_HTTPHEADER => $headers,
         ] + ($body === null ? [] : [CURLOPT_POSTFIELDS => json_encode($body)]));
-        $answer = curl_exec($curl);
-        $status = $answer === false ? 0 : (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        $status = curl_exec($curl) === false ? 0 : (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
     } else {
         $answer = @file_get_contents($url, false, stream_context_create(['http' => [
-            'method' => $body === null ? 'GET' : 'POST', 'timeout' => ZERO_MARKETING_TIMEOUT, 'ignore_errors' => true,
+            'method' => $body === null ? 'GET' : 'POST', 'timeout' => $seconds, 'ignore_errors' => true,
             'follow_location' => 0, 'header' => implode("\r\n", $headers), 'content' => $body === null ? '' : json_encode($body),
-        ]]));
+        ]]), 0, ZERO_MARKETING_MAX_BYTES + 1);
         $lines = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : ($http_response_header ?? []);
-        $status = $answer !== false && preg_match('~^HTTP/\S+ (\d{3})~', $lines[0] ?? '', $match) === 1 ? (int) $match[1] : 0;
+        $usable = $answer !== false && strlen($answer) <= ZERO_MARKETING_MAX_BYTES;
+        $status = $usable && preg_match('~^HTTP/\S+ (\d{3})~', $lines[0] ?? '', $match) === 1 ? (int) $match[1] : 0;
     }
     $data = $status > 0 && is_string($answer) ? json_decode($answer, true) : null;
     return [$status, is_array($data) ? $data : null];
@@ -133,9 +144,10 @@ function zero_marketing_save(string $file, array $record): void
  * One answer of Marketing. Fresh copies are used without asking, and the last good copy covers an outage.
  * Status 200: payload is good. 404 and 410: Marketing says it is not there. 503: no answer and no copy.
  *
+ * @param ?callable $holds tells whether an answer holds what was asked for. Anything else never replaces a good copy.
  * @return array{status:int, payload:array}
  */
-function zero_marketing_read(string $path, int $fresh = ZERO_MARKETING_FRESH, int $keep = ZERO_MARKETING_KEEP, ?callable $request = null, ?string $folder = null): array
+function zero_marketing_read(string $path, int $fresh = ZERO_MARKETING_FRESH, int $keep = ZERO_MARKETING_KEEP, ?callable $request = null, ?string $folder = null, ?callable $holds = null): array
 {
     $folder ??= zero_marketing_cache();
     $file = $folder === '' ? '' : $folder . '/' . hash('sha256', zero_marketing_base() . $path) . '.json';
@@ -144,18 +156,22 @@ function zero_marketing_read(string $path, int $fresh = ZERO_MARKETING_FRESH, in
     if ($saved && $since >= 0 && $since < $fresh) return $saved;
 
     $copy = $saved && time() - $saved['at'] < $keep ? $saved : null;
-    $pause = $folder . '/pause';
     $down = ['status' => 503, 'payload' => []];
-    if ($folder !== '' && time() - (int) @filemtime($pause) < ZERO_MARKETING_PAUSE) return $copy ?? $down;
+    $within = static fn (string $name, int $seconds): bool => $folder !== '' && time() - (int) @filemtime($folder . '/' . $name) < $seconds;
+    if ($within('pause', ZERO_MARKETING_PAUSE)) return $copy ?? $down;
+    // Marketing could just be slow, so once in a while somebody gives it the full time again.
+    $seconds = $copy && $within('hurry', ZERO_MARKETING_HURRY) ? 1 : ZERO_MARKETING_TIMEOUT;
 
     // One visitor asks for a newer version, everybody else gets the copy at once.
     $lock = $copy ? @fopen($file, 'r') : false;
     if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) return $copy;
 
     $asked = microtime(true);
-    [$status, $payload] = ($request ?? 'zero_marketing_request')($path);
-    if ($status === 200 && ($payload['ok'] ?? false) === true && zero_marketing_is_safe($payload)) {
-        $result = ['status' => 200, 'payload' => $payload];
+    [$status, $payload] = ($request ?? 'zero_marketing_request')($path, null, $seconds);
+    if ($status !== 0 && $seconds === 1) @unlink($folder . '/hurry');
+    $good = $status === 200 ? zero_marketing_usable($payload, $holds) : null;
+    if ($good !== null) {
+        $result = ['status' => 200, 'payload' => $good];
         if ($file !== '') zero_marketing_save($file, ['at' => time(), 'checked' => time()] + $result);
         return $result;
     }
@@ -167,39 +183,43 @@ function zero_marketing_read(string $path, int $fresh = ZERO_MARKETING_FRESH, in
         return $result;
     }
     $refused = $status === 200 && ($payload['ok'] ?? false) === true;
-    error_log('ZERO marketing feed: ' . ($refused ? 'refused a page that contains code' : ($status === 0 ? 'no answer' : 'unexpected answer ' . $status)) . ' for ' . strtok($path, '?'));
+    error_log('ZERO marketing feed: ' . ($refused ? 'refused a page with code or an answer to something else' : ($status === 0 ? 'no answer' : 'unexpected answer ' . $status)) . ' for ' . strtok($path, '?'));
     // A refused connection costs no time (Marketing may just be starting), so only a slow failure makes a pause.
-    if ($status === 0 && $folder !== '' && microtime(true) - $asked >= 1) @touch($pause);
+    if ($status === 0 && $folder !== '' && microtime(true) - $asked >= 0.9) {
+        @touch($folder . '/pause');
+        if ($seconds > 1) @touch($folder . '/hurry');
+    }
     if ($copy) zero_marketing_save($file, ['checked' => time()] + $copy);
     return $copy ?? $down;
 }
 
-/** Marketing cleans its pages before it publishes them. This second look refuses a page that could run code in the shop. */
-function zero_marketing_is_safe(array $payload): bool
+/**
+ * The answer when it holds what was asked for, otherwise null. Marketing cleans its pages before it publishes them.
+ * This second look only lets the building blocks of a page through, and refuses a page with code in it.
+ */
+function zero_marketing_usable(?array $payload, ?callable $holds = null): ?array
 {
-    $html = (string) ($payload['page']['html'] ?? '');
-    $links = preg_replace('~[\x00-\x20]+~', '', html_entity_decode($html, ENT_QUOTES | ENT_HTML5));
-    // In tidy HTML the text inside an attribute can never be code, so alt="Gratis ongkir = hemat" is fine there.
-    $tidy = '~^(?:[^<>]++|</?[a-z][a-z0-9]*+(?:[ \t\n]++[a-z][a-z0-9-]*+(?:="[^"<>]*+")?+)*+[ \t\n]*+/?>)*+$~iD';
-    $tags = preg_match($tidy, $html) === 1 ? (string) preg_replace('~="[^"<>]*"~', '=""', $html) : $html;
-    return preg_match('~<\s*/?\s*(?:script|object|embed|base|meta)\b|<[^>]*[\s/"\']on[a-z]+\s*=|\ssrcdoc\s*=~i', $tags) !== 1
-        && preg_match('~(?:java|vb)script:~i', $links) !== 1;
+    if (($payload['ok'] ?? false) !== true || ($holds !== null && !$holds($payload))) return null;
+    if (!is_string($payload['page']['html'] ?? null)) return $payload;
+    require_once __DIR__ . '/marketing-clean.php';
+    $html = zero_marketing_clean($payload['page']['html']);
+    if ($html === null) return null;
+    $payload['page']['html'] = $html;
+    return $payload;
 }
 
 /** One published page or article, or the reason why there is none. */
 function zero_marketing_page(string $kind, string $slug): array
 {
-    $result = zero_marketing_read('/page?kind=' . $kind . '&slug=' . rawurlencode($slug));
-    $page = $result['payload']['page'] ?? null;
-    if ($result['status'] !== 200) return ['status' => $result['status'], 'page' => null];
-    if (!is_array($page) || ($page['kind'] ?? '') !== $kind || ($page['slug'] ?? '') !== $slug) return ['status' => 503, 'page' => null];
-    return ['status' => 200, 'page' => $page];
+    $holds = static fn ($answer) => ($answer['page']['kind'] ?? '') === $kind && ($answer['page']['slug'] ?? '') === $slug && is_string($answer['page']['html'] ?? null);
+    $result = zero_marketing_read('/page?kind=' . $kind . '&slug=' . rawurlencode($slug), holds: $holds);
+    return ['status' => $result['status'], 'page' => $result['status'] === 200 ? $result['payload']['page'] : null];
 }
 
 /** @return array{status:int, pages:array} every published page or article, newest first, without its text */
 function zero_marketing_pages(string $kind): array
 {
-    $result = zero_marketing_read('/pages?kind=' . $kind);
-    $pages = is_array($result['payload']['pages'] ?? null) ? $result['payload']['pages'] : [];
-    return ['status' => $result['status'], 'pages' => array_values(array_filter($pages, static fn ($page) => is_array($page) && ($page['kind'] ?? '') === $kind))];
+    $result = zero_marketing_read('/pages?kind=' . $kind, holds: static fn ($answer) => is_array($answer['pages'] ?? null));
+    $pages = array_filter($result['payload']['pages'] ?? [], static fn ($page) => is_array($page) && ($page['kind'] ?? '') === $kind);
+    return ['status' => $result['status'], 'pages' => array_values($pages)];
 }

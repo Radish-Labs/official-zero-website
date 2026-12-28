@@ -36,6 +36,7 @@ try {
     // Do not retain previews or withdrawn stories in a CDN/full-page cache.
     header('Cache-Control: no-store, max-age=0');
     if ($response['status'] === 503) header('Retry-After: 60');
+    if ($response['source'] === 'marketing') header('Content-Security-Policy: ' . ZERO_LANDING_POLICY);
     echo $response['source'] === 'marketing' ? zero_marketing_article_assets($response['html']) : $response['html'];
 } catch (Throwable $error) {
     error_log('ZERO article rendering: ' . $error->getMessage());

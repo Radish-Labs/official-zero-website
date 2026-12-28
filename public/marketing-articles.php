@@ -93,6 +93,8 @@ function zero_marketing_article_assets(string $html): string
 {
     // A story that opens with a picture needs no cover above it. Mostly that is the very same picture.
     $html = preg_replace('~<img class="article-view-cover[^>]*>(?=<div class="article-body[^>]*><div class="mk-page"[^>]*>\s*<(?:figure|section) class="mk-(?:image|gallery|video)")~', '', $html, 1) ?? $html;
+    // The policy of such a page also stops an onload attribute, so landing.js switches the fonts on.
+    $html = str_replace(' onload="this.media=\'all\'"', ' data-late-font', $html);
     $template = (string) @file_get_contents(__DIR__ . '/landing.html');
     return str_replace('</head>', zero_landing_assets($template, $html) . "\n</head>", $html);
 }

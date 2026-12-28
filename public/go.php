@@ -14,9 +14,12 @@ if (zero_marketing_base() === '') {
 }
 
 $code = zero_go_code((string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH));
-$link = $code === null ? [] : zero_marketing_read('/link/' . $code, ZERO_MARKETING_LINK_FRESH, ZERO_MARKETING_LINK_KEEP)['payload'];
+$holds = static fn ($answer) => zero_go_target($answer['url'] ?? null) !== null;
+$answer = $code === null ? ['status' => 404, 'payload' => []] : zero_marketing_read('/link/' . $code, ZERO_MARKETING_LINK_FRESH, ZERO_MARKETING_LINK_KEEP, holds: $holds);
+$link = $answer['payload'];
 $target = zero_go_target($link['url'] ?? null);
-header('Location: ' . ($target ?? '/'), true, 302);
+// While nobody can tell where a link leads, its code still travels along. The order then keeps its campaign.
+header('Location: ' . ($target ?? ($answer['status'] === 503 ? '/?mk=' . $code : '/')), true, 302);
 
 $leaves = $target !== null && in_array($link['kind'] ?? '', ['marketplace', 'whatsapp'], true);
 $early = str_contains(($_SERVER['HTTP_SEC_PURPOSE'] ?? '') . ($_SERVER['HTTP_PURPOSE'] ?? ''), 'prefetch');

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Cache rules, link targets and page rendering of the Marketing connection. Nothing here uses the network.
 require dirname(__DIR__) . '/public/marketing-articles.php';
+require dirname(__DIR__) . '/public/marketing-clean.php';
 require dirname(__DIR__) . '/public/go-delivery.php';
 
 set_error_handler(static function ($severity, $message, $file, $line): bool {
@@ -115,15 +116,59 @@ $before = $calls;
 check($text($read('/page?slug=busy')) === 'five' && $calls === $before, 'Only one visitor asks at a time.');
 fclose($busy);
 
+// An answer without what was asked for is no news about it.
+$holds = static fn (array $payload): bool => is_string($payload['page']['html'] ?? null);
+$ask = static fn () => zero_marketing_read('/page?slug=five', 60, 7 * 86400, $request, $cache, $holds);
+check($text($ask()) === 'five', 'A page, as asked for.');
+foreach ([['ok' => true], ['ok' => true, 'page' => null], ['ok' => true, 'page' => 'five'], ['ok' => true, 'page' => ['slug' => 'five']], ['ok' => true, 'pages' => []]] as $nonsense) {
+    $answer = [200, $nonsense];
+    $age(61, 61);
+    check($text($ask()) === 'five', 'The good copy stays: ' . json_encode($nonsense));
+}
+// While Marketing hangs, a visitor who can see a copy waits for a moment at most. After five minutes somebody gives it the full time again.
+$waits = [];
+$hanging = static function (string $path, ?array $body, int $seconds) use (&$answer, &$waits, &$wait): array {
+    $waits[] = $seconds;
+    usleep($wait);
+    return $answer;
+};
+$visit = static function (string $path = '/page?slug=five') use ($age, $hanging, $cache): int {
+    $age(61, 61);
+    return zero_marketing_read($path, 60, 7 * 86400, $hanging, $cache)['status'];
+};
+$answer = [0, null];
+$wait = 1050000;
+check($visit() === 200 && $visit() === 200 && zero_marketing_read('/page?slug=busy', 60, 7 * 86400, $hanging, $cache)['status'] === 200 && $waits === [3, 1], 'One visitor waits, then one for a second, and then nobody for a while: ' . json_encode($waits));
+check($visit('/page?slug=never-seen') === 503 && $waits === [3, 1, 3], 'Without a copy there is nothing better to do than to wait.');
+touch($cache . '/hurry', time() - 301);
+clearstatcache();
+check($visit() === 200 && $visit() === 200 && $waits === [3, 1, 3, 3, 1], 'After five minutes a slow Marketing gets the full time again: ' . json_encode($waits));
+$wait = 0;
+$answer = [200, ['ok' => true, 'page' => ['html' => 'six']]];
+check($visit() === 200 && $visit() === 200 && $waits === [3, 1, 3, 3, 1, 1, 3], 'The first answer ends the hurry: ' . json_encode($waits));
+
 foreach (['<script>x</script>', '<SCRIPT src=x>', '<img src=x onerror=alert(1)>', '<img/onerror=alert(1) src=x>', '<a href="javascript:x()">', '<a href="java&#115;cript:x()">', "<a href=\"java\nscript:x()\">", '<iframe srcdoc="x">', '<base href="//x">', '<meta http-equiv="refresh">', '<object data=x>', '<embed src=x>',
     // Broken quotes that hide a handler from a quick look, but not from a browser.
-    '<a/title="x b="onclick=alert(1) c="">x</a>', '<a x= y="z onclick=alert(1) w="">x</a>', "<img src=x' onerror=alert(1) title='>", '<textarea><a title="</textarea><img src=x onerror=alert(1)>">'] as $unsafe) {
-    check(!zero_marketing_is_safe(['page' => ['html' => $unsafe]]), 'Unsafe: ' . $unsafe);
+    '<a/title="x b="onclick=alert(1) c="">x</a>', '<a x= y="z onclick=alert(1) w="">x</a>', "<img src=x' onerror=alert(1) title='>", '<textarea><a title="</textarea><img src=x onerror=alert(1)>">',
+    // A bracket inside an attribute ends the tag for a quick look, but not for a browser.
+    '<img src="/x" alt=">" onerror="x()">', '<iframe title="x"srcdoc="y"></iframe>', '<details title=">" open ontoggle="x()"></details>', '<p title="<" onclick="x()">x</p>'] as $unsafe) {
+    check(zero_marketing_clean($unsafe) === null, 'Unsafe: ' . $unsafe);
 }
-foreach (['<p>Satu kali on = nyala</p>', '<a href="/go/k7m2qd" data-mk-handoff="shopee">Beli</a>', '<iframe src="https://www.youtube-nocookie.com/embed/x" title="Resep online"></iframe>', '<p>Deskripsi: metabolisme &amp; objek</p>',
+foreach (['<p>Satu kali on = nyala</p>', '<a href="/go/k7m2qd" data-mk-handoff="shopee">Beli</a>', '<iframe src="https://www.youtube-nocookie.com/embed/tuang123" title="Resep online" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>', '<p>Deskripsi: metabolisme &amp; objek</p>',
     '<section class="mk-image"><img src="https://example.test/a.jpg" alt="Gratis ongkir = hemat" loading="lazy"></section>', '<p>Belanja "online" = mudah</p>',
+    '<p>Matikan javascript: di browser, lalu ketik srcdoc= atau onclick= di kolom.</p>', '<p title="javascript: apa itu?">Kopi &lt;script&gt;</p>',
+    '<div class="mk-products" data-mk-products="syrup,drops"><h2>Pilih</h2></div><p><a class="mk-button" data-mk-buy="syrup" href="#produk">Beli</a></p>',
     str_repeat('<p class="mk-text">Kopi "tanpa gula" <a href="/catalog/" title="online = mudah">katalog</a></p>' . "\n", 4000)] as $safe) {
-    check(zero_marketing_is_safe(['page' => ['html' => $safe]]), 'Safe: ' . $safe);
+    check(zero_marketing_clean($safe) === $safe, 'Safe, and nothing is changed: ' . $safe);
+}
+// Everything else that has no business next to our order form is left out. The text stays.
+foreach (['<p>Halo<form action="https://evil.test"><input name="kartu"></form></p>' => '<p>Halo</p>', '<style>body{display:none}</style><p style="position:fixed">Halo</p>' => '<p>Halo</p>',
+    '<iframe src="https://evil.test/embed/abcdef"></iframe><p>Halo</p>' => '<p>Halo</p>', '<input name="kartu"><button>Bayar</button>' => 'Bayar', '<svg><a href="/x">x</a></svg><link rel="stylesheet" href="https://evil.test/x.css">' => '',
+    '<a href="//evil.test">satu</a><a href="http://evil.test">dua</a><a href="https://evil.test" ping="https://evil.test">tiga</a>' => '<a>satu</a><a>dua</a><a href="https://evil.test" rel="noopener">tiga</a>',
+    '<img src="http://evil.test/a.jpg"><img alt="kosong"><div data-mk-page="landing/x" data-mk-collect="https://evil.test">Halo</div><!-- catatan -->' => '<div>Halo</div>',
+    // With this id, the shop would send the name and the address of a customer to a foreign server.
+    '<a id="ZERO_ORDER_API_URL" href="https://evil.test/">Halo</a>' => '<a href="https://evil.test/" rel="noopener">Halo</a>'] as $odd => $rest) {
+    check(zero_marketing_clean($odd) === $rest, 'Left out: ' . $odd . ' gives ' . zero_marketing_clean($odd));
 }
 
 // 3. Short links only lead to safe https addresses.

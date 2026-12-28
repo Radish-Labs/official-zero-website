@@ -22,6 +22,6 @@ RewriteRule ^sitemap\.xml$ /sitemap-landing.php [END]
 # The empty page template is not a page of its own.
 RewriteRule ^landing\.html$ - [R=404,L]
 
-<FilesMatch "^(?:marketing-feed|marketing-articles|landing-delivery|go-delivery)\.php$">
+<FilesMatch "^(?:marketing-feed|marketing-clean|marketing-articles|landing-delivery|go-delivery)\.php$">
     Require all denied
 </FilesMatch>

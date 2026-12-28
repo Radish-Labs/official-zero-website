@@ -5,6 +5,9 @@ require_once __DIR__ . '/marketing-feed.php';
 // Fills the built landing.html with a page from the Marketing app. Marketing
 // decides what is published; prices and the cart always come from this shop.
 
+// Only this website's own script files may run on a page from Marketing, whatever the page contains.
+const ZERO_LANDING_POLICY = "script-src 'self'; object-src 'none'; base-uri 'self'";
+
 function zero_landing_escape($value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

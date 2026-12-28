@@ -10,8 +10,7 @@ $robots = 'noindex, nofollow, noarchive';
 header('Content-Type: text/html; charset=utf-8');
 // A page that is taken offline must disappear at once, so nothing between us and the visitor may keep it.
 header('Cache-Control: no-store, max-age=0');
-// Only this website's own script files may run here, whatever a page contains.
-header("Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'");
+header('Content-Security-Policy: ' . ZERO_LANDING_POLICY);
 // The address of a preview holds a key to an unpublished page. It is not passed on to anybody.
 if ($preview) header('Referrer-Policy: no-referrer');
 try {
@@ -20,11 +19,10 @@ try {
         if ($preview && ($token = zero_landing_token($_GET['token'] ?? null)) !== null) {
             // Nothing is kept: a preview always shows what Marketing has right now.
             [$status, $payload] = zero_marketing_request('/preview?token=' . rawurlencode($token));
-            $page = $status === 200 && is_array($payload['page'] ?? null) && zero_marketing_is_safe($payload) ? $payload['page'] : null;
+            $page = $status === 200 ? zero_marketing_usable($payload, static fn ($answer) => is_string($answer['page']['html'] ?? null))['page'] ?? null : null;
             $result = ['status' => $page ? 200 : (in_array($status, [401, 403, 404, 410], true) ? 404 : 503), 'page' => $page];
             if (($page['kind'] ?? '') === 'article') {
                 require __DIR__ . '/marketing-articles.php';
-                header_remove('Content-Security-Policy');
                 header('X-Robots-Tag: ' . $robots);
                 echo zero_marketing_article_preview($page);
                 exit;
