@@ -248,7 +248,7 @@ export function saveImport(ctx: Ctx, bytes: Buffer, name: string, settings: Impo
   const campaigns = [...new Set(fresh.filter((p) => p.subject === 'campaign').map((p) => p.subjectId))]
   const scope = network ? placeOfAds(network) : accountId
   const run = ctx.db.tx(() => {
-    for (const target of targetsOf(ctx, scope, campaigns)) audit(ctx, 'metrics.imported', target, ready.file.name, { values: fresh.filter((p) => p.subject !== 'campaign' || p.subjectId === target.id).length, replaced: counts.replaced })
+    for (const target of targetsOf(ctx, scope, { campaigns })) audit(ctx, 'metrics.imported', target, ready.file.name, { values: fresh.filter((p) => p.subject !== 'campaign' || p.subjectId === target.id).length, replaced: counts.replaced })
     return bringIn(ctx, 'file', { scope, name: ready.file.name, part: counts.left > 0, about: { values: fresh.length, replaced: counts.replaced, rows: counts.ready, left: counts.left, kind, ...(campaigns.length ? { campaigns } : {}), ...span }, points, old: ready.old, days: ready.days })
   })
   return { run, values: fresh.length, replaced: counts.replaced, rows: counts.ready, span }
@@ -260,11 +260,12 @@ const adsIn = (scope: string): AdNetwork | null => {
   const [kind, network] = scope.split(':')
   return kind === 'ads' && isAdNetwork(network) ? network : null
 }
-/** What the history names: the account, or each campaign that got numbers. */
-const targetsOf = (ctx: Ctx, scope: string, campaigns: string[]): { type: string; id: string; name: string }[] =>
-  adsIn(scope)
-    ? campaigns.map((id) => ({ type: 'campaign', id, name: ctx.db.get<{ name: string }>('SELECT name FROM campaigns WHERE id=? AND brand_id=?', id, ctx.brand)?.name ?? '' }))
-    : [{ type: 'account', id: scope, name: accountsOf(ctx).find((a) => a.id === scope)?.handle ?? '' }]
+/** What the history names: the account, the one post that somebody typed numbers for, or each campaign that got numbers. */
+function targetsOf(ctx: Ctx, scope: string, { campaigns = [], post }: { campaigns?: string[]; post?: string }): { type: string; id: string; name: string }[] {
+  if (post) return [{ type: 'post', id: post, name: ctx.db.get<{ title: string }>('SELECT title FROM posts WHERE id=? AND brand_id=?', post, ctx.brand)?.title ?? '' }]
+  if (!adsIn(scope)) return [{ type: 'account', id: scope, name: accountsOf(ctx).find((a) => a.id === scope)?.handle ?? '' }]
+  return campaigns.map((id) => ({ type: 'campaign', id, name: ctx.db.get<{ name: string }>('SELECT name FROM campaigns WHERE id=? AND brand_id=?', id, ctx.brand)?.name ?? '' }))
+}
 
 /* ---- What came by hand: files and typed numbers ---- */
 
@@ -322,7 +323,8 @@ export function undoImport(ctx: Ctx, id: number): { removed: number; restored: n
   guard(ctx, 'create', 'metrics.write')
   const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source IN ('file','typed') AND brand_id=?", id, ctx.brand) ?? fail(404, 'This import is not here any more.', {}, 'missing')
   const spot = (r: Row) => [r.subject, r.subject_id, r.metric, r.kind, r.day].join(' ')
-  const campaigns = new Set(json<{ campaigns?: string[] }>(run.counts, {}).campaigns)
+  const about = json<{ campaigns?: string[]; post?: string }>(run.counts, {})
+  const campaigns = new Set(about.campaigns)
   let removed = 0
   let restored = 0
   ctx.db.tx(() => {
@@ -347,7 +349,7 @@ export function undoImport(ctx: Ctx, id: number): { removed: number; restored: n
     }
     ctx.db.run('DELETE FROM metric_coverage WHERE brand_id=? AND source=?', ctx.brand, `${run.source}:${id}`)
     ctx.db.run('UPDATE sync_runs SET counts=? WHERE id=?', JSON.stringify({ ...json(run.counts, {}), undone: ctx.now }), id)
-    for (const target of targetsOf(ctx, run.scope, [...campaigns]))
+    for (const target of targetsOf(ctx, run.scope, { ...about, campaigns: [...campaigns] }))
       audit(ctx, run.source === 'typed' ? 'metrics.typed_undone' : 'metrics.import_undone', target, run.source === 'typed' ? '' : run.note, { removed, restored })
     touch(ctx, 'metrics')
   })

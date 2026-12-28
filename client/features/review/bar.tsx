@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, Segmented, TextArea, cx } from '../../ui/controls.tsx'
@@ -73,11 +73,38 @@ type Props = {
   undo: { event: PostFull['events'][number]; run: () => void } | null
 }
 
+/** A question in the place of the button that asks it. Why it asks is said to a screen reader as well. */
+function Question({ title, why, said, yes, busy, onYes, onNo }: { title: string; why: string; said?: ReactNode; yes: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const id = useId()
+  return (
+    <div className="rv-acts" role="alertdialog" aria-label={title} aria-describedby={id}>
+      {said}
+      <p className="rv-why" id={id}>
+        {why}
+      </p>
+      <div>
+        <Button tall onClick={onNo}>
+          {t('Not yet')}
+        </Button>
+        <Button tall kind="main" autoFocus busy={busy} onClick={onYes}>
+          {yes}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 /** What can be decided about the post on the screen, or why not. */
 export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old, onNow, asking, onAsk, onDecide, onEdit, onward, undo }: Props) {
   const stop = blocks(post.issues)[0]
   // “done” is the short moment of the stamp: nothing can be pressed, and nothing needs to look busy.
   const busy = !!doing && doing !== 'done'
+  // Without an answer the focus goes back to the button that asked, not to the top of the page.
+  const asked = useRef(asking)
+  useEffect(() => {
+    if (!asking && (asked.current === 'sure' || asked.current === 'same') && document.activeElement === document.body) document.querySelector<HTMLElement>('.rv-acts [data-asks]')?.focus()
+    asked.current = asking
+  }, [asking])
   const word = (kind: Decision, label: string, props: object = {}, key?: string) => (
     <Button key={kind} tall busy={doing === kind} disabled={busy && doing !== kind} {...props}>
       {label}
@@ -132,21 +159,8 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
     // Somebody asked for a change, so that comes first. The note can also be answered in another way, so it still goes out unchanged.
     const same = post.status === 'sent_back' && isUntouched(post)
     if (asking === 'same')
-      return (
-        <div className="rv-acts" role="alertdialog" aria-label={t('Send it anyway?')}>
-          {said}
-          {line(`${t('Nothing has changed since it came back.')} ${t('Send it anyway?')}`)}
-          <div>
-            <Button tall onClick={() => onAsk(null)}>
-              {t('Not yet')}
-            </Button>
-            <Button tall kind="main" autoFocus busy={doing === 'submit'} onClick={() => onDecide('submit')}>
-              {t('Yes, send it')}
-            </Button>
-          </div>
-        </div>
-      )
-    const hand = word('submit', t('Send for review'), { kind: same ? 'ghost' : 'main', disabled: busy || !!stop, onClick: () => (same ? onAsk('same') : onDecide('submit')) })
+      return <Question title={t('Send it anyway?')} why={`${t('Nothing has changed since it came back.')} ${t('Send it anyway?')}`} said={said} yes={t('Yes, send it')} busy={doing === 'submit'} onYes={() => onDecide('submit')} onNo={() => onAsk(null)} />
+    const hand = word('submit', t('Send for review'), { kind: same ? 'ghost' : 'main', disabled: busy || !!stop, 'data-asks': same || undefined, onClick: () => (same ? onAsk('same') : onDecide('submit')) })
     return (
       <div className="rv-acts">
         {said}
@@ -219,17 +233,14 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
     )
   if (asking === 'sure')
     return (
-      <div className="rv-acts" role="alertdialog" aria-label={t('Is that solved?')}>
-        {line(post.note?.text ? t('On hold: “{reason}”. Is that solved?', { reason: brief(post.note.text) }) : t('This post is on hold. Is that solved?'))}
-        <div>
-          <Button tall onClick={() => onAsk(null)}>
-            {t('Not yet')}
-          </Button>
-          <Button tall kind="main" autoFocus busy={doing === 'approve'} onClick={() => onDecide('approve')}>
-            {t('Yes, approve')}
-          </Button>
-        </div>
-      </div>
+      <Question
+        title={t('Is that solved?')}
+        why={post.note?.text ? t('On hold: “{reason}”. Is that solved?', { reason: brief(post.note.text) }) : t('This post is on hold. Is that solved?')}
+        yes={t('Yes, approve')}
+        busy={doing === 'approve'}
+        onYes={() => onDecide('approve')}
+        onNo={() => onAsk(null)}
+      />
     )
   return (
     <div className="rv-acts" inert={doing === 'done'}>
@@ -246,7 +257,7 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
       <div>
         {hold}
         {back}
-        {word('approve', t('Approve'), { kind: 'main', className: 'rv-approve', disabled: busy || !!stop, onClick: () => (post.status === 'hold' ? onAsk('sure') : onDecide('approve')) }, 'A')}
+        {word('approve', t('Approve'), { kind: 'main', className: 'rv-approve', disabled: busy || !!stop, 'data-asks': post.status === 'hold' || undefined, onClick: () => (post.status === 'hold' ? onAsk('sure') : onDecide('approve')) }, 'A')}
       </div>
     </div>
   )

@@ -1112,6 +1112,51 @@ describe('auto-publish', () => {
     assert.deepEqual([w.post(id).delivery, w.fake.state.posts.length], ['scheduled', 1])
   })
 
+  test('Undo puts a post back in line after its date was taken off, and lets one that somebody stopped wait again', async () => {
+    const w = await world()
+    const there = () => w.fake.state.posts.length
+    for (const auto of [false, true]) {
+      connections.setAuto(w.ctx('manager'), 'ac_zero_ig', auto)
+      const at = NOW + 8 * HOUR
+      const id = w.approved({ caption: auto ? 'Terjadwal sendiri.' : 'Dijadwalkan orang.', scheduledAt: at })
+      if (!auto) await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+      await w.live(MINUTE)
+      assert.equal(w.post(id).delivery, 'scheduled')
+      const before = there()
+      await posts.movePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: null })
+      assert.deepEqual([w.post(id).delivery, w.post(id).scheduled_at, there()], ['none', null, before - 1])
+      await posts.movePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: at, undo: true })
+      await w.live(MINUTE)
+      assert.deepEqual([w.post(id).delivery, w.post(id).scheduled_at, there()], ['scheduled', at, before], auto ? 'by itself' : 'by a person')
+      // Moved and moved back it stays one post.
+      await posts.movePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: at + HOUR })
+      await posts.movePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: at, undo: true })
+      await w.live(MINUTE)
+      assert.deepEqual([w.post(id).delivery, w.post(id).scheduled_at, there()], ['scheduled', at, before])
+    }
+    // Without Undo a new date is no order to publish, on an account that does nothing by itself.
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', false)
+    const own = w.approved({ caption: 'Tanpa tanggal.', scheduledAt: NOW + 9 * HOUR })
+    await publish.schedulePost(w.ctx('approver'), own, version(w, own))
+    await posts.movePost(w.ctx('approver'), own, { ...version(w, own), scheduledAt: null })
+    await posts.movePost(w.ctx('approver'), own, { ...version(w, own), scheduledAt: NOW + 9 * HOUR })
+    await w.live(MINUTE)
+    assert.equal(w.post(own).delivery, 'none')
+
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true)
+    const stopped = w.approved({ caption: 'Dihentikan di Buffer.', scheduledAt: NOW + 3 * DAY })
+    await w.live(MINUTE)
+    w.fake.state.posts.splice(0)
+    await w.live(DAY, 20 * MINUTE)
+    assert.equal(w.post(stopped).delivery, 'failed')
+    await posts.movePost(w.ctx('approver'), stopped, { ...version(w, stopped), scheduledAt: NOW + 4 * DAY })
+    await w.live(MINUTE)
+    assert.deepEqual([w.post(stopped).delivery, there()], ['scheduled', 1])
+    const back = await posts.movePost(w.ctx('approver'), stopped, { ...version(w, stopped), scheduledAt: NOW + 3 * DAY, undo: true })
+    await w.live(5 * MINUTE)
+    assert.deepEqual([w.post(stopped).delivery, back.takenBack, there()], ['none', true, 0], 'it was moved by mistake, and nobody wants it to go out')
+  })
+
   test('switching it off also stops what it put in line and Buffer does not have yet', async () => {
     const w = await world()
     w.fake.control({ room: 1 })

@@ -22,7 +22,7 @@ Every number has one sentence that says what it is (Analytics, More, *What the n
 3. The codes travel with the checkout into Executive and stay with the order. **Only a paid order counts.** Orders that nobody paid are never sales. The website itself only knows that an order was made, not whether it was paid, so what it counts is called a checkout everywhere, also in the list of pages.
 4. The 30 days run from opening the link to sending the order, not to the payment.
 5. Without a usable link code, the campaign code in the address counts. Without that, anybody who may write for the brand can give the order to a campaign by hand, with a note, and so can Claude when it was allowed to create campaigns. Such orders are marked, and the history says who did it.
-6. Everything else is **Unassigned**. It stays visible and is never spread over the campaigns.
+6. Everything else is **Unassigned**, which the pages call “without a campaign”. It stays visible and is never spread over the campaigns.
 
 The links of a campaign can add up to fewer orders than the campaign itself. Some orders came with the campaign code alone or were given to it by hand; the campaign page says how many.
 

@@ -170,7 +170,7 @@ Executive → Finance → *Online payments* shows how much money is still with E
 
 **Updates.** Hostinger builds and starts the app again after every push to the branch that the website uses. When a build fails, the running version stays. The data is not touched by it: it lies outside every release. Before a new version changes the database, it first keeps a copy of it in `backups`, with a name that starts with `before-`. Let the test copy use the newest branch, and the live one a branch that you move only after you have looked.
 
-**Going back.** Marketing: hPanel → Deployments → Roll back (the last two versions). The database only gains tables and columns, so an older version still runs on it. Websites: empty the `MARKETING_URL` line. A single landing page: Pages → History → publish an earlier version, or *Take offline*. Executive: remove the two tokens, and nothing is read or sent any more; empty the table `marketing_campaigns`, and Accounting stops asking for a campaign.
+**Going back.** Marketing: hPanel → Deployments → Roll back (the last two versions). The database only gains tables and columns, so an older version still runs on it. Websites: empty the `MARKETING_URL` line. A single landing page: Pages → History → publish an earlier version, or *Take it off the website* in its menu. Executive: remove the two tokens, and nothing is read or sent any more; empty the table `marketing_campaigns`, and Accounting stops asking for a campaign.
 
 **Backups.** Every day the app copies its database into `backups` in the data folder: the last 14 days and the last 6 months. Photos and videos are not in it; Hostinger's own backup covers them. To put a copy back:
 

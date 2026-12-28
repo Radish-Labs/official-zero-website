@@ -1,7 +1,7 @@
 # Which campaign gets a sale
 
 **The rule: the last campaign link that somebody opened in the 30 days before the order gets the credit. Only paid orders count.
-Everything that cannot be matched stays visible as Unassigned.**
+Everything that cannot be matched stays visible as Unassigned. The pages call it “without a campaign”.**
 
 This page explains the rule, shows it on examples and says what it cannot do. The exact fields are in [CONTRACTS.md](CONTRACTS.md),
 section 3. What is subtracted from a sale until something is left is in [HOW-IT-COUNTS.md](HOW-IT-COUNTS.md).

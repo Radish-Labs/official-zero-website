@@ -4,8 +4,8 @@ import { Problem } from '../../core/errors.ts'
 import { digestOf } from '../../core/ids.ts'
 import { limit } from '../../core/limits.ts'
 import { can } from '../../core/actor.ts'
-import { json } from '../../core/db.ts'
 import { accept, LARGEST, LARGEST_BOTH, sizeOf as size, WithPictures, type Tool } from '../../core/tools.ts'
+import { holds, traced, type Trace } from '../../core/trace.ts'
 import { allows, SCOPES, type Scope } from '../../../shared/access.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import { s, toJsonSchema, type Schema } from '../../../shared/schema.ts'
@@ -280,8 +280,7 @@ const FOR_PEOPLE: Record<string, string> = {
 
 /** Calls that are running or just finished, so that a repeat gets the same answer. Kept in memory: a repeat comes within minutes. */
 const recent = new WeakMap<App, Map<string, Call>>()
-/** `about` is what the call made or changed, and `until` the newest entry of the activity log when it was done. */
-type Call = { at: number; result: Promise<Json>; about?: string[]; until?: number }
+type Call = { at: number; result: Promise<Json>; /** Known when it is done. */ trace?: Trace }
 
 async function callTool(app: App, live: Live, id: Id, params: Json, version: string): Promise<Done> {
   const started = Date.now()
@@ -361,27 +360,18 @@ function once(app: App, live: Live, key: string, run: () => Promise<Json>): Prom
   const now = app.now()
   for (const [k, one] of calls) if (now - one.at > REPEAT) calls.delete(k)
   const before = calls.get(key)
-  if (before && !touchedSince(app, before)) return before.result.then((first) => ({ ...first, content: [...(first.content as unknown[]), { type: 'text', text: 'This was the same call as a moment ago. Nothing was done twice; this is the answer of the first one.' }] }))
-  const from = newestEntry(app)
-  const call: Call = { at: now, result: run() }
+  if (before && (!before.trace || holds(app.db, before.trace) !== 'no')) return before.result.then((first) => ({ ...first, content: [...(first.content as unknown[]), { type: 'text', text: 'This was the same call as a moment ago. Nothing was done twice; this is the answer of the first one.' }] }))
+  const work = traced(run)
+  const call: Call = { at: now, result: work.then(({ out }) => out) }
   calls.delete(key)
   calls.set(key, call)
-  call.result.then(
-    () => {
-      call.until = newestEntry(app)
-      call.about = app.db
-        .all('SELECT action, target_id, detail FROM audit_log WHERE id>? AND id<=? AND actor_id=?', from, call.until, live.agent.id)
-        // New links are written down under their campaign, where a lot more happens.
-        .flatMap((entry) => (entry.action === 'link.created' ? (json<{ links?: { id: string }[] }>(entry.detail, {}).links ?? []).map((link) => link.id) : [entry.target_id]))
-    },
+  work.then(
+    ({ trace }) => (call.trace = trace),
     () => void (calls.get(key) === call && calls.delete(key)),
   )
   if (calls.size > 200) calls.delete(calls.keys().next().value!)
   return call.result
 }
-const newestEntry = (app: App): number => app.db.get('SELECT max(id) AS id FROM audit_log')!.id ?? 0
-const touchedSince = (app: App, call: Call) =>
-  !!call.about?.length && !!app.db.get(`SELECT 1 FROM audit_log WHERE id>? AND target_id IN (${call.about.map(() => '?').join(',')}) LIMIT 1`, call.until!, ...call.about)
 
 function within<T>(ms: number, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout

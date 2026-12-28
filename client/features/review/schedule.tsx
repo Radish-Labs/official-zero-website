@@ -32,9 +32,11 @@ export function ScheduleAll({ posts, onDone, small, tall, main }: { posts: PostC
       const onWay = saved.length - failed.length - there.length
       if (there.length) toast(tn(there.length, '{n} post is scheduled', '{n} posts are scheduled'), { note: t('Buffer sends each one at its time.') })
       if (onWay) toast(tn(onWay, '{n} post is on its way to Buffer', '{n} posts are on their way to Buffer'), { tone: 'info', note: t('This usually takes less than a minute. You can go on with something else.') })
+      // The same words often stand on two accounts of one network, so the title alone does not say which post it is.
+      const which = (id: string) => list.filter((post) => post.id === id).map((post) => `“${post.title}” (${post.handle})`)[0] ?? ''
       const problems = [...refused.map((one) => ({ id: one.id, why: t(one.error, one.vars) })), ...failed.map((post) => ({ id: post.id, why: noteWords(post.deliveryNote, post.deliveryCode, post.platform) || t('Buffer did not say why.') }))]
       if (problems.length)
-        toast(tn(problems.length, '{n} post was not scheduled', '{n} posts were not scheduled'), { tone: 'error', note: `“${list.find((post) => post.id === problems[0].id)?.title ?? ''}”: ${problems[0].why}` })
+        toast(tn(problems.length, '{n} post was not scheduled', '{n} posts were not scheduled'), { tone: 'error', note: `${which(problems[0].id)}: ${problems[0].why}` })
     },
     (error) => (setChosen(null), toastError(error), again()),
   )
@@ -54,7 +56,9 @@ export function ScheduleAll({ posts, onDone, small, tall, main }: { posts: PostC
                   <strong className="clip">{post.title}</strong>
                   <small>
                     <PlatformIcon platform={post.platform} size={13} named />
-                    {momentWords(post.scheduledAt)}
+                    <span className="clip">
+                      {momentWords(post.scheduledAt)} · {post.handle}
+                    </span>
                   </small>
                 </span>
               </li>

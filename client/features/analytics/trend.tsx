@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useApi } from '../../app/api.ts'
 import { useAt } from '../../app/session.tsx'
-import { t } from '../../app/i18n.ts'
+import { lang, t } from '../../app/i18n.ts'
 import { Segmented, Select } from '../../ui/controls.tsx'
 import { Empty, Ready, Table, type Column } from '../../ui/data.tsx'
 import { Figure, type Mark } from '../../charts/figure.tsx'
@@ -10,6 +10,7 @@ import { REST } from '../../charts/scale.ts'
 import { GROUPS, SINGLE_KEYS, isProfitKey, type Report, type SeriesReport } from '../../../shared/analytics.ts'
 import { METRICS, isMetric } from '../../../shared/metrics.ts'
 import { MISSING } from '../../../shared/money.ts'
+import { axisDay } from '../../../shared/time.ts'
 import { askText, beforeLabel, colourOf, isBrandWide, plainDay, shortName, signed, whyNone, wordOf, type Filters } from './bits.tsx'
 import { useCan } from '../../app/session.tsx'
 
@@ -30,7 +31,7 @@ export function Trend({ report, filters, metric, onMetric, split, onSplit }: { r
   return (
     <Ready of={series} wait={<div className="card an-wait" />}>
       {(data) => {
-        const steps = data.days.map((day) => ({ key: day, label: plainDay(day), full: plainDay(day, true) }))
+        const steps = data.days.map((day) => ({ key: day, label: axisDay(day, lang()), full: plainDay(day, true) }))
         const lines: Series[] = apart
           ? data.accounts.map((line) => {
               const account = report.accounts.find((a) => a.id === line.account)!
