@@ -141,6 +141,8 @@ export const scenes = {
     await fits(putri, 'the form without a connection')
     await picture(putri, '5-offline')
     await putri.done()
+    // On a phone it lies where “Done” just was. Pressed within the same moment, it would be the second half of a double press.
+    await putri.waitForTimeout(500)
     await putri.getByRole('button', { name: 'Submit for review' }).click()
     await putri.locator('.toasts').getByText('Your last words are not saved yet.').waitFor()
     check(!(await putri.getByRole('dialog', { name: 'Submit for review' }).count()), 'nothing goes to a reviewer without her last words')
@@ -290,6 +292,40 @@ export const scenes = {
     await putri.waitForTimeout(900)
     await putri.context().setOffline(false)
     await putri.has(id, 'the address from the lift', ({ doc }) => doc.slug === 'alamat-dari-lift')
+  },
+
+  /** She closes a tab too early. Then she writes in two tabs at once. */
+  async tabs({ putri, page, phone }) {
+    const id = await page('Dua tab')
+    const context = putri.context()
+    const open = async () => {
+      const tab = await context.newPage()
+      tab.on('dialog', (dialog) => (tab.asked = dialog.type(), dialog.accept()))
+      await tab.goto(new URL(`/zero/editor/${id}`, putri.url()).href)
+      if (phone) await tab.getByRole('button', { name: 'Blocks', exact: true }).click()
+      await tab.locator('.pg-block-name').filter({ hasText: 'Name and description' }).first().click()
+      tab.about = tab.getByLabel('Short description')
+      return tab
+    }
+    const early = await open()
+    await context.setOffline(true)
+    await early.about.fill('Ditulis lalu tab ditutup.')
+    await early.close({ runBeforeUnload: true })
+    await until('the tab is closed', () => early.isClosed())
+    check(early.asked === 'beforeunload', 'the browser asks before it closes a tab with unsaved words', early.asked)
+    await context.setOffline(false)
+    const [one, two] = [await open(), await open()]
+    await putri.has(id, 'the words of the closed tab', ({ doc }) => doc.summary === 'Ditulis lalu tab ditutup.')
+    await context.setOffline(true)
+    await one.about.fill('Dari tab pertama.')
+    await two.about.fill('Dari tab kedua.')
+    await context.setOffline(false)
+    const { doc } = await putri.has(id, 'the words of one tab', ({ doc }) => doc.summary.startsWith('Dari tab'))
+    const other = doc.summary === 'Dari tab pertama.' ? two : one
+    await other.getByText('You also changed this page somewhere else.').first().waitFor()
+    await other.getByRole('button', { name: 'Keep mine' }).first().click()
+    await putri.has(id, 'the words of the other tab, and the first ones in the history', (now) => now.doc.summary.startsWith('Dari tab') && now.doc.summary !== doc.summary && now.revision === 2)
+    for (const tab of [one, two]) await tab.close()
   },
 
   /** A film among the pictures. */
