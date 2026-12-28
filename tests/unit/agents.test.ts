@@ -653,6 +653,21 @@ describe('the tools', () => {
     assert.ok(JSON.stringify(long).length <= LARGEST)
     assert.equal(long.post_id, 'po_1')
 
+    assert.match(String(long.caption), /… \(\d+ more characters\)$/)
+
+    // With several long parts none of them disappears for the sake of the others, and each one says how much of it is missing.
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ i, text: 'kata '.repeat(12) }))
+    const parts = fit({ first: rows(300), week: { posts: rows(200) }, one: [{ inside: rows(150) }], short: rows(3) }) as any
+    assert.ok(JSON.stringify(parts).length <= LARGEST)
+    assert.equal(parts.short.length, 3)
+    const said = [...parts.there_is_more.matchAll(/Only the first (\d+) of (\d+) (\S+) are shown, (\d+) are missing\./g)].map(([, kept, of, name, left]) => [name, Number(kept), Number(of), Number(left)])
+    const [first, planned, inside] = [parts.first, parts.week.posts, parts.one[0].inside].map((list) => list.length)
+    assert.deepEqual(said.sort(), [['first', first, 300, 300 - first], ['one[0].inside', inside, 150, 150 - inside], ['week.posts', planned, 200, 200 - planned]])
+    assert.ok(Math.min(first, planned, inside) >= 60, String([first, planned, inside]))
+    // A page that is whole itself still leads to the next one.
+    const page = fit({ items: [{ inside: rows(400) }], next_cursor: '1' })
+    assert.equal(page.next_cursor, '1')
+    assert.doesNotMatch(String(page.there_is_more), /Ask again with limit/)
     const ctx = { ...world.kit.ctx('zero', 'creator'), now: world.clock.now }
     const id = posts.createPosts(ctx, { posts: [{ accountId: 'ac_zero_fb', title: 'Panjang', caption: 'Baris "kutip"\n'.repeat(4000) }] }).ids[0]
     const agent = await agentFor(world, 'putri')
