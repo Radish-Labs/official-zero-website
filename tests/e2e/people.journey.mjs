@@ -77,6 +77,12 @@ export async function run({ demo, as, device, phone, browser, picture }) {
   await late.getByText('This link does not work').waitFor()
   await stranger.close()
 
+  // The team page knows that Bayu is here. The to-dos of a new team lead straight to it, and going back does not open it again.
+  await sari.goto('/zero?settings=team')
+  await box().getByRole('button', { name: /Bayu/ }).waitFor()
+  check(/Last here just now/.test(await box().getByRole('button', { name: /Bayu/ }).innerText()), 'somebody who joined through a link has signed in', await box().getByRole('button', { name: /Bayu/ }).innerText())
+  check(!/settings=/.test(sari.url()), 'the address forgets the settings again', sari.url())
+
   // A new role counts from the next click, without signing in again.
   const mayDecide = async () => bayu.evaluate(async () => {
     const list = await (await fetch('/api/b/zero/posts?board=review&limit=1')).json()
