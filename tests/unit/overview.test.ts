@@ -93,6 +93,25 @@ test('without the profit permission only the goal that the team set decides', ()
   assert.doesNotMatch(JSON.stringify([overview(creator), together(kit.app, creator.actor)]), /"(contribution|margin|product_cost|packing|variable_costs)"/, 'no margin leaves the server')
 })
 
+test('a campaign that keeps money is never called below its goal to somebody who may not see the profit', () => {
+  books.executive(ago(39))
+  const both = [running('Harbolnas', { targetRoas: 4 }), running('Harbolnas lalu', { targetRoas: 4 })]
+  for (const c of both) {
+    sellTen(c.id)
+    books.spent(ago(5), 287_000, c.id)
+  }
+  const over = both[1]
+  setStatus(kit.ctx('zero', 'approver'), over.id, { version: over.version, status: 'ended' })
+  const creator = kit.ctx('zero', 'creator')
+  // ROAS 3,48 is below the goal of 4, and 213.000 are left all the same.
+  assert.deepEqual(both.map((c) => [judged(c.id).list, judged(c.id).values?.contribution]), [['worked', 213_000], ['worked', 213_000]])
+  assert.deepEqual(both.map((c) => judged(c.id, creator).list), ['', ''])
+  const { items } = listCampaigns(creator, {})
+  assert.deepEqual(both.map((c) => items.find((one) => one.id === c.id)!.advice), [null, null], 'the list of campaigns says nothing either')
+  assert.deepEqual(profitPage(creator, {}).campaigns.filter((c) => both.some((one) => one.id === c.id)).map((c) => c.advice), [null, null])
+  assert.doesNotMatch(JSON.stringify([overview(creator), items, profitPage(creator, {})]), /213000|"(contribution|margin|product_cost|variable_costs)"/, 'and nothing tells how much it keeps')
+})
+
 test('the overview says about every campaign what Profit says, for the same days', () => {
   books.executive(ago(39))
   // The creator and the ads together make the difference: with a wrong break-even this one would have room for more budget.

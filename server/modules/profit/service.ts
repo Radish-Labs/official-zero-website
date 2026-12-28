@@ -13,7 +13,7 @@ import { comparison } from '../../../shared/analytics.ts'
 import { fill } from '../../../shared/text.ts'
 import { addDays, dayOf, daysFrom, monthOf, type Day } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { add, advise, againstGoal, blindSpend, chargeParts, counts, entriesOf, group, inSpan, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
+import { add, advise, adviseWithoutProfit, blindSpend, chargeParts, counts, entriesOf, group, inSpan, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
 import { load, ordersById } from './records.ts'
 import { STALE, TOGETHER, comparable, coverage, creditOrders, freshnessOf, knownDays, syncExecutive, PART_IDS } from './sync.ts'
 import { linkOf, resolvePage } from './executive.ts'
@@ -126,7 +126,7 @@ export function campaignResults(ctx: Ctx, span: Span, book: Book, pair: Pair | n
         compared: both && { now: cut(add(both.now.get(c.id) ?? []), sees), before: cut(add(both.before.get(c.id) ?? []), sees) },
         others: { sold: cross?.sold ?? 0, orders: cross?.orders.size ?? 0 },
         committed: promised.get(c.code) ?? 0,
-        advice: sees ? advise(result, about) : againstGoal(cut(result, false), about, c.target_roas),
+        advice: sees ? advise(result, about) : adviseWithoutProfit(result, about, c.target_roas),
       }
     })
     .sort((a, b) => (b.result.contribution ?? b.result.net_sales) - (a.result.contribution ?? a.result.net_sales))
