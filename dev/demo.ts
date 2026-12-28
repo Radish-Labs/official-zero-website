@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { join, resolve } from 'node:path'
 import { serve } from '../server/core/http.ts'
 import { openSeed, PASSWORD, PEOPLE } from './seed/kit.ts'
@@ -54,4 +55,6 @@ createServer((req, res) => {
   console.log(`\n  Zero Foods Marketing (demo): http://localhost:${port}\n`)
   for (const p of PEOPLE) console.log(`  ${p.login.padEnd(8)} ${p.owner ? 'owner of everything' : Object.entries(p.roles).map(([b, [role, profit]]) => `${b}: ${role}${profit ? ' + profit' : ''}`).join(', ')}`)
   console.log(`\n  Password for everybody: ${PASSWORD}\n`)
+  const near = Object.values(networkInterfaces()).flatMap((list) => list ?? []).find((one) => one.family === 'IPv4' && !one.internal)
+  if (near && !process.env.APP_ORIGIN) console.log(`  On a phone in the same Wi-Fi: http://${near.address}:${port}\n`)
 })

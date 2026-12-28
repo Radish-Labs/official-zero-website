@@ -179,10 +179,13 @@ async function readBytes(req: IncomingMessage, limit: number): Promise<Buffer> {
 export function sameOrigin(app: App, req: IncomingMessage) {
   const origin = req.headers.origin
   const site = req.headers['sec-fetch-site']
-  const ok = origin ? origin === app.config.origin || (app.config.mode !== 'live' && isLocal(origin)) : site === 'same-origin'
+  const { mode } = app.config
+  // The demo holds nothing real, so a phone in the same Wi-Fi may use it at the address of the computer.
+  const ours = origin === app.config.origin || (mode !== 'live' && isLocal(origin)) || (mode === 'demo' && origin === `http://${req.headers.host}`)
+  const ok = origin ? ours : site === 'same-origin'
   check(ok && req.headers['x-zfm'] === '1', 'This request did not come from the dashboard. Reload the page and try again.', 403)
 }
-const isLocal = (origin: string) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+const isLocal = (origin = '') => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
 
 export async function serve(app: App, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const started = Date.now()

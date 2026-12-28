@@ -38,7 +38,7 @@ Open http://localhost:4300. The password for everybody is `demo-marketing`.
 | `wulan` | manager of Jenang Gemi, sees profit |
 | `agus` | makes posts, campaigns and pages for Jenang Gemi |
 
-Every start begins with fresh data. `npm run demo -- --keep` goes on where you stopped. `PORT=4400 npm run demo` uses another port, with data of its own.
+Every start begins with fresh data. `npm run demo -- --keep` goes on where you stopped. `PORT=4400 npm run demo` uses another port, with data of its own. A phone in the same Wi-Fi can open the demo too, at the address that the start prints.
 
 ### One file to pass on
 

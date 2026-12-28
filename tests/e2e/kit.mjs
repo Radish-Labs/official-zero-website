@@ -82,8 +82,8 @@ export const DEVICES = {
  * Signs somebody in. `page.problems` collects everything the browser complained about; a journey that expects a refusal says so
  * with `page.expect(/403 .*approve/)`.
  */
-export async function person(browser, demo, login, device, { theme = 'dark', lang = 'en', sharp = 1 } = {}) {
-  const context = await browser.newContext({ ...DEVICES[device], baseURL: demo.url, locale: 'en-GB', timezoneId: 'Asia/Jakarta', deviceScaleFactor: sharp })
+export async function person(browser, demo, login, device, { theme = 'dark', lang = 'en', sharp = 1, url = demo.url } = {}) {
+  const context = await browser.newContext({ ...DEVICES[device], baseURL: url, locale: 'en-GB', timezoneId: 'Asia/Jakarta', deviceScaleFactor: sharp })
   context.setDefaultTimeout(8000)
   if (Number(process.env.TIME_AHEAD)) await context.addInitScript(moveTime, Number(process.env.TIME_AHEAD))
   const page = await context.newPage()
@@ -93,7 +93,7 @@ export async function person(browser, demo, login, device, { theme = 'dark', lan
   const complain = (text) => !expected.some((p) => p.test(text)) && page.problems.push(text)
   page.on('pageerror', (e) => complain('page error: ' + String(e).slice(0, 400)))
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && complain('console: ' + m.text().slice(0, 400)))
-  page.on('response', (r) => r.status() >= 400 && complain(`${r.status()} ${r.request().method()} ${r.url().replace(demo.url, '')}`))
+  page.on('response', (r) => r.status() >= 400 && complain(`${r.status()} ${r.request().method()} ${r.url().replace(url, '')}`))
   await page.goto('/health')
   await page.evaluate(([theme, lang]) => {
     localStorage.setItem('zfm-theme', theme)

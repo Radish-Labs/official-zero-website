@@ -269,7 +269,6 @@ export const review: Record<string, string> = {
   'Copy to other accounts': 'Salin ke akun lain',
   'Copy the caption': 'Salin caption',
   'Caption copied': 'Caption disalin',
-  'The browser did not allow copying.': 'Browser tidak mengizinkan penyalinan.',
   'Show it as on a computer': 'Tampilkan seperti di komputer',
   'Show it as on a phone': 'Tampilkan seperti di ponsel',
   'Show the safe area': 'Tampilkan area aman',

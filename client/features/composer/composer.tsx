@@ -9,6 +9,7 @@ import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { dropToast, toast, toastError } from '../../ui/toast.tsx'
 import { today, useNow } from '../../ui/dates.tsx'
 import { api, make, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
+import { freshKey } from '../../app/once.ts'
 import { navigate } from '../../app/router.tsx'
 import { useAt, useBrand, useBrandId, useCan, useGo, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
@@ -242,7 +243,7 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   /* ---- Nothing typed is ever lost ---- */
   // The id also travels to the server, which knows by it what the same draft made before. Every open form has its own, so that it never
   // writes over an older draft that still waits for an answer, or over what stands in another window.
-  const [keepId, setKeepId] = useState<string>(() => crypto.randomUUID())
+  const [keepId, setKeepId] = useState(freshKey)
   const finished = useRef(false)
   const latest = useRef<Kept & { dirty: boolean }>(null!)
   latest.current = { id: keepId, at: Date.now(), draft, reply, dirty, ...(post && base ? { postId: post.id, base: base.shot } : {}) }
@@ -429,7 +430,7 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   /** The draft is used up, and its post stays as it is. What is written here stays too, under an id of its own, so the next press makes another post. */
   const stays = (postId: string) => {
     const { dirty: _, ...one } = latest.current
-    const id = crypto.randomUUID()
+    const id = freshKey()
     keep(me.id, brand.id, { ...one, id })
     forget(keepId)
     setKeepId(id)

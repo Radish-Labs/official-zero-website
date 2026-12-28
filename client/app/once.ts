@@ -38,12 +38,15 @@ function signOf(text: string): string {
   return [text.length, a >>> 0, b >>> 0].map((n) => n.toString(36)).join('-')
 }
 
+/** A key that nobody else has. The browser's own way to one only works at https addresses, and the demo on a phone in the same Wi-Fi has none. */
+export const freshKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('')
+
 export function keyFor(verb: string, path: string, content: string, thing?: string): string {
   const open = read()
   const sign = signOf([verb, path, thing, content].join('\n'))
   const before = open.find((one) => one.sign === sign)
   if (before) return before.key
-  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('')
+  const key = freshKey()
   write([...open, { path: plain(path), thing, sign, key, at: Date.now() }])
   return key
 }

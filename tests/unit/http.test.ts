@@ -1,5 +1,8 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { IncomingMessage } from 'node:http'
+import type { App } from '../../server/core/app.ts'
+import { sameOrigin } from '../../server/core/http.ts'
 import { Browser, openWorld } from './agents.kit.ts'
 
 /** What the web server itself does with every request, whatever address it is for. */
@@ -31,6 +34,28 @@ test('a body that is no list of fields is a wrong request, everywhere', async ()
     }
   assert.deepEqual(lines, [], 'nothing of this is a fault of the server')
   assert.equal((await new Browser(world).send('GET', `/api/join/${link.split('/join/')[1]}`)).status, 200, 'the invitation still works')
+})
+
+test('changes come only from our own page, and only the demo also has the address that a phone in the same Wi-Fi uses', () => {
+  const ours = { live: 'https://marketing.zerofoods.id', local: 'http://localhost:4300', demo: 'http://localhost:4300' }
+  const comes = (mode: keyof typeof ours, headers: Record<string, string>) => {
+    const { host = new URL(ours[mode]).host, ...rest } = headers
+    try {
+      sameOrigin({ config: { mode, origin: ours[mode] } } as App, { headers: { host, 'x-zfm': '1', ...rest } } as unknown as IncomingMessage)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const everywhere = (headers: Record<string, string>) => (['live', 'local', 'demo'] as const).map((mode) => comes(mode, headers))
+  for (const mode of ['live', 'local', 'demo'] as const) assert.equal(comes(mode, { origin: ours[mode] }), true, mode)
+  assert.deepEqual(everywhere({ origin: 'http://192.168.1.20:4300', host: '192.168.1.20:4300' }), [false, false, true])
+  assert.deepEqual(everywhere({ origin: 'http://127.0.0.1:5000' }), [false, true, true])
+  for (const origin of ['https://example.com', 'http://example.com', 'null', 'http://192.168.1.20:4300']) assert.deepEqual(everywhere({ origin }), [false, false, false], origin)
+  assert.deepEqual(everywhere({ 'sec-fetch-site': 'same-origin' }), [true, true, true])
+  assert.deepEqual(everywhere({ 'sec-fetch-site': 'cross-site' }), [false, false, false])
+  assert.deepEqual(everywhere({}), [false, false, false])
+  assert.equal(comes('live', { origin: ours.live, 'x-zfm': '' }), false, 'a form of another page cannot send this header')
 })
 
 test('the log names the kind of address, because an address can be a secret', async () => {

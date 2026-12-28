@@ -6,7 +6,7 @@ import { useRead } from '../../app/read.ts'
 import { navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useCan, useMe } from '../../app/session.tsx'
 import { ThemeButton, usePulse } from '../../app/shell.tsx'
-import { Button, Segmented, cx } from '../../ui/controls.tsx'
+import { Button, Segmented, copyText, cx } from '../../ui/controls.tsx'
 import { Bone, Empty, Worm } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { useDropAnywhere } from '../../ui/drop.ts'
@@ -446,11 +446,7 @@ export default function Place({ rest }: PlaceProps) {
         !!post.caption.trim() && {
           label: t('Copy the caption'),
           icon: 'text',
-          onClick: () =>
-            void navigator.clipboard?.writeText(post.caption).then(
-              () => toast(t('Caption copied')),
-              () => toast(t('The browser did not allow copying.'), { tone: 'error' }),
-            ),
+          onClick: () => void copyText(post.caption).then(() => toast(t('Caption copied'))),
         },
         !!post.liveUrl && { label: t('Open on {network}', { network: networkName(post.platform) }), icon: 'open', href: post.liveUrl },
         'line',

@@ -3,6 +3,7 @@ import { Icon } from './icons.tsx'
 import { Button, cx } from './controls.tsx'
 import { filesOf, holdsFiles, useDropAnywhere } from './drop.ts'
 import { ApiError, api } from '../app/api.ts'
+import { freshKey } from '../app/once.ts'
 import { useBrandId } from '../app/session.tsx'
 import { t } from '../app/i18n.ts'
 import { duration } from '../../shared/money.ts'
@@ -183,7 +184,7 @@ export function useUploads(brand: string, arrived: (asset: Asset) => void) {
     }
   }
   const add = async (list: FileList | File[]) => {
-    const fresh = [...list].map((file) => ({ file, key: crypto.randomUUID() }))
+    const fresh = [...list].map((file) => ({ file, key: freshKey() }))
     for (const { file, key } of fresh) files.current.set(key, { file, begun: {} })
     setItems((old) => [
       ...old,
