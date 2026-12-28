@@ -6,7 +6,7 @@
 //   node tests/world/journey.mjs --pictures <folder>   also keeps pictures
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { DEVICES, check, person, picture, playwright, until } from '../e2e/kit.mjs'
+import { DEVICES, check, openBrowser, person, picture, until } from '../e2e/kit.mjs'
 import { joinWorld, prepare, startWorld, withoutNetwork } from './world.mjs'
 
 const args = process.argv.slice(2)
@@ -21,8 +21,7 @@ const says = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ')
 let step = ''
 const at = (words) => { step = words; console.log(`  ${words}`) }
 const world = joined ? joinWorld({ port: joined }) : await startWorld()
-const { chromium } = await playwright()
-const browser = await chromium.launch()
+const browser = await openBrowser()
 const open = []
 
 /** Somebody who shops, with a browser that remembers. Nothing outside this computer can be reached. */

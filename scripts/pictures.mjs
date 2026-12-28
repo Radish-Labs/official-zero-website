@@ -12,15 +12,14 @@ import { join } from 'node:path'
 import { pretend } from '../tests/other-time.mjs'
 
 pretend('2027-01-12 09:40')
-const { app, person, playwright, root, settled, startDemo } = await import('../tests/e2e/kit.mjs')
+const { app, openBrowser, person, root, settled, startDemo } = await import('../tests/e2e/kit.mjs')
 const { buildWeb } = await import('./build.mjs')
 
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : ''
 const folder = join(root, 'docs/pictures')
 mkdirSync(folder, { recursive: true })
 const web = mkdtempSync(join(tmpdir(), 'zfm-web-'))
-const { chromium } = await playwright()
-const [browser] = await Promise.all([chromium.launch(), buildWeb(web)])
+const [browser] = await Promise.all([openBrowser(), buildWeb(web)])
 const demo = await startDemo(web)
 const open = new Map()
 

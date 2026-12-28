@@ -1,7 +1,7 @@
 import { spawn, execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { moveTime } from '../other-time.mjs'
@@ -205,13 +205,25 @@ function misfits() {
   return out
 }
 
-export async function playwright() {
+async function playwright() {
   const { createRequire } = await import('node:module')
   try { return createRequire(join(root, 'package.json'))('playwright') } catch {}
   try { return createRequire('/')('playwright') } catch {}
   const { execFileSync } = await import('node:child_process')
   try { return createRequire(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim() + '/')('playwright') } catch {}
   throw new Error('These tests need a browser. Run: npm install --no-save playwright && npx playwright install chromium')
+}
+
+/** The addresses of this computer, for example for a phone in the same Wi-Fi. */
+export const nearby = Object.values(networkInterfaces()).flat().filter((one) => one.family === 'IPv4' && !one.internal).map((one) => one.address)
+
+/**
+ * The browser of all journeys. It reaches this computer and nothing else, so no journey ever visits a real website, whatever link it opens:
+ * for every other address it has to ask at a door that does not exist.
+ */
+export async function openBrowser() {
+  const { chromium } = await playwright()
+  return chromium.launch({ args: ['--proxy-server=127.0.0.1:9', `--proxy-bypass-list=${['localhost', '*.localhost', '127.0.0.1', ...nearby].join(';')}`] })
 }
 
 /** A quick swipe of a finger from the middle of something: down on the glass, `by` pixels up or down within a blink, and off again. */

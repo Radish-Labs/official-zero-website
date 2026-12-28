@@ -13,7 +13,7 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildWeb } from '../../scripts/build.mjs'
 import { pretend } from '../other-time.mjs'
-import { person, picture, playwright, root, startDemo } from './kit.mjs'
+import { openBrowser, person, picture, root, startDemo } from './kit.mjs'
 
 process.chdir(root)
 const args = process.argv.slice(2)
@@ -35,8 +35,7 @@ for (const file of readdirSync(join(root, 'tests/e2e')).filter((f) => f.endsWith
 if (!jobs.length) throw new Error('No journey has that name')
 
 const web = mkdtempSync(join(tmpdir(), 'zfm-web-'))
-const { chromium } = await playwright()
-const [browser] = await Promise.all([chromium.launch(), buildWeb(web)])
+const [browser] = await Promise.all([openBrowser(), buildWeb(web)])
 const failed = []
 const todo = [...jobs]
 const started = Date.now()

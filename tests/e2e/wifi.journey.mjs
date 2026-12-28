@@ -1,6 +1,5 @@
 import { join } from 'node:path'
-import { networkInterfaces } from 'node:os'
-import { check, root, until } from './kit.mjs'
+import { check, nearby, root, until } from './kit.mjs'
 
 /**
  * The demo runs on a computer, and somebody looks at it on a phone in the same Wi-Fi. The address there has no https, and browsers keep
@@ -10,10 +9,9 @@ export const name = 'the demo on a phone in the same Wi-Fi'
 export const devices = ['phone']
 
 export async function run({ as, demo, picture }) {
-  const near = Object.values(networkInterfaces()).flat().find((one) => one.family === 'IPv4' && !one.internal)
   // A computer without any network has no such address.
-  if (!near) return
-  const url = `http://${near.address}:${demo.port}`
+  if (!nearby.length) return
+  const url = `http://${nearby[0]}:${demo.port}`
   check(demo.log().includes(url), 'the demo says how a phone gets here', demo.log())
   const putri = await as('putri', { url })
   // Without https the browser leaves out one of the protections and says so, from the first page on.
@@ -45,4 +43,9 @@ export async function run({ as, demo, picture }) {
   await putri.getByRole('button', { name: 'Blocks' }).click()
   await putri.locator('.pg-block').nth(1).waitFor()
   await picture(putri, '2-page')
+
+  // Beside this computer the browser of the journeys reaches nothing.
+  const far = await putri.context().newPage()
+  const why = await far.goto('http://shop.example/').then(() => 'it opened', (error) => error.message)
+  check(why.includes('ERR_PROXY_CONNECTION_FAILED'), 'no journey ever visits a real website', why)
 }
