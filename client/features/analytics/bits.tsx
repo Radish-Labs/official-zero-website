@@ -100,21 +100,37 @@ export const beforeLabel = (f: Period & { compare: Compare }) => {
 
 /* ---- Marks ---- */
 
-/** Higher or lower than before. Growth itself can be negative, so there the old value says more than a percentage. */
-export function Change({ cell, word }: { cell: Cell; word: Word }) {
-  if (!cell.fair) return null
-  if (word.key === 'growth') return <span className="faint">{t('before {n}', { n: signed('growth', cell.fair.before, word.unit, true) })}</span>
-  return <Delta now={cell.fair.now} before={cell.fair.before} good={word.good} />
+/** Higher or lower than before, over the days that both periods know. */
+export const Change = ({ cell, word }: { cell: Cell; word: Word }) => (cell.fair ? <Delta now={cell.fair.now} before={cell.fair.before} good={word.good} whole={word.key === 'growth'} /> : null)
+
+/** What the change stands on, so that everybody can work it out again. */
+export function Against({ cell, word }: { cell: Cell; word: Word }) {
+  const words = (value: number) => signed(word.key, value, word.unit)
+  if (!cell.fair) return <>{t('There is nothing to compare with: too few days are known in both periods.')}</>
+  if (cell.fair.all) return <>{t('Before: {value}.', { value: words(cell.before ?? cell.fair.before) })}</>
+  return <>{t('The change only compares days that both periods know: {now} now and {before} before.', { now: words(cell.fair.now), before: words(cell.fair.before) })}</>
 }
 
 /** How complete a number is: a full ring means that every account reported every day. */
-export function Ring({ part }: { part: number }) {
+function Ring({ part }: { part: number }) {
   const length = 2 * Math.PI * 4.5
   return (
     <svg className={cx('an-ring', part < 0.7 && 'is-low')} width={12} height={12} viewBox="0 0 12 12" aria-hidden="true">
       <circle cx={6} cy={6} r={4.5} />
       <circle cx={6} cy={6} r={4.5} strokeDasharray={`${Math.max(0.06, Math.min(1, part)) * length} ${length}`} transform="rotate(-90 6 6)" />
     </svg>
+  )
+}
+
+/** How many of the days are known, when it is not all of them. */
+export function Part({ cell }: { cell: Cell }) {
+  const part = cell.of ? cell.days / cell.of : 1
+  if (cell.value === null || part >= 0.995) return null
+  return (
+    <span className="an-part" title={t('{n} of {of} days are known', { n: cell.days, of: cell.of })}>
+      <Ring part={part} />
+      {Math.min(99, Math.round(part * 100))}%
+    </span>
   )
 }
 
@@ -181,13 +197,10 @@ export function Behind({ word, cell, report, apart }: { word: Word; cell: Cell |
         </ul>
       )}
       {!!silent.length && <p className="faint">{t('Not reported by {names}.', { names: silent.map((a) => shortName(a, report.accounts)).join(', ') })}</p>}
-      {cell?.fair ? (
+      {report.before && cell?.value != null && (
         <p className="faint">
-          {t('Before: {value}.', { value: signed(word.key, cell.before ?? cell.fair.before, word.unit) })}{' '}
-          {!cell.fair.all && t('The change only compares days that both periods know, so it is like with like.')}
+          <Against cell={cell} word={word} />
         </p>
-      ) : (
-        report.before && cell?.value != null && <p className="faint">{t('There is nothing to compare with: too few days are known in both periods.')}</p>
       )}
     </div>
   )

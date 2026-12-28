@@ -15,8 +15,11 @@ export function booksOf(kit: () => Seed) {
       const read = Object.fromEntries(PARTS.map((part) => [part, { from, at: stopped[part] ?? kit().now }]))
       db().run("INSERT INTO settings (brand_id, name, value, updated_at) VALUES ('', 'executive.coverage', ?, ?) ON CONFLICT (brand_id, name) DO UPDATE SET value=excluded.value", JSON.stringify(read), kit().now)
     },
-    /** A paid order of the website: with one product, or with one of each brand for { zero: 100_000, zfit: 50_000 }. Half of it is product cost. */
-    sold(day: Day, net: number | Partial<Record<BrandId | '', number>>, { campaign = null, link = null, brand = 'zero' }: { campaign?: string | null; link?: string | null; brand?: BrandId } = {}) {
+    /**
+     * A paid order of the website: with one product, or with one of each brand for { zero: 100_000, zfit: 50_000 }. Half of it is product
+     * cost, or `costKnown: false` says that Executive has none.
+     */
+    sold(day: Day, net: number | Partial<Record<BrandId | '', number>>, { campaign = null, link = null, brand = 'zero', costKnown = true }: { campaign?: string | null; link?: string | null; brand?: BrandId; costKnown?: boolean } = {}) {
       const id = `O-${++made}`
       const lines = typeof net === 'number' ? { [brand]: net } : net
       const total = Object.values(lines).reduce((sum, n) => sum + n, 0)
@@ -25,7 +28,7 @@ export function booksOf(kit: () => Seed) {
         id, brand === 'jenang-gemi' ? 'jenang_gemi_website' : 'zero_website', at(day, '10:00'), at(day, '10:00'), day, total, campaign, link, link ? 'link' : campaign ? 'campaign' : 'none', kit().now,
       )
       for (const [i, [of, part]] of Object.entries(lines).entries())
-        db().run("INSERT INTO ex_lines (order_id, line, brand_id, sku, name, quantity, net, cost, packing, variable) VALUES (?, ?, ?, 'Z-1', 'Sirup', 1, ?, ?, 0, 0)", id, i, of, part, Math.round(part / 2))
+        db().run("INSERT INTO ex_lines (order_id, line, brand_id, sku, name, quantity, net, cost, packing, variable) VALUES (?, ?, ?, 'Z-1', 'Sirup', 1, ?, ?, 0, 0)", id, i, of, part, costKnown ? Math.round(part / 2) : null)
     },
     /** Money that went into ads, or into something else for a campaign. */
     spent(day: Day, amount: number, campaign: string | null = null, brand: BrandId | '' = 'zero', { kind = 'ads', channel = 'meta', state = 'posted', settled = false }: { kind?: string; channel?: string; state?: string; settled?: boolean } = {}) {

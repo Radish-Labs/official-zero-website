@@ -8,6 +8,7 @@ import { cx } from '../../ui/controls.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { today } from '../../ui/dates.tsx'
 import { decimal, idrShort, numShort, times } from '../../../shared/money.ts'
+import type { Period } from '../../../shared/analytics.ts'
 import { METRICS } from '../../../shared/metrics.ts'
 import type { CampaignResult, DayPlan, PostResult } from '../../../shared/overview.ts'
 import type { Attention } from '../../../shared/types.ts'
@@ -117,35 +118,21 @@ export function BestPosts({ items }: { items: PostResult[] }) {
   )
 }
 
-/** Why a campaign is on the list, in one sentence that also says what to do. */
-export function verdictOf({ judged, values }: CampaignResult): string {
-  const roas = times(judged.roas)
-  if (judged.verdict === 'loses') {
-    if (!values.orders) return t('Spent money without a paid order. Pause it and check the link, the page and the offer.')
-    if (judged.breakEven && judged.roas != null) return t('ROAS is {roas}, it needs {need} to break even. Change it or stop it.', { roas, need: times(judged.breakEven) })
-    return t('The products cost more than the sales bring in. Check the price and the discount.')
-  }
-  if (judged.verdict === 'below') return t('ROAS is {roas}, below the goal of this campaign. Change it or stop it.', { roas })
-  if (judged.verdict === 'earns' && judged.breakEven && judged.roas != null) return t('ROAS is {roas}, it needs {need} to break even. There is room for more budget.', { roas, need: times(judged.breakEven) })
-  return tn(values.orders ?? 0, '{n} paid order', '{n} paid orders')
-}
-
-export function CampaignLines({ items }: { items: CampaignResult[] }) {
+/** Campaigns with the sentence of the Profit page, and the way to the same days of each one. */
+export function CampaignLines({ items, period }: { items: CampaignResult[]; period: Period }) {
   const go = useGo()
   return (
     <ul className="ov-lines">
-      {items.map((c) => (
-        <li key={c.id}>
-          <Link to={go(`/campaigns/${c.id}`)}>
+      {items.map(({ id, name, advice, values: { contribution: left, roas } }) => (
+        <li key={id}>
+          <Link to={go(`/campaigns/${id}?from=${period.from}&to=${period.to}`)}>
             <span className="grow">
-              <strong className="clip">{c.name}</strong>
-              <small>{verdictOf(c)}</small>
+              <strong className="clip">{name}</strong>
+              <small>{t(advice.text, advice.vars)}</small>
             </span>
             <span className="ov-amount">
-              <b className={c.judged.verdict === 'loses' ? 't-red' : c.judged.amount != null ? 't-mint' : undefined}>
-                {c.judged.amount != null ? `${c.judged.amount > 0 ? '+' : ''}${idrShort(c.judged.amount)}` : times(c.judged.roas)}
-              </b>
-              <small>{c.judged.amount != null ? t(METRICS.contribution.label) : t('ROAS')}</small>
+              <b className={advice.tone === 'red' ? 't-red' : 't-mint'}>{left != null ? `${left > 0 ? '+' : ''}${idrShort(left)}` : times(roas)}</b>
+              <small>{left != null ? t(METRICS.contribution.label) : t('ROAS')}</small>
             </span>
           </Link>
         </li>

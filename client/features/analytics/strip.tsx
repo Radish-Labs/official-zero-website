@@ -7,7 +7,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { toastError } from '../../ui/toast.tsx'
 import { DEFAULT_STRIP, GROUPS, STRIP_MAX, isProfitKey, type Report } from '../../../shared/analytics.ts'
-import { Behind, Change, Info, Ring,  shortName, signed, whyNone, wordOf, type Filters } from './bits.tsx'
+import { Behind, Change, Info, Part, shortName, signed, whyNone, wordOf, type Filters } from './bits.tsx'
 
 /** The numbers on top. A press on one shows it in the chart below. */
 export function Strip({ report, filters, chosen, onChoose, old }: { report: Report; filters: Filters; chosen: string; onChoose: (key: string) => void; old?: boolean }) {
@@ -33,7 +33,6 @@ function Tile({ id, report, filters, pressed, onChoose }: { id: string; report: 
   const word = wordOf(id, report.custom)
   const cell = report.totals[id]
   const best = cell?.best && report.accounts.find((a) => a.id === cell.best!.account)
-  const part = cell?.of ? cell.days / cell.of : 1
   const apart = cell?.value == null ? whyNone(id, filters, report) : null
   const long = word.unit === 'idr' && Math.abs(cell?.value ?? 0) >= 1e7
   return (
@@ -53,12 +52,7 @@ function Tile({ id, report, filters, pressed, onChoose }: { id: string; report: 
         {cell && <Change cell={cell} word={word} />}
         {best ? <span className="clip">{shortName(best, report.accounts)}</span> : null}
         {cell?.value == null && <span className="clip">{apart?.short ?? t('not reported')}</span>}
-        {cell?.value != null && !best && part < 0.995 && (
-          <span className="an-part" title={t('{n} of {of} days are known', { n: cell.days, of: cell.of })}>
-            <Ring part={part} />
-            {Math.min(99, Math.round(part * 100))}%
-          </span>
-        )}
+        {cell && !best && <Part cell={cell} />}
       </small>
     </div>
   )

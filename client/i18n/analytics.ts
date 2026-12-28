@@ -74,7 +74,6 @@ export const analytics: Record<string, string> = {
   'Not reported': 'Tidak dilaporkan',
   '{n} of {of} days are known': '{n} dari {of} hari diketahui',
   '{n} of {of} days': '{n} dari {of} hari',
-  'before {n}': 'semula {n}',
   '{n} h': '{n} jam',
   'Counted by {name} itself for the whole period until {day}. Other networks may have reached the same people.': 'Dihitung oleh {name} sendiri untuk seluruh periode sampai {day}. Platform lain mungkin menjangkau orang yang sama.',
   'At least this many: the best single day was {day} on {name}. People of two days cannot be added.': 'Minimal sebanyak ini: hari terbaiknya {day} di {name}. Orang dari dua hari tidak bisa dijumlahkan.',
@@ -85,6 +84,7 @@ export const analytics: Record<string, string> = {
   'Not reported by {names}.': 'Tidak dilaporkan oleh {names}.',
   'Before: {value}.': 'Sebelumnya: {value}.',
   'The change only compares days that both periods know, so it is like with like.': 'Perubahan hanya membandingkan hari yang datanya ada di kedua periode, jadi setara.',
+  'The change only compares days that both periods know: {now} now and {before} before.': 'Perubahan hanya membandingkan hari yang datanya ada di kedua periode: sekarang {now}, sebelumnya {before}.',
   'There is nothing to compare with: too few days are known in both periods.': 'Belum ada pembanding: terlalu sedikit hari yang datanya ada di kedua periode.',
 
   // The chart

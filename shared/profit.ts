@@ -72,7 +72,12 @@ export type Result = {
 /** Something to know about the numbers. `level` missing: the result is not complete because of it. */
 export type Remark = { key: string; level: 'missing' | 'note'; text: string; vars?: Record<string, string | number>; open?: 'products' | 'costs' | 'orders' | 'refunds' | 'connection' }
 
+/** red: it loses money, or it is below its goal. mint: it does well. amber: nobody can say it yet, or it is close. */
 export type Advice = { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string | number> }
+/** Fewer orders than this say nothing about a campaign. */
+export const FEW_ORDERS = 5
+/** With less spend than this, no orders is not a verdict yet. */
+export const LITTLE_SPEND = 250_000
 
 /**
  * The amounts and ratios inside a sentence, written the way people read them. A month is written with numbers, because the server does

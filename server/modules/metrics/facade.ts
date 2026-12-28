@@ -1,15 +1,28 @@
-import type { Ctx } from '../../core/ctx.ts'
+import { guard, type Ctx } from '../../core/ctx.ts'
 import { METRICS, METRIC_KEYS, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, POST_KEYS } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, POST_KEYS, type Cell } from '../../../shared/analytics.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
 import { loadGrid } from './grid.ts'
+import { readScope } from './scope.ts'
+import { totalsFor } from './service.ts'
 import { History, mainKey, usualOf } from './usual.ts'
 
 export { countedSince, siteValues } from './site.ts'
+export { say, sayCell } from './say.ts'
 export { wayDays } from './known.ts'
 
 /** What the rest of the app may ask about results. A number that nobody reported is null or absent, never zero. */
 export type Span = { from: Day; to: Day }
+
+/**
+ * Every number of a brand for a period, with its change against the period before: the same cells as on the Analytics page, so that two
+ * pages never say something else about the same days. Numbers of people that cannot be added over networks are not in it.
+ */
+export function cellsOf(ctx: Ctx, span: Span): Partial<Record<MetricKey, Cell>> {
+  guard(ctx, 'view', 'read')
+  const { totals } = totalsFor(ctx, readScope(ctx, span))
+  return Object.fromEntries(METRIC_KEYS.filter((key) => totals[key] && METRICS[key].sum !== 'never').map((key) => [key, totals[key]]))
+}
 
 /** Lifetime results of posts, by post id. */
 export function postValues(ctx: Ctx, postIds: string[]): Map<string, Values> {
