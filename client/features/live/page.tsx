@@ -208,7 +208,7 @@ function Past({ first, more }: { first: LiveCard[]; more: boolean }) {
   const [load, busy] = useAction(async () => {
     const last = rest.past.at(-1) ?? first.at(-1)
     if (!last) return
-    const next = await api<{ past: LiveCard[]; more: boolean }>(at(`/live/past?before=${last.startsAt}`))
+    const next = await api<{ past: LiveCard[]; more: boolean }>(at(`/live/past?before=${last.id}`))
     setRest((old) => ({ past: [...old.past, ...next.past], more: next.more }))
   }, toastError)
   const rows = [...first, ...rest.past.filter((one) => !first.some((f) => f.id === one.id))]
@@ -309,5 +309,6 @@ function summary(live: LiveCard) {
     peak ? t('{n} at once', { n: num(peak.value) }) : '',
     sales ? t('{amount} sales', { amount: idrShort(sales.value) }) : '',
   ]
-  return <small>{parts.filter(Boolean).join(' · ')}</small>
+  // The line may break between two numbers, not inside one.
+  return <small>{parts.filter(Boolean).map((part) => part.replaceAll(' ', '\u00a0')).join(' · ')}</small>
 }

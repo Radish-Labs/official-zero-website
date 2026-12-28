@@ -25,7 +25,7 @@ export const live: Record<string, string> = {
   State: 'Status',
   Viewers: 'Penonton',
   Views: 'Tayangan',
-  'Most at once': 'Terbanyak sekaligus',
+  'Most at once': 'Puncak penonton',
   Comments: 'Komentar',
   Orders: 'Pesanan',
   'What the platform says. It can include unpaid or cancelled orders.': 'Menurut platform. Bisa termasuk pesanan yang belum dibayar atau dibatalkan.',
@@ -33,7 +33,7 @@ export const live: Record<string, string> = {
   'What the platform says. This is not confirmed money.': 'Menurut platform. Ini bukan uang yang sudah pasti.',
   '{n} viewers': '{n} penonton',
   '{n} views': '{n} tayangan',
-  '{n} at once': '{n} sekaligus',
+  '{n} at once': 'puncak {n}',
   '{amount} sales': 'penjualan {amount}',
   views: 'tayangan',
 
@@ -85,6 +85,7 @@ export const live: Record<string, string> = {
   'This live was cancelled.': 'Live ini dibatalkan.',
   'This live cannot go on. Make it again, or cancel it.': 'Live ini tidak bisa dilanjutkan. Buat lagi, atau batalkan.',
   'The live is over, and the results are in.': 'Live sudah selesai, dan hasilnya sudah masuk.',
+  'The live is over. {platform} sends its numbers in a few minutes.': 'Live sudah selesai. {platform} mengirim angkanya beberapa menit lagi.',
   'Write down the results while they are fresh.': 'Catat hasilnya selagi masih ingat.',
   'You are live on {platform}.': 'Anda sedang live di {platform}.',
   '{platform} is ending the live.': '{platform} sedang mengakhiri live.',
@@ -99,6 +100,7 @@ export const live: Record<string, string> = {
   'Finish the checklist before the live starts.': 'Selesaikan checklist sebelum live dimulai.',
   'Everything is prepared. On the day, go live in the {platform} app.': 'Semua sudah siap. Di hari-H, mulai live di aplikasi {platform}.',
   'Connect {platform} first. Then the live can be made from here.': 'Hubungkan {platform} dulu. Setelah itu live bisa dibuat dari sini.',
+  'We are asking {platform} whether it has this live.': 'Kami sedang menanyakan ke {platform} apakah live ini sudah ada di sana.',
   '{platform} makes a live on the day itself. Finish the checklist until then.': '{platform} baru bisa membuat live di hari-H. Sambil menunggu, selesaikan checklist.',
   'Make the live at {platform}. People can then see it and set a reminder.': 'Buat live di {platform}. Setelah itu orang bisa melihatnya dan memasang pengingat.',
   'Make the live at {platform}. It stays hidden until you go live.': 'Buat live di {platform}. Live tetap tersembunyi sampai Anda memulainya.',
@@ -126,6 +128,9 @@ export const live: Record<string, string> = {
   'Cancel this live?': 'Batalkan live ini?',
   'It disappears from {platform}, too. People who set a reminder do not hear from us, so tell them with a post.':
     'Live juga hilang dari {platform}. Orang yang memasang pengingat tidak mendapat kabar dari kita, jadi beri tahu lewat posting.',
+  'It disappears from {platform}, too.': 'Live juga hilang dari {platform}.',
+  'No, keep it': 'Tidak, tetap jadi',
+  'Yes, cancel it': 'Ya, batalkan',
   'The plan stays in the list as cancelled.': 'Rencananya tetap ada di daftar sebagai dibatalkan.',
   'The live is cancelled.': 'Live sudah dibatalkan.',
   'Ask a manager to connect {platform}.': 'Minta manajer menghubungkan {platform}.',
@@ -184,6 +189,7 @@ export const live: Record<string, string> = {
   'YouTube shows a page with title, cover and time. People can set a reminder. The picture only starts when you go live.':
     'YouTube menampilkan halaman dengan judul, cover, dan waktunya. Orang bisa memasang pengingat. Gambar baru tampil saat Anda memulai live.',
   'YouTube makes a page that only you and people with the link can see.': 'YouTube membuat halaman yang hanya bisa dilihat Anda dan orang yang punya link.',
+  'YouTube makes a page that only you and the people you invite can see.': 'YouTube membuat halaman yang hanya bisa dilihat Anda dan orang yang Anda undang.',
   'Facebook makes a hidden preview. Nobody sees it until you go live. The address for OBS works for 24 hours.':
     'Facebook membuat pratinjau tersembunyi. Tidak ada yang melihatnya sampai Anda memulai live. Alamat untuk OBS berlaku 24 jam.',
   'Go live now?': 'Mulai live sekarang?',
@@ -193,6 +199,7 @@ export const live: Record<string, string> = {
   'No picture arrives from OBS yet. {platform} says no until it does.': 'Belum ada gambar dari OBS. {platform} menolak sampai gambarnya masuk.',
   'Title and account are right. From now on everybody can see and hear us.': 'Judul dan akunnya benar. Mulai sekarang semua orang bisa melihat dan mendengar kita.',
   'Title and account are right. From now on people with the link can see and hear us.': 'Judul dan akunnya benar. Mulai sekarang orang yang punya link bisa melihat dan mendengar kita.',
+  'Title and account are right. From now on the people we invited can see and hear us.': 'Judul dan akunnya benar. Mulai sekarang orang yang kita undang bisa melihat dan mendengar kita.',
 
   // Checklist
   'Ready for the live': 'Persiapan live',
@@ -250,8 +257,8 @@ export const live: Record<string, string> = {
   'Audio bitrate': 'Audio bitrate',
   'Keyframe interval': 'Keyframe interval',
   '{n} seconds': '{n} detik',
-  'Upload speed you need': 'Kecepatan unggah yang dibutuhkan',
-  '{n} Mbps or more': '{n} Mbps atau lebih',
+  'Upload speed you need': 'Kecepatan unggah minimal',
+  '{n} Mbps or more': '{n} Mbps',
   'In OBS open Settings, then Stream, and choose “Custom”. Paste the server and the key.': 'Di OBS buka Settings, lalu Stream, dan pilih “Custom”. Tempelkan server dan kuncinya.',
   'In Output and Video enter the numbers above. Choose CBR and H.264.': 'Di Output dan Video isi angka di atas. Pilih CBR dan H.264.',
   'Press “Start Streaming”. Only you see the picture until you go live here.': 'Tekan “Start Streaming”. Hanya Anda yang melihat gambarnya sampai Anda memulai live di sini.',
@@ -482,7 +489,7 @@ export const live: Record<string, string> = {
   'What worked, what did not': 'Yang berhasil dan yang tidak',
   'Nothing written down yet. One sentence helps the next live.': 'Belum ada catatan. Satu kalimat saja sudah membantu live berikutnya.',
   'People watching': 'Jumlah penonton',
-  'Most at once: {n}, in minute {minute}': 'Terbanyak sekaligus: {n}, di menit {minute}',
+  'Most at once: {n}, in minute {minute}': 'Puncak: {n} penonton, di menit {minute}',
   '{platform} says every half minute how many people watch at that moment. This is not the number of different people.':
     '{platform} memberi tahu setiap setengah menit berapa orang yang sedang menonton. Ini bukan jumlah orang yang berbeda.',
   'People watching during the live': 'Jumlah penonton selama live',
@@ -510,6 +517,8 @@ export const live: Record<string, string> = {
   'This Google account has no YouTube channel. Choose the account that owns the channel of the brand.': 'Akun Google ini tidak punya channel YouTube. Pilih akun yang memiliki channel brand ini.',
   'No Page came along. Connect Facebook again and tick the Page of the brand.': 'Tidak ada Halaman yang ikut. Hubungkan Facebook lagi dan centang Halaman milik brand ini.',
   'This channel is connected to another brand already. One channel belongs to one brand.': 'Akun ini sudah terhubung ke brand lain. Satu akun hanya untuk satu brand.',
+  'That was another channel than before, and lives still exist on the old one. Nothing was changed. Choose the old channel, or cancel its lives first.':
+    'Itu channel yang berbeda dari sebelumnya, padahal masih ada live di channel lama. Tidak ada yang diubah. Pilih channel lama, atau batalkan dulu live di sana.',
   'Only a manager can connect an account.': 'Hanya manajer yang bisa menghubungkan akun.',
   'Choose the Page of this brand.': 'Pilih Halaman milik brand ini.',
   'Connect {platform}': 'Hubungkan {platform}',
@@ -532,6 +541,7 @@ export const live: Record<string, string> = {
   Disconnect: 'Putuskan',
   Connected: 'Terhubung',
   'Does not work': 'Bermasalah',
+  'Connected, but no live yet': 'Terhubung, belum bisa live',
   'Checked {when}': 'Diperiksa {when}',
   'Not checked yet': 'Belum diperiksa',
   'connected by {name}': 'dihubungkan oleh {name}',
@@ -567,6 +577,8 @@ export const live: Record<string, string> = {
   'This took too long. Connect Facebook again.': 'Ini terlalu lama. Hubungkan Facebook lagi.',
   'This Page did not come along. Connect Facebook again and choose it there.': 'Halaman ini tidak ikut. Hubungkan Facebook lagi dan pilih di sana.',
   'This channel is already connected to another brand.': 'Akun ini sudah terhubung ke brand lain.',
+  'This is another channel than before, and {n} lives still exist on the old one. Nothing was changed.':
+    'Ini channel yang berbeda dari sebelumnya, padahal masih ada {n} live di channel lama. Tidak ada yang diubah.',
   '{n} lives on this account still exist at {platform}. Cancel or end them first.': 'Masih ada {n} live di akun ini yang tercatat di {platform}. Batalkan atau akhiri dulu.',
   '{platform} did not answer. Try again in a moment.': '{platform} tidak menjawab. Coba lagi sebentar lagi.',
   'There is nothing at this address.': 'Tidak ada apa-apa di alamat ini.',

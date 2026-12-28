@@ -39,8 +39,11 @@ const LENGTHS = [30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480, 600, 720]
 
 /** This evening at seven, or tomorrow when it is too late for that. */
 const usual = (day?: Day) => {
-  const wanted = momentOf(day ?? today(), '19:00')
-  return wanted > Date.now() + HOUR ? wanted : day && day > today() ? wanted : momentOf(addDays(today(), 1), '19:00')
+  const evening = momentOf(day ?? today(), '19:00')
+  if (evening > Date.now() + HOUR) return evening
+  // Somebody who chose today means today: the next full hour, as long as there is one.
+  const soon = Math.ceil((Date.now() + HOUR / 2) / HOUR) * HOUR
+  return day === today() && soon < momentOf(addDays(today(), 1), '00:00') ? soon : momentOf(addDays(today(), 1), '19:00')
 }
 const fromLive = (live: LiveFull): Draft => ({
   accountId: live.accountId,

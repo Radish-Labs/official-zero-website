@@ -23,8 +23,12 @@ const ANSWERS: Record<string, string> = {
   'no-channel': 'This Google account has no YouTube channel. Choose the account that owns the channel of the brand.',
   'no-page': 'No Page came along. Connect Facebook again and tick the Page of the brand.',
   'other-brand': 'This channel is connected to another brand already. One channel belongs to one brand.',
+  'other-channel': 'That was another channel than before, and lives still exist on the old one. Nothing was changed. Choose the old channel, or cancel its lives first.',
   'no-permission': 'Only a manager can connect an account.',
 }
+/** Connected, but the platform allows no live yet: that is not a success. */
+const sayConnected = (state: LiveConnection['state'], platform: string) =>
+  state === 'ok' ? toast(t('{platform} is connected. Lives can be made from here.', { platform })) : toast(t(ANSWERS.trouble, { platform }), { tone: 'info' })
 const nameOf = (provider: string | null) => (provider === 'facebook' ? 'Facebook' : 'YouTube')
 
 /** Reads the answer in the address after the visit to Google or Facebook, and shows it once. */
@@ -36,7 +40,7 @@ export function useConnectAnswer() {
     if (!word) return
     const provider = query.get('with')
     const platform = nameOf(provider)
-    if (word === 'ok') toast(t('{platform} is connected. Lives can be made from here.', { platform }))
+    if (word === 'ok' || word === 'trouble') sayConnected(word, platform)
     else if (word === 'choose') toast(t('Choose the Page of this brand.'), { tone: 'info' })
     else toast(t(ANSWERS[word] ?? ANSWERS.failed, { platform }), { tone: 'error' })
     refresh(at('/live'))
@@ -94,6 +98,8 @@ function Service({ service, back }: { service: LiveService; back?: string }) {
   }, toastError)
   const waiting = service.connections.find((one) => one.state === 'new')
   const free = service.connections.filter((one) => one.state !== 'new' && !service.accounts.some((a) => a.id === one.accountId))
+  const joined = service.connections.filter((one) => one.state !== 'new')
+  const ask = service.accounts.length + free.length > joined.length || !joined.length || joined.some((one) => one.problem?.fix === 'connect')
   return (
     <section className="lv-service">
       <header>
@@ -106,7 +112,7 @@ function Service({ service, back }: { service: LiveService; back?: string }) {
       ) : (
         <>
           {waiting && <Choose connection={waiting} />}
-          <ul className="lv-accounts">
+          {!waiting && <ul className="lv-accounts">
             {service.accounts.map((account) => {
               const connection = service.connections.find((one) => one.accountId === account.id && one.state !== 'new')
               return connection ? (
@@ -133,14 +139,14 @@ function Service({ service, back }: { service: LiveService; back?: string }) {
                 {manage && <Button kind="main" small busy={busy} onClick={() => void connect(null)}>{t('Connect')}</Button>}
               </li>
             )}
-          </ul>
-          <p className="lv-hint">
+          </ul>}
+          {ask && !waiting && <p className="lv-hint">
             {manage
               ? provider === 'youtube'
                 ? t('Google asks for permission. Choose the account that owns the channel, and leave every permission switched on.')
                 : t('Facebook asks for permission. Tick only the Page of this brand, and leave every permission switched on.')
               : t('Only a manager can connect an account.')}
-          </p>
+          </p>}
           <Needs provider={provider} />
         </>
       )}
@@ -178,9 +184,11 @@ function Connected({ connection, again, busy }: { connection: LiveConnection; ag
     toast(t('{platform} is disconnected.', { platform }))
   }, (error) => (setAsking(false), toastError(error)))
   const good = connection.state === 'ok'
+  const lost = !good && connection.problem?.fix === 'connect'
   const items: MenuItem[] = [
-    { label: t('Check now'), icon: 'refresh', onClick: () => void check() },
-    { label: t('Connect again'), icon: 'plug', onClick: again },
+    ...(good || lost ? [{ label: t('Check now'), icon: 'refresh' as const, onClick: () => void check() }] : []),
+    ...(lost ? [] : [{ label: t('Connect again'), icon: 'plug' as const, onClick: again }]),
+    ...(connection.problem?.fix === 'studio' ? [{ label: t('Open YouTube Studio'), icon: 'open' as const, href: connection.url.replace('//www.', '//studio.') }] : []),
     ...(connection.url ? [{ label: t('Open it at {platform}', { platform }), icon: 'open' as const, href: connection.url }] : []),
     'line',
     { label: t('Disconnect'), icon: 'close', danger: true, onClick: () => setAsking(true) },
@@ -190,8 +198,8 @@ function Connected({ connection, again, busy }: { connection: LiveConnection; ag
       <div>
         <strong>{connection.name}</strong>
         <span className="state">
-          <Dot tone={good ? 'mint' : 'red'} />
-          {good ? t('Connected') : t('Does not work')}
+          <Dot tone={good ? 'mint' : lost ? 'red' : 'amber'} />
+          {good ? t('Connected') : lost ? t('Does not work') : t('Connected, but no live yet')}
         </span>
         <small>
           {connection.handle && connection.handle !== connection.name ? `${connection.handle} · ` : ''}
@@ -199,9 +207,9 @@ function Connected({ connection, again, busy }: { connection: LiveConnection; ag
           {connection.by && ` · ${t('connected by {name}', { name: connection.by })}`}
         </small>
       </div>
-      {manage && (good ? <MoreMenu items={items} label={t('More')} /> : <Button small kind="main" busy={busy || checking} onClick={again}>{t('Connect again')}</Button>)}
+      {manage && <MoreMenu items={items} label={t('More')} />}
       {!good && connection.problem && (
-        <Alert tone="amber" title={t(connection.problem.text, connection.problem.vars)} action={manage ? <MoreMenu items={items} label={t('More')} /> : undefined} />
+        <Alert tone="amber" title={t(connection.problem.text, connection.problem.vars)} action={manage ? <Button small kind="main" busy={busy || checking} onClick={lost ? again : () => void check()}>{lost ? t('Connect again') : t('Check now')}</Button> : undefined} />
       )}
       {asking && (
         <Confirm
@@ -223,9 +231,9 @@ function Choose({ connection }: { connection: LiveConnection }) {
   const at = useAt()
   const can = useCan()
   const [choose, busy] = useAction(async (page: string) => {
-    await send('POST', at(`/live/connections/${connection.id}/choose`), { page })
+    const next = await send<LiveConnection>('POST', at(`/live/connections/${connection.id}/choose`), { page })
     refresh(at('/live'))
-    toast(t('{platform} is connected. Lives can be made from here.', { platform: 'Facebook' }))
+    sayConnected(next.state, 'Facebook')
   }, (error) => {
     toastError(error)
     refresh(at('/live/connections'))

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { send, useAction } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
-import { Button, MoneyField, TextArea, TextField } from '../../ui/controls.tsx'
+import { Button, MoneyField, TextArea, TextField, cx } from '../../ui/controls.tsx'
 import { ago, nameOf } from '../../ui/data.tsx'
 import { Dialog, Why } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
@@ -40,7 +40,7 @@ export function Results({ live, edit, read, busy }: { live: LiveFull; edit?: () 
         {read && <Button small icon="refresh" busy={busy} onClick={read}>{t('Read again')}</Button>}
         {edit && <Button small icon="edit" onClick={edit}>{any ? t('Change') : t('Write down')}</Button>}
       </header>
-      <dl className="lv-results">
+      <dl className={cx('lv-results', keys.length % 4 > 0 && 'is-three')}>
         {keys.map((key) => {
           const result = live.results[key]
           return (

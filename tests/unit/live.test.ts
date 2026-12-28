@@ -203,6 +203,7 @@ describe('connecting', () => {
     assert.match((await connect('jenang-gemi', 'youtube', { channel: fakeYoutube.CHANNELS[2].id })).to, /connect=trouble/)
     const [service] = connections.listServices(ctx('jenang-gemi', 'manager')).services
     assert.match(service.connections[0].problem!.text, /Live streaming is switched off/)
+    assert.equal(service.connections[0].problem!.fix, 'studio')
     // The brand had no YouTube account, so the connection added one.
     assert.equal(service.accounts[0].handle, 'new-channel.demo')
   })
@@ -237,6 +238,13 @@ describe('a live on YouTube', () => {
     assert.ok(there.thumb)
     assert.match(live.watchUrl, /^https:\/\/www\.youtube\.com\/watch\?v=/)
     await refuses(() => control.makeLive(ctx('zero'), live.id, { version: live.version }), /exists at/)
+  })
+  it('keeps its channel: another one cannot take its place while lives exist on the old one', async () => {
+    const old = connections.connectionOf(kit.app.db, 'zero', live.accountId)!
+    assert.match((await connect('zero', 'youtube', { channel: fakeYoutube.CHANNELS[1].id }, 'manager', live.accountId)).to, /connect=other-channel/)
+    assert.equal(connections.connectionOf(kit.app.db, 'zero', live.accountId)!.id, old.id)
+    assert.match((await connect('zero', 'youtube', {}, 'manager', live.accountId)).to, /connect=ok/)
+    assert.equal(connections.connectionOf(kit.app.db, 'zero', live.accountId)!.id, old.id)
   })
   it('asks for no picture as long as the start is hours away', () => {
     const signal = (one: LiveFull) => one.auto.find((c) => c.key === 'signal')!.ok
@@ -636,6 +644,26 @@ describe('brands and permissions', () => {
     assert.ok(!JSON.stringify(lives.listStreams(ctx('jenang-gemi', 'viewer'), { from: '2027-01-01', to: '2027-12-31' })).includes(live.id))
     const connection = connections.connectionOf(kit.app.db, 'zero', 'ac_zero_yt')!
     await refuses(() => connections.disconnect(ctx('jenang-gemi', 'manager'), connection.id), 'missing')
+  })
+  it('shows older lives page by page, also when two started in the same minute', () => {
+    const { db } = kit.app
+    const insert = (n: number, startsAt: number) =>
+      db.run(
+        "INSERT INTO streams (id, brand_id, account_id, title, starts_at, minutes, state, started_at, ended_at, created_by, created_at, updated_at) VALUES (?, 'zfit', 'ac_zfit_tt', ?, ?, 30, 'ended', ?, ?, '{}', ?, ?)",
+        `st_page_${String(n).padStart(3, '0')}`, `Halaman ${n}`, startsAt, startsAt, startsAt + 30 * MINUTE, startsAt, startsAt,
+      )
+    for (let n = 0; n < 60; n++) insert(n, clock - 100 * DAY - Math.floor(n / 2) * DAY)
+    const seen: string[] = []
+    let page = lives.pastLives(ctx('zfit', 'viewer'))
+    for (;;) {
+      seen.push(...page.past.map((one) => one.id))
+      if (!page.more) break
+      page = lives.pastLives(ctx('zfit', 'viewer'), page.past.at(-1)!.id)
+    }
+    assert.equal(new Set(seen).size, seen.length)
+    assert.equal(seen.filter((id) => id.startsWith('st_page_')).length, 60)
+    assert.throws(() => lives.pastLives(ctx('zfit', 'viewer'), 'st_nothing'), /not here any more/)
+    db.run("DELETE FROM streams WHERE id LIKE 'st_page_%'")
   })
   it('lists lives for the calendar', () => {
     const { items } = lives.listStreams(ctx('zero', 'viewer'), { from: '2027-01-14', to: '2027-02-28' })

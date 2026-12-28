@@ -62,7 +62,7 @@ function toConnection(ctx: Ctx, row: Row): LiveConnection {
     name: info.name || row.label,
     url: info.url,
     state: row.state === 'new' ? 'new' : row.state === 'ok' ? 'ok' : 'trouble',
-    problem: row.trouble ? { text: troubleText(row.trouble).text, vars: { platform: NAME[provider] } } : null,
+    problem: row.trouble ? { ...troubleText(row.trouble), vars: { platform: NAME[provider] } } : null,
     choices: row.state === 'new' ? (info.choices ?? []) : [],
     checkedAt: row.checked_at,
     by: json<{ name?: string }>(row.created_by, {}).name ?? '',
@@ -244,6 +244,9 @@ async function save(ctx: Ctx, provider: Provider, accountId: string | null, chan
     // An account has one channel. Connecting another one replaces the old connection.
     for (const old of db.all(`SELECT id FROM connections WHERE brand_id=? AND provider=? AND removed_at IS NULL AND json_extract(info, '$.use')='live' AND json_extract(info, '$.accountId')=? AND id<>?`, ctx.brand, provider, account, known?.id ?? '')) {
       if (db.get("SELECT 1 FROM connections WHERE id=? AND state='new'", old.id)) continue
+      // Its lives cannot be reached with the key of another channel, so nobody replaces it by accident.
+      const open = db.get<{ n: number }>("SELECT count(*) AS n FROM streams WHERE brand_id=? AND account_id=? AND state IN ('created','ready','live')", ctx.brand, account)!.n
+      check(!open, 'This is another channel than before, and {n} lives still exist on the old one. Nothing was changed.', 409, { n: open }, 'other-channel')
       db.run("UPDATE connections SET removed_at=?, secret=NULL, state='off' WHERE id=?", ctx.now, old.id)
     }
     const id = known?.id ?? newId('cn')
