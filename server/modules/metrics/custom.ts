@@ -168,8 +168,8 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested 
   check(!needsProfit(node) || seesProfit(ctx), 'This formula uses profit numbers, and you cannot see those for this brand.', 403)
   const scope = readScope(ctx, input)
   const names = valuesOf(input.formula)
-  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
-  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
+  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
+  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
   const brand = brandCells(ctx, scope)
   const cell = customCell(input.formula, { scope, now, old, brand })
   const used = names.platform.length ? together(now, scope.accounts, names.platform) : { values: {} as Values, from: [] as string[], days: 0 }

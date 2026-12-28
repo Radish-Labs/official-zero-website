@@ -51,6 +51,7 @@ export function metricTools(app: App) {
         }
         const top = content(ctx, { ...args, sort: 'views', limit: 5 })
         const best = works(ctx, args)
+        const since = best.sameAge ? 'one week after it went live' : 'with everything it collected until now, so older posts had more time'
         const live = lives(ctx, args)
         return {
           period: shown.period,
@@ -76,7 +77,7 @@ export function metricTools(app: App) {
           what_works: {
             posts: best.posts,
             period: best.period,
-            how: `Each post ${best.sameAge ? 'one week after it went live' : 'with everything it collected until now, so older posts had more time'}, divided by the usual post of its own account. Fewer than 5 posts in a group say nothing.`,
+            about: `Each post ${since}, divided by the usual post of its own account. Fewer than 5 posts in a group say nothing.`,
             sets: best.sets.map((set) => ({ by: set.title, best: set.groups.find((g) => g.key === set.best)?.label ?? 'no clear winner', groups: set.groups.map((g) => ({ name: g.label, posts: g.n, times_the_usual_post: g.times === null ? 'too few posts' : Math.round(g.times * 100) / 100 })) })),
           },
           lives: { count: live.rows.length, most_viewers_at_once: live.totals.live_peak ?? null, platform_orders_not_confirmed: live.totals.est_orders ?? null },

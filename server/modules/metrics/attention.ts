@@ -5,7 +5,7 @@ import type { Attention } from '../../../shared/types.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { DAY, addDays, dayOf, daysBetween, type Day } from '../../../shared/time.ts'
 import { decimal } from '../../../shared/money.ts'
-import { History, mainKey, usualOf } from './content.ts'
+import { History, mainKey, usualOf } from './usual.ts'
 import { loadGrid } from './grid.ts'
 import { NEWEST } from './collect/run.ts'
 
@@ -48,7 +48,7 @@ export function attention(ctx: Ctx): Attention[] {
     ctx.brand, ctx.now - 10 * DAY, ctx.now,
   )
   if (young.length) {
-    const history = new History(ctx)
+    const history = new History(ctx, { from: ctx.now - 10 * DAY })
     young
       .map((p) => ({ p, usual: usualOf(history, p.id, mainKey(p.platform)) }))
       .filter((x) => x.usual && x.usual.times >= FAR)

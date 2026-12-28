@@ -6,9 +6,9 @@ import { clockOf, dayOf, daysFrom, type Lang } from '../../../shared/time.ts'
 import { BRANDS } from '../../../shared/brands.ts'
 import { ADDING } from './question.ts'
 import { content, formatName, lives } from './content.ts'
-import { loadGrid } from './grid.ts'
-import { linksOf, moneyDays, readScope, seesProfit, siteByDay, type Ask } from './scope.ts'
-import { basics, nameOf, report } from './service.ts'
+import { basics, loadGrid } from './grid.ts'
+import { inPlay, moneyDays, readScope, seesProfit, siteOf, type Ask } from './scope.ts'
+import { nameOf, report } from './service.ts'
 import { word } from './words.ts'
 
 export const EXPORTS = ['overview', 'days', 'posts', 'lives'] as const
@@ -40,7 +40,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     const a = scope.all.find((x) => x.id === id)
     return a ? `${nameOf(a.platform)} ${a.handle}` : ''
   }
-  const title = { overview: 'Overview', days: 'Day by day', posts: 'Posts', lives: 'Lives' }[what]
+  const title = { overview: 'Overview', days: 'Day by day', posts: 'Posts', lives: 'Live streams' }[what]
   const top: CellValue[][] = [
     [`${BRANDS[ctx.brand].name}: ${w(title)}`],
     [w('Period'), scope.period.from, scope.period.to],
@@ -50,6 +50,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     ...(scope.campaign ? [[w('Campaign'), `${scope.campaign.code} ${scope.campaign.name}`]] : []),
     [w('Exported'), `${dayOf(ctx.now)} ${clockOf(ctx.now)}`, ctx.actor.name],
   ]
+  const list = inPlay(scope)
   const used = new Set<MetricKey>()
   const table: CellValue[][] = []
 
@@ -57,7 +58,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     table.push([w('Number'), w('Unit'), w('Value'), w('Period before'), w('Change in %'), w('Days with numbers'), w('Possible days'), w('Not included'), w('How it is counted')])
     const line = (key: string, label: string, unit: Unit, cell: Cell | undefined) => {
       if (!cell) return
-      const missing = scope.accounts.filter((a) => cell.value !== null && cell.of > 0 && !cell.from.includes(a.id) && cell.from.length + cell.silent.length > 0)
+      const missing = list.filter((a) => cell.value !== null && cell.of > 0 && !cell.from.includes(a.id) && cell.from.length + cell.silent.length > 0)
       const how = cell.how === 'period' ? 'People counted by the network for the whole period: {account}' : cell.how === 'best' && cell.best ? 'At least this many: the best single day, {day}, {account}' : ADDING[isMetric(key) ? METRICS[key].sum : 'ratio']
       const change = cell.fair && cell.fair.before ? Math.round(((cell.fair.now - cell.fair.before) / Math.abs(cell.fair.before)) * 1000) / 10 : null
       table.push([label, w(unitOf(unit, key)), plain(cell.value, unit, key), plain(cell.before, unit, key), change, cell.of ? cell.days : null, cell.of || null, missing.map((a) => who(a.id)).join(', '), cell.value === null ? w('Nobody reported this.') : w(how, cell.best ? { account: who(cell.best.account), day: cell.best.day } : undefined)])
@@ -68,20 +69,19 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     table.push([], [w('Account'), w('Network'), w('Posts'), ...keys.map(head)])
     for (const a of shown.accounts) if (Object.keys(a.cells).length) table.push([a.handle, nameOf(a.platform), a.posts, ...keys.map((k) => val(k, a.cells[k]?.value))])
   } else if (what === 'days') {
-    const grid = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts)
-    const keys = ACCOUNT_KEYS.filter((k) => scope.accounts.some((a) => grid.lines.get(a.id)?.get(k)?.values.some((v) => v !== null)))
+    const grid = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice)
+    const keys = ACCOUNT_KEYS.filter((k) => list.some((a) => grid.lines.get(a.id)?.get(k)?.values.some((v) => v !== null)))
     keys.forEach((k) => used.add(k))
     table.push([w('Day'), w('Account'), w('Network'), w('Complete'), ...keys.map(head)])
     grid.days.forEach((day, i) => {
-      for (const a of scope.accounts) {
+      for (const a of list) {
         const lines = grid.lines.get(a.id)
         const row = keys.map((k) => val(k, lines?.get(k)?.values[i]))
         const open = [...(lines?.values() ?? [])].some((l) => l.open[i])
-        table.push([day, a.handle, nameOf(a.platform), row.every((v) => v === null) ? w('no numbers') : w(open ? 'no' : 'yes'), ...row])
+        table.push([day, a.handle, nameOf(a.platform), row.every((v) => v === null) ? w('no numbers') : w(open ? 'not yet' : 'yes'), ...row])
       }
     })
-    const links = linksOf(ctx, scope)
-    const site = scope.formats.length ? {} : siteByDay(ctx, scope.period, links && new Set(links.map((l) => l.code)), scope.cache)
+    const site = siteOf(ctx, scope.period, scope)
     const money = moneyDays(ctx, scope.period, scope) ?? {}
     const brand = [...SITE_KEYS, ...MONEY_KEYS].filter((k) => (site[k] ?? money[k])?.some((v) => v !== null) && (seesProfit(ctx) || !isProfitKey(k)))
     if (brand.length) {

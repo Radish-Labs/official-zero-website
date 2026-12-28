@@ -6,7 +6,7 @@ import { comparison, lengthOf, MONEY_KEYS, SITE_KEYS, type Cell, type Compare, t
 import { addDays, dayOf, daysBetween, daysFrom, isDay, type Day } from '../../../shared/time.ts'
 import { moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../profit/facade.ts'
 import { countedSince } from './facade.ts'
-import { once, type Cache } from './grid.ts'
+import { once, type Cache, type Choice } from './grid.ts'
 
 /** What somebody asks for: a period, what to compare it with, and which part of the brand. */
 export type Ask = { from?: string; to?: string; compare?: Compare; accounts?: string[]; formats?: string[]; campaign?: string }
@@ -21,9 +21,7 @@ export type Scope = {
   formats: string[]
   campaign: { id: string; code: string; name: string } | null
   /** Set when a format or a campaign was chosen: only these posts count. */
-  posts: string[] | null
-  /** The accounts that have such posts. The others have nothing to report here, which is not a gap. */
-  owners: Set<string> | null
+  choice: Choice | null
   filtered: boolean
   cache: Cache
 }
@@ -62,16 +60,31 @@ export function readScope(ctx: Ctx, ask: Ask, cache: Cache = new Map()): Scope {
     : null
   const formats = [...new Set(ask.formats ?? [])]
   const chosen = asked.size ? all.filter((a) => asked.has(a.id)) : all
-  let posts: string[] | null = null
-  let owners: Scope['owners'] = null
-  if (formats.length || campaign) {
-    const rows = ctx.db
-      .all<{ id: string; format: string; campaign_id: string | null; account_id: string }>("SELECT id, format, campaign_id, account_id FROM posts WHERE brand_id=? AND delivery='live' AND deleted_at IS NULL", ctx.brand)
-      .filter((p) => (!formats.length || formats.includes(p.format)) && (!campaign || p.campaign_id === campaign.id) && chosen.some((a) => a.id === p.account_id))
-    posts = rows.map((p) => p.id)
-    owners = new Set(rows.map((p) => p.account_id))
+  const choice = formats.length || campaign ? choose(ctx, chosen, formats, campaign?.id ?? null, cache) : null
+  return { period, before: comparison(period, ask.compare ?? 'before'), today, all, accounts: chosen, formats, campaign, choice, filtered: asked.size > 0 && chosen.length < all.length, cache }
+}
+
+/** The accounts that can have numbers here. With a format or a campaign, an account without such a post has nothing to report, which is not a gap. */
+export const inPlay = (scope: Scope): AccountRow[] => (scope.choice ? scope.accounts.filter((a) => scope.choice!.owners.has(a.id)) : scope.accounts)
+
+function choose(ctx: Ctx, accounts: AccountRow[], formats: string[], campaign: string | null, cache: Cache): Choice {
+  const live = once(cache, 'posts', () =>
+    ctx.db
+      .all<{ id: string; format: string; campaign_id: string | null; account_id: string; live_at: number }>("SELECT id, format, campaign_id, account_id, live_at FROM posts WHERE brand_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL ORDER BY live_at", ctx.brand)
+      .map((p) => ({ ...p, day: dayOf(p.live_at) })),
+  )
+  const mine = new Set(accounts.map((a) => a.id))
+  const start = new Map<string, Day>()
+  const choice: Choice = { ids: new Set(), owners: new Map() }
+  for (const p of live) {
+    if (!mine.has(p.account_id)) continue
+    if (!start.has(p.account_id)) start.set(p.account_id, p.day)
+    if ((formats.length && !formats.includes(p.format)) || (campaign && p.campaign_id !== campaign)) continue
+    choice.ids.add(p.id)
+    // All posts of a campaign are planned here. Posts of a format can be older than our first one of this account, so before it nobody knows.
+    if (!choice.owners.has(p.account_id)) choice.owners.set(p.account_id, { since: campaign ? '' : start.get(p.account_id)!, first: p.day })
   }
-  return { period, before: comparison(period, ask.compare ?? 'before'), today, all, accounts: chosen, formats, campaign, posts, owners, filtered: asked.size > 0 && chosen.length < all.length, cache }
+  return choice
 }
 
 /* ---- Website and money ---- */
@@ -87,7 +100,7 @@ export function linksOf(ctx: Ctx, scope: Scope): { id: string; code: string }[] 
 }
 
 /** What the website counted on each day; null for days before it counted anything at all. */
-export function siteByDay(ctx: Ctx, period: Period, codes: Set<string> | null, cache: Cache): Record<string, (number | null)[]> {
+function siteByDay(ctx: Ctx, period: Period, codes: Set<string> | null, cache: Cache): Record<string, (number | null)[]> {
   const size = lengthOf(period)
   const since = countedSince(ctx)
   const start = since ? Math.max(0, daysBetween(period.from, since)) : size
@@ -103,6 +116,13 @@ export function siteByDay(ctx: Ctx, period: Period, codes: Set<string> | null, c
   return out
 }
 
+/** The website's days for this choice. Without a link nothing can be counted for a campaign or an account: unknown, and not zero. */
+export function siteOf(ctx: Ctx, period: Period, scope: Scope): Record<string, (number | null)[]> {
+  const links = linksOf(ctx, scope)
+  if (scope.formats.length || links?.length === 0) return {}
+  return siteByDay(ctx, period, links && new Set(links.map((l) => l.code)), scope.cache)
+}
+
 type Money = {
   values: Values
   /**
@@ -113,6 +133,17 @@ type Money = {
   complete: boolean
   notes: Note[]
 }
+const SOLD: MetricKey[] = ['orders', 'new_customers', 'repeat_customers', 'net_sales', 'refunds', 'product_cost', 'packing', 'variable_costs', 'contribution']
+const COSTS: MetricKey[] = ['ad_spend', 'campaign_costs']
+/**
+ * The profit part leaves out campaigns and links without an order or a cost. When it knows this period of the brand, that is a real
+ * zero. Orders need a link to be found at all, so without one they stay unknown.
+ */
+function nothing(ctx: Ctx, period: Period, scope: Scope, keys: MetricKey[]): Values {
+  const known = once(scope.cache, `brand ${period.from} ${period.to}`, () => moneyOfBrand(ctx, period)).values
+  return Object.fromEntries(keys.filter((k) => known[k] != null).map((k) => [k, 0]))
+}
+
 /** Money of the whole brand, of one campaign, or of the links on some accounts. Without the permission, margins are not even loaded. */
 export function moneyFor(ctx: Ctx, period: Period, scope: Scope, links: { id: string }[] | null): Money {
   if (scope.formats.length) return { values: {}, complete: true, notes: [] }
@@ -120,11 +151,11 @@ export function moneyFor(ctx: Ctx, period: Period, scope: Scope, links: { id: st
   let money: Money
   if (scope.filtered) {
     const byLink = once(scope.cache, `links ${span}`, () => moneyByLink(ctx, period))
-    const values: Values = {}
+    const values: Values = links?.length ? nothing(ctx, period, scope, SOLD.slice(0, 5)) : {}
     for (const link of links ?? []) for (const [k, v] of Object.entries(byLink.get(link.id) ?? {})) if (v != null && METRICS[k as MetricKey]?.sum === 'add') values[k as MetricKey] = (values[k as MetricKey] ?? 0) + v
     money = { values, complete: true, notes: [] }
   } else if (scope.campaign) {
-    const { values, complete, notes } = once(scope.cache, `campaigns ${span}`, () => moneyByCampaign(ctx, period)).get(scope.campaign.id) ?? { values: {}, complete: true, notes: [] }
+    const { values, complete, notes } = once(scope.cache, `campaigns ${span}`, () => moneyByCampaign(ctx, period)).get(scope.campaign.id) ?? { values: nothing(ctx, period, scope, links?.length ? [...COSTS, ...SOLD] : COSTS), complete: true, notes: [] }
     money = { values, complete, notes }
   } else money = once(scope.cache, `brand ${span}`, () => moneyOfBrand(ctx, period))
   return { ...money, values: allowed(ctx, money.values), ...(money.website ? { website: allowed(ctx, money.website) } : {}) }
@@ -151,7 +182,7 @@ export const rateOf = (key: MetricKey, values: Values): number | null => (values
 export type BrandValues = { values: Values; website?: Values; complete: boolean; notes: Note[]; site: Record<string, (number | null)[]> }
 export function brandValues(ctx: Ctx, period: Period, scope: Scope): BrandValues {
   const links = linksOf(ctx, scope)
-  const site = scope.formats.length ? {} : siteByDay(ctx, period, links && new Set(links.map((l) => l.code)), scope.cache)
+  const site = siteOf(ctx, period, scope)
   const money = moneyFor(ctx, period, scope, links)
   const values: Values = { ...money.values }
   for (const key of SITE_KEYS) {

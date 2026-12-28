@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { addDays, dayOf, daysFrom, DAY, type Day } from '../../../../shared/time.ts'
 import { dayIn, momentIn } from '../../../../shared/csv.ts'
 import type { MetricKey } from '../../../../shared/metrics.ts'
@@ -12,11 +13,16 @@ const seconds = (day: Day) => Math.floor(momentIn(PLACE, day, '00:00') / 1000)
 const dayBefore = (end: string) => dayIn(PLACE, Date.parse(end.replace(/\+0000$/, 'Z')) - 60_000)
 
 const BUSY = new Set([4, 17, 32, 613])
+/** Shows Meta that a question comes from our server and not from somebody who only has the key. An app can insist on it. */
+function proofOf(visit: Visit) {
+  const secret = (visit.app.config as { apps?: { facebook?: { secret?: string } } }).apps?.facebook?.secret
+  return secret ? createHmac('sha256', secret).update(visit.token).digest('hex') : undefined
+}
 /** "Nothing to show" is an answer. It never becomes a zero. */
 const NOTHING = Symbol('nothing')
 async function graph(visit: Visit, path: string, params: Record<string, string | number | undefined>): Promise<any | typeof NOTHING> {
-  const address = base(visit.app, visit.app.config.endpoints.facebook ? 'facebook' : 'meta', 'https://graph.facebook.com')
-  const { status, headers, body } = await call(`${address}/${VERSION}/${path}?${query(params)}`, { headers: { Authorization: `Bearer ${visit.token}` } })
+  const address = base(visit.app, ['facebook', 'meta'], 'https://graph.facebook.com')
+  const { status, headers, body } = await call(`${address}/${VERSION}/${path}?${query({ ...params, appsecret_proof: proofOf(visit) })}`, { headers: { Authorization: `Bearer ${visit.token}` } })
   const error = body?.error
   if (!error) {
     if (status >= 400) throw new Trouble('silent')

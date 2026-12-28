@@ -21,7 +21,7 @@ const PAGES = 15
 type Node = { id: string; text?: string; dueAt?: string; metrics?: { type: string; value: number; unit?: string }[]; metricsUpdatedAt?: string | null }
 
 async function page(visit: Visit, organizationId: string, after: string | null): Promise<{ nodes: Node[]; next: string | null }> {
-  const { status, headers, body } = await call(base(visit.app, 'buffer', 'https://api.buffer.com/graphql'), {
+  const { status, headers, body } = await call(base(visit.app, ['buffer'], 'https://api.buffer.com/graphql'), {
     method: 'POST',
     headers: { Authorization: `Bearer ${visit.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: QUERY, variables: { after, input: { organizationId, filter: { status: ['sent'], channelIds: [visit.channel] } } } }),

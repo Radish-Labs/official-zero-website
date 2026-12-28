@@ -1,7 +1,7 @@
 import { useApi } from '../../app/api.ts'
-import { useAt } from '../../app/session.tsx'
+import { useAt, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
-import { Select } from '../../ui/controls.tsx'
+import { Button, Select } from '../../ui/controls.tsx'
 import { Empty, Ready } from '../../ui/data.tsx'
 import { Bars, Funnel } from '../../charts/bars.tsx'
 import { Why } from '../../ui/overlay.tsx'
@@ -79,11 +79,11 @@ export function SiteFunnel({ report, filters }: { report: Report; filters: Filte
       <header className="card-head">
         <div className="grow">
           <h2>{t('From visit to paid order')}</h2>
-          <p>{filters.campaign || filters.accounts.length ? t('Only visits through the links of your choice') : t('Everybody who visited the website')}</p>
+          {!filters.formats.length && <p>{filters.campaign || filters.accounts.length ? t('Only visits through the links of your choice') : t('Everybody who visited the website')}</p>}
         </div>
       </header>
       {steps.every((s) => s.value == null) ? (
-        <Empty small icon="globe" title={t('No visits counted yet')} note={t('Visits appear as soon as somebody opens a link of a campaign.')} />
+        <NoVisits report={report} filters={filters} />
       ) : (
         <>
           <Funnel steps={steps} format={num} label={t('From visit to paid order')} />
@@ -99,5 +99,16 @@ export function SiteFunnel({ report, filters }: { report: Report; filters: Filte
         </>
       )}
     </section>
+  )
+}
+
+function NoVisits({ report, filters }: { report: Report; filters: Filters }) {
+  const go = useGo()
+  if (filters.formats.length) return <Empty small icon="globe" title={t('No visits for a format')} note={t('Visits, orders and money cannot be split by format.')} />
+  if (report.chosen.links !== 0) return <Empty small icon="globe" title={t('No visits counted yet')} note={t('Visits appear as soon as somebody opens a link of a campaign.')} />
+  return (
+    <Empty small icon="link" title={t('No links yet')} note={t('Visits and orders are only counted through links, and this choice has none yet.')}>
+      {filters.campaign && <Button small to={go(`/campaigns/${filters.campaign}`)}>{t('Open campaign')}</Button>}
+    </Empty>
   )
 }

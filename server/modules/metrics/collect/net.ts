@@ -87,8 +87,9 @@ export function due(post: Pick<LivePost, 'readAt' | 'bornAt'>, now: number): boo
 }
 
 const PATIENCE = 20_000
-export const base = (app: App, name: string, address: string) => {
-  const double = app.config.endpoints[name]
+/** Where a network lives. `names` are the stand-ins that can play it, the best one first. */
+export const base = (app: App, names: string[], address: string) => {
+  const double = names.map((name) => app.config.endpoints[name]).find(Boolean)
   if (double) return double
   // Tests and the demo never leave this computer.
   if (app.config.mode === 'test' || app.config.mode === 'demo') throw new Trouble('silent', 'offline')

@@ -6,8 +6,8 @@ import { Basket, Trouble, base, call, count, query, waitOf, type Collector, type
 /** YouTube has two services: one with totals for each video, and one with numbers per day. Days are the days in California. */
 const PLACE = 'America/Los_Angeles' as const
 
-async function google(visit: Visit, name: 'youtube' | 'youtubeanalytics', address: string, path: string, params: Record<string, string>): Promise<any> {
-  const { status, headers, body } = await call(`${base(visit.app, name, address)}${path}?${query(params)}`, { headers: { Authorization: `Bearer ${visit.token}` } })
+async function google(visit: Visit, address: string, path: string, params: Record<string, string>): Promise<any> {
+  const { status, headers, body } = await call(`${address}${path}?${query(params)}`, { headers: { Authorization: `Bearer ${visit.token}` } })
   if (status < 400) return body
   const reason = String(body?.error?.errors?.[0]?.reason ?? body?.error?.status ?? '')
   const said = String(body?.error?.message ?? '').slice(0, 200)
@@ -18,11 +18,23 @@ async function google(visit: Visit, name: 'youtube' | 'youtubeanalytics', addres
   if (status === 400) throw new Trouble('refused', said)
   throw new Trouble('silent', said)
 }
-const data = (visit: Visit, path: string, params: Record<string, string>) => google(visit, 'youtube', 'https://www.googleapis.com/youtube/v3', path, params)
+const data = (visit: Visit, what: string, params: Record<string, string>) => google(visit, base(visit.app, ['youtube'], 'https://youtube.googleapis.com'), '/youtube/v3/' + what, params)
 
-/** Rows by the name of their column. The order of the columns is not promised. */
-async function analytics(visit: Visit, params: Record<string, string>): Promise<Record<string, unknown>[]> {
-  const body = await google(visit, 'youtubeanalytics', 'https://youtubeanalytics.googleapis.com/v2', '/reports', { ids: 'channel==MINE', ...params })
+/**
+ * Rows by the name of their column, because the order of the columns is not promised. The totals of the videos come from the other
+ * service, so a no from this one is written down and the visit goes on.
+ */
+async function analytics(visit: Visit, notes: string[], params: Record<string, string>): Promise<Record<string, unknown>[]> {
+  const address = base(visit.app, ['youtube_analytics', 'youtube'], 'https://youtubeanalytics.googleapis.com')
+  let body: any
+  try {
+    body = await google(visit, address, '/v2/reports', { ids: 'channel==' + visit.channel, ...params })
+  } catch (error) {
+    if (!(error instanceof Trouble) || !['refused', 'rights'].includes(error.why)) throw error
+    const note = error.why === 'rights' ? 'This connection may not read numbers. Connect the account again and allow insights.' : 'YouTube gave no numbers per day. Only the totals of the posts were read.'
+    if (!notes.includes(note)) notes.push(note)
+    return []
+  }
   const names: string[] = (body?.columnHeaders ?? []).map((h: any) => String(h?.name))
   return (body?.rows ?? []).map((row: unknown[]) => Object.fromEntries(names.map((n, i) => [n, row[i]])))
 }
@@ -41,14 +53,14 @@ export const youtube: Collector = {
     const basket = new Basket(visit)
     const notes: string[] = []
     const today = dayOf(visit.now)
-    const channel = (await data(visit, '/channels', { part: 'statistics', mine: 'true' }))?.items?.[0]
+    const channel = (await data(visit, 'channels', { part: 'statistics', mine: 'true' }))?.items?.[0]
     if (!channel) throw new Trouble('gone')
     // Rounded by YouTube to three digits. It shows the size; growth comes from the people won and lost.
     if (!channel.statistics?.hiddenSubscriberCount) basket.level('followers', today, channel.statistics?.subscriberCount)
 
     const days = new Set<Day>()
     const names: Record<string, string> = { views: 'views', engagedViews: 'plays', subscribersGained: 'follows', subscribersLost: 'unfollows', likes: 'likes', comments: 'comments', shares: 'shares' }
-    const rows = await analytics(visit, { startDate: visit.from, endDate: visit.to, metrics: [...Object.keys(names), 'estimatedMinutesWatched'].join(','), dimensions: 'day', sort: 'day' })
+    const rows = await analytics(visit, notes, { startDate: visit.from, endDate: visit.to, metrics: [...Object.keys(names), 'estimatedMinutesWatched'].join(','), dimensions: 'day', sort: 'day' })
     for (const row of rows) {
       const day = String(row.day)
       if (day < visit.from || day > visit.to) continue
@@ -57,14 +69,14 @@ export const youtube: Collector = {
       if (minutes !== null) basket.day('watch_ms', day, minutes * 60_000)
       days.add(day)
     }
-    if (!rows.length) notes.push('YouTube has no numbers for these days yet. They arrive two to three days later.')
+    if (!rows.length && !notes.length) notes.push('YouTube has no numbers for these days yet. They arrive two to three days later.')
 
     const ids = new Map(visit.posts.map((p) => [postKey(p.url) || p.externalId, p] as const).filter(([id]) => /^[\w-]{11}$/.test(id)))
     let read = 0
     const all = [...ids.keys()]
     for (let i = 0; i < all.length && visit.app.now() < visit.until; i += 50) {
       const part = all.slice(i, i + 50)
-      const body = await data(visit, '/videos', { part: 'statistics', id: part.join(',') })
+      const body = await data(visit, 'videos', { part: 'statistics', id: part.join(',') })
       for (const video of body?.items ?? []) {
         const post = ids.get(String(video.id))
         if (!post) continue
@@ -75,7 +87,7 @@ export const youtube: Collector = {
         read++
       }
       const oldest = Math.min(...part.map((id) => ids.get(id)!.bornAt))
-      const extra = await analytics(visit, { startDate: addDays(dayIn(PLACE, oldest), -1), endDate: dayIn(PLACE, visit.now), metrics: 'engagedViews,estimatedMinutesWatched,averageViewPercentage,shares,subscribersGained', dimensions: 'video', filters: `video==${part.join(',')}`, maxResults: '200', sort: '-estimatedMinutesWatched' })
+      const extra = await analytics(visit, notes, { startDate: addDays(dayIn(PLACE, oldest), -1), endDate: dayIn(PLACE, visit.now), metrics: 'engagedViews,estimatedMinutesWatched,averageViewPercentage,shares,subscribersGained', dimensions: 'video', filters: `video==${part.join(',')}`, maxResults: '200', sort: '-estimatedMinutesWatched' })
       for (const row of extra) {
         const post = ids.get(String(row.video))
         if (!post) continue

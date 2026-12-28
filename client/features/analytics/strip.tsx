@@ -7,7 +7,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { toastError } from '../../ui/toast.tsx'
 import { DEFAULT_STRIP, GROUPS, STRIP_MAX, isProfitKey, type Report } from '../../../shared/analytics.ts'
-import { Behind, Change, Info, Ring, cannotSplit, shortName, signed, wordOf, type Filters } from './bits.tsx'
+import { Behind, Change, Info, Ring,  shortName, signed, whyNone, wordOf, type Filters } from './bits.tsx'
 
 /** The numbers on top. A press on one shows it in the chart below. */
 export function Strip({ report, filters, chosen, onChoose, old }: { report: Report; filters: Filters; chosen: string; onChoose: (key: string) => void; old?: boolean }) {
@@ -34,7 +34,7 @@ function Tile({ id, report, filters, pressed, onChoose }: { id: string; report: 
   const cell = report.totals[id]
   const best = cell?.best && report.accounts.find((a) => a.id === cell.best!.account)
   const part = cell?.of ? cell.days / cell.of : 1
-  const apart = cell?.value == null ? cannotSplit(id, filters) : null
+  const apart = cell?.value == null ? whyNone(id, filters, report) : null
   const long = word.unit === 'idr' && Math.abs(cell?.value ?? 0) >= 1e7
   return (
     <div className={cx('an-tile', pressed && 'is-on')}>

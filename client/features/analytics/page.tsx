@@ -41,7 +41,9 @@ function Results() {
   const [exporting, setExporting] = useState<HTMLElement | null>(null)
   const panel = query.get('panel')
   const open = (next: string | null, account?: string) => (setTarget(account), change({ panel: next }))
-  const metric = query.get('metric') || report.data?.strip.find((k) => k === 'views') || report.data?.strip[0] || 'views'
+  // The chart starts with views, or with the first number that has something to show.
+  const known = report.data?.strip.filter((k) => report.data!.totals[k]?.value != null) ?? []
+  const metric = query.get('metric') || (known.includes('views') ? 'views' : known[0]) || 'views'
   const exportAs = (what: string) => saveFrom(at(`/analytics/export${askText(filters, { what, lang: lang() })}`))
   const exports: MenuItem[] = [
     { heading: t('Export for Excel') },
@@ -97,6 +99,7 @@ function Results() {
           ) : (
             <div className={cx('stack loose an-page', report.loading && 'is-loading')}>
               <FilterRow filters={filters} set={set} report={r} />
+              {!r.accounts.some((a) => a.newest) && <Start onImport={() => open('import')} />}
               <div className="stack">
                 <Strip report={r} filters={filters} chosen={metric} onChoose={(key) => change({ metric: key })} />
                 <Notes report={r} openSources={() => open('sources')} />
@@ -118,6 +121,24 @@ function Results() {
       {data && panel === 'type' && can('create') && <TypeDialog accounts={data.accounts} close={() => open(null)} />}
       {data && panel === 'sources' && <SourcesSheet report={data} close={() => open(null)} onImport={(account) => open('import', account)} onType={() => open('type')} />}
     </Page>
+  )
+}
+
+/** The website and the orders are already counted, but no account has told us anything yet. */
+function Start({ onImport }: { onImport: () => void }) {
+  const go = useGo()
+  const can = useCan()
+  return (
+    <section className="card an-start">
+      <div>
+        <h2>{t('Your accounts have no numbers yet')}</h2>
+        <p>{t('Connect an account and its numbers arrive by themselves every few hours. Or import a file that you exported from the network.')}</p>
+      </div>
+      <div>
+        {can('manage') && <Button to={go('/connections')}>{t('Connect accounts')}</Button>}
+        {can('create') && <Button icon="upload" onClick={onImport}>{t('Import a file')}</Button>}
+      </div>
+    </section>
   )
 }
 

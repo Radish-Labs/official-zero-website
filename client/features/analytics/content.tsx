@@ -64,7 +64,7 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
             q ? (
               <Empty small icon="search" title={t('No post matches this')} />
             ) : (
-              <Empty small icon="calendar" title={t('No posts went live in this period')} note={t('Choose a longer period, or other accounts.')} />
+              <Empty small icon="calendar" title={t('No posts went live in this period')} note={filters.campaign ? t('Choose a longer period, or another campaign.') : t('Choose a longer period, or other accounts.')} />
             )
           ) : (
             <>

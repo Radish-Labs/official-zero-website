@@ -119,11 +119,19 @@ export function Ring({ part }: { part: number }) {
 /** Visits, orders and money belong to the brand, not to one account. */
 export const isBrandWide = (key: string) => !isMetric(key) || (METRICS[key].from !== 'platform' && !['engagement', 'ctr', 'avg_watch_ms', 'completion'].includes(key))
 
-/** Why a number has no value when only some posts were chosen: followers belong to an account, and orders to links and campaigns. */
-export function cannotSplit(key: string, filters: Filters): { short: string; long: string } | null {
-  if (!isMetric(key) || (!filters.formats.length && !filters.campaign)) return null
+/**
+ * Why a number has no value when the filters are the reason: followers belong to an account, orders to links and campaigns, and a new
+ * campaign may have no posts or links yet.
+ */
+export function whyNone(key: string, filters: Filters, report: Report): { short: string; long: string } | null {
+  if (!isMetric(key)) return null
+  const wide = isBrandWide(key)
+  const none = wide
+    ? report.chosen.links === 0 && { short: t('no links yet'), long: t('Visits and orders are only counted through links, and this choice has none yet.') }
+    : report.chosen.posts === 0 && { short: t('no posts yet'), long: t('No post of this choice is live yet.') }
+  if (!filters.formats.length && !filters.campaign) return none || null
   if (filters.formats.length && isBrandWide(key)) return { short: t('not by format'), long: t('Visits, orders and money cannot be split by format.') }
-  if (!['followers', 'growth', 'unfollows'].includes(key)) return null
+  if (!['followers', 'growth', 'unfollows'].includes(key)) return none || null
   return { short: filters.formats.length ? t('not by format') : t('not by campaign'), long: t('This number belongs to a whole account, so it cannot be split by format or campaign.') }
 }
 

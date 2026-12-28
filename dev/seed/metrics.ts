@@ -29,15 +29,17 @@ type Shape = {
   /** The newest day that the network has told us. */
   late: number
   gap?: [from: number, to: number]
+  /** Followers on the newest day. The demo Pages in dev/fakes say the same number, so reading them again changes nothing. */
+  ends?: number
 }
 const SHAPES: Record<string, Shape> = {
   ac_zero_ig: { brand: 'zero', followers: 17_900, won: 46, lost: 0.3, views: 3100, post: 8200, pace: 2.4, days: 90, late: 1 },
   ac_zero_tt: { brand: 'zero', followers: 28_400, won: 88, lost: 0.22, views: 6400, post: 21_000, pace: 3.4, days: 90, late: 2 },
-  ac_zero_fb: { brand: 'zero', followers: 9_650, won: 9, lost: 0.55, views: 900, post: 1900, pace: 1.6, days: 90, late: 1, gap: [19, 14] },
+  ac_zero_fb: { brand: 'zero', followers: 3_650, won: 9, lost: 0.55, views: 900, post: 1900, pace: 1.6, days: 90, late: 1, gap: [19, 14], ends: 4_120 },
   ac_zero_yt: { brand: 'zero', followers: 1_980, won: 6, lost: 0.2, views: 420, post: 2600, pace: 11, days: 90, late: 3 },
   ac_jg_ig: { brand: 'jenang-gemi', followers: 12_300, won: 24, lost: 0.35, views: 1700, post: 4600, pace: 2.4, days: 90, late: 1 },
   ac_jg_tt: { brand: 'jenang-gemi', followers: 15_800, won: 41, lost: 0.25, views: 3000, post: 11_500, pace: 3.2, days: 90, late: 6 },
-  ac_jg_fb: { brand: 'jenang-gemi', followers: 21_400, won: 11, lost: 0.8, views: 1500, post: 2400, pace: 1.6, days: 90, late: 1 },
+  ac_jg_fb: { brand: 'jenang-gemi', followers: 18_200, won: 11, lost: 0.8, views: 1500, post: 2400, pace: 1.6, days: 90, late: 1, ends: 18_300 },
   ac_zfit_ig: { brand: 'zfit', followers: 2_150, won: 17, lost: 0.25, views: 620, post: 2100, pace: 2.4, days: 48, late: 1 },
 }
 const FORMAT: Record<string, number> = { reel: 1.55, short: 1.3, video: 1, carousel: 1.12, feed: 0.72, story: 0.3, text: 0.6 }
@@ -54,10 +56,10 @@ function chance(...parts: (string | number)[]): number {
 const luck = (width: number, ...parts: (string | number)[]) => Math.exp(width * (chance(...parts, 'a') + chance(...parts, 'b') + chance(...parts, 'c') - 1.5) * 1.6)
 
 /**
- * What went live before the five weeks that the calendar of the demo shows. Without a past there is no "usual post" to compare with,
+ * What went live before the five weeks that the calendar of the demo shows, and the posts of a campaign that has ended. Without a past there is no "usual post" to compare with,
  * and nobody could say which format or time works. Days count back from today.
  */
-type Old = [day: number, title: string, caption: string, files: string[], on: [Platform, Format, string][]]
+type Old = [day: number, title: string, caption: string, files: string[], on: [Platform, Format, string][], campaign?: string]
 const PAST: Partial<Record<BrandId, Old[]>> = {
   zero: [
     [88, 'Halo, kami ZERO', 'Sirup dengan rasa yang Anda kenal, tanpa gula. Geser untuk kenalan.', ['zero-slide-3', 'zero-slide-1', 'zero-slide-2'], [['instagram', 'carousel', '19:00']]],
@@ -86,6 +88,9 @@ const PAST: Partial<Record<BrandId, Old[]>> = {
     [39, 'Bikin es kopi bareng', 'Tiga orang, tiga rasa, satu dapur sempit.', ['zero-reel'], [['instagram', 'reel', '19:00'], ['tiktok', 'video', '20:00'], ['youtube', 'short', '17:00']]],
     [37, 'Rasa favorit bulan ini', 'Hasil hitungan komentar Anda: karamel menang tipis.', ['zero-group', 'zero-fruit'], [['instagram', 'carousel', '19:00']]],
     [36, 'Terima kasih, sudah habis dua kali', 'Rasa karamel masuk lagi ke gudang hari ini.', ['zero-coffee'], [['facebook', 'feed', '10:00']]],
+    [20, 'Paket tiga untuk 12.12', 'Tiga rasa, satu paket. Geser untuk melihat pasangan yang kami suka.', ['zero-group', 'zero-slide-1', 'zero-slide-2'], [['instagram', 'carousel', '19:00']], 'ca_zero_harbolnas'],
+    [17, 'Besok 12.12', 'Keranjangnya boleh diisi dari malam ini.', ['zero-reel-2'], [['instagram', 'reel', '20:00'], ['tiktok', 'video', '20:00']], 'ca_zero_harbolnas'],
+    [16, '12.12 hari ini', 'Sampai tengah malam. Rasa karamel biasanya habis duluan.', ['zero-group'], [['instagram', 'feed', '08:00'], ['facebook', 'feed', '10:00']], 'ca_zero_harbolnas'],
   ],
   'jenang-gemi': [
     [87, 'Bubur hangat untuk pagi hujan', 'Air panas, satu sachet, dan jendela yang basah.', ['jg-bowl'], [['instagram', 'feed', '06:30'], ['facebook', 'feed', '07:00']]],
@@ -120,12 +125,13 @@ function addPast(kit: Seed) {
   const { db } = kit.app
   const today = dayOf(kit.now)
   for (const [brand, list] of Object.entries(PAST) as [BrandId, Old[]][])
-    for (const [i, [back, title, caption, files, on]] of list.entries()) {
+    for (const [i, [back, title, caption, files, on, campaign]] of list.entries()) {
       const slots = on.map(([, , clock]) => at(addDays(today, -back), clock))
       const begun = Math.min(...slots) - 3 * DAY - (i % 5) * HOUR
       const { ids } = kit.at(begun, () =>
         createPosts(kit.ctx(brand, 'creator'), {
           submit: true,
+          ...(campaign && db.get('SELECT 1 FROM campaigns WHERE id=? AND brand_id=?', campaign, brand) ? { campaignId: campaign } : {}),
           posts: on.map(([platform, format], n) => ({ accountId: kit.account(brand, platform), format, title, caption, media: files.map((name) => ({ assetId: kit.asset(brand, name), alt: title })), scheduledAt: slots[n] })),
         }),
       )
@@ -273,6 +279,7 @@ export async function seed(kit: Seed) {
       }
       covered.push({ day, part: back <= shape.late + 1 })
     }
+    if (shape.ends) for (const p of points) if (p.metric === 'followers') p.value += shape.ends - followers
     savePoints(ctx, 'demo', points)
     saveCoverage(ctx, id, 'demo', covered)
   }
