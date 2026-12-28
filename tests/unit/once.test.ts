@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { Browser, openWorld } from './agents.kit.ts'
 import { booksOf } from './books.kit.ts'
+import { audit } from '../../server/core/ctx.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 
 /** Sent twice, done once: what happens when the answer to a change gets lost and somebody presses again. */
@@ -30,6 +31,13 @@ const draft = { posts: [{ accountId: 'ac_zero_ig', caption: 'Teh lemon untuk sia
 const campaign = await owner.json('POST', '/api/b/zero/campaigns', { name: 'Segar tanpa gula', start: true })
 const post = (await owner.json('POST', '/api/b/zero/posts', draft)).ids[0]
 const page = await owner.json('POST', '/api/b/zero/pages', { kind: 'landing', template: 'launch', title: 'Kopi susu' })
+const ready = { posts: [{ ...draft.posts[0], media: [{ assetId: world.kit.asset('zero', 'zero-coffee'), alt: '' }] }], submit: true }
+/** A post that Sari approved. */
+async function approved(key = newKey()): Promise<string> {
+  const id = (await sari.json('POST', '/api/b/zero/posts', ready)).ids[0]
+  assert.equal((await once(sari, 'POST', `/api/b/zero/posts/${id}/approve`, { version: 1, revision: 1 }, key)).status, 200)
+  return id
+}
 const order = booksOf(() => world.kit)
 order.executive('2026-12-01')
 order.sold('2026-12-20', 90_000)
@@ -60,6 +68,101 @@ test('every place that makes something new does it once for each key, and says t
     assert.deepEqual(second, first, `${path} says the same again`)
     assert.deepEqual(rows(), then, `${path} made nothing more`)
   }
+})
+
+test('what somebody deleted or took back since is made again', async () => {
+  const live = await approved()
+  await sari.json('POST', `/api/b/zero/posts/${live}/mark-posted`, { version: 2, url: 'https://www.instagram.com/p/Teh/' })
+  const open = (table: string, gone: string) => (id: string) => !!db.get(`SELECT 1 FROM ${table} WHERE id=? AND ${gone} IS NULL`, id)
+  const [posts, campaigns, pages, metrics, accounts] = [open('posts', 'deleted_at'), open('campaigns', 'archived_at'), open('pages', 'archived_at'), open('custom_metrics', 'archived_at'), open('accounts', 'archived_at')]
+  const values = (subject: string, day: string) => () => !!db.get("SELECT 1 FROM metric_points WHERE subject=? AND day=? AND source='person'", subject, day)
+  type Case = [path: string, body: object, back: (made: any) => [method: string, path: string, body?: object], there: (made: any) => boolean]
+  const cases: Case[] = [
+    ['/posts', draft, (m) => ['DELETE', `/posts/${m.ids[0]}?version=1`], (m) => posts(m.ids[0])],
+    ['/posts', ready, (m) => ['DELETE', `/posts/${m.ids[0]}?version=1`], (m) => posts(m.ids[0])],
+    [`/posts/${post}/copy`, { accountIds: ['ac_zero_fb'], sameSet: true }, (m) => ['DELETE', `/posts/${m.ids[0]}?version=1`], (m) => posts(m.ids[0])],
+    ['/campaigns', { name: 'Lebaran', landing: { kind: 'url', url: '/' }, links: [{ placement: 'email' }] }, (m) => ['POST', `/campaigns/${m.campaign.id}/archive`, { version: m.campaign.version, archived: true }], (m) => campaigns(m.campaign.id)],
+    [`/campaigns/${campaign.campaign.id}/links`, { links: [{ placement: 'print', label: 'Stiker', to: { kind: 'url', url: '/' } }] }, (m) => ['DELETE', `/links/${m.links[0].id}?version=${m.links[0].version}`], (m) => !!db.get('SELECT 1 FROM links WHERE id=?', m.links[0].id)],
+    ['/pages', { kind: 'landing', template: 'launch', title: 'Hampers' }, (m) => ['DELETE', `/pages/${m.id}?version=${m.version}`], (m) => pages(m.id)],
+    ['/live', { accountId: 'ac_zero_tt', title: 'Live malam', startsAt: world.clock.now + DAY, minutes: 45 }, (m) => ['POST', `/live/${m.id}/cancel`, { version: m.version }], (m) => db.get('SELECT state FROM streams WHERE id=?', m.id)!.state === 'planned'],
+    ['/metrics', { name: 'Bagikan per tayangan', formula: 'shares / views' }, (m) => ['PATCH', `/metrics/${m.id}`, { version: m.version, archived: true }], (m) => metrics(m.id)],
+    ['/accounts', { platform: 'instagram', handle: 'zerofoods.teh' }, (m) => ['PATCH', `/accounts/${m.id}`, { archived: true }], (m) => accounts(m.id)],
+    ['/team', { name: 'Tari', login: 'tari', role: 'creator' }, (m) => ['DELETE', `/team/${m.id}`], (m) => !!db.get("SELECT 1 FROM memberships WHERE user_id=? AND brand_id='zero'", m.id)],
+    ['/analytics/numbers', { accountId: 'ac_zero_ig', day: '2026-12-21', values: { followers: 5300 } }, (m) => ['DELETE', `/analytics/imports/${m.run}`], values('account', '2026-12-21')],
+    ['/analytics/numbers', { postId: live, day: '2026-12-28', values: { saves: 77 } }, (m) => ['DELETE', `/analytics/imports/${m.run}`], values('post', '2026-12-28')],
+    ['/analytics/numbers', { campaignId: campaign.campaign.id, network: 'meta', day: '2026-12-21', values: { impressions: 48_200 } }, (m) => ['DELETE', `/analytics/imports/${m.run}`], values('campaign', '2026-12-21')],
+  ]
+  for (const [path, body, back, there] of cases) {
+    const key = newKey()
+    const send = () => once(owner, 'POST', `/api/b/zero${path}`, body, key)
+    const first = await send()
+    assert.equal(first.status, 200, `${path}: ${JSON.stringify(first.body)}`)
+    assert.ok(there(first.body), `${path} is there`)
+    // Somebody else takes it back.
+    const [method, where, what] = back(first.body)
+    const taken = await sari.send(method, `/api/b/zero${where}`, what)
+    assert.equal(taken.status, 200, `${method} ${where}: ${await taken.text()}`)
+    assert.ok(!there(first.body), `${path} is gone`)
+    const second = await send()
+    assert.equal(second.status, 200, `${path}: ${JSON.stringify(second.body)}`)
+    assert.ok(there(second.body), `${path} is there again`)
+    assert.deepEqual(await send(), second, `${path}: from now on that is the answer`)
+  }
+})
+
+test('what happens to something new afterwards is no reason to make it twice', async () => {
+  const first = await once(owner, 'POST', '/api/b/zero/posts', draft, 'changed-since')
+  const id = first.body.ids[0]
+  await sari.json('PATCH', `/api/b/zero/posts/${id}`, { version: 1, caption: 'Teh lemon untuk sore' })
+  assert.deepEqual(await once(owner, 'POST', '/api/b/zero/posts', draft, 'changed-since'), first)
+  await sari.json('DELETE', `/api/b/zero/posts/${id}?version=2`)
+  await sari.json('POST', `/api/b/zero/posts/${id}/restore`)
+  assert.deepEqual(await once(owner, 'POST', '/api/b/zero/posts', draft, 'changed-since'), first, 'it is back')
+
+  // Of two links one is gone. Nobody can say what the first answer would mean now, so somebody has to look.
+  const links = { links: ['Kasir', 'Meja'].map((label) => ({ placement: 'print', label, to: { kind: 'url', url: '/' } })) }
+  const path = `/api/b/zero/campaigns/${campaign.campaign.id}/links`
+  const both = await once(owner, 'POST', path, links, 'two-links')
+  await sari.json('DELETE', `/api/b/zero/links/${both.body.links[0].id}?version=1`)
+  const count = () => db.get('SELECT count(*) AS n FROM links WHERE campaign_id=?', campaign.campaign.id)!.n
+  const before = count()
+  assert.deepEqual(await once(owner, 'POST', path, links, 'two-links').then(({ status, body }) => [status, body.code]), [409, 'unsure'])
+  assert.equal(count(), before)
+})
+
+test('what was pressed last counts, also when nobody saw the answers before it', async () => {
+  const other = (await owner.json('POST', '/api/b/zero/campaigns', { name: 'Paket sekolah', start: true })).campaign.id
+  const [a, b] = [campaign.campaign.id, other]
+  const give = (who: Browser, campaignId: string, key: string) => once(who, 'POST', '/api/b/zero/profit/credit', { order: 'O-1', campaignId, note: 'Kode promo di chat' }, key)
+  const belongs = () => db.get("SELECT campaign_id FROM ex_orders WHERE order_id='O-1'")!.campaign_id
+  // One campaign, the other, and the first again. The page never heard of the first answer, so it sends the first key once more.
+  for (const [to, key] of [[a, 'give-a'], [b, 'give-b'], [a, 'give-a']]) assert.equal((await give(sari, to, key)).status, 200)
+  assert.equal(belongs(), a)
+  // The same when somebody else came in between.
+  await give(owner, b, 'the-owner')
+  await give(sari, a, 'give-a')
+  assert.equal(belongs(), a)
+
+  const type = (impressions: number, key: string) => once(sari, 'POST', '/api/b/zero/analytics/numbers', { campaignId: a, network: 'meta', day: '2026-12-22', values: { impressions } }, key)
+  for (const [n, key] of [[48_200, 'low'], [84_200, 'high'], [48_200, 'low']] as const) assert.equal((await type(n, key)).status, 200)
+  assert.equal(db.get("SELECT value FROM metric_points WHERE subject='campaign' AND subject_id=? AND day='2026-12-22'", a)!.value, 48_200)
+
+  const { id } = await sari.json('POST', '/api/b/zero/live', { accountId: 'ac_zero_tt', title: 'Live kemarin', startsAt: world.clock.now + HOUR, minutes: 30 })
+  world.clock.now += 3 * HOUR
+  const result = (views: number, key: string) => once(sari, 'POST', `/api/b/zero/live/${id}/results`, { values: { views } }, key)
+  for (const [n, key] of [[900, 'nine'], [990, 'more'], [900, 'nine']] as const) assert.equal((await result(n, key)).status, 200)
+  assert.equal(db.get("SELECT value FROM metric_points WHERE subject='stream' AND subject_id=? AND metric='views'", id)!.value, 900)
+})
+
+test('what the clock reports in between takes nothing back', async () => {
+  const id = await approved('approved')
+  const approve = () => once(sari, 'POST', `/api/b/zero/posts/${id}/approve`, { version: 1, revision: 1 }, 'approved')
+  const first = await approve()
+  assert.equal(first.body.status, 'approved', JSON.stringify(first.body))
+  audit({ ...app.ctx({ type: 'system', id: 'system', name: 'Marketing' }, 'zero') }, 'post.not-published', { type: 'post', id })
+  assert.deepEqual(await approve(), first)
+  await owner.json('POST', `/api/b/zero/posts/${id}/send-back`, { version: first.body.version, note: 'Fotonya terlalu gelap' })
+  assert.equal((await approve()).status, 409, 'but somebody sent it back, so it is not approved any more')
 })
 
 test('a file with numbers comes in once, and its answer still says which numbers it brought', async () => {
@@ -111,6 +214,16 @@ test('who may not do it any more gets no old answer', async () => {
   const second = await once(putri, 'POST', '/api/b/zero/posts', draft, 'before-she-left')
   assert.ok([401, 404].includes(second.status), JSON.stringify(second))
   db.run("INSERT OR IGNORE INTO memberships (user_id, brand_id, role, profit, created_at) VALUES ('us_putri', 'zero', 'creator', 0, 0)")
+
+  // Sari may still change campaigns, but not see any more what the products cost.
+  const id = campaign.campaign.id
+  const { version } = (await sari.json('GET', `/api/b/zero/campaigns/${id}`)).campaign
+  const change = () => once(sari, 'PATCH', `/api/b/zero/campaigns/${id}`, { version, brief: 'Untuk yang puasa' }, 'while-she-saw-it')
+  assert.ok('contribution' in (await change()).body.values)
+  await owner.json('PATCH', '/api/b/zero/team/us_sari', { role: 'manager', profit: false })
+  assert.deepEqual(await change().then(({ status, body }) => [status, body.code]), [409, 'unsure'])
+  await owner.json('PATCH', '/api/b/zero/team/us_sari', { role: 'manager', profit: true })
+  assert.equal((await change()).status, 200)
 })
 
 test('a change that names its version is no fight with oneself when its answer got lost', async () => {

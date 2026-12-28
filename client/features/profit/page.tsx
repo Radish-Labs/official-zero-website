@@ -4,7 +4,7 @@ import { Page, Tool } from '../../app/shell.tsx'
 import { useApi } from '../../app/api.ts'
 import { useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useCan } from '../../app/session.tsx'
-import { t, tn } from '../../app/i18n.ts'
+import { lang, t, tn } from '../../app/i18n.ts'
 import { Alert, Delta, Dot, Empty, Kpis, Ready, Table, ago, type Kpi } from '../../ui/data.tsx'
 import { Button, cx } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/icons.tsx'
@@ -16,7 +16,7 @@ import { ColumnChart } from '../../charts/plot.tsx'
 import { spentOf, type CampaignResult, type CampaignSum, type DayRow, type Fresh, type ProfitPage, type Remark, type Result, type SourceResult } from '../../../shared/profit.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import { METRICS } from '../../../shared/metrics.ts'
-import { addDays, addMonths, monthStart, weekStart } from '../../../shared/time.ts'
+import { addDays, addMonths, axisDay, monthStart, weekStart } from '../../../shared/time.ts'
 import { MISSING, idr, idrShort, num, percent, times } from '../../../shared/money.ts'
 import { Calculator } from './calculator.tsx'
 import { CampaignSheet } from './campaign.tsx'
@@ -572,7 +572,7 @@ function stepsOf(days: DayRow[], sees: boolean): Step[] {
     }
     const end = size === 'day' ? key : addDays(size === 'week' ? addDays(key, 7) : addMonths(key, 1), -1)
     const full = size === 'day' ? dayWords(key) : size === 'week' ? periodLabel({ from: day, to: end < last ? end : last }) : monthLabel(key.slice(0, 7))
-    steps.set(key, { key, label: size === 'month' ? monthLabel(key.slice(0, 7)).split(' ')[0].slice(0, 3) : dayWords(day).split(' ').slice(0, 2).join(' '), full, value, open: end >= now })
+    steps.set(key, { key, label: size === 'month' ? monthLabel(key.slice(0, 7)).split(' ')[0].slice(0, 3) : axisDay(day, lang()), full, value, open: end >= now })
   }
   return [...steps.values()]
 }

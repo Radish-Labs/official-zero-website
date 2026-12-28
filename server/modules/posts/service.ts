@@ -328,7 +328,7 @@ export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: st
       saveMedia(ctx, id, content.media)
       saveRevision(ctx, id, 1, digest, { ...content, title }, reply)
       event(ctx, { id, revision: 1 }, input.submit ? 'submitted' : 'created', reply)
-      audit(ctx, input.submit ? 'post.submitted' : 'post.created', { type: 'post', id, name: title })
+      audit(ctx, input.submit ? 'post.submitted' : 'post.created', { type: 'post', id, name: title }, '', { new: true })
       return id
     })
     touch(ctx, 'posts')
@@ -432,8 +432,12 @@ async function revise(ctx: Ctx, id: string, input: Revision) {
     if (lost) event(ctx, next, 'approval_lost')
     if (material) event(ctx, next, 'revised', reply)
     if (moved) event(ctx, next, 'moved', '', { from: post.scheduled_at, to: when })
+    // Nobody outside sees these two, but they can be exactly what a note asked for.
+    const [filed, named] = [campaign !== post.campaign_id, !material && title !== post.title]
+    if (filed) event(ctx, next, 'filed', '', { from: post.campaign_id, to: campaign, name: campaign && campaignRow(ctx, campaign).name })
+    if (named) event(ctx, next, 'named', '', { from: post.title, to: title })
     if (changes.status === 'review' && post.status !== 'review') event(ctx, next, 'submitted', reply)
-    if (material || moved || changes.status) audit(ctx, changes.status === 'review' && post.status !== 'review' ? 'post.submitted' : 'post.revised', { type: 'post', id, name: title }, reply, { revision })
+    if (material || moved || filed || named || changes.status) audit(ctx, changes.status === 'review' && post.status !== 'review' ? 'post.submitted' : 'post.revised', { type: 'post', id, name: title }, reply, { revision })
     delivery.autoQueue(ctx, postRow(ctx, id), moved)
   })
   delivery.nudge(ctx)
@@ -546,8 +550,10 @@ export function releasePost(ctx: Ctx, id: string, input: Versioned) {
   const post = decide(ctx, id, input.version)
   check(post.status === 'hold', 'This post is not on hold.', 409)
   const back = post.hold_from === 'approved' && post.approved_digest !== post.digest ? 'review' : post.hold_from || 'review'
+  // The writer still needs the words that it was sent back with. The note of the hold took their place, and its event kept them.
+  const before = back === 'sent_back' ? json<{ was?: Row } | null>(ctx.db.get("SELECT data FROM post_events WHERE post_id=? AND kind='held' ORDER BY id DESC LIMIT 1", id)?.data, null)?.was : undefined
   ctx.db.tx(() => {
-    savePost(ctx, id, { status: back, hold_from: null, note: '', note_by: null, note_at: null })
+    savePost(ctx, id, { status: back, hold_from: null, note: before?.note ?? '', note_by: before?.note_by ?? null, note_at: before?.note_at ?? null })
     event(ctx, post as any, 'released', '', was(post))
     audit(ctx, 'post.released', { type: 'post', id, name: post.title })
     if (back === 'approved') delivery.autoQueue(ctx, postRow(ctx, id))
@@ -596,23 +602,35 @@ function newTime(ctx: Ctx, post: Row, at: number | null): number | null {
   return readTime(ctx, at)
 }
 
-/** Moves a post to another day or time, or takes its date away. Approved posts keep their approval when an approver moves them. */
-export async function movePost(ctx: Ctx, id: string, input: Versioned & { scheduledAt: number | null }) {
+/** The delivery that a post had before its last step, when that step moved it away from `at`. */
+function beforeMove(ctx: Ctx, id: string, at: number | null): string | undefined {
+  const last = ctx.db.get(`SELECT kind, data FROM post_events WHERE post_id=? AND kind IN (${STEPS.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`, id, ...STEPS)
+  const step = last?.kind === 'moved' ? json<{ from?: number | null; delivery?: string } | null>(last.data, null) : null
+  return step && step.from === at ? step.delivery : undefined
+}
+
+/**
+ * Moves a post to another day or time, or takes its date away. Approved posts keep their approval when an approver moves them. `undo`
+ * takes back the last move: a post whose date was taken off goes in line again, and one that waited for a person waits again.
+ */
+export async function movePost(ctx: Ctx, id: string, input: Versioned & { scheduledAt: number | null; undo?: boolean }) {
   guard(ctx, 'create', 'content.write')
   return inTurn(id, async () => {
     const post = current(ctx, id, input.version)
     const when = newTime(ctx, post, input.scheduledAt)
     if (when === post.scheduled_at) return getPost(ctx, id)
+    const before = input.undo ? beforeMove(ctx, id, when) : undefined
     if (post.delivery !== 'none' && post.delivery !== 'failed') {
-      if (when === null) await delivery.takeBack(ctx, post, 'no date')
+      if (when === null || before === 'failed') await delivery.takeBack(ctx, post, when === null ? 'no date' : 'undone')
       else await delivery.changeTime(ctx, post, when)
     }
     ctx.db.tx(() => {
       untouched(ctx, post)
-      savePost(ctx, id, { scheduled_at: when, proposed_at: null, proposed_by: null, proposed_note: '' })
-      event(ctx, post as any, 'moved', '', { from: post.scheduled_at, to: when })
+      savePost(ctx, id, { scheduled_at: when, proposed_at: null, proposed_by: null, proposed_note: '', ...(before === 'failed' ? { taken_back_at: ctx.now } : {}) })
+      event(ctx, post as any, 'moved', '', { from: post.scheduled_at, to: when, delivery: post.delivery })
       audit(ctx, 'post.moved', { type: 'post', id, name: post.title }, '', { from: post.scheduled_at, to: when })
-      delivery.autoQueue(ctx, postRow(ctx, id), true)
+      if (before) delivery.requeue(ctx, postRow(ctx, id), before)
+      else delivery.autoQueue(ctx, postRow(ctx, id), true)
     })
     delivery.nudge(ctx)
     return getPost(ctx, id)

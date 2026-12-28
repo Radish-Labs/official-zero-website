@@ -78,6 +78,8 @@ const EVENTS: Record<string, [icon: IconName, words: string]> = {
 export function eventWords(event: PostEvent, platform: Platform): { icon: IconName; title: string; note: string } {
   const { to, why, code } = event.data ?? {}
   if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentIn(to) }) : t('Date taken away'), note: event.note }
+  if (event.kind === 'filed') return { icon: 'campaigns', title: to ? t('Put into the campaign “{name}”', { name: String(event.data!.name) }) : t('Taken out of its campaign'), note: '' }
+  if (event.kind === 'named') return { icon: 'edit', title: t('New working title: “{name}”', { name: String(to) }), note: '' }
   if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentIn(to) }) : t('Suggested another time'), note: event.note }
   // It waited here, so there was nothing to take back.
   if (why === 'auto-off') return { icon: 'undo', title: t('Taken out of the line'), note: t(deliveryWords(why)) }

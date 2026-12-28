@@ -131,7 +131,7 @@ export function connectionRow(app: App, actor: Actor, id: string): Row {
 export const getConnection = (app: App, actor: Actor, id: string) => toConnection(app, connectionRow(app, actor, id), actor.id)
 
 /** One line in the log of every brand that the connection reaches, so its manager sees who let what in. */
-export function note(app: App, actor: Actor, action: string, row: { id: string; name: string }, brands: BrandId[], detail?: unknown) {
+export function note(app: App, actor: Actor, action: string, row: { id: string; name: string }, brands: BrandId[], detail?: object) {
   for (const brand of brands) {
     audit({ db: app.db, brand, actor, now: app.now() }, action, { type: 'agent', id: row.id, name: row.name }, '', detail)
     touch({ db: app.db, brand }, 'agents')

@@ -161,12 +161,13 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-band .pl-fold { margin-left: -8px; }
 .pl-band .pl-do { flex: none; flex-wrap: nowrap; margin: 0; }
 .pl-band .pl-alert { flex: 0 1 auto; width: auto; max-width: 100%; min-height: 34px; margin: 0; padding: 0 9px 0 11px; border-radius: 999px; font-size: 12.5px; }
-.pl-band .pl-chips { flex: 1 1 340px; gap: 6px; min-width: 0; margin: 0 -16px 0 0; padding: 0 16px 0 0; scrollbar-width: none; }
+.pl-band .pl-chips { flex: 1 1 340px; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 0; overflow: visible; }
 .pl-band .pl-chips .chip b { font-size: 11.5px; }
 .pl-band .pl-alert ~ .pl-chips { flex-basis: 100%; }
 .pl-undated { flex: none; margin-left: auto; border-style: dashed; }
 .pl-undated b { color: var(--so-ink3); }
 .pl-band:not(:has(.pl-alert)) .pl-undated { order: 3; }
+.pl:not(.is-folded) .pl-band:not(:has(.pl-alert)) .pl-undated { align-self: flex-start; }
 .pl-undated.is-over { border: 1px solid var(--so-ink); background: var(--so-raise); color: var(--so-ink); }
 .pl-band-wait { display: block; width: 100%; height: 88px; }
 /* Only the calendar: one line above it says what waits. In a narrow window, what is wrong and what has no date yet get a second one. */

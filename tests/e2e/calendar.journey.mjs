@@ -117,6 +117,13 @@ export async function run({ as, demo, device, phone, picture }) {
         await settled(reader)
         const { n, out } = await reader.evaluate(wrongPosts)
         check(n > 5 && !out.length, `every post is clear in the ${view} at ${width}, ${lang}`, out)
+        // Above the weeks, a mouse cannot scroll to a status that is cut off.
+        const hidden = await reader.evaluate(() => {
+          const strip = document.querySelector('.pl-band .pl-chips')
+          const edge = strip?.getBoundingClientRect().right + 1
+          return [...(strip?.querySelectorAll('.chip') ?? [])].filter((chip) => chip.getBoundingClientRect().right > edge).map((chip) => chip.textContent)
+        })
+        check(!hidden.length, `every status can be seen at ${width}, ${lang}`, hidden)
         await picture(reader, `posts-${view}-${width}-${lang}`)
       }
     }
