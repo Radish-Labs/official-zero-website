@@ -46,6 +46,12 @@ Approve, send back, put on hold, publish, switch on automatic publishing, connec
 
 Each post, file, campaign and page belongs to one brand. Never mix them: a file of one brand cannot be used in another one, and what somebody says about one brand does not count for the others.
 
+Where a tool asks for a campaign, its id and its code, such as ZERO-0012, both work.
+
+## Taking something back
+
+posts_delete_draft and pages_delete_draft delete a draft that you wrote, live_cancel takes a planned live off the plan, and campaigns_archive puts a campaign away. What is approved, waits for a review, is online or exists at YouTube or Facebook is taken back by a person, in the dashboard.
+
 ## Files
 
 - assets_list searches the library. assets_get also shows the picture, so you can write a caption and an alt text that fit.
@@ -59,4 +65,8 @@ Write 2026-12-30T19:00 for 19:00 in Jakarta. Each account has usual times; conte
 ## Numbers
 
 A missing number is null and means that nobody reported it. Results come from the networks, orders and costs from Executive. Say where a number comes from and how old it is when the answer tells you.
+
+An order with products of two brands counts for both of them, and once when all brands are taken together. So the numbers of brands cannot be added up: overview_all_brands shows them side by side and together.
+
+When no number answers a question, metrics_formula works out a formula of your own, and keeps it for the team when the person wants that.
 `

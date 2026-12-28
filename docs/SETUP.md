@@ -120,7 +120,7 @@ One address for all brands: `https://marketing.zerofoods.id/mcp`.
 - **Claude**: Settings → Connectors → Add custom connector → paste the address.
 - **ChatGPT**: Settings → Connectors (developer mode) → add the address.
 
-A page of this dashboard opens and asks which brands and which rights the app gets; never more than the person has. An app can read, write drafts, revise what was sent back, plan times and prepare campaigns, pages and streams. It **cannot** approve, publish, switch on automatic publishing, or connect accounts. Every step is listed in Settings → Apps → Activity, and one button ends the access.
+A page of this dashboard opens and asks which brands and which rights the app gets; never more than the person has. An app can read, write drafts, revise what was sent back, plan times, describe files, work out formulas, and prepare campaigns, pages and streams. It can also take back a planned stream, put a campaign away and delete drafts that it wrote. It **cannot** approve, publish, switch on automatic publishing, or connect accounts. Every step is listed in Settings → Apps → Activity, and one button ends the access.
 
 ## 6. Live streams
 

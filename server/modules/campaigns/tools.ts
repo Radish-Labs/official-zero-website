@@ -146,6 +146,22 @@ export function campaignTools(app: App) {
         }),
     },
     {
+      name: 'campaigns_archive',
+      title: 'Put a campaign away',
+      description:
+        'Takes a campaign that is over, or that was made by mistake, off the list. Nothing is deleted: its code, links and results stay, links that people already have keep working, and archived: false brings it back. A campaign that is still running is refused. End it first with campaigns_change, but only when the person wants that.',
+      scope: 'campaigns.write',
+      need: 'create',
+      brand: 'one',
+      readOnly: false,
+      destructive: true,
+      input: s.object({ campaign, version: s.int(1, 1e9, 'The version from campaigns_get'), archived: s.bool('false brings it back. true when you leave it out') }, ['campaign', 'version']),
+      run: (ctx: Ctx, { campaign: id, version, archived = true }) => {
+        const c = campaigns.archiveCampaign(ctx, id, { version, archived }).campaign
+        return { id: c.id, code: c.code, name: c.name, status: c.status, archived: c.archived, version: c.version }
+      },
+    },
+    {
       name: 'links_create',
       title: 'Create tracking links',
       description:

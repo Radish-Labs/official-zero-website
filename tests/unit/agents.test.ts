@@ -445,6 +445,7 @@ describe('the tools', () => {
       'accounts_list: read, view, reads',
       'assets_add_file: assets.write, create, adds',
       'assets_add_from_link: assets.write, create, adds',
+      'assets_change: assets.write, create, replaces',
       'assets_get: read, view, reads',
       'assets_list: read, view, reads',
       'assets_upload_link: assets.write, create, adds',
@@ -458,7 +459,7 @@ describe('the tools', () => {
       'posts_revise: content.write, create, replaces',
       'posts_submit: content.write, create, adds',
     ])
-    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), '6c245dec3a76')
+    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'c3ab023fad76')
   })
 
   test('an app starts with where it is and who for', async () => {
@@ -652,7 +653,6 @@ describe('the tools', () => {
     const long = fit({ caption: 'é"\n'.repeat(60_000), post_id: 'po_1' })
     assert.ok(JSON.stringify(long).length <= LARGEST)
     assert.equal(long.post_id, 'po_1')
-
     assert.match(String(long.caption), /… \(\d+ more characters\)$/)
 
     // With several long parts none of them disappears for the sake of the others, and each one says how much of it is missing.
@@ -668,6 +668,7 @@ describe('the tools', () => {
     const page = fit({ items: [{ inside: rows(400) }], next_cursor: '1' })
     assert.equal(page.next_cursor, '1')
     assert.doesNotMatch(String(page.there_is_more), /Ask again with limit/)
+
     const ctx = { ...world.kit.ctx('zero', 'creator'), now: world.clock.now }
     const id = posts.createPosts(ctx, { posts: [{ accountId: 'ac_zero_fb', title: 'Panjang', caption: 'Baris "kutip"\n'.repeat(4000) }] }).ids[0]
     const agent = await agentFor(world, 'putri')
@@ -869,13 +870,14 @@ describe('what an app can never do', () => {
     const dimas = { ...world.kit.ctx('zero', 'approver'), now: world.clock.now }
     posts.approvePost(dimas, approved, { version: versionOf(approved), revision: 1 })
     app.db.exec(guards[0])
+    const file = world.kit.asset('zero', 'zero-coffee')
     const ctx = { ...world.kit.ctx('zero', 'claude'), now: world.clock.now }
     /** Something believable for every field of a tool, with the real post in it. */
     const guess = (schema: Schema, key: string, post: string): any => {
       if (key === 'post_id') return post
       if (key === 'version') return versionOf(post)
       if (key === 'account_id') return 'ac_zero_ig'
-      if (key === 'asset_id') return world.kit.asset('zero', 'zero-coffee')
+      if (key === 'asset_id') return file
       if (key === 'group_id' || key === 'campaign') return undefined
       if (schema.enum) return schema.enum[0]
       if (schema.type === 'boolean') return true
@@ -900,6 +902,8 @@ describe('what an app can never do', () => {
     }
     assert.ok(worked > app.tools.list.length / 2, `${worked} calls got through`)
     for (const sql of guards) app.db.exec(`DROP TRIGGER ${sql.match(/TRIGGER (\w+)/)![1]}`)
+    // The next tests find the file by its name again.
+    app.db.run('UPDATE assets SET title=? WHERE id=?', 'zero-coffee', file)
   })
 })
 

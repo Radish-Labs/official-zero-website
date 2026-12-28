@@ -229,5 +229,17 @@ export function pageTools(app: App) {
         return { ...linked(ctx, page), page: undefined, waiting_for: stops(page.issues).length ? 'fixes' : 'a person to review it' }
       },
     },
+    {
+      name: 'pages_delete_draft',
+      title: 'Delete a draft of a page',
+      description: 'Deletes a draft or a sent back page that you wrote, for example by mistake or because the person does not want it any more. Pages that are online, approved or waiting for a review, pages of other people, and a page that a campaign link leads to cannot be deleted this way. still_leads_here lists what has a link to it. There is no way back for you, so ask the person first when the text took work.',
+      scope: 'pages.write',
+      need: 'create',
+      brand: 'one',
+      input: s.object({ page_id: s.id(), version: s.int(1, 1e9, 'The version from pages_get') }, ['page_id', 'version']),
+      readOnly: false,
+      destructive: true,
+      run: (ctx, args) => ({ deleted: true, page_id: args.page_id, still_leads_here: pages.archivePage(ctx, args.page_id, { version: args.version }).leads }),
+    },
   )
 }

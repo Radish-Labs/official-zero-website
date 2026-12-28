@@ -516,12 +516,13 @@ export function resetClock(ctx: Ctx, id: string): LiveFull {
 
 /* ---- Cancelling ---- */
 
+/** An app only takes back a plan. What a platform has is public, and once its time has come somebody may be on air without telling us. */
 export async function cancelLive(ctx: Ctx, id: string, input: { version: number }): Promise<LiveFull> {
-  guard(ctx, 'create')
-  requirePerson(ctx.actor)
+  guard(ctx, 'create', 'live.write')
   const live = currentLive(ctx, id, input.version)
   check(live.state !== 'live' && !(live.started_at && !live.ended_at), 'This live is running. End it instead.', 409)
   check(['planned', 'created', 'ready', 'failed'].includes(live.state), 'This live is over.', 409)
+  if (atPlatform(live) || live.state !== 'planned' || live.starts_at <= ctx.now) requirePerson(ctx.actor)
   if (atPlatform(live)) {
     guard(ctx, 'approve')
     await removeAtPlatform(ctx, live)

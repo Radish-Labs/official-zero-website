@@ -11,6 +11,7 @@ import { formatName, content, lives, works } from './content.ts'
 import { GROUP_BY, ask, definitions, type AnswerCell } from './question.ts'
 import { nameOf, report } from './service.ts'
 import { addNumbers } from './manual.ts'
+import { addCustom, changeCustom, listCustom, testFormula } from './custom.ts'
 import { numbersOf } from './routes.ts'
 import { say, sayCell } from './say.ts'
 import { sources } from './collect/run.ts'
@@ -138,6 +139,49 @@ export function metricTools(app: App) {
       input: s.object({}),
       readOnly: true,
       run: (ctx) => ({ ...definitions(ctx), sources: sources(ctx).map((x) => ({ account_id: x.accountId, account: `${nameOf(x.platform)} ${x.handle}`, arrives_through: x.via === 'network' ? 'the network itself' : x.via === 'buffer' ? 'Buffer, posts only' : 'nothing yet: connect the account or import a file', last_visit: x.state, note: x.note.replace('{platform}', x.vars.platform) })) }),
+    },
+    {
+      name: 'metrics_formula',
+      title: 'Try or save an own formula',
+      description: 'Works out a formula of your own over the real numbers of a period, for example (shares + saves) / views * 1000, and keeps it for the whole team with save: true. Use it when no number in analytics_definitions answers the question. Every name is added up for the period first and the formula runs once, so a rate is never an average of rates. When a part is unknown, so is the result. Try it without save, show the person the result, used and careful, and save it only when they want to keep it. It then stands on the Analytics page, and analytics_question answers with its name for other periods, accounts and groups. To change a saved one, send its key as id and its version, both from analytics_definitions. Profit numbers need the profit permission.',
+      scope: 'metrics.write',
+      need: 'create',
+      brand: 'one',
+      input: s.object(
+        {
+          formula: s.text(300, 'Metric keys, amounts, + - * / and brackets. 0.5 and 0,5 are a half, 1.000 is a thousand.'),
+          from: filters.from,
+          to: filters.to,
+          unit: s.pick(['number', 'percent', 'idr', 'ms', 'times'], 'How the result is shown: percent shows 0.12 as 12%, idr is rupiah, ms is a length of time in milliseconds, times shows 2,4×. number when left out.'),
+          save: s.bool('true keeps it for the team. Left out, nothing is saved.'),
+          name: s.text(60, 'What people read on the page. A new formula needs one.'),
+          good: s.pick(['up', 'down'], 'Which way is good, when that is clear.'),
+          note: s.text(300, 'What it says and when to use it, for the team.'),
+          id: s.text(40, 'Only to change a saved formula: its key from analytics_definitions.'),
+          version: s.int(1, 1e9, 'Needed with id.'),
+        },
+        ['formula'],
+      ),
+      readOnly: false,
+      destructive: true,
+      run: (ctx, { from, to, save, id, version, ...fields }) => {
+        const { period, parts, silent, notes, ...result } = testFormula(ctx, { formula: fields.formula, from, to })
+        const kept = !save ? null : id ? changeCustom(ctx, id, { version, ...fields }) : addCustom(ctx, { name: '', ...fields })
+        const { value, text, before, change, change_compares } = sayCell('', result, kept?.unit ?? fields.unit ?? listCustom(ctx).find((m) => m.id === id)?.unit ?? 'number')
+        return {
+          formula: fields.formula,
+          period,
+          value,
+          text,
+          before,
+          change,
+          ...(change_compares ? { change_compares } : {}),
+          used: parts.map((p) => ({ key: p.key, label: METRICS[p.key].label, value: p.value, text: say(p.key, p.value) })),
+          accounts_without_a_number: silent.map((one) => ({ account: one.account, lacks: one.lacks.map((key) => METRICS[key].label) })),
+          careful: notes,
+          saved: kept && { id: kept.id, name: kept.name, version: kept.version },
+        }
+      },
     },
     {
       name: 'metrics_add',

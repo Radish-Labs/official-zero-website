@@ -530,7 +530,10 @@ export function archivePage(ctx: Ctx, id: string, input: Versioned): { leads: Pa
   const page = current(ctx, id, input.version)
   check(page.live_revision == null, 'This page is online. Take it offline first.', 409, {}, 'online')
   if (isAwaited(ctx.db, page)) check(mayDecide(ctx), 'This page is approved. Only an approver can delete it.', 403)
-  if (isAgent(ctx.actor)) check(json<Stamp>(page.created_by, NOBODY).userId === ctx.actor.userId, 'You can only put away pages that this connection wrote.', 403)
+  if (isAgent(ctx.actor)) {
+    check(json<Stamp>(page.created_by, NOBODY).userId === ctx.actor.userId, 'You can only put away pages that this connection wrote.', 403)
+    check(['draft', 'sent_back'].includes(page.status), 'Only drafts and pages that were sent back can be deleted here. A person can delete this one in the dashboard.', 409)
+  }
   const link = ctx.db.get("SELECT label FROM links WHERE page_id=? AND brand_id=? AND status='active' LIMIT 1", id, ctx.brand)
   check(!link, 'The campaign link “{label}” leads to this page. Switch it off first.', 409, { label: link?.label ?? '' }, 'linked')
   const still = leadsHere(ctx, id)
