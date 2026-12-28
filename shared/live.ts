@@ -216,7 +216,12 @@ export type CheckItem = { id: string; text: string; done: { by: Stamp; at: numbe
 /** The results that a live can have, in the order in which they show. */
 export const RESULT_KEYS = ['live_viewers', 'views', 'live_peak', 'live_minutes', 'comments', 'likes', 'est_orders', 'est_sales'] as const satisfies readonly MetricKey[]
 export type ResultKey = (typeof RESULT_KEYS)[number]
-export type LiveResult = { value: number; source: string; at: number; by?: Stamp }
+/**
+ * How a number came about when nobody typed it and no platform reported it as a result.
+ * 'seen': the highest one among the moments when we asked, so the real one can be higher. 'clock': the time between two buttons.
+ */
+export type HowKnown = 'seen' | 'clock'
+export type LiveResult = { value: number; source: string; at: number; by?: Stamp; how?: HowKnown }
 export type LiveResults = Partial<Record<ResultKey, LiveResult>>
 
 /** The length alone is no result: the clock writes that down by itself. */

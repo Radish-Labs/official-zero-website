@@ -59,7 +59,7 @@ function full(app: App, live: LiveFull) {
     watchUrl: live.watchUrl || null,
     results: Object.entries(live.results).map(([key, r]) => {
       const def = METRICS[key as keyof typeof METRICS]
-      return { result: key, label: def.label, value: key === 'live_minutes' ? Math.round(r.value / 60_000) : r.value, unit: key === 'live_minutes' ? 'minutes' : def.unit, source: r.source === 'person' ? 'typed in by a person' : r.source, meaning: def.about }
+      return { result: key, label: def.label, value: key === 'live_minutes' ? Math.round(r.value / 60_000) : r.value, unit: key === 'live_minutes' ? 'minutes' : def.unit, source: r.how === 'clock' ? 'the clock that a person started and stopped here' : r.how === 'seen' ? `the highest number seen while asking ${live.platformName} during the live; the real peak can be higher` : r.source === 'person' ? 'typed in by a person' : r.source, meaning: def.about }
     }),
     notes: live.notes,
   }

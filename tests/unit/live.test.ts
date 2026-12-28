@@ -369,7 +369,8 @@ describe('a live on YouTube', () => {
     assert.equal(live.state, 'ended')
     assert.equal(live.encoder?.made, false)
     assert.equal(kit.app.db.get('SELECT ingest FROM streams WHERE id=?', live.id)!.ingest, null)
-    assert.equal(live.results.live_peak?.source, 'youtube')
+    // Between two looks more people may have watched, so this is not yet called YouTube's own peak.
+    assert.deepEqual([live.results.live_peak?.source, live.results.live_peak?.how], ['youtube', 'seen'])
     assert.ok(live.results.live_minutes!.value > 20 * MINUTE)
     assert.equal(live.results.est_orders, undefined)
   })
@@ -380,7 +381,7 @@ describe('a live on YouTube', () => {
     assert.ok(live.results.views!.value > 0)
     assert.deepEqual([live.results.likes!.value, live.results.likes!.source], [77, 'person'])
     await pass(4 * DAY, HOUR)
-    assert.equal(read(live.id).results.live_peak!.value, 58)
+    assert.deepEqual([read(live.id).results.live_peak!.value, read(live.id).results.live_peak!.how], [58, undefined])
     const points = kit.app.db.all("SELECT metric, value, source FROM metric_points WHERE subject='stream' AND subject_id=?", live.id)
     assert.deepEqual({ ...points.find((p) => p.metric === 'likes') }, { metric: 'likes', value: 77, source: 'person' })
     assert.equal(points.find((p) => p.metric === 'live_peak')!.value, 58)
@@ -626,7 +627,12 @@ describe('a live in an app', () => {
     clock += 45 * MINUTE
     live = lives.setClock(ctx('zero', 'creator'), live.id, { on: false })
     assert.equal(live.state, 'ended')
-    assert.deepEqual([live.results.live_minutes!.value, live.results.live_minutes!.source], [45 * MINUTE, 'person'])
+    assert.deepEqual([live.results.live_minutes!.value, live.results.live_minutes!.source, live.results.live_minutes!.how], [45 * MINUTE, 'person', 'clock'])
+    // Saving other numbers leaves the measured time alone. Typing another time replaces it.
+    live = lives.saveResults(ctx('zero', 'creator'), live.id, { values: { live_viewers: 300, live_minutes: 45 * MINUTE } })
+    assert.deepEqual([live.results.live_minutes!.how, live.results.live_viewers!.how], ['clock', undefined])
+    live = lives.saveResults(ctx('zero', 'creator'), live.id, { values: { live_minutes: 40 * MINUTE } })
+    assert.deepEqual([live.results.live_minutes!.value, live.results.live_minutes!.how], [40 * MINUTE, undefined])
     await refuses(() => control.resultsNow(ctx('zero'), live.id), 'by-hand')
   })
   it('asks whether it took place when nobody pressed anything', () => {

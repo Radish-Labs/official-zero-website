@@ -24,7 +24,8 @@ const CLAIMS: Partial<Record<ResultKey, string>> = { est_orders: 'Orders', est_s
 const nameFor = (key: ResultKey) => t(CLAIMS[key] ?? (key === 'live_peak' ? 'Most at once' : METRICS[key].label))
 const sourceOf = (live: LiveFull, result: LiveResult, claim: boolean) =>
   claim ? t('says {platform}', { platform: live.platformName }) + (result.by ? `, ${t('typed in by {name}', { name: nameOf(result.by) })}` : '') :
-  result.source === 'person' ? (result.by ? t('typed in by {name}', { name: nameOf(result.by) }) : t('typed in')) : result.source === 'clock' ? t('from the clock') : t('from {platform}', { platform: live.platformName })
+  result.how === 'clock' ? t('from the clock') : result.how === 'seen' ? t('the highest we saw') :
+  result.source === 'person' ? (result.by ? t('typed in by {name}', { name: nameOf(result.by) }) : t('typed in')) : t('from {platform}', { platform: live.platformName })
 
 export function Results({ live, edit, read, busy }: { live: LiveFull; edit?: () => void; read?: () => void; busy: boolean }) {
   const rule = LIVE_RULES[live.platform]
