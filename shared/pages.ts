@@ -505,8 +505,10 @@ export type RenderEnv = {
   /** The path of one of our own pages, or null when it does not exist any more. */
   page(id: string): string | null
   link(id: string): { code: string; kind: string; url: string } | null
-  /** For the editor: marks each block and shows pale examples where something is still empty. */
+  /** For the editor: marks each block, and draws something in the place of what only the website can load. */
   preview?: boolean
+  /** Pale examples where something is still empty. They are for whoever writes, because the website leaves these parts out. */
+  examples?: boolean
 }
 
 const tag = (name: string, inside: string) => (inside ? `<${name}>${inside}</${name}>` : '')
@@ -553,7 +555,7 @@ export function phoneOf(value: string): string {
 function buttonHtml(button: PageButton, env: RenderEnv): string {
   const target = buttonTarget(button, env)
   const label = escapeHtml(button.label)
-  if (!target || !label) return env.preview ? `<a class="mk-button" data-empty>${label || '<span data-hint>Tombol</span>'}</a>` : ''
+  if (!target || !label) return env.examples ? `<a class="mk-button" data-empty>${label || '<span data-hint>Tombol</span>'}</a>` : ''
   // These three forms are written down in the contract, so their attributes stay in this order.
   if (target.buy) return `<a class="mk-button" data-mk-buy="${escapeAttr(target.buy)}" href="#produk">${label}</a>`
   const away = target.href.startsWith('https://') ? ' rel="noopener nofollow"' : ''
@@ -564,17 +566,17 @@ function buttonHtml(button: PageButton, env: RenderEnv): string {
 const BLANK = '<img data-blank alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">'
 function pictureHtml(image: Picture | null, env: RenderEnv, first = false): string {
   const found = image && env.picture(image.assetId)
-  if (!image || !found) return env.preview ? `<figure>${BLANK}</figure>` : ''
+  if (!image || !found) return env.examples ? `<figure>${BLANK}</figure>` : ''
   const size = found.width && found.height ? ` width="${found.width}" height="${found.height}"` : ''
   return `<figure><img src="${escapeAttr(found.src)}" alt="${escapeAttr(image.alt)}"${size}${first ? '' : ' loading="lazy"'} decoding="async"></figure>`
 }
 
 function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): string {
   const rule = blockRule(block.type)!
-  // In the preview an empty block shows what it is for. Once something is in it, only what is still needed stays pale.
-  const blank = !!env.preview && piecesOf(block).every((p) => p.field === 'side') && !picturesIn(block).length
+  // For the writer an empty block shows what it is for. Once something is in it, only what is still needed stays pale.
+  const blank = !!env.examples && piecesOf(block).every((p) => p.field === 'side') && !picturesIn(block).length
   const example = (key: string) => {
-    const field = env.preview && rule.fields.find((f) => f.key === key)
+    const field = env.examples && rule.fields.find((f) => f.key === key)
     return field && (blank || field.needed) ? field.example : undefined
   }
   const pale = (text: string) => `<span data-hint>${escapeHtml(text)}</span>`
@@ -621,7 +623,7 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
       return `<section class="mk-steps">${tag('h2', words('title'))}<ol>${pairs(block.items, 'items').map((i) => `<li>${tag('h3', i.title)}${i.text}</li>`).join('')}</ol></section>`
     case 'quote': {
       // Nobody's words go online without their name.
-      if (!block.name && !env.preview) return ''
+      if (!block.name && !env.examples) return ''
       const source = block.url && cleanHref(block.url)
       const role = words('role')
       const by = `<strong>${words('name')}</strong>${role ? `, ${role}` : ''}${source ? ` (<a href="${escapeAttr(source)}" rel="noopener nofollow">sumber</a>)` : ''}`
@@ -637,7 +639,7 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
       const place = env.preview
         ? `<div class="mk-products" data-mk-products="${keys.join(',')}">${inside}<div data-products>${keys.map((key) => `<div data-product><span></span><div><strong>${escapeHtml(PRODUCTS[env.site].find((p) => p.key === key)!.name)}</strong><em>Gambar dan harga dari toko</em></div></div>`).join('') || '<div data-product><span></span><div><em>Belum ada produk</em></div></div>'}</div></div>`
         : `<div class="mk-products" data-mk-products="${keys.join(',')}">${inside}</div>`
-      if (!keys.length && !env.preview) return ''
+      if (!keys.length && !env.examples) return ''
       return (head && !inside ? `<section class="mk-text">${head}</section>` : '') + place
     }
     case 'button':
@@ -646,21 +648,21 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
       return `<aside class="mk-note">${rich('text')}</aside>`
     case 'video': {
       const caption = words('title')
-      if (!block.youtube) return env.preview ? `<figure class="mk-video">${BLANK}${tag('figcaption', caption)}</figure>` : ''
+      if (!block.youtube) return env.examples ? `<figure class="mk-video">${BLANK}${tag('figcaption', caption)}</figure>` : ''
       const frame = env.preview
         ? '<span data-video></span>'
         : `<iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(block.youtube)}" title="${escapeAttr(block.title || 'Video')}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
       return `<figure class="mk-video">${frame}${tag('figcaption', caption)}</figure>`
     }
     case 'gallery': {
-      const all = block.images.map((image) => pictureHtml(image, env)).join('') || (env.preview ? pictureHtml(null, env).repeat(3) : '')
+      const all = block.images.map((image) => pictureHtml(image, env)).join('') || (env.examples ? pictureHtml(null, env).repeat(3) : '')
       return all && `<section class="mk-gallery">${tag('h2', words('title'))}${all}</section>`
     }
     case 'compare': {
-      const cell = (text: string, other: string) => escapeHtml(text) || (env.preview ? pale(other) : '')
+      const cell = (text: string, other: string) => escapeHtml(text) || (env.examples ? pale(other) : '')
       const head = block.columns.map((c, i) => `<th scope="col">${cell(c, `Kolom ${i + 1}`)}</th>`).join('')
       const rows = block.rows
-        .filter((row) => env.preview || row.label || row.cells.some(Boolean))
+        .filter((row) => env.examples || row.label || row.cells.some(Boolean))
         .map((row) => `<tr><th scope="row">${cell(row.label, 'Baris')}</th>${row.cells.map((c) => `<td>${cell(c, '–')}</td>`).join('')}</tr>`)
         .join('')
       return `<section class="mk-compare">${tag('h2', words('title'))}<table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></section>`
@@ -691,11 +693,11 @@ export function renderPage(doc: Pick<PageDoc, 'blocks'>, env: RenderEnv): string
 
 /** What stands above the text of an article. The websites draw this themselves, so only the preview needs it. */
 export function articleHead(doc: PageDoc, env: RenderEnv, topic: string): string {
-  const pale = (text: string) => `<span data-hint>${escapeHtml(text)}</span>`
+  const words = (text: string, example: string) => (text ? escapeHtml(text) : env.examples ? `<span data-hint>${escapeHtml(example)}</span>` : '')
   const facts = [doc.author, `${minutesOf(doc)} menit baca`].filter(Boolean).map((f) => `<span>${escapeHtml(f)}</span>`)
   const cover = coverOf(doc)
   const shown = cover && !['image', 'gallery', 'video'].includes(doc.blocks[0]?.type ?? '') ? env.picture(cover) : null
-  return `<header data-block="head">${topic ? `<small>${escapeHtml(topic)}</small>` : ''}<h1>${doc.title ? escapeHtml(doc.title) : pale('Judul artikel')}</h1><p>${doc.summary ? escapeHtml(doc.summary) : pale('Ringkasan satu atau dua kalimat.')}</p><p>${facts.join('')}</p></header>${shown ? `<img data-block="head" src="${escapeAttr(shown.src)}" alt="">` : ''}`
+  return `<header data-block="head">${topic ? `<small>${escapeHtml(topic)}</small>` : ''}<h1>${words(doc.title, 'Judul artikel')}</h1>${tag('p', words(doc.summary, 'Ringkasan satu atau dua kalimat.'))}<p>${facts.join('')}</p></header>${shown ? `<img data-block="head" src="${escapeAttr(shown.src)}" alt="">` : ''}`
 }
 
 /* ---- Checks ---- */

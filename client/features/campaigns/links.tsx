@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { t, tn } from '../../app/i18n.ts'
 import { refresh, send, useAction } from '../../app/api.ts'
-import { useAt, useCan } from '../../app/session.tsx'
+import { useAt, useCan, useSession } from '../../app/session.tsx'
 import { Button, CopyButton, IconButton, MoneyField, Select, TextField, copyText, cx } from '../../ui/controls.tsx'
 import { Table, type Column } from '../../ui/data.tsx'
 import { Confirm, MoreMenu, Sheet, usePhone } from '../../ui/overlay.tsx'
@@ -14,6 +14,7 @@ import { ACCOUNT_PLACEMENTS, PLACEMENTS, type CampaignPageData, type Placement, 
 import { PLATFORMS, isPlatform } from '../../../shared/platforms.ts'
 import { cleanUtm, placeName, readWhatsApp } from '../../../shared/links.ts'
 import type { Account } from '../../../shared/types.ts'
+import { useSeePage } from '../pages/words.ts'
 import { CreativeDialog, mediaOf } from './creatives.tsx'
 import { PlaceDialog } from './sharing.tsx'
 import { QrDialog } from './qr.tsx'
@@ -41,6 +42,14 @@ const short = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '')
 const home = (link: TrackLink) => new URL(link.shortUrl).origin
 export const leadsTo = (link: TrackLink) => (link.page ? link.page.title : link.destUrl === home(link) + '/' ? t('Home page') : placeName(link.destUrl))
 
+/** Opens it as a visitor does. The links of the demo are not on the real website, so there only a page of ours can be seen. */
+function OpenLink({ link, label = t('Open'), small }: { link: TrackLink; label?: string; small?: boolean }) {
+  const demo = useSession().mode === 'demo'
+  const see = useSeePage()
+  if (demo && !link.page) return <IconButton icon="open" bare small={small} label={label} onClick={() => toast(t('This address exists only in the demo.'), { tone: 'info' })} />
+  return <a className={cx('icb is-bare', small && 'is-small')} href={link.page ? see(link.page.id, link.url) : link.url} target="_blank" rel="noreferrer" aria-label={label} title={t('Open')}><Icon name="open" /></a>
+}
+
 /** Each link with its address and the three things people do with it. */
 export function CopyLines({ links, campaign }: { links: TrackLink[]; campaign: string }) {
   const [qr, setQr] = useState<TrackLink | null>(null)
@@ -56,7 +65,7 @@ export function CopyLines({ links, campaign }: { links: TrackLink[]; campaign: s
             </div>
             <span className="cp-line-tools">
               <IconButton icon="qr" bare label={t('QR code')} onClick={() => setQr(link)} />
-              <a className="icb is-bare" href={link.url} target="_blank" rel="noreferrer" aria-label={t('Open')} title={t('Open')}><Icon name="open" /></a>
+              <OpenLink link={link} />
               <CopyButton small text={link.url} />
             </span>
           </li>
@@ -113,7 +122,7 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
       <span className="cp-line-tools">
         <CopyButton small text={link.url} />
         <IconButton icon="qr" small bare label={t('QR code of {name}', { name: link.label })} onClick={() => setQr(link)} />
-        <a className="icb is-bare is-small" href={link.url} target="_blank" rel="noreferrer" aria-label={t('Open {name}', { name: link.label })} title={t('Open')}><Icon name="open" /></a>
+        <OpenLink link={link} label={t('Open {name}', { name: link.label })} small />
         <MoreMenu
           small
           bare

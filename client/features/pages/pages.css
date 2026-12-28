@@ -142,7 +142,7 @@ html[data-device='phone'] .pg-palette { grid-template-columns: minmax(0, 1fr); }
 .pg-issue { display: flex; gap: 9px; margin: 0 0 -6px; color: var(--so-amber); font-size: 12.5px; line-height: 1.45; }
 .pg-issue.is-stop { color: var(--so-red); }
 .pg-issue svg { flex: none; width: 15px; height: 15px; margin-top: 1.5px; }
-.pg-form .input, .pg-form .select, .pg-item .input, .pg-item .select { min-height: 40px; background: var(--so-panel); }
+.pg-form .input, .pg-form .select, .pg-item .input, .pg-item .select { min-height: 40px; background-color: var(--so-panel); }
 .pg-form .area { background: var(--so-panel); min-height: 76px; }
 .pg-low { align-self: flex-start; }
 .pg-item { display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 14px 14px; border: 1px solid var(--so-line2); border-radius: 18px; }
