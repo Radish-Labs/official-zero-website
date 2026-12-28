@@ -63,6 +63,8 @@ const SITE: Record<BrandId, string> = { zero: 'zero_website', zfit: 'zero_websit
 const NAMES: Record<BrandId, string> = { zero: 'ZERO', zfit: 'ZFIT', 'jenang-gemi': 'Jenang Gemi' }
 
 const DEPOSIT = 'A deposit is not a cost. The ads count when they are booked.'
+/** ZERO and ZFIT are paid online. What that costs is only known when the money of those days has arrived, so the newest orders wait. */
+const FEE_AFTER = 4
 
 function dice(seed: number) {
   let a = seed
@@ -109,7 +111,7 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
           same.net += net
           if (same.cost !== null) same.cost += p.cost
           same.packing += 1000
-        } else lines.push({ brand: b, sku: p.sku, name: p.name, quantity: 1, net, cost: p.cost, packing: 1000, variable: null })
+        } else lines.push({ brand: b, sku: p.sku, name: p.name, quantity: 1, net, cost: p.cost, packing: 1000, variable: 0 as number | null })
       }
     }
     const units = brand === 'jenang-gemi' ? whole(2, 5) : brand === 'zfit' ? whole(1, 2) : whole(1, 3)
@@ -128,6 +130,14 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
       attribution: attribution && { ...attribution, at: created - Math.round(touchedDaysAgo * DAY) - whole(1, 300) * 60_000 },
       returned_units: 0,
       lines,
+    }
+    if (brand !== 'jenang-gemi') {
+      const fee = age(day) <= FEE_AFTER ? null : order.order_id.charCodeAt(order.order_id.length - 1) % 3 ? Math.round(order.net * 0.007) : 4_000
+      let left = fee ?? 0
+      for (const [i, l] of lines.entries()) {
+        l.variable = fee === null ? null : i === lines.length - 1 ? left : Math.round((fee * l.net) / order.net)
+        left -= l.variable ?? 0
+      }
     }
     orders.push(order)
     return order
@@ -238,7 +248,7 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
   makeOrder('zero', addDays(today, -4), { ...claim({ code: 'zzz999', campaign: '', brand: 'zero', kind: 'url', platform: 'instagram', placement: 'post', label: '' }) }, 1)
   // A product that Executive does not know the brand of.
   const odd = makeOrder('zero', addDays(today, -8), null)
-  odd.lines.push({ brand: '', sku: 'HMP-CUSTOM', name: 'Hampers custom kantor', quantity: 2, net: 310_000, cost: null, packing: 2000, variable: null })
+  odd.lines.push({ brand: '', sku: 'HMP-CUSTOM', name: 'Hampers custom kantor', quantity: 2, net: 310_000, cost: null, packing: 2000, variable: 0 })
   odd.net += 310_000
 
   /* ---- Refunds, on the day they were paid back ---- */
@@ -264,13 +274,14 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
     const counted = new Set<string>()
     for (const l of order.lines) {
       const id = `${day}|${l.brand}`
-      const row = site.get(id) ?? { day, brand: l.brand, channel: 'website', orders: 0, units: 0, net: 0, cost: 0, packing: 0, variable: null, units_without_cost: 0 }
+      const row = site.get(id) ?? { day, brand: l.brand, channel: 'website', orders: 0, units: 0, net: 0, cost: 0, packing: 0, variable: 0 as number | null, units_without_cost: 0 }
       if (!counted.has(l.brand)) row.orders++
       counted.add(l.brand)
       row.units += l.quantity
       row.net += l.net
       row.cost += l.cost ?? 0
       row.packing += l.packing
+      row.variable = row.variable === null || l.variable === null ? null : row.variable + l.variable
       row.units_without_cost += l.cost === null ? l.quantity : 0
       site.set(id, row)
     }
@@ -282,7 +293,7 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
         const share = day === today ? Math.min(1, (now - at(today)) / DAY) : 1
         const count = howMany(c.perDay * mood(day) * share)
         if (!count) continue
-        const row = { day, brand, channel, orders: count, units: 0, net: 0, cost: 0, packing: 0, variable: null, units_without_cost: 0 }
+        const row = { day, brand, channel, orders: count, units: 0, net: 0, cost: 0, packing: 0, variable: 0, units_without_cost: 0 }
         for (let n = Math.max(count, Math.round(count * SHOPS[brand].units)); n > 0; n--) {
           const p = pick(brand, day)
           row.units++
@@ -309,17 +320,18 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
     const other_marketing = sum(cost.filter((s) => s.kind === 'campaign_cost'), 'amount')
     const payroll = Math.round((31_500_000 * (running ? (part > 0.8 ? 1 : 0) : 1)) / 1000) * 1000
     const operations = Math.round((11_800_000 * part) / 1000) * 1000
-    const fees = Math.round((640_000 * part) / 1000) * 1000
+    const fees = Math.round((640_000 * part) / 1000) * 1000 + sum(sold, 'variable')
     const gross_profit = revenue - product_cost - packing
     return { month, complete: !running, why: running ? 'This month is not over yet.' : '', revenue, product_cost, packing, gross_profit, ads, other_marketing, payroll, operations, fees, net_profit: gross_profit - ads - other_marketing - payroll - operations - fees }
   })
   const last = monthOf(addMonths(today, -1))
+  const waiting = orders.filter((o) => o.lines.some((l: any) => l.variable === null)).length
   return {
     from, to: today, orders: orders.sort((a, b) => a.paid_at - b.paid_at), refunds, sales, spend, committed, months,
     gaps: [
       { id: `wallet:zero-shopee:${last}`, brand: 'zero', source: 'Shopee wallet', month: last, note: 'Nothing of this wallet was imported for this month. Ads that were paid from it are missing.' },
       { id: `wallet-ads:zero-shopee:${monthOf(addDays(today, -21))}`, brand: 'zero', source: 'Shopee wallet', month: monthOf(addDays(today, -21)), note: 'Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.' },
-      { id: 'payment-fees', brand: 'zero', source: 'Online payments', month: '', note: 'What the payment provider keeps from each order is not recorded in Executive, so it is not in the costs.' },
+      { id: 'payment-fees', brand: 'zero', source: 'Online payments', month: '', note: `What the payment provider keeps is not recorded for ${waiting} online orders, so it is not in the costs of those orders.` },
     ],
   }
 }

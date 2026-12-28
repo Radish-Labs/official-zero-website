@@ -185,7 +185,7 @@ export async function readOrders(link: ExecutiveLink, from: Day, to: Day): Promi
       }
       // The lines should add up to the order. If they ever do not, the difference stays visible as a line that belongs to no brand.
       const gap = order.net - order.lines.reduce((sum, l) => sum + l.net, 0)
-      if (gap) order.lines.push({ brand: '', sku: '', name: DIFFERENCE, quantity: 0, net: gap, cost: 0, packing: 0, variable: null })
+      if (gap) order.lines.push({ brand: '', sku: '', name: DIFFERENCE, quantity: 0, net: gap, cost: 0, packing: 0, variable: 0 })
       out.set(order.id, order)
     }
     const next = words(data.next, 400)

@@ -13,7 +13,7 @@ import { add, advise, blindSpend, chargeParts, entriesOf, refundParts, withoutCo
 import { load } from '../../server/modules/profit/records.ts'
 import { freshness, moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../../server/modules/profit/facade.ts'
 import * as profit from '../../server/modules/profit/service.ts'
-import { countsOn, coveredFrom, freshnessOf, shareCampaigns, slices, syncExecutive } from '../../server/modules/profit/sync.ts'
+import { countsOn, coveredFrom, freshnessOf, shareCampaigns, salesStart, slices, syncExecutive } from '../../server/modules/profit/sync.ts'
 import type { Scope } from '../../shared/access.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
 import { EXECUTIVE_SAYS, executiveWords, type Result } from '../../shared/profit.ts'
@@ -539,14 +539,63 @@ describe('the copy of Executive', () => {
     const { kit, sync, world } = await room()
     world.gaps.push(
       { id: 'wallet:zero-shopee:2026-07', brand: 'zero', source: 'Shopee wallet', month: '2026-07', note: 'Nothing of this wallet was imported for this month.' },
-      { id: 'payment-fees', brand: 'zero', source: 'Online payments', month: '', note: 'Fees are not recorded.' },
+      { id: 'tiktok-ads:zero-tiktok', brand: 'zero', source: 'TikTok wallet', month: '', note: 'TikTok ads that are paid from the shop balance are not imported. They only count when somebody books them in Accounting.' },
       { id: 'wallet:jg:2026-07', brand: 'jenang-gemi', source: 'Shopee wallet', month: '2026-07', note: 'Another brand.' },
     )
     assert.equal((await sync()).state, 'ok')
     const remarks = profit.profitPage(kit.ctx('zero', 'manager'), week).remarks.filter((r) => r.key.startsWith('gap:'))
-    assert.deepEqual(remarks.map((r) => [r.key, r.level]), [['gap:wallet:zero-shopee:2026-07', 'missing'], ['gap:payment-fees', 'note']])
+    assert.deepEqual(remarks.map((r) => [r.key, r.level]), [['gap:wallet:zero-shopee:2026-07', 'missing'], ['gap:tiktok-ads:zero-tiktok', 'note']])
     assert.deepEqual(remarks[0].vars, { source: 'Shopee wallet', month: '2026-07', note: 'Nothing of this wallet was imported for this month.' })
+    // The other pages translate a note as a whole, so it must not hold a sentence of Executive as a part.
+    assert.deepEqual(moneyOfBrand(kit.ctx('zero', 'manager'), week).notes.filter((n) => /wallet/i.test(n.text)), [{ text: 'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.', vars: { month: '07/2026' } }])
     assert.ok(kit.app.attention.flatMap((look) => look(kit.ctx('zero', 'manager'))).some((a) => a.key === 'gap:wallet:zero-shopee:2026-07'))
+  })
+  it('takes off the payment fees that are known, and names the orders whose fee is still to come', async () => {
+    const { kit, sync, world } = await room()
+    const fee = (id: string, ...fees: (number | null)[]) => world.orders.find((o: any) => o.order_id === id)!.lines.forEach((l: any, i: number) => (l.variable = fees[i]))
+    fee('Z-1', 700)
+    fee('Z-2', 400, 600)
+    world.gaps.push({ id: 'payment-fees', brand: 'zero', source: 'Online payments', month: '', note: 'What the payment provider keeps is not recorded for 90 online orders, so it is not in the costs of those orders.' })
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    const page = profit.profitPage(ctx, week)
+    assert.deepEqual([page.result.variable_costs, page.result.unknown_fees], [1_100, 2])
+    assert.equal(page.result.contribution, 606_000 - 252_800 - 8_000 - 1_100 - 50_000)
+    assert.deepEqual([page.campaigns[0].result.variable_costs, page.campaigns[0].result.unknown_fees], [1_100, 0])
+    // Executive counts the orders of a whole year. The page says how many of this period it concerns, and says it once.
+    assert.deepEqual(page.remarks.filter((r) => /payment/i.test(r.text)).map((r) => [r.key, r.level, r.vars]), [['fees', 'note', { n: 2 }]])
+    const rows = Object.fromEntries(profit.listOrders(ctx, week).items.map((o) => [o.id, [o.variable_costs, o.earned]]))
+    assert.deepEqual(rows['Z-2'], [400, 89_000 - 35_600 - 1_000 - 400])
+    assert.deepEqual(rows['Z-3'], [null, 68_000 - 27_200 - 1_000])
+    const open = profit.profitPage(kit.ctx('zero', 'creator'), week)
+    assert.equal('unknown_fees' in open.result, false)
+    assert.equal(open.remarks.some((r) => r.key === 'fees'), false)
+    fee('Z-3', 480)
+    fee('Z-4', 0)
+    await sync()
+    const later = profit.profitPage(ctx, week)
+    assert.deepEqual([later.result.variable_costs, later.result.unknown_fees], [1_580, 0])
+    assert.equal(later.remarks.some((r) => /payment/i.test(r.text)), false)
+  })
+  it('calls no day complete whose sales were only typed in as a total, also when Executive stops mentioning it', async () => {
+    const { kit, sync, world } = await room()
+    const ctx = kit.ctx('zero', 'manager')
+    await sync(true)
+    assert.equal(profit.profitPage(ctx, week).fresh.from, addDays(TODAY, -80))
+    const gap = { id: 'sales-history', brand: '', source: 'Sales per day', month: '2026-05', note: 'Sales before 20 May 2026 are totals that were typed in, without orders behind them. Before that day the sales per day do not add up to Profit and Loss.' }
+    world.gaps.push(gap)
+    await sync()
+    const page = profit.profitPage(ctx, { from: '2026-05-10', to: '2026-05-30' })
+    assert.equal(page.fresh.from, '2026-05-20')
+    assert.deepEqual(page.remarks.filter((r) => r.level === 'missing').map((r) => [r.key, r.vars]), [['from', { day: '2026-05-20' }]])
+    const after = profit.profitPage(ctx, { from: '2026-05-25', to: '2026-06-05' })
+    assert.equal(after.before, null)
+    assert.equal(after.remarks.some((r) => r.key === 'from' || r.key.startsWith('gap:')), false)
+    world.gaps.length = 0
+    await sync()
+    assert.equal(profit.profitPage(ctx, week).fresh.from, '2026-05-20')
+    assert.equal(salesStart([{ ...gap, note: 'Older sales were typed in.' }]), '2026-06-01')
+    assert.equal(salesStart([]), null)
   })
   it('keeps days and amounts apart in a reminder, so that it can be translated', async () => {
     const { kit, sync, world } = await room()
@@ -845,6 +894,40 @@ describe('the words', () => {
     const texts = [...server.matchAll(new RegExp(TEXT, 'g'))].map((m) => plain(m[1])).filter((x) => /^[A-Z{“][^=<>]* [^=<>]*[.}]$/.test(x) && !/\b(SELECT|INSERT|UPDATE|DELETE|WHERE)\b/.test(x))
     assert.ok(texts.length > 45, String(texts.length))
     assert.deepEqual(missing([...texts, ...EXECUTIVE_SAYS]), [])
+  })
+  it('exist in Indonesian for everything that the real Executive can say', () => {
+    // Copied from marketing-feed-bootstrap.php of Executive, with an example for each amount and day.
+    const real = [
+      'This wallet was never imported. Ads that were paid from it are missing.',
+      'Nothing of this wallet was imported for this month. Ads that were paid from it are missing.',
+      'No wallet entries from 3 Jul 2026 to 11 Jul 2026. The import of this month may not be complete.',
+      'Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.',
+      'Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs. Other Shopee ads booked in this month: Rp 1.200.000.',
+      'Rp 96.500 was paid for affiliates from the wallet and is not booked in Accounting yet, so it is not in the costs.',
+      'Rp 96.500 was paid for affiliates from the wallet and is not booked in Accounting yet, so it is not in the costs. Other Shopee marketing booked in this month: Rp 40.000.',
+      'TikTok ads that are paid from the shop balance are not imported. They only count when somebody books them in Accounting.',
+      'Executive has no complete sales summary for 2026 yet. Open its dashboard once.',
+      'The sales in Profit and Loss were last updated on 3 Dec 2026 08:15.',
+      'What the payment provider keeps is not recorded for 1 online order, so it is not in the costs of that order.',
+      'What the payment provider keeps is not recorded for 412 online orders, so it is not in the costs of those orders.',
+      'Sales before 20 May 2026 are totals that were typed in, without orders behind them. Before that day the sales per day do not add up to Profit and Loss.',
+      'The sales per day are Rp 412.000 lower than Profit and Loss for this month.',
+      'The sales per day are Rp 412.000 higher than Profit and Loss for this month.',
+      'The sales per day could not be compared with Profit and Loss just now.',
+      'Removed in Accounting.',
+      'Not posted in Accounting yet.',
+      'This category is no longer an ad or marketing category.',
+      'This category is switched off in Profit and Loss.',
+      'A deposit is not a cost. The ads count when they are booked.',
+      'Accounting already has these costs of the wallet for the month as other entries.',
+      'Paid from the wallet, but not booked in Accounting yet.',
+      'Money moved to an ad account',
+      'Shopee wallet: ads',
+      'This month is not over yet.',
+      'The sales were last updated on 3 Dec 2026 08:15, before the month was over.',
+      ...['Shopee wallet', 'TikTok wallet', 'Profit and Loss', 'Online payments', 'Sales per day'],
+    ]
+    assert.deepEqual(real.filter((text) => !(executiveWords(text).text in indonesian)), [])
   })
   it('keep the same amounts and names inside', () => {
     const holes = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join()

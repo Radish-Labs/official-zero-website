@@ -5,7 +5,7 @@ import { json, type Row } from '../../core/db.ts'
 import { limit } from '../../core/limits.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import {
-  WEBSITE,
+  WEBSITE, executiveWords, wordVars,
   type CampaignResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
 } from '../../../shared/profit.ts'
 import { comparison } from '../../../shared/analytics.ts'
@@ -194,6 +194,17 @@ export function companyMonths(ctx: Ctx, count = 6): CompanyMonth[] {
   })
 }
 
+/**
+ * What Executive says is missing, as one sentence that can be translated as a whole, for the reminders and the other pages. The
+ * profit page itself shows what Executive wrote.
+ */
+export function gapSentence(id: string, gap: { source: string; month?: string; note: string }): { text: string; vars: Record<string, string> } {
+  if (!id.startsWith('wallet:') || !gap.month) return executiveWords(gap.note)
+  const vars = wordVars({ month: gap.month })
+  if (/shopee/i.test(gap.source)) return { text: 'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.', vars }
+  return { text: 'A wallet of {month} is not complete in Executive, so ad costs can be missing.', vars }
+}
+
 /** Everything that somebody should know before they trust the number. */
 export function remarksOf(ctx: Ctx, span: Span, book: Book, result: Result, sees: boolean): Remark[] {
   const out: Remark[] = []
@@ -209,8 +220,9 @@ export function remarksOf(ctx: Ctx, span: Span, book: Book, result: Result, sees
   else if (fresh.state === 'off') out.push({ key: 'off', level: 'missing', text: 'Executive is not connected any more. These are the last numbers that arrived.', open: 'connection' })
   else if (fresh.at !== null && ctx.now - fresh.at > STALE) out.push({ key: 'old', level: 'missing', text: 'The numbers are older than 6 hours.', open: 'connection' })
   if (sees && result.no_cost?.units) out.push({ key: 'cost', level: 'missing', text: 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: { units: result.no_cost.units, net: result.no_cost.net }, open: 'products' })
-  // What Executive itself says is missing. A gap without a month is there all the time, so it is only a note.
-  const gaps = ctx.db.all("SELECT * FROM ex_gaps WHERE (month = '' OR (month >= ? AND month <= ?)) AND brand_id IN (?, '') ORDER BY month DESC, id", monthOf(span.from), monthOf(span.to), ctx.brand)
+  // What Executive itself says is missing. A gap without a month is there all the time, so it is only a note. Two of them are said more
+  // exactly for this period: the day on which the sales start (above) and the payment fees (below).
+  const gaps = ctx.db.all("SELECT * FROM ex_gaps WHERE (month = '' OR (month >= ? AND month <= ?)) AND brand_id IN (?, '') AND id NOT IN ('sales-history', 'payment-fees') ORDER BY month DESC, id", monthOf(span.from), monthOf(span.to), ctx.brand)
   for (const g of gaps) {
     const wallet = (g.id as string).startsWith('wallet')
     out.push({ key: `gap:${g.id}`, level: g.month || wallet ? 'missing' : 'note', text: g.month ? '{source}, {month}: {note}' : wallet ? '{source}: {note}' : '{note}', vars: { source: g.source, ...(g.month ? { month: g.month } : {}), note: g.note }, ...(wallet ? { open: 'costs' as const } : {}) })
@@ -221,8 +233,8 @@ export function remarksOf(ctx: Ctx, span: Span, book: Book, result: Result, sees
   if (waiting.length) out.push({ key: 'pending', level: 'missing', text: waiting.length === 1 ? 'One charge ({amount}) waits for approval in Executive and is not counted yet.' : '{n} charges ({amount}) wait for approval in Executive and are not counted yet.', vars: { n: waiting.length, amount: waiting.reduce((sum, c) => sum + c.amount, 0) }, open: 'costs' })
   const shop = websiteGap(ctx, span, book)
   if (shop) out.push({ key: 'website', level: 'missing', text: 'The order list and the daily sales of the website differ by {amount} in Executive.', vars: { amount: shop }, open: 'orders' })
-  const unknown = book.mine.some((e) => (e.source === 'order' || e.source === 'sales') && e.variable_costs === null)
-  if (sees && unknown && !gaps.some((g) => g.id === 'payment-fees')) out.push({ key: 'variable', level: 'note', text: 'Payment fees are not recorded in Executive, so they are not taken off.' })
+  const fees = sees ? (result.unknown_fees ?? 0) : 0
+  if (fees) out.push({ key: 'fees', level: 'note', text: fees === 1 ? 'The payment fee of one order is not known yet, so it is not in the costs.' : 'The payment fee of {n} orders is not known yet, so it is not in the costs.', vars: { n: fees } })
   if (span.to >= today) out.push({ key: 'today', level: 'note', text: 'Today is not over yet.' })
   const old = spanBefore(span)
   if (old.from >= fresh.from) {
