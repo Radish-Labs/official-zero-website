@@ -1,3 +1,4 @@
+import { can } from '../../core/actor.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
 import type { Attention } from '../../../shared/types.ts'
@@ -27,7 +28,12 @@ export function attention(ctx: Ctx): Attention[] {
 
   const failed = one(ctx, "delivery='failed' AND status='approved'", 'updated_at DESC')
   const why = failed.length === 1 ? deliverySentence(failed[0].delivery_note, failed[0].delivery_code, failed[0].platform) : null
-  posts(failed, 'failed', 'red', '“{title}” was not published', '{n} posts were not published', calendar + 'failed', why ? { note: why.text, vars: { ...why.vars, title: failed[0].title } } : {})
+  posts(failed, 'failed', 'red', '“{title}” was not published', '{n} posts were not published', calendar + 'failed', {
+    ...(why ? { note: why.text, vars: { ...why.vars, title: failed[0].title } } : {}),
+    // Often only another video or text helps, and that is the work of a writer. The post itself has the button for that.
+    need: 'create',
+    ...(failed.length === 1 && !can(ctx.actor, ctx.brand, 'approve') ? { to: `/review/${failed[0].id}?from=overview` } : {}),
+  })
 
   // A post that nobody scheduled is not a failure, but it is late. After two weeks nobody is waiting for it any more.
   const missed = one(ctx, `status='approved' AND delivery='none' AND scheduled_at < ${Math.floor(now)} AND scheduled_at > ${Math.floor(now - 14 * DAY)}`)

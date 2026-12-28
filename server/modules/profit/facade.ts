@@ -5,7 +5,7 @@ import type { Values } from '../../../shared/metrics.ts'
 import type { Remark, Result } from '../../../shared/profit.ts'
 import { NO_CAMPAIGN, WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
-import { add, advise, againstGoal, blindSpend, entriesOf, group, withoutCosts, type Entry } from './contribution.ts'
+import { add, advise, adviseWithoutProfit, blindSpend, entriesOf, group, type Entry } from './contribution.ts'
 import { load, soldForOthers } from './records.ts'
 import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit, unassignedOf, withoutCost } from './service.ts'
 import { comparable, freshnessOf, knownDays } from './sync.ts'
@@ -132,7 +132,7 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
     if (id === NO_CAMPAIGN) return { ...out, website: valuesOf(add(website(entries)), sees) }
     const others = crossed!.get(id)
     const about = { status, blind: blindSpend(entries), until, others: others?.sold }
-    const advice = sees ? advise(result, about) : againstGoal(withoutCosts(result), about, goal)
+    const advice = sees ? advise(result, about) : adviseWithoutProfit(result, about, goal)
     return { ...out, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) } } : {}), ...(others ? { others } : {}) }
   }
   const campaigns = ctx.db.all<{ id: string; status: string; target_roas: number | null; archived_at: number | null }>('SELECT id, status, target_roas, archived_at FROM campaigns WHERE brand_id=?', ctx.brand)

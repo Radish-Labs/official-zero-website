@@ -58,18 +58,22 @@ export function pageRoutes(app: App) {
   r.post('/api/b/:brand/pages/:id/roll-back', 'approve', async (call) => pages.rollBackPage(call.ctx, call.params.id, accept(decision, await call.body())))
   r.post('/api/b/:brand/pages/:id/offline', 'approve', async (call) => pages.takeOffline(call.ctx, call.params.id, accept(s.object({ version }, ['version']), await call.body())))
 
-  // The inside of the preview. Its address names no brand, so the brand of the page is checked here.
+  /**
+   * The inside of the preview. Its address names no brand, so the brand of the page is checked here. The editor adds its pale examples
+   * itself. With `look` it is a page to look at in a tab of its own: the version that is online, or the newest one.
+   */
   r.get('/api/pages/frame/:id', 'person', ({ actor, params, query }) => {
-    const row = app.db.get('SELECT id, brand_id, kind, revision FROM pages WHERE id=? AND archived_at IS NULL', params.id)
+    const row = app.db.get('SELECT id, brand_id, kind, revision, live_revision FROM pages WHERE id=? AND archived_at IS NULL', params.id)
     if (!row || !isBrand(row.brand_id) || !can(actor, row.brand_id, 'view')) throw missing('This page')
     const ctx = app.ctx(actor, row.brand_id)
     const kind = row.kind as PageKind
-    const wanted = Number(query.get('rev')) || row.revision
+    const look = query.get('look')
+    const wanted = Number(query.get('rev')) || (look === 'online' && row.live_revision) || row.revision
     const doc = docAt(app.db, row.id, wanted)
     const env = renderEnv(ctx, kind, (asset) => framePicture(app, asset), true)
     const topic = hasTopics(row.brand_id) ? (TOPICS.find((t) => t.id === doc.topic)?.name ?? '') : doc.topic
     const nonce = randomBytes(16).toString('base64')
-    return new Reply(frameHtml(row.brand_id, kind, doc.lang, nonce, renderPage(doc, env), kind === 'article' ? articleHead(doc, env, topic) : ''), {
+    return new Reply(frameHtml(row.brand_id, kind, doc.lang, nonce, renderPage(doc, env), kind === 'article' ? articleHead(doc, env, topic) : '', !!look), {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'private, no-store',
       'Content-Security-Policy': framePolicy(app, nonce),

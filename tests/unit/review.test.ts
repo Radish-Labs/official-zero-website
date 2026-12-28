@@ -10,6 +10,7 @@ import { postInput } from '../../server/modules/publish/buffer.ts'
 import { addAccount } from '../../server/modules/accounts/service.ts'
 import { addFile, changeAsset } from '../../server/modules/media/service.ts'
 import type { Problem } from '../../server/core/errors.ts'
+import { isUntouched } from '../../shared/posts.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { arrange, nextToReview, undoable, unscheduled, wayBack } from '../../client/features/review/order.ts'
 import { compare, compareMedia } from '../../client/features/review/diff.ts'
@@ -169,6 +170,49 @@ test('sent back, revised by an agent, marked as changed, approved', async () => 
 
   const done = approve(post.id)
   assert.deepEqual([done.status, done.approved?.revision, done.changed, done.before, done.note], ['approved', 2, false, null, null])
+})
+
+test('it is known whether anything changed since a post was sent back', async () => {
+  const [approver, creator] = [seed.ctx(zero, 'approver'), seed.ctx(zero, 'creator')]
+  const post = write('creator')
+  const back = () => posts.sendBackPost(approver, post.id, { version: read(post.id).version, note: 'Kalimat pertama terlalu umum.' })
+  assert.equal(isUntouched(post), false, 'nobody sent it back yet')
+  const first = await back()
+  assert.equal(isUntouched(first), true)
+  // The note may have been answered in another way, so it can be sent as it is. The approver can see that too.
+  const same = posts.submitPost(creator, post.id, { version: first.version, note: 'Sudah dibahas lewat WhatsApp.' })
+  assert.deepEqual([same.status, same.changed, isUntouched(same)], ['review', false, true])
+
+  // Another time can be exactly what was asked for.
+  const second = await back()
+  const moved = await posts.movePost(creator, post.id, { version: second.version, scheduledAt: post.scheduledAt! + HOUR })
+  assert.deepEqual([moved.status, isUntouched(moved)], ['sent_back', false])
+  const third = await posts.sendBackPost(approver, post.id, { version: posts.submitPost(creator, post.id, { version: moved.version }).version, note: 'Lebih pendek.' })
+  assert.equal(isUntouched(third), true, 'what changed before the new note does not count')
+  const revised = await posts.revisePost(creator, post.id, { version: third.version, caption: 'Es kopi, tanpa gula.' })
+  assert.deepEqual([revised.status, isUntouched(revised)], ['sent_back', false])
+
+  // A decision that was taken back never happened.
+  const other = write('creator')
+  const wrong = await posts.sendBackPost(approver, other.id, { version: other.version, note: 'Salah pencet.' })
+  const undone = await posts.undoDecision(approver, other.id, { version: wrong.version })
+  assert.deepEqual([undone.status, isUntouched(undone)], ['review', false])
+})
+
+test('a topic alone does not send a post back, and Hold keeps it as a plain word', async () => {
+  const approver = seed.ctx(zero, 'approver')
+  const post = write()
+  for (const note of ['Teks:', ' Teks: ', 'Foto:\nTanggal:']) await assert.rejects(posts.sendBackPost(approver, post.id, { version: post.version, note }), refused(400), note)
+  assert.equal(read(post.id).status, 'review')
+  const back = await posts.sendBackPost(approver, post.id, { version: post.version, note: 'Teks: lebih pendek\nFoto:' })
+  assert.deepEqual([back.status, back.note?.text], ['sent_back', 'Teks: lebih pendek\nFoto:'])
+
+  const reasons = [['Stok:', 'Stok'], ['Stok:\nTanggal: tunggu kabar', 'Stok\nTanggal: tunggu kabar'], ['Tunggu stok', 'Tunggu stok']]
+  for (const [typed, kept] of reasons) {
+    const one = write()
+    const held = await posts.holdPost(approver, one.id, { version: one.version, note: typed })
+    assert.deepEqual([held.status, held.note?.text], ['hold', kept])
+  }
 })
 
 test('an approval waits while a post is on hold, but not for other content', async () => {

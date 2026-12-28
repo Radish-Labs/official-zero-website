@@ -4,6 +4,7 @@ import { Link, useAddress, useQuery } from './router.tsx'
 import { useBrand, useBrandId, useCan, useMe, useSession } from './session.tsx'
 import { refresh, useApi } from './api.ts'
 import { t } from './i18n.ts'
+import { waitingFor } from '../../shared/posts.ts'
 import { Icon, PanelIcon, type IconName } from '../ui/icons.tsx'
 import { cx } from '../ui/controls.tsx'
 import { Menu, usePhone, type MenuItem } from '../ui/overlay.tsx'
@@ -11,11 +12,11 @@ import { initials, Worm } from '../ui/data.tsx'
 import { Settings, isTab, type SettingsTab } from './settings.tsx'
 import { LangHint } from './lang-hint.tsx'
 
-export type NavItem = { id: string; label: string; icon: IconName; path: string; profit?: boolean; count?: 'review' | 'attention' }
+export type NavItem = { id: string; label: string; icon: IconName; path: string; profit?: boolean; count?: 'calendar' }
 /** The places of one brand. A thin line separates the daily work, the plans and the results. */
 export const nav = (): (NavItem | null)[] => [
   { id: 'overview', label: t('Overview'), icon: 'overview', path: '' },
-  { id: 'calendar', label: t('Calendar'), icon: 'calendar', path: '/calendar', count: 'review' },
+  { id: 'calendar', label: t('Calendar'), icon: 'calendar', path: '/calendar', count: 'calendar' },
   { id: 'library', label: t('Library'), icon: 'library', path: '/library' },
   null,
   { id: 'campaigns', label: t('Campaigns'), icon: 'campaigns', path: '/campaigns' },
@@ -251,8 +252,9 @@ export function Shell({ active, children }: { active: string; children: ReactNod
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [brandAnchor, setBrandAnchor] = useState<HTMLElement | null>(null)
   usePulse(brand)
-  const { data } = useApi<{ review: number }>(`/api/b/${brand}/counts`)
-  const counts = { review: data?.review ?? 0 }
+  const can = useCan()
+  const { data } = useApi<Parameters<typeof waitingFor>[0]>(`/api/b/${brand}/counts`)
+  const counts = { calendar: data ? waitingFor(data, can) : 0 }
   useEffect(() => setMenuOpen(false), [address, phone])
   const openSettings = useCallback((tab: SettingsTab = 'look') => setSettings(tab), [])
   // “Invite your team” on the overview leads here with the part of the settings.

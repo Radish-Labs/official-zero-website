@@ -16,7 +16,7 @@ import { TEMPLATES } from '../../../shared/page-templates.ts'
 import { TOPICS, hasTopics, pagePath, slugify, type BlockType, type PageBoard, type PageCard, type PageFull, type PageKind } from '../../../shared/pages.ts'
 import { cut } from '../../../shared/text.ts'
 import { useAway } from './away.ts'
-import { BOARD, liveState } from './words.ts'
+import { BOARD, liveState, useSeePage } from './words.ts'
 import './pages.css'
 
 type Listed = { pages: PageCard[]; more: boolean; counts: Record<PageBoard, number>; counted: boolean }
@@ -148,6 +148,7 @@ const None = () => <span className="pg-none">{MISSING}</span>
 function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; open: (page: PageCard) => void }) {
   const at = useAt()
   const can = useCan()
+  const see = useSeePage()
   const go = useGo()
   const [copy] = useAction(async (page: PageCard) => {
     const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: page.title }), 120) })
@@ -190,7 +191,7 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
           bare
           items={[
             { label: t('Open'), icon: 'edit', onClick: () => open(p) },
-            p.online && { label: t('See it on the website'), icon: 'open', href: p.url },
+            p.online && { label: t('See it on the website'), icon: 'open', href: see(p.id, p.url) },
             can('create') && { label: t('Make a copy'), icon: 'copy', onClick: () => void copy(p) },
             can('create') && !p.online && 'line',
             can('create') && !p.online && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => void away(p) },

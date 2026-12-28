@@ -346,10 +346,19 @@ export function advise(result: Result, campaign: Judged): Advice {
 }
 
 /**
- * The same for somebody who may not see margins: only what sales and ads say for themselves, and the ROAS that the team set as its goal,
- * because a margin must not leak through a sentence. null: neither of them says anything.
+ * The same for somebody who may not see margins. A campaign can miss the goal of the team and still keep money. “Below its goal” would
+ * then say the opposite of what the others read, so it says nothing, and whoever sees the profit judges it.
  */
-export function againstGoal(result: Result, campaign: Judged, goal: number | null): Advice | null {
+export function adviseWithoutProfit(result: Result, campaign: Judged, goal: number | null): Advice | null {
+  const advice = againstGoal(withoutCosts(result), campaign, goal)
+  return advice?.tone === 'red' && result.contribution != null && result.contribution >= 0 ? null : advice
+}
+
+/**
+ * Only what sales and ads say for themselves, and the ROAS that the team set as its goal, because a margin must not leak through a
+ * sentence. null: neither of them says anything.
+ */
+function againstGoal(result: Result, campaign: Judged, goal: number | null): Advice | null {
   const { roas, orders } = result
   const first = beforeSales(result, campaign, roas == null || !goal || roas < goal)
   if (first) return first

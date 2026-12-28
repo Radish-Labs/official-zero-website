@@ -1,6 +1,13 @@
 /** The first characters of a text. An emoji counts as one character and is never cut in half. */
 export const cut = (text: string, max: number): string => [...text].slice(0, max).join('')
 
+/** “Text:” with nothing behind it. The buttons above a note write such a topic, and then somebody forgets to go on. */
+const isTopic = (line: string) => /^[^:]{1,24}:$/.test(line.trim())
+/** Whether a note says anything besides its topics. A topic alone does not tell a writer what to change. */
+export const saysMore = (note: string): boolean => note.split('\n').filter((line) => !isTopic(line)).join('').trim().length >= 2
+/** A topic with nothing behind it is a plain word: “Stock”, not “Stock:”. */
+export const tidyNote = (note: string): string => note.split('\n').map((line) => (isTopic(line) ? line.trim().slice(0, -1).trimEnd() : line)).join('\n')
+
 /** Things that our sentences count. */
 const COUNTED = /\{(\w+)\} ((?:[a-z]+ )?)(account|character|column|day|file|follower|hour|link|minute|order|photo|picture|post|product|second|slide|time|view|viewer)s\b/g
 

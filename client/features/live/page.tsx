@@ -49,9 +49,13 @@ function Lives() {
       <Ready of={list} wait={<Waiting />}>
         {(data) =>
           !data.accounts ? (
-            <Empty icon="live" title={t('Add the account first')} note={t('Lives work on YouTube, Facebook, TikTok, Instagram and Shopee. Add the account of this brand, then plan the first live.')}>
-              {can('manage') && <Button kind="main" to={go('/connections')}>{t('Add an account')}</Button>}
-            </Empty>
+            can('manage') ? (
+              <Empty icon="live" title={t('Add the account first')} note={t('Lives work on YouTube, Facebook, TikTok, Instagram and Shopee. Add the account of this brand, then plan the first live.')}>
+                <Button kind="main" to={go('/connections')}>{t('Add an account')}</Button>
+              </Empty>
+            ) : (
+              <Empty icon="live" title={t('There is no account yet.')} note={t('Ask the brand manager to add the accounts.')} />
+            )
           ) : !data.next && !data.past.length ? (
             <Empty icon="live" title={t('No live is planned yet')} note={t('Plan one with date, host and rundown. The checklist, the clock and the results come along.')}>
               {mayPlan && <Button kind="main" icon="plus" onClick={() => change({ plan: '1' }, { push: true })}>{t('Plan a live')}</Button>}

@@ -126,7 +126,7 @@ export function framePolicy(app: Pick<App, 'config'>, nonce: string) {
   ].join('; ')
 }
 
-export function frameHtml(brand: BrandId, kind: PageKind, lang: string, nonce: string, body: string, head: string) {
+export function frameHtml(brand: BrandId, kind: PageKind, lang: string, nonce: string, body: string, head: string, quiet = false) {
   const { nav, foot } = SURROUNDINGS[brand]
   const look = brand === 'jenang-gemi' ? jenangGemiLook : zeroLook
   // The same elements around the blocks as on the two websites, because their styles depend on them.
@@ -139,5 +139,5 @@ export function frameHtml(brand: BrandId, kind: PageKind, lang: string, nonce: s
       : brand === 'jenang-gemi'
         ? `<main class="mk-article"><div class="container mk-article-container"><div id="head">${head}</div>${blocks('div')}</div></main>`
         : `<main class="article-view"><div id="head">${head}</div><div class="article-body">${blocks('div')}</div></main>`
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Preview</title><style nonce="${nonce}">${look}${EDITOR}</style></head><body><nav class="site-nav" aria-hidden="true">${nav}</nav>${site}<footer class="site-foot" aria-hidden="true">${foot}</footer><script nonce="${nonce}">${SCRIPT}</script></body></html>`
+  return `<!doctype html><html lang="${lang}"${quiet ? ' data-quiet' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Preview</title><style nonce="${nonce}">${look}${EDITOR}</style></head><body><nav class="site-nav" aria-hidden="true">${nav}</nav>${site}<footer class="site-foot" aria-hidden="true">${foot}</footer><script nonce="${nonce}">${SCRIPT}</script></body></html>`
 }

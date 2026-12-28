@@ -20,7 +20,7 @@ import { ChecksPanel, DetailsForm, HistoryPanel, SettingsPanel } from './panels.
 import { Preview, type Device, type Pick } from './preview.tsx'
 import { ChangedDialog, CompareDialog, LeadsHere, Note, PublishDialog, SendBackDialog, SubmitDialog, useVersions, type Version } from './review.tsx'
 import { useWork, type SaveState } from './work.ts'
-import { liveState } from './words.ts'
+import { liveState, useSeePage } from './words.ts'
 import './pages.css'
 
 export default function Editor({ rest }: PlaceProps) {
@@ -81,8 +81,12 @@ function Desk({ first }: { first: PageFull }) {
   const readOnly = !can('create')
   const decides = can('approve')
   const locked = page.status === 'approved' && !unlocked
+  // Pale examples are for whoever writes. An approver sees what will go online, unless it is still a draft of their own.
+  const drafting = page.createdBy.type === 'user' && page.createdBy.id === me.id && (page.status === 'draft' || page.status === 'sent_back')
+  const examples = !readOnly && (!decides || drafting)
   const blocked = stops(page.issues).length
   const host = new URL(brand.site).hostname
+  const see = useSeePage()
   useEffect(() => {
     document.title = `${doc.title || t('Untitled')} · ${brand.name}`
   }, [doc.title, brand.name])
@@ -167,7 +171,7 @@ function Desk({ first }: { first: PageFull }) {
   const submit = (note: string) => act('submit', { note }, () => toast(t('Submitted for review.')))
   const approve = () => (blocked ? showChecks() : void act('approve', {}, () => (setUnlocked(false), setOpen(null), toast(t('Approved.'), { note: t('It is not on the website yet.') }))))
   const sendBack = () => act('send-back', { note: reason.trim() }, () => (setReason(''), toast(t('Sent back.'))))
-  const seeIt = { label: t('Open'), run: () => window.open(page.url, '_blank', 'noopener') }
+  const seeIt = { label: t('Open'), run: () => window.open(see(page.id, page.url), '_blank', 'noopener') }
   const publish = () => act('publish', {}, () => toast(t('Published.'), { note: t('The website shows it within about a minute.'), action: seeIt }))
   const offline = () => act('offline', {}, () => toast(t('Taken off the website.'), { note: t('Visitors read that this page is no longer available.') }))
   const back = (revision: number) => act('roll-back', { revision }, () => (setLooking(null), toast(t('Version {n} is online again.', { n: revision }), { note: t('The website shows it within about a minute.'), action: seeIt })))
@@ -217,7 +221,7 @@ function Desk({ first }: { first: PageFull }) {
   if (!looking) {
     if (read && decides) actions.push(<Button key="changed" kind="main" onClick={() => setAsked('changed')}>{t('See what changed')}</Button>)
     else if (page.status === 'approved') {
-      if (page.board === 'live') actions.push(<Button key="see" kind={phone ? 'main' : 'ghost'} icon="open" href={page.url}>{t('See it on the website')}</Button>)
+      if (page.board === 'live') actions.push(<Button key="see" kind={phone ? 'main' : 'ghost'} icon="open" href={see(page.id, page.url)}>{t('See it on the website')}</Button>)
       else if (decides) actions.push(<Button key="publish" kind="main" icon="globe" onClick={() => setAsked('publish')}>{t('Publish…')}</Button>)
     } else if (decides) {
       if (page.status === 'review') actions.push(<Button key="back" onClick={() => setAsked('send-back')}>{t('Send back')}</Button>)
@@ -228,8 +232,8 @@ function Desk({ first }: { first: PageFull }) {
     !!phone && { label: t('Address and Google'), icon: 'globe', onClick: () => setTab('settings') },
     !!phone && { label: t('Versions and history'), icon: 'history', onClick: () => setTab('history') },
     !!phone && 'line',
-    page.online && { label: t('See it on the website'), icon: 'open', href: page.url },
-    { label: t('Open the preview link'), note: t('Shows the draft on {site}', { site: host }), icon: 'eye', href: page.previewUrl },
+    page.online && { label: t('See it on the website'), icon: 'open', href: see(page.id, page.url) },
+    { label: t('Open the preview link'), note: t('Shows the draft on {site}', { site: host }), icon: 'eye', href: see(page.id, page.previewUrl, 'newest') },
     !readOnly && { label: t('Make a copy'), icon: 'copy', onClick: () => void copyPage() },
     decides && (page.status === 'draft' || page.status === 'sent_back') && { label: t('Submit for review'), icon: 'send', onClick: askSubmit },
     decides && page.status === 'draft' && !read && { label: t('Send back'), icon: 'comment', onClick: () => setAsked('send-back') },
@@ -276,7 +280,7 @@ function Desk({ first }: { first: PageFull }) {
       {page.status === 'review' && !decides && !page.changed && !page.note && (
         <div className="pg-notice">
           <p>
-            <strong>{t('An approver is looking at it.')}</strong>
+            <strong>{t('It waits for an approver.')}</strong>
             <small>{t('You can go on editing. They see that it changed.')}</small>
           </p>
         </div>
@@ -303,7 +307,7 @@ function Desk({ first }: { first: PageFull }) {
         </div>
       )}
       {live && ['old', 'missing', 'silent', 'still'].includes(page.check) && (
-        <Alert tone={live.tone === 'red' ? 'red' : 'amber'} title={live.label} action={<Button small href={page.url} icon="open">{t('Open')}</Button>}>{live.note}</Alert>
+        <Alert tone={live.tone === 'red' ? 'red' : 'amber'} title={live.label} action={<Button small href={see(page.id, page.url)} icon="open">{t('Open')}</Button>}>{live.note}</Alert>
       )}
     </>
   )
@@ -323,6 +327,7 @@ function Desk({ first }: { first: PageFull }) {
       picked={picked}
       onPick={(id) => !looking && openBlock(id, 'page')}
       onKey={keys}
+      examples={examples && !looking}
       quiet={!!looking}
       bare={phone}
     />

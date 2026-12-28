@@ -268,6 +268,7 @@ export const campaigns: Record<string, string> = {
   'SVG for print': 'SVG untuk cetak',
   'PNG picture': 'Gambar PNG',
   'The short address behind this code. You can still change where it leads after printing.': 'Alamat pendek di balik kode ini. Tujuannya masih bisa diubah setelah dicetak.',
+  'This address exists only in the demo.': 'Alamat ini hanya ada di demo.',
 
   // One campaign
   More: 'Lainnya',
