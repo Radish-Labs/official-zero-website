@@ -17,7 +17,6 @@ const ONCE_PER_VISIT = ['visit', 'product', 'cart'];
 // Used when the browser blocks storage: the link still counts on this page.
 let currentTouches = null;
 let currentVisit = null;
-let currentPage = '';
 let collector = Promise.resolve('');
 
 const clean = (value, length = 120) => {
@@ -157,7 +156,7 @@ const findCollector = async (page, visit) => {
     return isAddress(site.collect) ? site.collect : '';
 };
 
-const report = async (event, brands) => {
+const report = async (event, brands, start = '') => {
     try {
         const address = await collector;
         if (!address || !navigator.sendBeacon) return;
@@ -169,12 +168,14 @@ const report = async (event, brands) => {
             const key = `${name}:${brand}`;
             if (sent.includes(key)) return;
             if (ONCE_PER_VISIT.includes(name)) sent.push(key);
-            events.push({ event: name, link, page: page || '', brand, mark: visit.mark });
+            // An order with both brands is one order of the page, so only the first of the two reports names the page.
+            const named = events.some((one) => one.event === name);
+            events.push({ event: name, link, page: (!named && page) || '', brand, mark: visit.mark });
         };
         // Both brands have their own numbers. Somebody who comes for ZERO and buys ZFIT is a visitor of ZFIT too,
-        // from the first thing of ZFIT that happens. A visit belongs to the page where it starts.
+        // from the first thing of ZFIT that happens. The page where the visit started has counted this person already.
         new Set(brands).forEach((brand) => {
-            add('visit', brand, currentPage);
+            add('visit', brand, start);
             add(event, brand, visit.page);
         });
         // Without storage nobody could tell a second page from a second visit, so nothing is counted.
@@ -191,8 +192,8 @@ export const initMarketingReports = () => {
     try {
         const page = document.querySelector('[data-mk-page]');
         const visit = readVisit();
-        currentPage = page?.dataset.mkPage || '';
-        if (currentPage) visit.page = currentPage;
+        const start = page?.dataset.mkPage || '';
+        if (start) visit.page = start;
         // null: no answer, so the next page asks again.
         collector = findCollector(page, visit).catch(() => null).then((address) => {
             // Keep the answer for the next pages of this tab. While Marketing is off, a visit without a campaign link leaves nothing behind.
@@ -201,7 +202,7 @@ export const initMarketingReports = () => {
         });
         const path = window.location.pathname.split('/')[1];
         const brand = page?.dataset.mkBrand || PRODUCT_PAGES[path] || 'zero';
-        report(PRODUCT_PAGES[path] ? 'product' : 'visit', [brand]);
+        report(PRODUCT_PAGES[path] ? 'product' : 'visit', [brand], start);
         // Links to /go/ are counted by the server. The other buttons lead straight to a marketplace or to WhatsApp.
         document.querySelectorAll('[data-mk-handoff]').forEach((link) => link.addEventListener('click', () => {
             if (link.hostname !== window.location.hostname) report('handoff', [brand]);

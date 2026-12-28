@@ -111,6 +111,7 @@ The report has the campaign link, the page, the brand and a random number for th
 Fiber Syrup and ACVS count for ZFIT, everything else for ZERO. An order with both brands counts once for each.
 So does a visit: somebody who comes for ZERO and then opens or buys something of ZFIT is a visit of both brands.
 A visit belongs to the page where it starts. Everything after it belongs to the landing page or article that was opened last in the same tab.
+The page itself counts such a visit or order once: only the first of the two reports names the page.
 `/go/` reports when somebody leaves for a marketplace or WhatsApp. Search robots and link previews are not counted.
 The browser reports the buttons of a landing page or article that lead there directly.
 

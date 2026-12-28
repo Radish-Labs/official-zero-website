@@ -431,7 +431,7 @@ const inWords = ({ event, brand, page }) => `${event} ${brand} ${page}`;
   const seen = fake.events.map(inWords);
   assert.deepEqual(seen.filter((line) => line.startsWith('visit')), ['visit zero landing/kopi-tanpa-gula', 'visit zfit '], 'One visit per tab and brand. It belongs to the page where it starts.');
   assert.deepEqual(seen.filter((line) => line.startsWith('cart')), ['cart zero landing/kopi-tanpa-gula', 'cart zfit landing/serat-harian']);
-  assert.deepEqual(seen.filter((line) => line.startsWith('checkout')), ['checkout zero landing/serat-harian', 'checkout zfit landing/serat-harian']);
+  assert.deepEqual(seen.filter((line) => line.startsWith('checkout')), ['checkout zero landing/serat-harian', 'checkout zfit '], 'An order counts for both brands, but only once for the page.');
   assert.ok(fake.events.every(({ link, mark }) => link === 'k7m2qd' && mark === fake.events[0].mark));
   assert.doesNotMatch(JSON.stringify(fake.events), /Pembeli|Jalan|Budi|TEST-ZERO/);
   assert.ok(fake.origins.at(-1).startsWith(`${site.base} text/plain`), 'The browser needs no permission request.');

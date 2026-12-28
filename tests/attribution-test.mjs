@@ -220,6 +220,18 @@ const tests = {
     assert.deepEqual(await lines(browser), ['visit zero landing/kopi-tanpa-gula', 'visit zfit', 'cart zfit landing/kopi-tanpa-gula', 'cart zero landing/kopi-tanpa-gula', 'checkout zfit landing/serat-harian']);
   },
 
+  async 'a page counts a person and an order once, also when both brands are in it'() {
+    const browser = createBrowser({ site: ON });
+    const tab = {};
+    let page = await openPage(browser, tab, '/p/kopi-tanpa-gula/', { page: landing });
+    page.reportCart('acvs'); page.reportCart('syrup'); await settle();
+    page.reportCheckout([{ productSlug: 'acvs' }, { productSlug: 'syrup' }], 'ZERO-6'); await settle();
+    page = await openPage(browser, tab, '/p/kopi-tanpa-gula/', { page: landing, type: 'reload' });
+    await settle();
+    const seen = await lines(browser);
+    assert.deepEqual(seen.filter((line) => /^(?:visit|checkout)/.test(line)), ['visit zero landing/kopi-tanpa-gula', 'visit zfit', 'checkout zfit landing/kopi-tanpa-gula', 'checkout zero']);
+  },
+
   async 'a button that leads straight to a marketplace or to WhatsApp counts here'() {
     const browser = createBrowser();
     const handoff = (href) => {
