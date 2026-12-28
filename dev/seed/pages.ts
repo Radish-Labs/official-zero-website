@@ -132,6 +132,7 @@ export async function seed(kit: Seed) {
   // The version from a month ago stays online while somebody writes the next one.
   guide = revise('zero', 'creator', now - 3 * HOUR, guide, {
     title: 'Mengganti gula di kopi susu, tanpa mengubah rasanya',
+    summary: 'Takaran, urutan menuang, dan empat kesalahan kecil yang membuat kopi terasa hambar.',
     blocks: swap(guide.doc.blocks, 2, {
       text: '## Urutan yang membuat perbedaan\n\n1. Sirup lebih dulu, langsung di atas es.\n2. Susu dingin, lalu aduk pelan sekitar sepuluh detik.\n3. Kopi terakhir, supaya lapisannya tetap terlihat.\n\n## Empat kesalahan yang sering terjadi\n\n- Menuang terlalu banyak di hari pertama, lalu merasa kemanisan.\n- Mengganti kopi dan pemanis di hari yang sama. Ubah satu hal dulu.\n- Lupa mengaduk sampai ke dasar gelas.\n- Memakai es yang sudah setengah cair, sehingga kopinya encer.\n\nIngin tahu apa isi botolnya? Semua [hasil uji lab](/lab-tests/) bisa Anda baca.',
     }),

@@ -219,7 +219,7 @@ html[data-device='phone'] .pg-picture.is-row { grid-template-columns: 44px minma
 .pg-compare { overflow-x: auto; border: 1px solid var(--so-line2); border-radius: 16px; background: var(--so-panel); }
 .pg-compare table { width: 100%; min-width: 340px; border-collapse: collapse; }
 .pg-compare :is(th, td) { position: relative; padding: 0; border-bottom: 1px solid var(--so-line); border-left: 1px solid var(--so-line); font-weight: 400; }
-.pg-compare tr > :first-child { border-left: 0; }
+.pg-compare tr > :first-child { min-width: 136px; border-left: 0; }
 .pg-compare tbody tr:last-child > * { border-bottom: 0; }
 .pg-compare input { width: 100%; min-height: 38px; padding: 0 10px; border: 0; background: transparent; color: var(--so-ink); font-size: 13px; outline-offset: -2px; }
 .pg-compare th input { padding-right: 30px; font-weight: 600; }

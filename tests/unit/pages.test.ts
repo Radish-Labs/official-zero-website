@@ -2,9 +2,10 @@ import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { seed as seedPages } from '../../dev/seed/pages.ts'
 import { serve } from '../../server/core/http.ts'
@@ -21,6 +22,7 @@ import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
 import { cleanHref, neat, parseRich, richHtml, writeRich, type Inline } from '../../shared/rich.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
+import { pages as indonesian } from '../../client/i18n/pages.ts'
 
 const PICTURE = 'as_0123456789abcdef'
 const env = (kind: PageKind = 'landing', more: Partial<RenderEnv> = {}): RenderEnv => ({
@@ -765,5 +767,50 @@ describe('the editor and the demo', () => {
     const done = await tool('pages_submit', { page_id: made.id, version: saved.version, note: 'Siap.' })
     assert.equal(done.status, 'review')
     assert.equal((await tool('pages_list', { status: 'review' })).pages[0].id, made.id)
+  })
+})
+
+describe('Indonesian', () => {
+  const plain = (node: ts.Node): string[] => {
+    if (ts.isStringLiteralLike(node)) return [node.text]
+    if (ts.isConditionalExpression(node)) return [...plain(node.whenTrue), ...plain(node.whenFalse)]
+    return []
+  }
+  const walk = (file: string, visit: (node: ts.Node) => void) => {
+    const go = (node: ts.Node): void => (visit(node), ts.forEachChild(node, go))
+    go(ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true))
+  }
+  const missing = (texts: Iterable<string>) => [...new Set(texts)].filter((text) => /\p{L}/u.test(text) && !(text in indonesian))
+  test('every text of the screens has a translation', () => {
+    const texts: string[] = []
+    const folder = 'client/features/pages'
+    for (const name of readdirSync(folder).filter((f) => /(?<!\.d)\.tsx?$/.test(f)))
+      walk(join(folder, name), (node) => {
+        if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return
+        if (node.expression.text === 't') texts.push(...plain(node.arguments[0]!))
+        if (node.expression.text === 'tn') texts.push(...plain(node.arguments[1]!), ...plain(node.arguments[2]!))
+      })
+    assert.ok(texts.length > 300, String(texts.length))
+    assert.deepEqual(missing(texts), [])
+  })
+  test('so does everything that is written in a table, a check or a refusal', () => {
+    const texts = [
+      ...BLOCKS.flatMap((b) => [b.name, b.about, ...b.fields.flatMap((f) => [f.label, f.hint ?? ''])]),
+      ...TEMPLATES.flatMap((t) => [t.name, t.about]),
+      slugProblem(''), slugProblem('ab'), slugProblem('A B'), slugProblem('api'),
+    ]
+    walk('shared/pages.ts', (node) => {
+      if (ts.isCallExpression(node) && ['add', 'no'].includes(node.expression.getText())) texts.push(...node.arguments.flatMap(plain).filter((x) => x.includes(' ')))
+    })
+    for (const file of ['service.ts', 'content.ts'])
+      walk(join('server/modules/pages', file), (node) => {
+        if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && /^(bad|notFound|forbidden|conflict|Problem|gone)$/.test(node.expression.getText())) texts.push(...(node.arguments ?? []).flatMap(plain).filter((x) => /^[A-Z].* /.test(x)))
+      })
+    assert.ok(texts.length > 150, String(texts.length))
+    assert.deepEqual(missing(texts.filter((x) => !!x) as string[]), [])
+  })
+  test('names in curly brackets are the same on both sides', () => {
+    const marks = (text: string) => [...text.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join()
+    for (const [english, text] of Object.entries(indonesian)) assert.equal(marks(text), marks(english), english)
   })
 })
