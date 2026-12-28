@@ -95,7 +95,7 @@ export const scenes = {
   },
 
   /** Her own choice of a campaign and a new preview link on a bad line. Nobody else was there. */
-  async 'lost answers'({ putri, page, phone }) {
+  async 'lost answers'({ putri, dimas, page, phone }) {
     const id = await page('Jaringan buruk')
     await putri.goto(`/zero/editor/${id}`)
     await putri.settings()
@@ -135,6 +135,24 @@ export const scenes = {
     await putri.getByText('Submitted for review.').waitFor()
     const now = await putri.has(id, 'the newer note', ({ reply }) => reply?.text.endsWith('dan fotonya.'))
     check(now.status === 'review' && now.events.filter(({ kind }) => kind === 'submitted').length === 1, 'and it was submitted once', now.events)
+    // The same happens to the reviewer.
+    dimas.expect(/^409 POST/)
+    await dimas.goto(`/zero/editor/${id}`)
+    await dimas.lose(`**/api/b/zero/pages/${id}/send-back`, 'POST')
+    const back = async (note) => {
+      await dimas.waitForTimeout(500)
+      await dimas.getByRole('button', { name: 'Send back', exact: true }).last().click()
+      const dialog = dimas.getByRole('dialog', { name: 'Send back' })
+      await dialog.getByRole('textbox').fill(note)
+      await dialog.getByRole('button', { name: 'Send back' }).click()
+      return dialog
+    }
+    const dialog = await back('Harga belum ada.')
+    await dimas.getByText('No connection. Check your internet and try again.').waitFor()
+    if (await dialog.count()) await dialog.getByRole('button', { name: 'Close' }).click()
+    await (await back('Harga belum ada, dan fotonya gelap.')).waitFor({ state: 'detached' })
+    await dimas.getByText('Sent back.').waitFor()
+    await putri.has(id, 'what should change, in his newer words', ({ status, note }) => status === 'sent_back' && note.text.endsWith('fotonya gelap.'))
   },
 
   /** In a lift. She goes on writing, leaves over the arrow and over the browser's Back, and finds every word again. */
@@ -511,6 +529,18 @@ export async function stage({ as, phone, picture }) {
       const done = await one.api(`/api/b/zero/pages/${id}/${what}`, 'POST', { version, ...(what === 'approve' ? { revision } : {}), ...more })
       check(done.status === 200, `somebody presses ${what}`, done)
     }
+    /** The dashboard does the work, and its answer gets lost on the way back, once. With `late` it only takes that long. */
+    one.lose = async (address, method, late = 0) => {
+      let gone = false
+      await one.route(address, async (route) => {
+        if (route.request().method() !== method || gone) return route.fallback()
+        gone = true
+        const response = await route.fetch()
+        if (!late) return route.abort()
+        await new Promise((done) => setTimeout(done, late))
+        await route.fulfill({ response })
+      })
+    }
   }
   /** Opens a block, where a phone shows it in a sheet of its own. */
   putri.write = async (block) => {
@@ -530,18 +560,6 @@ export async function stage({ as, phone, picture }) {
   putri.settings = async () => {
     if (phone) await putri.getByRole('button', { name: /^More/ }).first().click()
     await putri.getByRole(phone ? 'menuitem' : 'button', { name: 'Address and Google' }).click()
-  }
-  /** The dashboard does the work, and its answer gets lost on the way back, once. With `late` it only takes that long. */
-  putri.lose = async (address, method, late = 0) => {
-    let gone = false
-    await putri.route(address, async (route) => {
-      if (route.request().method() !== method || gone) return route.fallback()
-      gone = true
-      const response = await route.fetch()
-      if (!late) return route.abort()
-      await new Promise((done) => setTimeout(done, late))
-      await route.fulfill({ response })
-    })
   }
   /** The next request of this kind needs `ms` before it even gets there. `sent` is over when it left, and `answer` brings what it was told. */
   putri.hold = async (address, method, ms) => {

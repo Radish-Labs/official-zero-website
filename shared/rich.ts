@@ -37,8 +37,11 @@ export function cleanHref(value: string): string {
   }
 }
 
-/** The same for a link as people write it: “zerofoods.id/lab-tests” is https://zerofoods.id/lab-tests. */
-export const toHref = (value: string) => cleanHref(/^\s*[/#]/.test(value) ? value : `https://${value.trim().replace(/^https?:\/\//i, '')}`)
+/** The same for a link as people write it: “zerofoods.id/lab-tests” is https://zerofoods.id/lab-tests. A word or a number alone is none. */
+export function toHref(value: string): string {
+  const text = value.trim().replace(/^http:\/\//i, 'https://')
+  return cleanHref(/^([\p{L}\d-]+\.)+\p{L}{2,}(?=[:/?#]|$)/iu.test(text) ? `https://${text}` : text)
+}
 
 /* ---- Reading ---- */
 

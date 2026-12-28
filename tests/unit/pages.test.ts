@@ -291,6 +291,7 @@ describe('checks', () => {
     assert.deepEqual(right.blocks.slice(1).map((one: any) => one.youtube ?? one.url), ['dQw4w9WgXcQ', 'https://instagram.com/p/C9xYz12ab'], 'without https:// it is a link as well')
     assert.deepEqual(says(right), [])
     assert.deepEqual(['/lab-tests/', '#produk', 'http://zerofoods.id/', 'HTTPS://ZeroFoods.id/a', 'mailto:a@b.id', 'javascript:alert(1)', 'satu dua', ''].map(toHref), ['/lab-tests/', '#produk', 'https://zerofoods.id/', 'https://zerofoods.id/a', '', '', '', ''])
+    assert.deepEqual(['zerofoods.id', ' www.tiktok.com/@zero?lang=id ', 'toko.co.id:8080/a', '12', 'enak.', '.id', 'a..id', '10.0.0.1/a', 'instagram', '@zerofoods', 'a@b.id'].map(toHref), ['https://zerofoods.id/', 'https://www.tiktok.com/@zero?lang=id', 'https://toko.co.id:8080/a', '', '', '', '', '', '', '', ''])
   })
   test('names what is missing', () => {
     assert.ok(says({ ...good, title: '' }).some((m) => m.includes('title')))
