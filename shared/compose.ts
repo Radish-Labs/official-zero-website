@@ -1,6 +1,6 @@
 import { tidyOptions, type PublishOptions } from './publish.ts'
 import { PLATFORMS, formatRule, type Format, type FormatRule, type Platform } from './platforms.ts'
-import { hashtagsIn, issuesOf, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
+import { hashtagsIn, issuesOf, stands, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
 import { DAY, MINUTE, addDays, at, dayOf, type Day } from './time.ts'
 import type { TrackLink } from './campaigns.ts'
 import type { Asset } from './types.ts'
@@ -461,15 +461,15 @@ export type Outcome = {
 }
 const AT_PROVIDER = ['waiting', 'sending', 'unsure', 'scheduled']
 /** What saving would do to the post, so the composer can say it before it happens. */
-export function outcomeOf(post: Pick<PostFull, 'status' | 'delivery' | 'approved'>, changes: Change[], mayApprove: boolean): Outcome {
+export function outcomeOf(post: Pick<PostFull, 'status' | 'delivery' | 'approved'> & Partial<Pick<PostFull, 'heldFrom'>>, changes: Change[], mayApprove: boolean): Outcome {
   const material = isMaterial(changes)
   const moved = changes.includes('when')
   const there = AT_PROVIDER.includes(post.delivery)
   return {
-    losesApproval: material && !!post.approved && (post.status === 'approved' || post.status === 'hold'),
+    losesApproval: material && !!post.approved && stands(post),
     takesBack: material && there,
     movesThere: !material && moved && there && mayApprove,
-    suggests: !material && moved && post.status === 'approved' && !mayApprove,
+    suggests: !material && moved && stands(post) && !mayApprove,
   }
 }
 

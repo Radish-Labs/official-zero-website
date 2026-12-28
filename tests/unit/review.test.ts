@@ -165,6 +165,75 @@ test('an approval waits while a post is on hold, but not for other content', asy
   assert.deepEqual([sent.status, sent.approved], ['review', null])
 })
 
+test('on hold, an approved post is guarded as before: a writer suggests a time and deletes nothing', async () => {
+  const done = approve(write().id)
+  const held = await posts.holdPost(seed.ctx(zero, 'approver'), done.id, { version: done.version, note: 'Tunggu stok' })
+  const when = done.scheduledAt! + 5 * HOUR
+  for (const who of ['creator', 'claude'] as const) {
+    const ctx = seed.ctx(zero, who)
+    for (const scheduledAt of [when, null]) {
+      await assert.rejects(posts.movePost(ctx, done.id, { version: held.version, scheduledAt }), refused(403, 'propose'))
+      await assert.rejects(posts.revisePost(ctx, done.id, { version: held.version, scheduledAt }), refused(403, 'propose'))
+    }
+    await assert.rejects(posts.removePost(ctx, done.id, { version: held.version }), refused(403))
+  }
+  assert.deepEqual([read(done.id).status, read(done.id).scheduledAt], ['hold', done.scheduledAt])
+  const asked = posts.proposeTime(seed.ctx(zero), done.id, { version: held.version, scheduledAt: when })
+  assert.deepEqual([asked.status, asked.proposal?.at], ['hold', when])
+  const taken = await posts.answerProposal(seed.ctx(zero, 'approver'), done.id, { version: asked.version, accept: true })
+  assert.deepEqual([taken.status, taken.scheduledAt], ['hold', when])
+  assert.equal(posts.releasePost(seed.ctx(zero, 'approver'), done.id, { version: taken.version }).status, 'approved')
+
+  // Without an approval behind it, a post on hold is still the business of its writer.
+  const open = write()
+  const parked = await posts.holdPost(seed.ctx(zero, 'approver'), open.id, { version: open.version })
+  assert.equal((await posts.movePost(seed.ctx(zero), open.id, { version: parked.version, scheduledAt: when })).scheduledAt, when)
+})
+
+test('two posts trade their times together or not at all', async () => {
+  const [a, b] = [approve(write().id), approve(write().id)]
+  const swap = (who: 'approver' | 'creator') => {
+    const [one, two] = [read(a.id), read(b.id)]
+    return posts.swapPosts(seed.ctx(zero, who), { a: { id: one.id, version: one.version }, b: { id: two.id, version: two.version } })
+  }
+  const times = () => [read(a.id).scheduledAt, read(b.id).scheduledAt]
+  await assert.rejects(swap('creator'), refused(403, 'propose'))
+  // One of the two times is over by now.
+  await seed.at(a.scheduledAt! + HOUR, () => assert.rejects(swap('approver'), refused(422, 'past')))
+  assert.deepEqual(times(), [a.scheduledAt, b.scheduledAt])
+  assert.ok(!read(a.id).events.some((e) => e.kind === 'moved'), 'the first one never moved')
+  await swap('approver')
+  assert.deepEqual(times(), [b.scheduledAt, a.scheduledAt])
+})
+
+test('Undo of a deletion brings the post back as it was', async () => {
+  const dimas = () => seed.ctx(zero, 'approver')
+  const round = async (id: string, back: 'approver' | 'creator' = 'approver') => {
+    const before = read(id)
+    await posts.removePost(dimas(), id, { version: before.version })
+    assert.throws(() => read(id), refused(404))
+    return { before, after: posts.restorePost(seed.ctx(zero, back), id) }
+  }
+  const parts = (p: ReturnType<typeof read>) => [p.status, p.heldFrom, p.note?.text, p.scheduledAt, p.approved?.revision]
+  const review = write()
+  const sent = write()
+  await posts.sendBackPost(dimas(), sent.id, { version: sent.version, note: 'Harga salah' })
+  const held = write()
+  await posts.holdPost(dimas(), held.id, { version: held.version, note: 'Tunggu stok' })
+  const parked = approve(write().id)
+  await posts.holdPost(dimas(), parked.id, { version: parked.version, note: 'Tunggu foto' })
+  for (const id of [write('creator', {}, false).id, review.id, sent.id, held.id, parked.id, approve(write().id).id]) {
+    const { before, after } = await round(id)
+    assert.deepEqual(parts(after), parts(before), before.status)
+  }
+  // An approver decided to delete these. A writer who brings them back brings back the text, not the approval.
+  const { after } = await round(approve(write().id).id, 'creator')
+  assert.deepEqual([after.status, after.approved], ['review', null])
+  const { after: waits } = await round(parked.id, 'creator')
+  assert.deepEqual([waits.status, waits.approved], ['hold', null])
+  assert.equal(posts.releasePost(dimas(), parked.id, { version: waits.version }).status, 'review')
+})
+
 test('two people who change the same queued post at once do not overwrite each other', async () => {
   const done = approve(write().id)
   // As if Buffer had it, so that every change has to wait for Buffer first.

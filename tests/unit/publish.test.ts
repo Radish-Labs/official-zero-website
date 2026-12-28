@@ -548,6 +548,103 @@ describe('changing a post that Buffer already has', () => {
     assert.equal(w.post(b).delivery_code, 'gone')
   })
 
+  test('Undo puts a post back in line when it stood there', async () => {
+    const w = await world()
+    const dimas = () => w.ctx('approver')
+    const id = w.approved()
+    await publish.schedulePost(dimas(), id, version(w, id))
+    const there = () => w.fake.state.posts.map((p) => p.dueAt)
+    await posts.sendBackPost(dimas(), id, { ...version(w, id), note: 'Salah pencet' })
+    assert.deepEqual(there(), [])
+    await posts.undoDecision(dimas(), id, version(w, id))
+    await w.live(MINUTE)
+    assert.deepEqual([w.post(id).delivery, there()], ['scheduled', [NOW + 2 * HOUR]])
+    await posts.removePost(dimas(), id, version(w, id))
+    assert.deepEqual(there(), [])
+    posts.restorePost(dimas(), id)
+    await w.live(MINUTE)
+    assert.deepEqual([w.post(id).delivery, there()], ['scheduled', [NOW + 2 * HOUR]])
+    // One that nobody had scheduled does not go out because of an Undo.
+    const other = w.approved({ caption: 'Belum dijadwalkan.' })
+    await posts.removePost(dimas(), other, version(w, other))
+    posts.restorePost(dimas(), other)
+    await w.live(MINUTE)
+    assert.deepEqual([w.post(other).status, w.post(other).delivery], ['approved', 'none'])
+  })
+
+  test('“Post now” gets lost on the way: the person hears it, the time stays, and the next press works', async () => {
+    const w = await world()
+    const id = w.approved({ scheduledAt: NOW + 3 * DAY })
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    for (const fault of [{ fail: { op: 'publishPostNow', how: 'lost' } }, { down: true }]) {
+      w.fake.control(fault as any)
+      await assert.rejects(publish.publishNow(w.ctx('approver'), id, version(w, id)), problem('silent', 503))
+      w.fake.control({ down: false })
+      await w.live(5 * MINUTE)
+      const post = w.post(id)
+      assert.deepEqual([post.delivery, post.delivery_code, post.scheduled_at, w.delivery(id).mode], ['scheduled', '', NOW + 3 * DAY, 'time'])
+      assert.equal(w.fake.state.posts[0].status, 'scheduled')
+    }
+    const tries = w.asked('publishPostNow')
+    const full = await publish.publishNow(w.ctx('approver'), id, version(w, id))
+    assert.equal(w.asked('publishPostNow'), tries + 1)
+    assert.deepEqual([full.delivery, full.deliveryCode], ['scheduled', 'sending'])
+    await w.live(MINUTE)
+    assert.equal(w.post(id).delivery, 'live')
+    assert.equal(w.asked('createPost'), 1)
+  })
+
+  test('“Post now” worked, only the answer got lost', async () => {
+    const w = await world()
+    const id = w.approved({ scheduledAt: NOW + 3 * DAY })
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    w.fake.control({ fail: { op: 'publishPostNow', how: 'mute' } })
+    const full = await publish.publishNow(w.ctx('approver'), id, version(w, id))
+    assert.deepEqual([full.delivery, full.deliveryCode], ['scheduled', 'sending'])
+    await w.live(MINUTE)
+    assert.equal(w.post(id).delivery, 'live')
+  })
+
+  test('Buffer says yes to “Post now” and keeps the old time: the dashboard does not go on believing it', async () => {
+    const w = await world()
+    const id = w.approved({ scheduledAt: NOW + 3 * DAY })
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    await publish.publishNow(w.ctx('approver'), id, version(w, id))
+    const there = w.fake.state.posts[0]
+    w.fake.control({ post: { id: there.id, status: 'scheduled', dueAt: NOW + 3 * DAY } })
+    await w.live(20_000)
+    assert.equal(w.post(id).delivery_code, 'sending', 'it may take a moment')
+    await w.live(5 * MINUTE)
+    assert.deepEqual([w.post(id).delivery, w.post(id).delivery_code, w.delivery(id).mode, w.delivery(id).due_at], ['scheduled', 'not-now', 'time', NOW + 3 * DAY])
+    assert.ok(attention(w.ctx('approver')).some((a) => a.key.startsWith('publish:not-now')))
+    // The button is not dead: the next press asks Buffer again.
+    await publish.publishNow(w.ctx('approver'), id, version(w, id))
+    await w.live(MINUTE)
+    assert.equal(w.post(id).delivery, 'live')
+  })
+
+  test('words that somebody changed in Buffer stay in the history, also when nobody saw them before they went out', async () => {
+    const w = await world()
+    const [late, early] = [w.approved(), w.approved({ caption: 'Yang kedua.', scheduledAt: NOW + 5 * HOUR })]
+    for (const id of [late, early]) await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    const rewrite = (id: string, text: string) => w.fake.control({ post: { id: w.post(id).external_id, text } })
+    const said = (id: string) => posts.getPost(w.ctx('approver'), id).events.filter((e) => e.kind === 'rewritten').map((e) => e.note)
+    const told = (key: string) => attention(w.ctx('approver')).some((a) => a.key.startsWith(`publish:${key}`))
+    // No look at Buffer lies between the change and the moment at which it goes out.
+    await w.live(2 * HOUR - 2 * MINUTE, 10 * MINUTE)
+    rewrite(late, 'DISKON 90% HARI INI SAJA')
+    await w.live(5 * MINUTE, 20_000)
+    assert.deepEqual([w.post(late).delivery, w.post(late).delivery_code, said(late)], ['live', 'edited', ['DISKON 90% HARI INI SAJA']])
+    assert.ok(told('rewritten'))
+    // This one is seen while it still waits.
+    rewrite(early, 'Beli 1 gratis 5')
+    await w.live(4 * HOUR, 5 * MINUTE)
+    assert.deepEqual([w.post(early).delivery, w.post(early).delivery_code, said(early)], ['live', 'edited', ['Beli 1 gratis 5']], 'once, however often we look')
+    for (const id of [late, early]) publish.sawWords(w.ctx('approver'), id, version(w, id))
+    assert.ok(!told('rewritten'))
+    assert.deepEqual([w.post(late).delivery, w.post(late).delivery_code, said(late).length], ['live', '', 1], 'it is still live, and the history keeps it')
+  })
+
   test('sending it back works while it waits, and takes it away from Buffer', async () => {
     const w = await world()
     const id = w.approved()
@@ -719,6 +816,50 @@ describe('when Buffer says no', () => {
   })
 })
 
+describe('a post that a person marked as posted', () => {
+  test('gets another link and time, and stands where it stood when the mark was a mistake', async () => {
+    const w = await world({ connect: false })
+    const id = w.approved()
+    const mark = (more: object) => publish.markPosted(w.ctx('approver'), id, { ...version(w, id), ...more })
+    mark({ url: 'https://example.com/salah', at: NOW - DAY })
+    const right = mark({ url: 'https://example.com/benar', at: NOW - HOUR })
+    assert.deepEqual([right.delivery, right.liveUrl, right.liveAt], ['live', 'https://example.com/benar', NOW - HOUR])
+    const { version: seen } = right
+    assert.equal(mark({ url: 'https://example.com/benar', at: NOW - HOUR }).version, seen, 'a second click changes nothing')
+    assert.throws(() => publish.unmarkPosted(w.ctx('creator'), id, version(w, id)), (e: any) => e.status === 403)
+    const back = publish.unmarkPosted(w.ctx('approver'), id, version(w, id))
+    assert.deepEqual([back.status, back.delivery, back.liveAt, back.liveUrl, back.board], ['approved', 'none', null, '', 'approved'])
+    assert.deepEqual(back.events.slice(0, 3).map((e) => e.kind), ['unmarked', 'corrected', 'live'])
+    await posts.movePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: NOW + 9 * HOUR })
+  })
+
+  test('waits at Buffer for a person again, and is not sent twice', async () => {
+    const w = await world()
+    const id = w.approved()
+    w.fake.control({ linkMs: 30 * DAY })
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    await w.live(2 * HOUR + 10 * MINUTE, 30_000)
+    assert.equal(w.post(id).delivery_code, 'no-link')
+    publish.markPosted(w.ctx('approver'), id, { ...version(w, id), url: 'https://example.com/lain' })
+    publish.unmarkPosted(w.ctx('approver'), id, version(w, id))
+    assert.deepEqual([w.post(id).delivery, w.post(id).delivery_code, w.delivery(id).state], ['scheduled', 'no-link', 'handed'])
+    await publish.publishNow(w.ctx('approver'), id, version(w, id))
+    await w.live(5 * MINUTE)
+    assert.deepEqual([w.asked('createPost'), w.fake.state.posts.length], [1, 1])
+  })
+
+  test('is not what the network confirmed', async () => {
+    const w = await world()
+    const id = w.approved()
+    await publish.publishNow(w.ctx('approver'), id, version(w, id))
+    await w.live(MINUTE)
+    const url = w.post(id).live_url
+    assert.equal(w.post(id).delivery, 'live')
+    assert.throws(() => publish.unmarkPosted(w.ctx('approver'), id, version(w, id)), problem('live', 409))
+    assert.equal(publish.markPosted(w.ctx('approver'), id, { ...version(w, id), url: 'https://example.com/lain' }).liveUrl, url)
+  })
+})
+
 describe('auto-publish', () => {
   test('is off, and switching it on schedules what is approved', async () => {
     const w = await world()
@@ -734,6 +875,94 @@ describe('auto-publish', () => {
     await w.app.jobs.run()
     assert.equal(w.post(next).delivery, 'scheduled')
     assert.equal(JSON.parse(w.delivery(next).asked_by).name, 'Auto-publish')
+  })
+
+  test('a post that gets its time later goes in line then, however it got it', async () => {
+    const w = await world()
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true)
+    const [edited, moved, suggested] = [1, 2, 3].map((n) => w.approved({ caption: `Tanpa tanggal ${n}`, scheduledAt: null }))
+    assert.equal(w.post(edited).delivery, 'none')
+    const when = NOW + 5 * HOUR
+    await posts.revisePost(w.ctx('approver'), edited, { ...version(w, edited), scheduledAt: when })
+    await posts.movePost(w.ctx('approver'), moved, { ...version(w, moved), scheduledAt: when + HOUR })
+    posts.proposeTime(w.ctx('creator'), suggested, { ...version(w, suggested), scheduledAt: when + 2 * HOUR })
+    await posts.answerProposal(w.ctx('approver'), suggested, { ...version(w, suggested), accept: true })
+    await w.live(MINUTE)
+    for (const [i, id] of [edited, moved, suggested].entries()) {
+      assert.equal(w.post(id).delivery, 'scheduled', String(i))
+      assert.equal(w.fake.state.posts.find((p) => p.id === w.post(id).external_id)!.dueAt, when + i * HOUR)
+    }
+  })
+
+  test('a post that a person took back stays here until a person schedules it', async () => {
+    const w = await world()
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true)
+    const id = w.approved()
+    await w.app.jobs.run()
+    assert.equal(w.post(id).delivery, 'scheduled')
+    const kept = async (why: string) => {
+      await w.live(5 * MINUTE, 20_000)
+      assert.deepEqual([w.post(id).status, w.post(id).delivery, w.fake.state.posts.length], ['approved', 'none', 0], why)
+    }
+    const back = await publish.takeBackPost(w.ctx('approver'), id, version(w, id))
+    assert.equal(back.takenBack, true, 'and the page can say so')
+    await kept('nothing puts it back by itself')
+
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', false)
+    const account = () => connections.page(w.ctx('manager')).accounts.find((a) => a.id === 'ac_zero_ig')!
+    assert.equal(account().ready, 0, 'the question does not count it')
+    assert.equal(connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true).queued, 0)
+    await kept('switched off and on')
+    await posts.movePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: NOW + 9 * HOUR })
+    await posts.revisePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: NOW + 10 * HOUR })
+    await kept('another time')
+    await posts.holdPost(w.ctx('approver'), id, version(w, id))
+    posts.releasePost(w.ctx('approver'), id, version(w, id))
+    await kept('on hold and back')
+
+    const again = await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    assert.deepEqual([again.delivery, again.takenBack], ['scheduled', false])
+    // A new approval is a new decision, so it counts for this too.
+    await publish.takeBackPost(w.ctx('approver'), id, version(w, id))
+    await posts.revisePost(w.ctx('creator'), id, { ...version(w, id), caption: 'Kopi susu, versi baru.' })
+    w.approve(id)
+    await w.live(MINUTE)
+    assert.equal(w.post(id).delivery, 'scheduled')
+  })
+
+  test('switching it off also stops what it put in line and Buffer does not have yet', async () => {
+    const w = await world()
+    w.fake.control({ room: 1 })
+    const own = w.approved({ caption: 'Dijadwalkan orang.', scheduledAt: NOW + 8 * HOUR })
+    const ids = ['Satu', 'Dua', 'Tiga'].map((caption, i) => w.approved({ caption, scheduledAt: NOW + (2 + i) * HOUR }))
+    await publish.schedulePost(w.ctx('approver'), own, version(w, own))
+    assert.equal(w.post(own).delivery, 'scheduled')
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true)
+    await w.live(MINUTE)
+    for (const id of ids) assert.deepEqual([w.post(id).delivery, w.post(id).delivery_code], ['waiting', 'full'])
+    // A person wants this one out, whatever the account does by itself.
+    await publish.takeBackPost(w.ctx('approver'), ids[2], version(w, ids[2]))
+    await publish.schedulePost(w.ctx('approver'), ids[2], version(w, ids[2]))
+
+    const { stopped, page } = connections.setAuto(w.ctx('manager'), 'ac_zero_ig', false)
+    assert.equal(stopped, 2)
+    assert.equal(page.accounts.find((a) => a.id === 'ac_zero_ig')!.waiting, 2, 'the one at Buffer and the one that a person scheduled')
+    w.fake.control({ room: 10 })
+    await w.live(9 * HOUR, 5 * MINUTE)
+    assert.deepEqual([own, ...ids].map((id) => w.post(id).delivery), ['live', 'none', 'none', 'live'])
+    assert.equal(w.post(ids[0]).status, 'approved')
+  })
+
+  test('switching it off counts for a post that is being handed over at that moment, too', async () => {
+    const w = await world()
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true)
+    const id = w.approved()
+    w.fake.control({ fail: { op: 'createPost', how: 'lost' } })
+    await w.app.jobs.run()
+    assert.equal(w.post(id).delivery, 'unsure')
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', false)
+    await w.live(10 * MINUTE)
+    assert.deepEqual([w.post(id).delivery, w.fake.state.posts.length], ['none', 0], 'Buffer never got it, so it is not sent again')
   })
 
   test('only a manager can switch it, and only for a connected account', async () => {

@@ -30,6 +30,12 @@ export function boardStatus(post: { status: PostStatus; delivery: Delivery }): B
   return 'approved'
 }
 
+/**
+ * The approval stands, also while the post waits on hold: it counts again when the post comes back. So only an approver moves it to
+ * another time or deletes it, and everybody else suggests.
+ */
+export const stands = (post: { status: PostStatus; heldFrom?: PostStatus | null }) => post.status === 'approved' || (post.status === 'hold' && post.heldFrom === 'approved')
+
 /** A post changed after a reviewer last decided on it. */
 export const isChanged = (post: { revision: number; seenRevision: number; status: PostStatus }) =>
   post.seenRevision > 0 && post.revision > post.seenRevision && post.status !== 'approved'
@@ -62,6 +68,8 @@ export type PostCard = {
   scheduledAt: number | null
   liveAt: number | null
   status: PostStatus
+  /** On hold: what it was before. It returns to that. */
+  heldFrom: PostStatus | null
   delivery: Delivery
   deliveryCode: string
   board: BoardStatus
@@ -125,6 +133,8 @@ export type PostFull = PostCard &
     siblings: { id: string; platform: Platform; handle: string; format: Format; board: BoardStatus; scheduledAt: number | null }[]
     issues: Issue[]
     canPublish: { ok: boolean; why: string }
+    /** A person took it back. It stays here until a person schedules it, also on an account that publishes by itself. */
+    takenBack: boolean
   }
 
 export type Issue = { level: 'block' | 'warn'; message: string; vars?: Record<string, string | number> }

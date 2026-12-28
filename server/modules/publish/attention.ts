@@ -40,6 +40,12 @@ export function attention(ctx: Ctx): Attention[] {
     note: deliveryWords('no-link'),
   })
   posts(one(ctx, "delivery='scheduled' AND delivery_code='edited'"), 'edited', 'amber', 'Somebody changed “{title}” in Buffer', 'Somebody changed {n} posts in Buffer', '/connections', { note: deliveryWords('edited') })
+  const rewritten = one(ctx, "delivery='live' AND delivery_code='edited'", 'live_at DESC')
+  posts(rewritten, 'rewritten', 'red', '“{title}” is online with other words than the approved ones', '{n} posts are online with other words than the approved ones', calendar + 'live', {
+    note: 'Somebody changed them in Buffer before they went out.',
+    ...(rewritten.length === 1 ? { to: `/review/${rewritten[0].id}` } : {}),
+  })
+  posts(one(ctx, "delivery='scheduled' AND delivery_code='not-now'"), 'not-now', 'amber', '“{title}” did not go out right away', '{n} posts did not go out right away', '/connections', { note: deliveryWords('not-now') })
   posts(one(ctx, "delivery='waiting' AND delivery_code='full'"), 'full', 'amber', '“{title}” waits, because the Buffer plan is full', '{n} posts wait, because the Buffer plan is full', '/connections')
 
   const today = now

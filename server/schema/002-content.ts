@@ -117,6 +117,7 @@ CREATE TABLE posts (
   live_at INTEGER,
   live_url TEXT NOT NULL DEFAULT '',
   external_id TEXT,                                -- the post at the platform or at Buffer
+  taken_back_at INTEGER,                           -- a person took it back, so auto-publish leaves it alone until a person schedules or approves it
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,

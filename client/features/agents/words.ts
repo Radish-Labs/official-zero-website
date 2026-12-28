@@ -19,6 +19,8 @@ const DONE: Record<string, [IconName, string]> = {
   'post.taken-back': ['undo', 'Took a scheduled post back'],
   'post.not-published': ['alert', 'A post did not go out'],
   'post.marked-posted': ['check', 'Said that a post is live'],
+  'post.mark-removed': ['undo', 'Said that a post is not online after all'],
+  'post.words-seen': ['eye', 'Saw that a post went out with other words'],
   'post.decision-undone': ['undo', 'Undid a decision'],
   'campaign.created': ['campaigns', 'Made a campaign'],
   'campaign.changed': ['campaigns', 'Changed a campaign'],

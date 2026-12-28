@@ -168,8 +168,13 @@ function AccountRow({ account, connected, phone, open, done }: { account: Accoun
   const mode = modeWords(account)
   const publishes = account.mode !== 'planning'
   const [off, busy] = useAction(async () => {
-    await send('POST', at(`/accounts/${account.id}/auto-publish`), { on: false })
-    toast(t('Auto-publish is off for {handle}', { handle: account.handle }), { note: account.waiting ? t('What Buffer already has still goes out. Take it back in the calendar if it should not.') : undefined })
+    const { stopped, page } = await send<{ stopped: number; page: ConnectionsPage }>('POST', at(`/accounts/${account.id}/auto-publish`), { on: false })
+    const left = page.accounts.find((one) => one.id === account.id)?.waiting ?? 0
+    const note = [
+      stopped > 0 && tn(stopped, '{n} post that Buffer did not have yet stays here until somebody schedules it.', '{n} posts that Buffer did not have yet stay here until somebody schedules them.'),
+      left > 0 && t('What Buffer already has still goes out. Take it back in the calendar if it should not.'),
+    ]
+    toast(t('Auto-publish is off for {handle}', { handle: account.handle }), { note: note.filter(Boolean).join(' ') || undefined })
     done()
   }, toastError)
   const profile = account.url || String(account.channel.link ?? '')
