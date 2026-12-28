@@ -1,6 +1,7 @@
 import { ONLINE_CONTACT_FIELDS, ONLINE_DELIVERY_FIELDS, ONLINE_PAY_BUTTON, createOnlineCheckout } from './zero-online-checkout.js';
 import './commerce.css';
 import { getAttribution, reportCart, reportCheckout } from './zero-attribution.js';
+import { translateText } from './zero-i18n.js';
 const CART_KEY = 'zero_products_cart_v1';
 const WHATSAPP_PHONE = '6285842833973';
 const CONFIGURED_INVENTORY_API_BASE_URL = (import.meta.env.VITE_ZERO_INVENTORY_API_BASE_URL || '').replace(/\/$/, '');
@@ -1001,6 +1002,11 @@ export const initUniversalCartDrawer = () => {
 
     checkoutForm?.addEventListener('submit', async (event) => {
         event.preventDefault();
+        // Whoever looks at a page before it is published can try everything, but orders nothing.
+        if (document.body.hasAttribute('data-mk-preview')) {
+            setCustomerError(translateText('This is a preview. This button does not send an order yet.'));
+            return;
+        }
         if (onlineCheckout) {
             onlineCheckout.pay();
             return;

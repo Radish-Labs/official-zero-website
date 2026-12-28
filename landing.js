@@ -15,6 +15,9 @@ const createElement = (tag, properties = {}, children = []) => {
     return element;
 };
 
+// Phones from before 2022 have no Object.hasOwn.
+const isProduct = (key) => Object.keys(ZERO_PRODUCTS).includes(key);
+
 const buildCard = (key, language) => {
     const product = ZERO_PRODUCTS[key];
     const isCampaignPhoto = key in CARD_IMAGES;
@@ -45,7 +48,7 @@ const buildCard = (key, language) => {
 
 const fillProducts = (block, language) => {
     const keys = [...new Set(block.dataset.mkProducts.split(',').map((key) => key.trim()))]
-        .filter((key) => Object.hasOwn(ZERO_PRODUCTS, key));
+        .filter(isProduct);
     if (!keys.length) {
         block.hidden = true;
         return;
@@ -57,7 +60,7 @@ const fillProducts = (block, language) => {
 
 // A link cannot be disabled or opened with the space bar, so the buy links become real buttons.
 const createBuyButton = (link) => {
-    if (!Object.hasOwn(ZERO_PRODUCTS, link.dataset.mkBuy)) {
+    if (!isProduct(link.dataset.mkBuy)) {
         if (!document.getElementById('produk')) link.href = '/catalog/';
         return;
     }
