@@ -1,0 +1,139 @@
+import { spawn, execFile } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/** What the journeys share: a dashboard of their own, people who are signed in, and an app that talks to the dashboard like Claude does. */
+
+export const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+export const PASSWORD = 'demo-marketing'
+const quiet = ['--disable-warning=ExperimentalWarning', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON']
+
+/** The first of twenty neighbouring ports that are all free: the demo puts its stand-ins on the ports behind its own. */
+async function freePorts() {
+  for (let port = 5100 + (process.pid % 200) * 20; port < 60_000; port += 20) {
+    const taken = await Promise.all(Array.from({ length: 20 }, (_, i) => new Promise((done) => {
+      const probe = createServer().once('error', () => done(true)).listen(port + i, () => probe.close(() => done(false)))
+    })))
+    if (!taken.includes(true)) return port
+  }
+  throw new Error('No free ports')
+}
+let next = Promise.resolve(0)
+const takePort = () => (next = next.then(async (last) => {
+  let port = await freePorts()
+  if (port <= last) port = last + 20
+  return port
+}))
+
+/** A dashboard with fresh demo data, only for one journey. */
+export async function startDemo(web) {
+  const port = await takePort()
+  const home = mkdtempSync(join(tmpdir(), 'zfm-e2e-'))
+  const url = `http://localhost:${port}`
+  let log = ''
+  const child = spawn(process.execPath, [...quiet, 'dev/demo.ts'], { cwd: root, env: { ...process.env, PORT: String(port), APP_HOME: join(home, 'data'), APP_WEB: web }, stdio: ['ignore', 'pipe', 'pipe'] })
+  child.stdout.on('data', (d) => (log += d))
+  child.stderr.on('data', (d) => (log += d))
+  for (let i = 0; ; i++) {
+    if (child.exitCode !== null || i > 240) throw new Error('The demo did not start:\n' + log)
+    if (await fetch(url + '/health').then((r) => r.ok, () => false)) break
+    await new Promise((r) => setTimeout(r, 125))
+  }
+  return {
+    url,
+    home,
+    port,
+    log: () => log,
+    /** Runs the background work now, as the host's cron job does every minute. */
+    tick: () => fetch(url + '/api/tick', { method: 'POST' }),
+    async stop() {
+      child.kill()
+      await new Promise((done) => (child.exitCode !== null ? done() : child.once('exit', done)))
+      rmSync(home, { recursive: true, force: true })
+    },
+  }
+}
+
+export const DEVICES = {
+  computer: { viewport: { width: 1440, height: 900 } },
+  phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' },
+}
+
+/**
+ * Signs somebody in. `page.problems` collects everything the browser complained about; a journey that expects a refusal says so
+ * with `page.expect(/403 .*approve/)`.
+ */
+export async function person(browser, demo, login, device, { theme = 'dark', lang = 'en' } = {}) {
+  const context = await browser.newContext({ ...DEVICES[device], baseURL: demo.url, locale: 'en-GB', timezoneId: 'Asia/Jakarta', deviceScaleFactor: 1 })
+  context.setDefaultTimeout(8000)
+  const page = await context.newPage()
+  const expected = []
+  page.problems = []
+  page.expect = (pattern) => expected.push(pattern)
+  const complain = (text) => !expected.some((p) => p.test(text)) && page.problems.push(text)
+  page.on('pageerror', (e) => complain('page error: ' + String(e).slice(0, 400)))
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && complain('console: ' + m.text().slice(0, 400)))
+  page.on('response', (r) => r.status() >= 400 && complain(`${r.status()} ${r.request().method()} ${r.url().replace(demo.url, '')}`))
+  await page.goto('/health')
+  await page.evaluate(([theme, lang]) => {
+    localStorage.setItem('jg-admin-theme', theme)
+    localStorage.setItem('zfm-lang', lang)
+  }, [theme, lang])
+  page.api = (path, method = 'GET', body) => page.evaluate(async ([path, method, body]) => {
+    const res = await fetch(path, { method, headers: { 'X-ZFM': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
+    return { status: res.status, body: await res.json().catch(() => null) }
+  }, [path, method, body])
+  const signedIn = await page.api('/api/sign-in', 'POST', { login, password: PASSWORD })
+  if (signedIn.status !== 200) throw new Error(`${login} could not sign in: ${JSON.stringify(signedIn)}`)
+  return page
+}
+
+/** An outside app such as Claude or ChatGPT, connected for one person. `call` returns what the tool answered. */
+export async function app(demo, login, { brands, scopes } = {}) {
+  const keys = join(demo.home, `keys-${login}-${Math.random().toString(36).slice(2, 7)}.json`)
+  const run = (...args) => new Promise((done, failed) =>
+    execFile(process.execPath, [...quiet, 'dev/mcp-client.mjs', ...args, '--url', demo.url], { cwd: root, env: { ...process.env, MCP_KEYS: keys }, maxBuffer: 1 << 26, timeout: 20_000 }, (error, stdout, stderr) =>
+      error ? failed(new Error((stderr || stdout || String(error)).trim())) : done(stdout.trim())))
+  await run('connect', '--as', login, ...(brands ? ['--brands', brands] : []), ...(scopes ? ['--scopes', scopes] : []))
+  const parse = (text) => { try { return JSON.parse(text) } catch { return text } }
+  return {
+    call: async (tool, input = {}) => parse(await run('call', tool, JSON.stringify(input))),
+    /** For calls that must be refused: gives back the reason, and fails when the call went through. */
+    refused: async (tool, input = {}) => run('call', tool, JSON.stringify(input)).then((out) => { throw new Error(`${tool} should have been refused, but answered ${out.slice(0, 300)}`) }, (error) => error.message),
+    tools: () => run('tools'),
+    leave: () => run('leave'),
+  }
+}
+
+export function check(condition, message, detail) {
+  if (!condition) throw new Error(message + (detail === undefined ? '' : `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`))
+}
+
+/** Asks again until it is true, for work that happens in the background. */
+export async function until(what, ask, { timeout = 8000, every = 150 } = {}) {
+  const end = Date.now() + timeout
+  let last
+  while (Date.now() < end) {
+    last = await ask()
+    if (last) return last
+    await new Promise((r) => setTimeout(r, every))
+  }
+  throw new Error(`Waited ${timeout / 1000} s, but not: ${what}`)
+}
+
+export async function playwright() {
+  const { createRequire } = await import('node:module')
+  try { return createRequire(join(root, 'package.json'))('playwright') } catch {}
+  try { return createRequire('/')('playwright') } catch {}
+  const { execFileSync } = await import('node:child_process')
+  try { return createRequire(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim() + '/')('playwright') } catch {}
+  throw new Error('These tests need a browser. Run: npm install --no-save playwright && npx playwright install chromium')
+}
+
+export const picture = async (page, folder, name) => {
+  mkdirSync(folder, { recursive: true })
+  await page.screenshot({ path: join(folder, name + '.png') })
+}

@@ -1,0 +1,161 @@
+# Setting it up
+
+Do it in this order. Every step works without the later ones, and nothing goes out to customers before you press the button for it.
+
+1. [A test copy on Hostinger](#1-a-test-copy-on-hostinger)
+2. [Executive: sales, costs, profit](#2-executive)
+3. [The websites: campaign links, landing pages, articles](#3-the-websites)
+4. [Buffer: publishing](#4-buffer)
+5. [Claude and ChatGPT](#5-claude-and-chatgpt)
+6. [YouTube and Facebook: live streams](#6-live-streams)
+7. [Online payment through DOKU](#7-online-payment-through-doku)
+8. [Going live, going back, backups](#8-going-live-going-back-backups)
+
+## 1. A test copy on Hostinger
+
+Any plan with Node.js apps works; Business or higher is comfortable, because all websites of the plan share its processes.
+
+**The website.** hPanel → Websites → Add website → Node.js web app → Import Git repository. Choose this repository and the branch `claude/zero-foods-marketing`.
+
+| Setting | Value |
+|---|---|
+| Domain | first a test address, for example `marketing-test.zerofoods.id` |
+| Node version | 22 or 24 |
+| Framework | Express (or Other) |
+| Root directory | empty |
+| Build script | `build` |
+| Output directory | **empty** |
+| Entry file | `server.js` |
+| Package manager | npm |
+
+**The settings.** Website → Environment variables. The list with explanations is in [`.env.example`](../.env.example). You need at least:
+
+| Name | Value |
+|---|---|
+| `APP_ORIGIN` | the address, with `https://` and without a slash at the end |
+| `APP_KEY` | the result of `openssl rand -base64 32`. It seals the keys of the other services. Keep a copy in your password manager |
+| `SETUP_CODE` | a word of your own with at least 12 characters |
+| `TICK_TOKEN` | the result of `openssl rand -hex 24` |
+| `UV_THREADPOOL_SIZE` | `2` |
+| `NODE_OPTIONS` | `--v8-pool-size=2` |
+
+The data (database, photos, videos, backups) goes to `/home/<user>/zero-foods-marketing-data`, outside every release. **The test copy needs its own folder**: set `APP_HOME` to `/home/<user>/zero-foods-marketing-test`. The app refuses to start on the folder of another copy.
+
+**The clock.** hPanel → Advanced → Cron jobs, every minute (`* * * * *`):
+
+```bash
+curl -fsS -m 110 -X POST -H "Authorization: Bearer YOUR_TICK_TOKEN" https://marketing-test.zerofoods.id/api/tick
+```
+
+Hostinger stops the app when nobody uses it. This wakes it, so that posts, reminders and numbers do not wait for a visitor. If your panel has no cron jobs for a Node website, make the job on one of your PHP websites; the command is the same.
+
+**Previews.** Website → More actions → switch off previews for pull requests. They would use the same data folder.
+
+**The owner.** Open the address, enter the setup code, choose name and password. Then remove `SETUP_CODE`. Invite the teams in Settings → Team: each person gets a link that works once. Somebody can be in several brands with a different role in each.
+
+| Role | Can |
+|---|---|
+| Viewer | look |
+| Creator | make posts, campaigns, pages; send them for review |
+| Approver | also approve, send back, publish |
+| Manager | also invite people, connect accounts, switch on automatic publishing |
+| + Profit | also see product costs, margins and contribution |
+
+## 2. Executive
+
+Branch `claude/vigilant-goodall-2lg0lf` of `jenang-gemi-executive-dashboard`. Its tables make themselves. Without the two tokens the new address answers 503 and nothing else changes.
+
+1. Make two different tokens (`openssl rand -hex 24`).
+2. In Executive's private settings file (`config.runtime.php`, next to the other keys):
+
+```php
+'marketing_read_token'  => 'FIRST TOKEN',
+'marketing_write_token' => 'SECOND TOKEN',
+```
+
+3. In the marketing dashboard: `EXECUTIVE_URL` (for example `https://admin.jenanggemi.com`), `EXECUTIVE_READ_TOKEN`, `EXECUTIVE_WRITE_TOKEN`.
+4. Connections → Executive → **Check now**. It shows what was read and up to which day.
+
+From then on Accounting asks for the campaign on every ad cost, and Finance → *Ads without a campaign* lists older ones.
+
+## 3. The websites
+
+Each website needs one line: where Marketing is. Without it, everything new answers “not found” and the shop is as before. **Emptying the line switches everything off again within seconds, without a deployment.**
+
+**zerofoods.id** (ZERO and ZFIT). Next to the web root (not inside it) make `zero-marketing/config.php`:
+
+```php
+<?php return ['MARKETING_URL' => 'https://marketing.zerofoods.id'];
+```
+
+Careful: this repository can go live by itself when something is merged into `master` (`ZERO_AUTO_DEPLOY`). Try the branch on a staging address first.
+
+**jenanggemi.com.** Next to the web root make `marketing-config.php` with the same line.
+
+Then in Marketing: open a page, press **Preview**, publish it, look at it on the website. Take it offline again and check that it is gone. More in `docs/MARKETING-INTEGRATION.md` of each website.
+
+## 4. Buffer
+
+You need a paid Buffer plan with the brand's channels connected in Buffer.
+
+1. Buffer → Settings → API → make a personal key.
+2. Marketing → Connections → **Connect Buffer**, paste the key. It is stored sealed and never shown again.
+3. Choose which Buffer channel belongs to which account of the brand.
+4. Automatic publishing stays **off** for every account. An approver schedules approved posts, or a manager switches it on for one account.
+
+A post says “Scheduled” only after Buffer confirmed it, and “Live” only after the platform did. When an answer is lost, the dashboard first looks at Buffer before it sends anything again, so nothing goes out twice.
+
+## 5. Claude and ChatGPT
+
+One address for all brands: `https://marketing.zerofoods.id/mcp`.
+
+- **Claude**: Settings → Connectors → Add custom connector → paste the address.
+- **ChatGPT**: Settings → Connectors (developer mode) → add the address.
+
+A page of this dashboard opens and asks which brands and which rights the app gets; never more than the person has. An app can read, write drafts, revise what was sent back, plan times and prepare campaigns, pages and streams. It **cannot** approve, publish, switch on automatic publishing, or connect accounts. Every step is listed in Settings → Apps → Activity, and one button ends the access.
+
+## 6. Live streams
+
+The dashboard plans the stream, makes it on the platform, checks readiness, shows the state and collects the results. **It does not send video**: that is the work of an encoder (OBS, a phone app, an ATEM). The page shows the server address and the stream key to the people who may see them.
+
+**YouTube.** Google Cloud console → new project → switch on *YouTube Data API v3* and *YouTube Analytics API* → OAuth consent screen → credentials → OAuth client, type Web application, redirect address:
+
+```
+https://marketing.zerofoods.id/api/live/callback/youtube
+```
+
+Put the ID and secret into `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`. The channel must be allowed to stream (first activation takes up to 24 hours). While the Google app is in test mode, its sign-in ends after 7 days; publish it, and have it verified by Google for permanent use.
+
+**Facebook.** developers.facebook.com → new business app → Facebook Login, redirect address:
+
+```
+https://marketing.zerofoods.id/api/live/callback/facebook
+```
+
+Put the ID and secret into `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. For Pages of people outside the app, Meta must review `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `publish_video`.
+
+**Instagram, TikTok and Shopee** offer no public interface for starting a stream. Plan those here, go live in their own app, and enter the results afterwards. The page says so instead of pretending.
+
+## 7. Online payment through DOKU
+
+Orders on zerofoods.id can be paid online on EZkart's DOKU account. It is built, tested against a stand-in, and **off**.
+
+**Ask DOKU first, in writing:** may EZkart's account collect for zerofoods.id? DOKU's help says that one account can hold several brands only when they belong to the [same legal company](https://docs.doku.com/get-started/manage-business/manage-multiple-brands). If they do, ask for a ZERO brand under EZkart's account: it gets its own Client ID, and payments never mix. If they do not, Zero Foods needs its own account; only the keys below change.
+
+1. Get the **sandbox** Client ID and Secret Key from DOKU's back office, and a Biteship test token for shipping prices.
+2. Enter them in Executive as described in `ZERO_COMMERCE_SETUP.md` of its branch, with `zero_payment_provider` = `doku` and `zero_payment_held_by` = `EZkart`.
+3. Build the website's test copy with `VITE_ZERO_COMMERCE_ENABLED=true`.
+4. Pay a test order with each payment method you want. Test payments never reach the books or the courier.
+5. Only then: production keys, production mode, the switch on the live website.
+
+Executive → Finance → *Online payments* shows how much money is still with EZkart, takes each transfer with DOKU's fee, and lists payments that need a look.
+
+## 8. Going live, going back, backups
+
+**Going live.** Repeat step 1 for `marketing.zerofoods.id` with a new `APP_KEY`, new tokens and its own data folder, then steps 2 to 6. Keep the test copy.
+
+**Going back.** Marketing: hPanel → Deployments → Roll back (the last two versions). The database only gains columns, so an older version still runs on it. Websites: empty the `MARKETING_URL` line. A single landing page: Pages → History → publish an earlier version, or *Take offline*. Executive: remove the two tokens; the campaign fields stay but nothing leaves the building.
+
+**Backups.** Every day the app copies its database into `backups` in the data folder: the last 14 days and the last 6 months. Photos and videos are not in it; Hostinger's own backup covers them. To restore: stop the app, put the copy in place of `marketing.sqlite`, delete `marketing.sqlite-wal` and `marketing.sqlite-shm`, start it. Keep `APP_KEY`: without it the connections must be made again.
+
+**When something is wrong.** The Overview lists what needs a person: an expired key, a post that did not go out, numbers that are old. If the page itself does not open, look at the log in hPanel. The most common causes are a missing `APP_ORIGIN` and an output directory that is not empty.

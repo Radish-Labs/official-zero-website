@@ -95,7 +95,7 @@ export async function startWorld({ home = process.env.WORLD_HOME || join(tmpdir(
       PATH: process.env.PATH, HOME: home, TMPDIR: join(home, 'tmp'), PHP_CLI_SERVER_WORKERS: '6', WORLD_ZERO: url.zero, WORLD_JG: url.jg,
       http_proxy: closedPort, https_proxy: closedPort, HTTP_PROXY: closedPort, HTTPS_PROXY: closedPort, no_proxy: 'localhost,127.0.0.1', NO_PROXY: 'localhost,127.0.0.1',
       JG_MARKETPLACE_API_BASE_URL: closedPort, JG_API_INGEST_BASE_URL: closedPort, JG_API_INGEST_SETUP_TOKEN: 'world', JG_PARTNER_PORTAL_URL: closedPort, JG_ANALYTICS_BASE_URL: url.jg,
-      JG_PRIMARY_SITE_URL: url.jg, JG_STORE_OPS_BASE_URL: closedPort, JG_STORE_OPS_WEBSITE_TOKEN: 'world', MARKETING_READ_TOKEN: TOKENS.read, MARKETING_WRITE_TOKEN: TOKENS.write,
+      JG_PRIMARY_SITE_URL: url.jg, JG_STORE_OPS_BASE_URL: closedPort, JG_STORE_OPS_WEBSITE_TOKEN: 'world', JG_MARKETING_READ_TOKEN: TOKENS.read, JG_MARKETING_WRITE_TOKEN: TOKENS.write,
     }
     for (const [prefix, database] of [['JG_DB', 'world_exec'], ['JG_SKU_DB', 'world_sku'], ['JG_PARTNER_DB', 'world_partner']]) {
       Object.assign(php, { [`${prefix}_HOST`]: '127.0.0.1', [`${prefix}_PORT`]: String(at.database), [`${prefix}_NAME`]: database, [`${prefix}_USER`]: 'world', [`${prefix}_PASSWORD`]: 'world', [`${prefix}_CHARSET`]: 'utf8mb4' })
