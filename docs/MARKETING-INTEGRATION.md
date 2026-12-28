@@ -1,0 +1,115 @@
+# The Marketing app on zerofoods.id
+
+The Marketing app publishes landing pages, articles and campaign links for ZERO and ZFIT. This website shows them.
+Prices, stock, cart and checkout always stay with this website.
+
+Nothing happens until one private setting exists. Without it, every new address answers 404 and this website asks nobody anything new.
+
+## Switch it on
+
+The setting is a PHP file next to the web root, in a folder of its own. A release replaces the web root, but never this folder.
+
+    /home/<account>/domains/zerofoods.id/public_html/          the website (web root)
+    /home/<account>/domains/zerofoods.id/zero-marketing/       private, make this folder yourself
+    /home/<account>/domains/zerofoods.id/zero-marketing/config.php
+
+`config.php` has one line. There is no password in it.
+
+```php
+<?php return ['MARKETING_URL' => 'https://marketing.zerofoods.id'];
+```
+
+- The address must start with `https://`. Leave out `/api`. Any other value counts as "off" and is noted in the PHP error log.
+- PHP makes the folder `zero-marketing/cache` itself. It must be able to write in `zero-marketing`. If it cannot, it uses the temp folder of the server.
+- On a test server you can use the environment variable `MARKETING_URL` instead. If `config.php` exists, only the file counts.
+  With the environment variable alone, `/sitemap.xml` does not name the landing pages. `/sitemap-landing.xml` itself works.
+
+Check it after you save the file:
+
+1. `https://zerofoods.id/mk/site.json` answers `{"ok":true,…}`.
+2. Open a published page, `https://zerofoods.id/p/<slug>/`. Add a product to the cart. The price is the same as in the catalog.
+3. Open a campaign link, `https://zerofoods.id/go/<code>`. It leads to the right page.
+4. `https://zerofoods.id/articles/` still shows the old articles.
+
+## Switch it off (rollback)
+
+Change the line to an empty value, or rename the folder `zero-marketing`. It works at once and needs no release.
+
+```php
+<?php return ['MARKETING_URL' => ''];
+```
+
+Landing pages, campaign links and articles from Marketing then answer 404. The shop, the checkout and the articles from Executive keep working.
+Links that are already printed or posted (`/go/…`) stop working while it is off, so only switch off for a real problem.
+
+To take a single page offline, do that in the Marketing app. It disappears here within a minute.
+
+To go back to an older version of the website, release the older commit. Leave `zero-marketing` where it is. Older versions do not look at it.
+
+## Release order
+
+1. Release this website. Nothing changes for visitors, because the setting does not exist yet.
+2. Release Executive with the table for the campaign of an order. The checkout already sends the field, and an older Executive ignores it.
+3. Make sure that Marketing is reachable from the web host. Then save `config.php`.
+
+## Addresses
+
+| Address | What it does |
+| --- | --- |
+| `/p/<slug>/` | Landing page. 404: no such page. 410: taken offline. 503: Marketing does not answer and there is no copy. |
+| `/p/preview/?token=…` | Page or article that is not published yet. Never kept, never counted, not for search engines. |
+| `/go/<code>` | Campaign link. Sends the visitor on (302). An unknown code leads to the home page. Only `https://` targets are used. |
+| `/articles/…` | Articles from Executive and Marketing together. If both have the same topic and slug, the one from Executive is shown. |
+| `/sitemap-landing.xml` | Landing pages that search engines may show. `/sitemap.xml` names it while the setting exists. |
+| `/mk/site.json` | Tells the browser where to report a visit. |
+
+The slug `preview` is reserved. Articles from Marketing need one of the four topics of this website:
+`healthy-eating`, `keeping-fit`, `losing-weight`, `diabetes-remission`. Articles with another topic are not shown.
+
+## When Marketing is down
+
+- A page is asked for again after 60 seconds, a campaign link after 5 minutes.
+- If Marketing does not answer, visitors see the last good copy: up to 7 days for pages and articles, up to 30 days for links.
+- A request stops after 3 seconds. After that nobody waits for Marketing for 30 seconds.
+- An answer of 410 removes the copy at once. An outage does not bring it back.
+- Articles from Executive and from Marketing do not depend on each other. Each source has its own copy.
+  The copy of Executive's articles is only kept while the setting exists.
+- You can empty `zero-marketing/cache` at any time.
+
+## Which campaign gets the order
+
+`zero-attribution.js` remembers the last campaign link of the past 30 days in the browser (`mk_attribution_v1`). A direct visit changes nothing.
+The first link is kept too, for information. Both checkouts (WhatsApp and Duitku) send it to Executive in the field `attribution`.
+The field is left out when there was no campaign link. A name, an address, a phone number or an e-mail address is never stored in it.
+
+## What is counted
+
+The browser reports to Marketing: a visit (once per tab), a product that was opened, a cart (once per visit) and a checkout (only with an order number).
+The report has the campaign link, the page, the brand and a random number for this visit. It has nothing about the person and no order number.
+Fiber Syrup and ACVS count for ZFIT, everything else for ZERO. An order with both brands counts once for each.
+`/go/` reports when somebody leaves for a marketplace or WhatsApp. Search robots and link previews are not counted.
+
+Who is not counted: visitors who never opened a campaign link, a landing page or an article from Marketing. The shop does not ask Marketing anything for them.
+
+## Files
+
+| File | Job |
+| --- | --- |
+| `public/marketing-feed.php` | Setting, requests and copies. The only file that talks to Marketing. |
+| `public/landing.php`, `public/landing-delivery.php`, `landing.html`, `landing.css`, `landing.js` | Landing pages and previews. `landing.css` holds the look of every `mk-` block. |
+| `public/go.php`, `public/go-delivery.php` | Campaign links. |
+| `public/marketing-articles.php` | Adds the articles from Marketing to `public/articles.php` and `public/sitemap-articles.php`. |
+| `public/sitemap-landing.php`, `public/marketing-site.php` | Sitemap and `/mk/site.json`. |
+| `zero-attribution.js` | Campaign of an order, and the reports. |
+
+Marketing cleans the HTML of a page before it is published. This website refuses a page that still contains a script, and landing pages are sent with a
+`Content-Security-Policy` that only allows script files of this website. So do not add inline scripts to `landing.html`.
+
+## Tests
+
+    npm run test:attribution       rules for the campaign of an order
+    npm run test:marketing         copies, link targets and pages (PHP)
+    npm run test:marketing-site    everything together in a browser, with a fake Marketing app
+
+The last one needs PHP with curl and Playwright. It builds the website itself and works without internet.
+To look at the example pages yourself, start `node tests/fake-marketing.mjs 4777` and use the address that it prints as `MARKETING_URL`.

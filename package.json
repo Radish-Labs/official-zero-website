@@ -13,7 +13,10 @@
     "preview": "vite preview",
     "start": "vite",
     "test:catalog": "node tests/catalog-checkout.cjs",
-    "test:video-pages": "node tests/video-pages-test.mjs"
+    "test:video-pages": "node tests/video-pages-test.mjs",
+    "test:attribution": "node tests/attribution-test.mjs",
+    "test:marketing": "php tests/marketing-delivery-test.php",
+    "test:marketing-site": "node tests/marketing-site.cjs"
   },
   "devDependencies": {
     "playwright": "^1.63.0",
