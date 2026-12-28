@@ -213,6 +213,8 @@ CREATE TABLE pages (
   live_at INTEGER,
   live_by TEXT,
   first_live_at INTEGER,
+  live_check TEXT NOT NULL DEFAULT '',             -- what the website really showed: ok, old, missing, silent, gone, still
+  live_checked_at INTEGER,
   campaign_id TEXT,
   note TEXT NOT NULL DEFAULT '',
   note_by TEXT,

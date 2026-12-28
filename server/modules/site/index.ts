@@ -1,6 +1,9 @@
 import type { App } from '../../core/app.ts'
+import { feedRoutes } from './feed.ts'
+import { collectRoutes } from './collect.ts'
 
-/** The public feed for the two websites. See docs/CONTRACTS.md, section 2. */
+/** The door between this dashboard and the two websites: published pages, short links and their pictures out, daily totals in. */
 export function install(app: App) {
-  void app
+  feedRoutes(app)
+  collectRoutes(app)
 }
