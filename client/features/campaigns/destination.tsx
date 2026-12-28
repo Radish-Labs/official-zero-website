@@ -104,7 +104,7 @@ function Website({ data, value, onChange }: PartProps) {
             on={value?.pageId === page.id}
             title={page.title}
             note={`${page.kind === 'article' ? t('Article') : t('Landing page')} · ${page.url.replace(/^https?:\/\/[^/]+/, '').replace(/\/$/, '')}`}
-            mark={page.online ? undefined : t('Not online yet')}
+            mark={page.online ? undefined : t('Not online')}
             onClick={() => onChange({ kind: 'page', pageId: page.id })}
           />
         ))}

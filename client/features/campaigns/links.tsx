@@ -98,7 +98,7 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
         <div className="grow">
           <strong className="cp-name">{link.label}</strong>
           <small className="clip">
-            {!link.active ? t('Switched off') : link.page && !link.page.online ? <span className="t-amber">{t('{page} is not online yet', { page: link.page.title })}</span> : `${link.handle || placementName(link.placement)} · ${leadsTo(link)}`}
+            {!link.active ? t('Switched off') : link.page && !link.page.online ? <span className="t-amber">{t('{page} is not online', { page: link.page.title })}</span> : `${link.handle || placementName(link.placement)} · ${leadsTo(link)}`}
           </small>
         </div>
       </div>

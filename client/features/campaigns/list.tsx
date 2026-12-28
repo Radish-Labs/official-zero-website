@@ -60,9 +60,9 @@ export function List() {
   const items = all.data?.items ?? []
   const count = (show: Show) => items.filter((c) => SHOWS[show].includes(phaseOf(c, now))).length
   const wanted = query.get('show') as Show | null
-  // The first view shows what runs now. Without anything running, it shows everything instead of an empty page.
-  const show: Show = wanted && wanted in SHOWS ? wanted : count('now') ? 'now' : 'all'
   const words = q.trim().toLowerCase()
+  // The first view shows what runs now. Without anything running, it shows everything instead of an empty page. A search looks everywhere.
+  const show: Show = words ? 'all' : wanted && wanted in SHOWS ? wanted : count('now') ? 'now' : 'all'
   const rows = useMemo(
     () => items.filter((c) => (old || SHOWS[show].includes(phaseOf(c, now))) && (!words || `${c.name} ${c.code}`.toLowerCase().includes(words))),
     [items, show, words, now, old],
@@ -131,7 +131,7 @@ export function List() {
                   <Segmented
                     label={t('Which campaigns')}
                     value={show}
-                    onChange={(next) => setQuery({ show: next })}
+                    onChange={(next) => setQuery({ show: next, q: null })}
                     options={[
                       { value: 'now', label: t('Now'), count: count('now') },
                       { value: 'plan', label: t('Planned'), count: count('plan') },
@@ -145,6 +145,11 @@ export function List() {
                   <PeriodPicker value={period} onChange={(next) => setQuery({ from: next.from, to: next.to })} />
                 </span>
               </div>
+              {data.fresh.state === 'never' && data.items.length > 0 && (
+                <Alert title={t('Executive is not connected yet')} action={can('manage') ? <Button small to={go('/connections')}>{t('Connections')}</Button> : undefined}>
+                  {t('Links and visits already work. Paid orders, sales and costs appear here as soon as it is connected.')}
+                </Alert>
+              )}
               {data.fresh.state === 'failed' && <Alert tone="amber" title={t('The latest numbers of Executive could not be read')}>{data.fresh.note ? t(data.fresh.note) : t('You see the last ones that arrived.')}</Alert>}
               {rows.length > 1 && (
                 <Kpis
@@ -166,7 +171,7 @@ export function List() {
                   onOpen={(c) => navigate(go(`/campaigns/${c.id}`))}
                   empty={
                     <Empty small icon={words ? 'search' : 'campaigns'} title={words ? t('Nothing found for “{text}”', { text: q.trim() }) : old ? t('Nothing is archived') : show === 'plan' ? t('Nothing is planned') : show === 'done' ? t('No campaign has ended yet') : t('Nothing runs right now')}>
-                      {words ? <Button small onClick={() => setQuery({ q: null, show: 'all' })}>{t('Show all')}</Button> : write && !old ? <Button small icon="plus" onClick={() => setQuery({ new: '1' }, { push: true })}>{t('New campaign')}</Button> : null}
+                      {words ? <Button small onClick={() => setQuery({ q: null })}>{t('Clear search')}</Button> : write && !old ? <Button small icon="plus" onClick={() => setQuery({ new: '1' }, { push: true })}>{t('New campaign')}</Button> : null}
                     </Empty>
                   }
                 />

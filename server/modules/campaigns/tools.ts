@@ -60,7 +60,7 @@ const brief = (link: TrackLink) => ({
   budget: link.budget,
   active: link.active,
   version: link.version,
-  ...(link.page && !link.page.online ? { warning: 'The page behind this link is not online yet. Do not share it before a person has published the page.' } : {}),
+  ...(link.page && !link.page.online ? { warning: 'The page behind this link is not online. Do not share it before a person has published the page.' } : {}),
   ...(link.values ? { results: link.values } : {}),
 })
 const whole = (data: CampaignPageData) => ({

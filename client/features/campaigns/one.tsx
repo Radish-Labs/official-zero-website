@@ -212,7 +212,7 @@ function Way({ data }: { data: CampaignPageData }) {
   const v = data.values
   const about = { links: data.links.length, fresh: data.fresh }
   const own = data.links.filter((link) => !isHandoff(link)).length
-  const quiet = v.visits === 0 && !v.carts && !v.checkouts && !v.orders
+  const quiet = !v.visits && !v.carts && !v.checkouts && !v.orders
   const step = (key: 'visits' | 'carts' | 'checkouts' | 'orders', label: string, note?: string) => ({ key, label, value: v[key] ?? null, note, why: v[key] == null ? reason(key, about) : undefined })
   return (
     <section className="card">
@@ -224,7 +224,7 @@ function Way({ data }: { data: CampaignPageData }) {
         <span className="pill is-mint">{t('Confirmed')}</span>
       </div>
       {own && quiet ? (
-        <Empty small icon="globe" title={t('Nobody has opened a link yet')} note={t('Visits, carts and paid orders appear here by themselves.')} />
+        <Empty small icon="globe" title={v.visits === 0 ? t('Nobody has opened a link yet') : t('No numbers yet')} note={v.visits === 0 ? t('Visits, carts and paid orders appear here by themselves.') : reason('visits', about)} />
       ) : own ? (
         <Funnel
           label={t('From visit to paid order')}
