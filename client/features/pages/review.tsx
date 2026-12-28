@@ -31,8 +31,7 @@ export function SubmitDialog({ page, busy, close, submit }: Act & { submit: (not
   )
 }
 
-export function SendBackDialog({ busy, close, send }: Omit<Act, 'page'> & { send: (note: string) => void }) {
-  const [note, setNote] = useState('')
+export function SendBackDialog({ note, write, busy, close, send }: Omit<Act, 'page'> & { note: string; write: (note: string) => void; send: () => void }) {
   return (
     <Dialog
       title={t('Send back')}
@@ -41,11 +40,11 @@ export function SendBackDialog({ busy, close, send }: Omit<Act, 'page'> & { send
       footer={
         <>
           <Button onClick={close}>{t('Cancel')}</Button>
-          <Button kind="main" busy={busy} disabled={note.trim().length < 2} onClick={() => send(note.trim())}>{t('Send back')}</Button>
+          <Button kind="main" busy={busy} disabled={note.trim().length < 2} onClick={send}>{t('Send back')}</Button>
         </>
       }
     >
-      <TextArea label={t('What should change?')} value={note} onChange={setNote} maxLength={2000} rows={4} autoFocus />
+      <TextArea label={t('What should change?')} value={note} onChange={write} maxLength={2000} rows={4} autoFocus />
     </Dialog>
   )
 }

@@ -288,6 +288,7 @@ function Now({ live, now, phase, busy, ask, act, set, unread }: { live: LiveFull
   const step = nextStep(live, now, { create: can('create'), approve, manage: can('manage') })
   const name = { platform: live.platformName }
   const running = isRunning(phase)
+  const lookLate = async () => (await act('look'))?.state === 'created' && toast(t('{platform} does not receive a picture yet. Start the stream in OBS first.', name), { tone: 'info' })
   const main = ((): ReactNode => {
     if (unread && approve && ['make', 'again', 'start'].includes(step.key)) return <Button kind="main" tall onClick={unread}>{t('I have seen the changes')}</Button>
     switch (step.key) {
@@ -319,7 +320,7 @@ function Now({ live, now, phase, busy, ask, act, set, unread }: { live: LiveFull
             {can(live.cancel) && <Button tall onClick={() => ask('cancel')}>{t('No, it did not')}</Button>}
             {/* Many lives begin much later than planned. As long as nobody has answered, this one still can. */}
             {live.mode === 'app' && <Button tall icon="play" busy={busy} onClick={() => void act('clock', { on: true })}>{t('We have started')}</Button>}
-            {live.state === 'created' && <Button tall icon="refresh" busy={busy} onClick={() => void act('look')}>{t('Look for the picture')}</Button>}
+            {live.state === 'created' && <Button tall icon="refresh" busy={busy} onClick={() => void lookLate()}>{t('Look for the picture')}</Button>}
           </>
         ) : null
       case 'results':
