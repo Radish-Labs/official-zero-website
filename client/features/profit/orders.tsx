@@ -12,7 +12,7 @@ import { BRANDS } from '../../../shared/brands.ts'
 import type { OrderRow, Span } from '../../../shared/profit.ts'
 import { idr, num } from '../../../shared/money.ts'
 import type { Open } from './page.tsx'
-import { dayWords } from './words.tsx'
+import { Left, dayWords } from './words.tsx'
 
 type Answer = { items: OrderRow[]; total: number; sold: number; sees: boolean }
 type Choice = { id: string; code: string; name: string; status: string }
@@ -174,7 +174,7 @@ function Order({ order: o, sees, start, give }: { order: OrderRow; sees: boolean
                   )}
                   <tr className="is-total">
                     <th scope="row">{t('Left before marketing')}</th>
-                    <td className={o.earned != null && o.earned < 0 ? 't-red' : undefined}>{idr(o.earned)}</td>
+                    <td><Left value={o.earned} /></td>
                   </tr>
                 </>
               )}

@@ -32,6 +32,7 @@ html[data-device='computer'] .pf-answer .kpi:last-child { flex-grow: 1.35; }
   html[data-device='computer'] .pf-answer .kpi:nth-child(4) { border-left: 0; }
 }
 .pf-lead { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; text-wrap: balance; }
+.pf-keep { white-space: nowrap; }
 .pf-lead b { white-space: nowrap; }
 .pf-lead + .soft { margin-top: 4px; }
 .pf-hint { display: flex; align-items: center; gap: 8px; }
@@ -133,6 +134,8 @@ html[data-device='phone'] .pf-company-body { grid-template-columns: minmax(0, 1f
 html[data-device='phone'] .pf-calc { grid-template-columns: minmax(0, 1fr); }
 html[data-device='phone'] .pf-outcome { order: -1; }
 
+/* On a phone the state of the link takes two lines beside its button. */
+.pf-link > .state { align-items: baseline; white-space: normal; }
 .pf-gaps > summary { color: var(--so-ink2); font-size: 13px; cursor: pointer; }
 .pf-gaps[open] > summary { margin-bottom: 10px; }
 html[data-device='phone'] .pf-lead { font-size: 20px; }

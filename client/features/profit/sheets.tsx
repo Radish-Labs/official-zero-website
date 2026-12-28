@@ -11,7 +11,7 @@ import { WEBSITE } from '../../../shared/profit.ts'
 import { MISSING, idr, num } from '../../../shared/money.ts'
 import { monthOf } from '../../../shared/time.ts'
 import type { Open } from './page.tsx'
-import { channelName, dayWords, fromExecutive, monthLabel, spendName } from './words.tsx'
+import { Left, channelName, dayWords, fromExecutive, monthLabel, spendName } from './words.tsx'
 
 type Props = { span: Span; kind: string; campaign: string | null; open: Open; close: () => void }
 const back = (campaign: string | null, close: () => void) => (campaign ? <Button small onClick={close}>{t('Back to the campaign')}</Button> : undefined)
@@ -276,7 +276,7 @@ export function ProductsSheet({ span, campaign, close }: Pick<Props, 'span' | 'c
                 ...(sees
                   ? [
                       { key: 'cost', label: t('Product cost'), num: true, sort: (p: ProductRow) => p.cost, render: (p: ProductRow) => (p.cost == null ? MISSING : idr(p.cost)) },
-                      { key: 'left', label: t('Left before marketing'), num: true, sort: (p: ProductRow) => p.before_marketing, render: (p: ProductRow) => <strong className={p.before_marketing != null && p.before_marketing < 0 ? 't-red' : undefined}>{idr(p.before_marketing)}</strong> },
+                      { key: 'left', label: t('Left before marketing'), num: true, sort: (p: ProductRow) => p.before_marketing, render: (p: ProductRow) => <strong><Left value={p.before_marketing} /></strong> },
                     ]
                   : []),
               ]}

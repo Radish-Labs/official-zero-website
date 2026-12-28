@@ -204,7 +204,9 @@ export function add(entries: Iterable<Entry>): Result {
   const cost = { product_cost: null as number | null, packing: null as number | null, variable_costs: null as number | null }
   const no_cost = { units: 0, net: 0 }
   const orders = new Map<string, OrderRecord>()
+  /** Orders whose payment fee is not known: ours one by one, those of another channel as its number per day. */
   const feeless = new Set<string>()
+  let feelessThere = 0
   let goods = false
   let website = 0
   for (const e of entries) {
@@ -226,7 +228,10 @@ export function add(entries: Iterable<Entry>): Result {
       if (e.variable_costs === null) feeless.add(e.order.id)
     }
     if (e.channel === WEBSITE) website += e.sold - e.refunds
-    if (e.source === 'sales') others = others === null || e.orders === null ? null : others + e.orders
+    if (e.source === 'sales') {
+      others = others === null || e.orders === null ? null : others + e.orders
+      if (e.variable_costs === null) feelessThere += e.orders ?? 1
+    }
   }
   if (!goods) cost.product_cost = cost.packing = cost.variable_costs = 0
   const net_sales = sold - refunds
@@ -245,7 +250,7 @@ export function add(entries: Iterable<Entry>): Result {
     refunds,
     net_sales,
     ...cost,
-    unknown_fees: feeless.size,
+    unknown_fees: feeless.size + feelessThere,
     earned,
     ad_spend,
     campaign_costs,

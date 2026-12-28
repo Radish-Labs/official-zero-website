@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 import { lang, t } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
 import { CHANNELS, SPEND_CHANNELS, executiveWords, wordVars, type Span } from '../../../shared/profit.ts'
+import { idr, idrShort } from '../../../shared/money.ts'
 import { dayLabel, daysBetween, monthName } from '../../../shared/time.ts'
 
 export const monthLabel = (month: string) => `${monthName(`${month}-01`, lang())} ${month.slice(0, 4)}`
@@ -9,6 +10,9 @@ export const dayWords = (day: string) => dayLabel(day, lang(), today())
 export const channelName = (key: string) => t(CHANNELS[key] ?? key)
 export const spendName = (key: string) => t(SPEND_CHANNELS[key] ?? CHANNELS[key] ?? key)
 export const daysIn = (span: Span) => daysBetween(span.from, span.to) + 1
+
+/** What is left, in red when it is a loss. */
+export const Left = ({ value, short }: { value: number | null | undefined; short?: boolean }) => <span className={value != null && value < 0 ? 't-red' : undefined}>{short ? idrShort(value) : idr(value)}</span>
 
 /** A sentence of the server, with its amounts, days and months in the language of the reader. */
 export function say(text: string, vars: Record<string, string | number> = {}): string {
