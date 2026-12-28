@@ -1,0 +1,84 @@
+import type { IncomingMessage } from 'node:http'
+import type { App } from './app.ts'
+import type { Actor } from './actor.ts'
+import type { Memberships, Role } from '../../shared/access.ts'
+import { ROLES } from '../../shared/access.ts'
+import { isBrand } from '../../shared/brands.ts'
+import { Problem } from './errors.ts'
+import { newSecret, sha256 } from './ids.ts'
+
+const LIFE = 30 * 86_400_000
+const cookieName = (app: App) => (app.config.mode === 'live' ? '__Host-zfm' : 'zfm')
+
+export function membershipsOf(app: App, userId: string): Memberships {
+  const out: Memberships = {}
+  for (const row of app.db.all<{ brand_id: string; role: string; profit: number }>('SELECT brand_id, role, profit FROM memberships WHERE user_id=?', userId)) {
+    if (isBrand(row.brand_id) && ROLES.includes(row.role as Role)) out[row.brand_id] = { role: row.role as Role, profit: !!row.profit }
+  }
+  return out
+}
+
+export function openSession(app: App, req: IncomingMessage, userId: string): string {
+  const token = newSecret()
+  const now = app.now()
+  app.db.run('DELETE FROM sessions WHERE expires_at < ?', now)
+  app.db.run(
+    'INSERT INTO sessions (id, user_id, device, created_at, seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    sha256(token),
+    userId,
+    deviceName(String(req.headers['user-agent'] || '')),
+    now,
+    now,
+    now + LIFE,
+  )
+  return cookie(app, token, LIFE / 1000)
+}
+
+export const closedCookie = (app: App) => cookie(app, '', 0)
+
+function cookie(app: App, value: string, seconds: number) {
+  const secure = app.config.mode === 'live' ? '; Secure' : ''
+  return `${cookieName(app)}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}`
+}
+
+function sessionToken(app: App, req: IncomingMessage): string {
+  const name = cookieName(app) + '='
+  const part = String(req.headers.cookie || '')
+    .split(/;\s*/)
+    .find((c) => c.startsWith(name))
+  return part ? part.slice(name.length) : ''
+}
+
+/** The signed-in person, read fresh every time, so taking somebody off a brand works at once. */
+export function browserActor(app: App, req: IncomingMessage): Extract<Actor, { type: 'user' }> {
+  const token = sessionToken(app, req)
+  const now = app.now()
+  const row = token
+    ? app.db.get(
+        `SELECT s.id, s.seen_at, u.id AS user_id, u.name, u.is_owner FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.id=? AND s.expires_at > ? AND u.disabled_at IS NULL`,
+        sha256(token),
+        now,
+      )
+    : undefined
+  if (!row) throw new Problem(401, 'Sign in to continue.', {}, 'signed-out')
+  if (now - row.seen_at > 5 * 60_000) {
+    app.db.run('UPDATE sessions SET seen_at=? WHERE id=?', now, row.id)
+    app.db.run('UPDATE users SET seen_at=? WHERE id=?', now, row.user_id)
+  }
+  return { type: 'user', id: row.user_id, name: row.name, owner: !!row.is_owner, memberships: membershipsOf(app, row.user_id), sessionId: row.id }
+}
+
+export function maybeActor(app: App, req: IncomingMessage) {
+  try {
+    return browserActor(app, req)
+  } catch {
+    return null
+  }
+}
+
+function deviceName(agent: string) {
+  const system = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac OS/.test(agent) ? 'Mac' : /Linux/.test(agent) ? 'Linux' : ''
+  const browser = /Edg\//.test(agent) ? 'Edge' : /Firefox|FxiOS/.test(agent) ? 'Firefox' : /SamsungBrowser/.test(agent) ? 'Samsung Internet' : /Chrome|CriOS/.test(agent) ? 'Chrome' : /Safari/.test(agent) ? 'Safari' : 'Browser'
+  return system ? `${browser} · ${system}` : browser
+}

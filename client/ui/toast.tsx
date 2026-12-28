@@ -1,0 +1,73 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Button, IconButton } from './controls.tsx'
+import { Icon, type IconName } from './icons.tsx'
+import { t } from '../app/i18n.ts'
+import type { ApiError } from '../app/api.ts'
+
+type Tone = 'success' | 'info' | 'error'
+type Toast = { id: number; title: string; note?: string; tone: Tone; icon?: IconName; action?: { label: string; run: () => void }; for: number }
+
+let list: Toast[] = []
+let next = 1
+const listeners = new Set<() => void>()
+const tell = () => listeners.forEach((l) => l())
+const drop = (id: number) => {
+  list = list.filter((toast) => toast.id !== id)
+  tell()
+}
+
+export function toast(title: string, options: Partial<Omit<Toast, 'id' | 'title'>> = {}) {
+  const tone = options.tone ?? 'success'
+  // The same message twice in a row stays one message.
+  list = [...list.filter((one) => one.title !== title), { id: next++, title, ...options, tone, for: options.for ?? (options.action || tone === 'error' ? 9000 : 4200) }].slice(-3)
+  tell()
+}
+/** Shows why something did not work. */
+export const toastError = (error: ApiError | Error) => toast(error.message, { tone: 'error' })
+export const clearToasts = () => {
+  list = []
+  tell()
+}
+/** The newest message with an action, so that ⌘Z can use its Undo. */
+export const lastUndo = () => [...list].reverse().find((one) => one.action?.label === t('Undo'))?.action
+
+function One({ toast: item }: { toast: Toast }) {
+  const [leaving, setLeaving] = useState(false)
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    if (held) return
+    const timer = setTimeout(() => setLeaving(true), item.for)
+    return () => clearTimeout(timer)
+  }, [held, item.for])
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setTimeout(() => drop(item.id), 320)
+    return () => clearTimeout(timer)
+  }, [leaving, item.id])
+  return (
+    <div className={'toast' + (leaving ? ' is-leaving' : '')} data-tone={item.tone} role={item.tone === 'error' ? 'alert' : 'status'} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+      <i>
+        <Icon name={item.icon ?? (item.tone === 'error' ? 'alert' : item.tone === 'info' ? 'info' : 'check')} />
+      </i>
+      <div>
+        <strong>{item.title}</strong>
+        {item.note && <small>{item.note}</small>}
+      </div>
+      {item.action ? (
+        <Button kind="main" onClick={() => (item.action!.run(), setLeaving(true))}>
+          {item.action.label}
+        </Button>
+      ) : (
+        <IconButton icon="close" label={t('Close')} bare onClick={() => setLeaving(true)} />
+      )}
+    </div>
+  )
+}
+
+export function Toasts() {
+  const items = useSyncExternalStore(
+    (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    () => list,
+  )
+  return <div className="toasts">{items.map((item) => <One key={item.id} toast={item} />)}</div>
+}

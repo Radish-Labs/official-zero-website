@@ -1,0 +1,406 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon, type IconName } from '../ui/icons.tsx'
+import { Button, IconButton, Select, Switch, TextField, CopyButton, DangerButton } from '../ui/controls.tsx'
+import { Dialog } from '../ui/overlay.tsx'
+import { Dot, Ready, ago, initials } from '../ui/data.tsx'
+import { toast, toastError } from '../ui/toast.tsx'
+import { api, forgetAll, send, useAction, useApi } from './api.ts'
+import { useAt, useBrand, useCan, useMe } from './session.tsx'
+import { changeLang } from './lang.ts'
+import { lang, t } from './i18n.ts'
+import { ROLE, setTheme, type ThemeChoice } from './shell.tsx'
+import type { Role } from '../../shared/access.ts'
+import { AgentSettings } from '../features/agents/settings.tsx'
+
+export type SettingsTab = 'look' | 'language' | 'team' | 'agents' | 'account'
+
+export function Settings({ start, close }: { start: SettingsTab; close: () => void }) {
+  const can = useCan()
+  const [tab, setTab] = useState(start)
+  const tabs: { id: SettingsTab; label: string; icon: IconName; title: string }[] = [
+    { id: 'look', label: t('Theme'), icon: 'moon', title: t('Theme') },
+    { id: 'language', label: t('Language'), icon: 'globe', title: t('Language') },
+    { id: 'team', label: t('Team'), icon: 'team', title: t('Team') },
+    { id: 'agents', label: 'Claude & ChatGPT', icon: 'bot', title: 'Claude & ChatGPT' },
+    { id: 'account', label: t('Your account'), icon: 'person', title: t('Your account') },
+  ]
+  const index = tabs.findIndex((one) => one.id === tab)
+  const rail = useRef<HTMLElement>(null)
+  const [top, setTop] = useState(0)
+  useEffect(() => {
+    const chosen = rail.current?.querySelector<HTMLElement>('[aria-selected=true]')
+    if (chosen) setTop(chosen.offsetTop)
+    chosen?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [tab])
+  return (
+    <Frame close={close}>
+      <aside ref={rail}>
+        <h2>{t('Settings')}</h2>
+        <span className="settings-rail" style={{ transform: `translateY(${top}px)` }} />
+        <nav role="tablist" aria-label={t('Settings')} aria-orientation="vertical">
+          {tabs.map((one, i) => (
+            <button
+              key={one.id}
+              type="button"
+              role="tab"
+              className="settings-tab"
+              style={{ width: '100%' }}
+              aria-selected={one.id === tab}
+              tabIndex={one.id === tab ? 0 : -1}
+              onClick={() => setTab(one.id)}
+              onKeyDown={(e) => {
+                const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
+                if (!step) return
+                e.preventDefault()
+                setTab(tabs[(i + step + tabs.length) % tabs.length].id)
+                requestAnimationFrame(() => rail.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus())
+              }}
+            >
+              <i>
+                <Icon name={one.icon} />
+              </i>
+              {one.label}
+              <Icon name="next" />
+            </button>
+          ))}
+        </nav>
+      </aside>
+      <section key={tab} role="tabpanel" aria-label={tabs[index].title}>
+        <header>
+          <h3>{tabs[index].title}</h3>
+          <IconButton icon="close" label={t('Close')} onClick={close} />
+        </header>
+        <div>
+          {tab === 'look' && <Look />}
+          {tab === 'language' && <Language />}
+          {tab === 'team' && <Team manager={can('manage')} />}
+          {tab === 'agents' && <AgentSettings />}
+          {tab === 'account' && <Account />}
+        </div>
+      </section>
+    </Frame>
+  )
+}
+
+function Frame({ children, close }: { children: React.ReactNode; close: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    box.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus()
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.scrim ~ .scrim, .pop, .menu')) close()
+    }
+    document.addEventListener('keydown', keys)
+    return () => {
+      document.removeEventListener('keydown', keys)
+      before?.focus?.()
+    }
+  }, [close])
+  return createPortal(
+    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+      <div ref={box} className="settings" role="dialog" aria-modal="true" aria-label={t('Settings')}>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function Choices({ value, onChange, options, label }: { value: string; onChange: (value: string) => void; label: string; options: { value: string; title: string; note?: string; picture?: React.ReactNode }[] }) {
+  return (
+    <div className={'choices' + (options.length === 2 ? ' is-two' : '')} role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className="choice" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}>
+          {o.picture}
+          <span>
+            <strong>{o.title}</strong>
+            {o.note && <small>{o.note}</small>}
+          </span>
+          <span className="tick">
+            <Icon name="check" />
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Look() {
+  const [choice, setChoice] = useState(document.documentElement.dataset.themeChoice ?? 'dark')
+  return (
+    <Choices
+      label={t('Theme')}
+      value={choice}
+      onChange={(next) => (setChoice(next), setTheme(next as ThemeChoice))}
+      options={[
+        { value: 'dark', title: t('Dark'), picture: <span className="look"><i /></span> },
+        { value: 'light', title: t('Light'), picture: <span className="look is-light"><i /></span> },
+        { value: 'system', title: t('Like this device'), picture: <span className="look is-both"><i /></span> },
+      ]}
+    />
+  )
+}
+
+function Language() {
+  return (
+    <Choices
+      label={t('Language')}
+      value={lang()}
+      onChange={(next) => changeLang(next as 'en' | 'id')}
+      options={[
+        { value: 'id', title: 'Bahasa Indonesia', note: 'Semua menu dan pesan' },
+        { value: 'en', title: 'English', note: 'All menus and messages' },
+      ]}
+    />
+  )
+}
+
+type Member = { id: string; name: string; login: string; owner: boolean; role: Role; profit: boolean; joined: boolean; seen: number | null; invitedUntil: number | null }
+const ABOUT: Record<Role, string> = {
+  viewer: 'Looks at everything except profit',
+  creator: 'Writes posts, pages and campaigns, and sends them for review',
+  approver: 'Also approves, sends back, schedules and publishes',
+  manager: 'Also runs accounts, connections and this team',
+}
+const roles = () => (Object.keys(ROLE) as Role[]).map((role) => ({ value: role, label: t(ROLE[role]) }))
+
+function Team({ manager }: { manager: boolean }) {
+  const at = useAt()
+  const brand = useBrand()
+  const me = useMe()
+  const team = useApi<Member[]>(at('/team'))
+  const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState<Member | null>(null)
+  return (
+    <div className="stack">
+      <div className="row">
+        <p className="soft grow">{t('Everybody here works on {brand}. The other brands stay closed to them.', { brand: brand.name })}</p>
+        {manager && (
+          <Button kind="main" icon="plus" onClick={() => setAdding(true)}>
+            {t('Add')}
+          </Button>
+        )}
+      </div>
+      <Ready of={team}>
+        {(people) => (
+          <div className="stack tight">
+            {people.map((p) => {
+              const inside = (
+                <>
+                  <span className="face" style={{ width: 38, height: 38 }}>{initials(p.name)}</span>
+                  <div>
+                    <strong>
+                      {p.name} {p.id === me.id && <span className="faint">({t('you')})</span>}
+                    </strong>
+                    <small>{p.joined ? (p.seen ? t('Last here {when}', { when: ago(p.seen) }) : t('Has not signed in yet')) : p.invitedUntil && p.invitedUntil > Date.now() ? t('Has a link that was not opened yet') : t('The link has expired. Make a new one.')}</small>
+                  </div>
+                  {p.profit && <span className="pill">{t('Profit')}</span>}
+                  <span className="pill">{p.owner ? t('Owner') : t(ROLE[p.role])}</span>
+                </>
+              )
+              return manager && !p.owner && p.id !== me.id ? (
+                <button key={p.id} type="button" className="setting" style={{ textAlign: 'left' }} onClick={() => setOpen(p)}>
+                  {inside}
+                </button>
+              ) : (
+                <div key={p.id} className="setting">{inside}</div>
+              )
+            })}
+          </div>
+        )}
+      </Ready>
+      {adding && <AddPerson close={() => setAdding(false)} done={() => void team.reload()} />}
+      {open && <EditPerson person={open} close={() => setOpen(null)} done={() => void team.reload()} />}
+    </div>
+  )
+}
+
+function LinkToShare({ link, name }: { link: string; name: string }) {
+  return (
+    <div className="stack">
+      <p className="soft">{t('Send this link to {name}. It works once and stops after 7 days.', { name })}</p>
+      <div className="combo">
+        <input readOnly value={link} className="mono" onFocus={(e) => e.target.select()} aria-label={t('Link')} />
+        <CopyButton text={link} small kind="main" />
+      </div>
+    </div>
+  )
+}
+
+function AddPerson({ close, done }: { close: () => void; done: () => void }) {
+  const at = useAt()
+  const me = useMe()
+  const brand = useBrand()
+  const [name, setName] = useState('')
+  const [login, setLogin] = useState('')
+  const [role, setRole] = useState<Role>('creator')
+  const [profit, setProfit] = useState(false)
+  const [link, setLink] = useState<string | null>(null)
+  const mayProfit = me.owner || !!me.brands.find((b) => b.id === brand.id)?.profit
+  const [save, busy] = useAction(async () => {
+    const result = await send('POST', at('/team'), { name, login, role, profit })
+    done()
+    if (result.link) setLink(result.link)
+    else {
+      toast(t('{name} can now open {brand}', { name: name || login, brand: brand.name }))
+      close()
+    }
+  }, toastError)
+  if (link) return <Dialog title={t('{name} is added', { name })} close={close} footer={<Button kind="main" onClick={close}>{t('Done')}</Button>}><LinkToShare link={link} name={name} /></Dialog>
+  return (
+    <Dialog title={t('Add somebody')} note={brand.name} close={close} footer={<><Button onClick={close}>{t('Cancel')}</Button><Button kind="main" busy={busy} disabled={!login.trim()} onClick={() => void save()}>{t('Make a link')}</Button></>}>
+      <TextField label={t('Name')} value={name} onChange={setName} data-autofocus maxLength={60} />
+      <TextField label={t('Email or username')} value={login} onChange={setLogin} hint={t('They sign in with this. No email is sent.')} maxLength={200} />
+      <Select label={t('May do')} value={role} onChange={(v) => setRole(v as Role)} options={roles()} hint={t(ABOUT[role])} />
+      <div className="setting">
+        <div>
+          <strong>{t('Can see profit')}</strong>
+          <small>{mayProfit ? t('Margins, product cost and campaign profit') : t('You can only share profit when you can see it yourself.')}</small>
+        </div>
+        <Switch checked={profit} onChange={setProfit} label={t('Can see profit')} disabled={!mayProfit} />
+      </div>
+    </Dialog>
+  )
+}
+
+function EditPerson({ person, close, done }: { person: Member; close: () => void; done: () => void }) {
+  const at = useAt()
+  const brand = useBrand()
+  const [role, setRole] = useState(person.role)
+  const [profit, setProfit] = useState(person.profit)
+  const [link, setLink] = useState<string | null>(null)
+  const [save, busy] = useAction(async () => {
+    await send('PATCH', at(`/team/${person.id}`), { role, profit })
+    toast(t('Saved'))
+    done()
+    close()
+  }, toastError)
+  const [remove, removing] = useAction(async () => {
+    await send('DELETE', at(`/team/${person.id}`))
+    toast(t('{name} can no longer open {brand}', { name: person.name, brand: brand.name }))
+    done()
+    close()
+  }, toastError)
+  const [renew, renewing] = useAction(async () => setLink((await send('POST', at(`/team/${person.id}/link`))).link), toastError)
+  return (
+    <Dialog
+      title={person.name}
+      note={person.login}
+      close={close}
+      footer={
+        <>
+          <DangerButton busy={removing} confirm={t('Remove {name}?', { name: person.name })} onConfirm={() => void remove()}>
+            {t('Remove')}
+          </DangerButton>
+          <Button kind="main" busy={busy} onClick={() => void save()}>{t('Save')}</Button>
+        </>
+      }
+    >
+      <Select label={t('May do')} value={role} onChange={(v) => setRole(v as Role)} options={roles()} hint={t(ABOUT[role])} />
+      <div className="setting">
+        <div>
+          <strong>{t('Can see profit')}</strong>
+          <small>{t('Margins, product cost and campaign profit')}</small>
+        </div>
+        <Switch checked={profit} onChange={setProfit} label={t('Can see profit')} />
+      </div>
+      {link ? (
+        <LinkToShare link={link} name={person.name} />
+      ) : (
+        <div className="setting">
+          <div>
+            <strong>{person.joined ? t('Forgot the password?') : t('Lost the link?')}</strong>
+            <small>{person.joined ? t('Make a link to choose a new one.') : t('Make a new one. The old one stops working.')}</small>
+          </div>
+          <Button small busy={renewing} onClick={() => void renew()}>{t('Make a link')}</Button>
+        </div>
+      )}
+    </Dialog>
+  )
+}
+
+function Account() {
+  const me = useMe()
+  const [name, setName] = useState(me.name)
+  const [changing, setChanging] = useState(false)
+  const devices = useApi<{ ref: string; device: string; since: number; seen: number; here: boolean }[]>('/api/me/devices')
+  const [save, busy] = useAction(async () => {
+    await send('PATCH', '/api/me', { name })
+    toast(t('Saved'))
+    window.dispatchEvent(new Event('zfm:me'))
+  }, toastError)
+  const [leave, leaving] = useAction(async () => {
+    await api('/api/sign-out', { method: 'POST' })
+    forgetAll()
+    window.dispatchEvent(new Event('zfm:signed-out'))
+  }, toastError)
+  const drop = async (ref: string) => {
+    await send('DELETE', `/api/me/devices/${ref}`).catch(toastError)
+    void devices.reload()
+  }
+  return (
+    <div className="stack loose">
+      <form className="stack" onSubmit={(e) => (e.preventDefault(), void save())}>
+        <TextField label={t('Name')} value={name} onChange={setName} maxLength={60} />
+        <div className="row wrap">
+          <Button kind="main" type="submit" busy={busy} disabled={name.trim() === me.name || name.trim().length < 2}>{t('Save')}</Button>
+          <Button icon="key" onClick={() => setChanging(true)}>{t('Change password')}</Button>
+          <Button icon="logout" busy={leaving} className="push" onClick={() => void leave()}>{t('Sign out')}</Button>
+        </div>
+      </form>
+      <div className="stack tight">
+        <h4>{t('Signed in on')}</h4>
+        <Ready of={devices}>
+          {(list) =>
+            list.map((d) => (
+              <div key={d.ref} className="setting">
+                <Icon name={/iphone|android|phone/i.test(d.device) ? 'phone' : 'computer'} size={19} />
+                <div>
+                  <strong>{d.device || t('Unknown device')}</strong>
+                  <small>
+                    {d.here ? (
+                      <>
+                        <Dot tone="mint" /> {t('This device')}
+                      </>
+                    ) : (
+                      t('Last used {when}', { when: ago(d.seen) })
+                    )}
+                  </small>
+                </div>
+                {!d.here && <Button small onClick={() => void drop(d.ref)}>{t('Sign out')}</Button>}
+              </div>
+            ))
+          }
+        </Ready>
+      </div>
+      {changing && <NewPassword close={() => setChanging(false)} done={() => void devices.reload()} />}
+    </div>
+  )
+}
+
+function NewPassword({ close, done }: { close: () => void; done: () => void }) {
+  const me = useMe()
+  const [current, setCurrent] = useState('')
+  const [password, setPassword] = useState('')
+  const [wrong, setWrong] = useState<string | null>(null)
+  const [save, busy] = useAction(
+    async () => {
+      await send('PATCH', '/api/me', { current, password })
+      toast(t('Your password is new. Other devices were signed out.'))
+      done()
+      close()
+    },
+    (e) => setWrong(e.message),
+  )
+  return (
+    <Dialog title={t('Change password')} close={close} footer={<><Button onClick={close}>{t('Cancel')}</Button><Button kind="main" busy={busy} disabled={!current || password.length < 10} onClick={() => void save()}>{t('Save')}</Button></>}>
+      <form className="stack" onSubmit={(e) => (e.preventDefault(), void save())}>
+        <input type="text" name="username" autoComplete="username" value={me.login} readOnly hidden />
+        <TextField label={t('Current password')} type="password" autoComplete="current-password" value={current} onChange={setCurrent} data-autofocus />
+        <TextField label={t('New password')} type="password" autoComplete="new-password" value={password} onChange={setPassword} hint={t('At least 10 characters')} wrong={wrong} />
+        <button type="submit" hidden />
+      </form>
+    </Dialog>
+  )
+}

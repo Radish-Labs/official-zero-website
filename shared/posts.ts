@@ -1,0 +1,194 @@
+import { PLATFORMS, formatRule, type Format, type Platform } from './platforms.ts'
+import type { Stamp } from './types.ts'
+
+/**
+ * The review status says what people decided. The delivery says what happened to it afterwards. They are separate on purpose:
+ * approving a post never publishes it.
+ */
+export type PostStatus = 'draft' | 'review' | 'sent_back' | 'hold' | 'approved'
+export type Delivery = 'none' | 'waiting' | 'sending' | 'unsure' | 'scheduled' | 'live' | 'failed'
+
+/** The one word that the calendar and the filters show. */
+export type BoardStatus = 'draft' | 'review' | 'sent_back' | 'hold' | 'approved' | 'scheduled' | 'live' | 'failed'
+export const BOARD: { id: BoardStatus; label: string }[] = [
+  { id: 'review', label: 'To review' },
+  { id: 'sent_back', label: 'Sent back' },
+  { id: 'hold', label: 'On hold' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'scheduled', label: 'Scheduled' },
+  { id: 'live', label: 'Live' },
+  { id: 'draft', label: 'Drafts' },
+  { id: 'failed', label: 'Not sent' },
+]
+
+export function boardStatus(post: { status: PostStatus; delivery: Delivery }): BoardStatus {
+  if (post.delivery === 'live') return 'live'
+  if (post.status !== 'approved') return post.status
+  if (post.delivery === 'failed') return 'failed'
+  if (post.delivery !== 'none') return 'scheduled'
+  return 'approved'
+}
+
+/** A post changed after a reviewer last decided on it. */
+export const isChanged = (post: { revision: number; seenRevision: number; status: PostStatus }) =>
+  post.seenRevision > 0 && post.revision > post.seenRevision && post.status !== 'approved'
+
+export type Media = { assetId: string; alt: string }
+
+/** Everything that the public sees. An approval is for exactly this. The time is not part of it. */
+export type Material = {
+  accountId: string
+  platform: Platform
+  format: Format
+  /** Only where the title is public. */
+  title?: string
+  caption: string
+  firstComment: string
+  link: string
+  options: Record<string, string | number | boolean>
+  media: { sha256: string; alt: string }[]
+}
+
+export type PostCard = {
+  id: string
+  setId: string
+  accountId: string
+  platform: Platform
+  handle: string
+  format: Format
+  title: string
+  excerpt: string
+  scheduledAt: number | null
+  liveAt: number | null
+  status: PostStatus
+  delivery: Delivery
+  deliveryCode: string
+  board: BoardStatus
+  changed: boolean
+  revision: number
+  cover: { assetId: string; kind: 'image' | 'video' | 'document'; thumb: boolean } | null
+  mediaCount: number
+  campaign: { id: string; code: string; name: string } | null
+  proposal: { at: number; by: Stamp; note: string } | null
+  liveUrl: string
+  noted: boolean
+  updatedAt: number
+  /** Send it back with every change. The server refuses a change to something that moved on in the meantime. */
+  version: number
+}
+
+export type MediaItem = {
+  assetId: string
+  alt: string
+  kind: 'image' | 'video' | 'document'
+  mime: string
+  width: number | null
+  height: number | null
+  durationMs: number | null
+  bytes: number
+  thumb: boolean
+  poster: boolean
+  title: string
+}
+
+export type PostContent = {
+  accountId: string
+  format: Format
+  title: string
+  caption: string
+  firstComment: string
+  link: string
+  options: Record<string, string | number | boolean>
+  media: MediaItem[]
+}
+
+export type PostEvent = { id: number; kind: string; revision: number; by: Stamp; note: string; data: Record<string, unknown> | null; at: number }
+
+export type PostFull = PostCard &
+  Omit<PostContent, 'accountId' | 'format' | 'title'> & {
+    linkId: string | null
+    trackingUrl: string | null
+    seenRevision: number
+    note: { text: string; by: Stamp | null; at: number | null } | null
+    reply: { text: string; by: Stamp | null; at: number | null } | null
+    approved: { revision: number; by: Stamp; at: number } | null
+    createdBy: Stamp
+    createdAt: number
+    deliveryNote: string
+    /** The version that the last reviewer decided on, to compare with. */
+    before: (PostContent & { revision: number }) | null
+    revisions: { revision: number; by: Stamp; at: number; note: string }[]
+    events: PostEvent[]
+    siblings: { id: string; platform: Platform; handle: string; format: Format; board: BoardStatus; scheduledAt: number | null }[]
+    issues: Issue[]
+    canPublish: { ok: boolean; why: string }
+  }
+
+export type Issue = { level: 'block' | 'warn'; message: string; vars?: Record<string, string | number> }
+
+export const hashtagsIn = (text: string) => text.match(/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu) ?? []
+
+/**
+ * What would go wrong if this went out now. The composer shows it while writing, the review screen before approving,
+ * and the server refuses to approve while something blocks.
+ */
+export function issuesOf(
+  platform: Platform,
+  content: Pick<PostContent, 'format' | 'title' | 'caption' | 'firstComment' | 'link'> & {
+    media: Pick<MediaItem, 'kind' | 'width' | 'height' | 'durationMs' | 'bytes'>[]
+  },
+): Issue[] {
+  const out: Issue[] = []
+  const rule = PLATFORMS[platform]
+  const format = formatRule(platform, content.format)
+  const block = (message: string, vars?: Record<string, string | number>) => out.push({ level: 'block', message, vars })
+  const warn = (message: string, vars?: Record<string, string | number>) => out.push({ level: 'warn', message, vars })
+  if (!format) {
+    block('{platform} has no such format. Choose another one.', { platform: rule.name })
+    return out
+  }
+  const [min, max] = format.media
+  const count = content.media.length
+  if (count < min) block(min === 1 ? 'Add a photo or video.' : 'Add at least {n} photos.', { n: min })
+  if (count > max) block(max === 0 ? 'This format has no photos or videos.' : 'Only {n} fit in this format.', { n: max })
+  const length = [...content.caption].length
+  if (length > rule.caption) block('The caption is {n} characters too long for {platform}.', { n: length - rule.caption, platform: rule.name })
+  if (!count && !content.caption.trim()) block('Write a caption.')
+  if (count && !content.caption.trim() && content.format !== 'story') warn('There is no caption yet.')
+  if (rule.title) {
+    const size = [...content.title.trim()].length
+    if (!size) block('Add a title. YouTube shows it in public.')
+    if (size > rule.title) block('The title is {n} characters too long for {platform}.', { n: size - rule.title, platform: rule.name })
+  }
+  const tags = hashtagsIn(content.caption + ' ' + content.firstComment).length
+  if (rule.hashtags && tags > rule.hashtags) block('{platform} allows {max} hashtags. This has {n}.', { platform: rule.name, max: rule.hashtags, n: tags })
+  if (content.firstComment.trim() && !rule.firstComment) warn('{platform} has no first comment, so it is left out.', { platform: rule.name })
+  if (rule.links === 'bio' && /https?:\/\/\S+/.test(content.caption)) warn('Links in {platform} captions cannot be tapped. Use the link in bio.', { platform: rule.name })
+  content.media.forEach((item, i) => {
+    const n = i + 1
+    if (!format.kinds.includes(item.kind)) {
+      block(item.kind === 'video' ? 'File {n} is a video, and this format needs photos.' : 'File {n} does not fit this format.', { n })
+      return
+    }
+    if (item.width && item.height && format.ratio) {
+      const ratio = item.width / item.height
+      if (ratio < format.ratio[0] - 0.01) warn('File {n} is taller than {platform} shows, so the edges are cut.', { n, platform: rule.name })
+      if (ratio > format.ratio[1] + 0.01) warn('File {n} is wider than {platform} shows, so the edges are cut.', { n, platform: rule.name })
+    }
+    if (item.kind === 'video' && format.seconds && item.durationMs != null) {
+      const seconds = item.durationMs / 1000
+      if (seconds < format.seconds[0] - 0.5) block('Video {n} is too short. It needs {min} seconds.', { n, min: format.seconds[0] })
+      if (seconds > format.seconds[1] + 0.5) block('Video {n} is too long. {max} seconds is the limit.', { n, max: format.seconds[1] })
+    }
+    const cap = item.kind === 'image' ? format.maxBytes?.image : format.maxBytes?.video
+    if (cap && item.bytes > cap) block('File {n} is too large for {platform}. The limit is {mb} MB.', { n, platform: rule.name, mb: Math.round(cap / 1048576) })
+    if (item.kind === 'image' && item.width && item.height && Math.min(item.width, item.height) < 600) warn('Photo {n} is small and may look blurry.', { n })
+  })
+  if (content.format === 'carousel' && platform === 'instagram' && count > 1) {
+    const ratios = content.media.filter((m) => m.width && m.height).map((m) => m.width! / m.height!)
+    if (ratios.some((r) => Math.abs(r - ratios[0]) > 0.02)) warn('The slides have different shapes. Instagram cuts them all to the shape of the first one.')
+  }
+  return out
+}
+
+export const blocks = (issues: Issue[]) => issues.filter((i) => i.level === 'block')

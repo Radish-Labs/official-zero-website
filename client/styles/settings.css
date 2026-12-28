@@ -1,0 +1,72 @@
+/* Settings: the dialog of Store Ops with a dark rail of tabs; a normal page of sections on phones. */
+.settings { position: relative; display: grid; grid-template-columns: 250px minmax(0, 1fr); width: min(960px, calc(100vw - 48px)); height: min(720px, calc(100svh - 48px)); overflow: hidden; border-radius: 36px; background: var(--so-panel); box-shadow: var(--so-sh2); animation: so-rise 0.5s var(--so-ease) both; }
+.settings > aside { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 24px 14px 18px; background: var(--so-frame); color: var(--so-fink); }
+.settings > aside h2 { padding: 0 12px 16px; font-size: 22px; font-weight: 650; letter-spacing: -0.025em; }
+.settings-tab { position: relative; z-index: 1; display: grid; grid-template-columns: 40px minmax(0, 1fr) 14px; align-items: center; gap: 12px; height: 60px; padding: 0 14px 0 10px; border: 0; border-radius: 20px; background: transparent; color: var(--so-fink2); font-size: 13.5px; font-weight: 500; text-align: left; transition: color 0.3s; }
+.settings-tab:hover { color: var(--so-fink); }
+.settings-tab > i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--so-fitem); font-style: normal; transition: background-color 0.35s, color 0.35s; }
+.settings-tab > i svg { width: 18px; height: 18px; }
+.settings-tab > svg { width: 14px; height: 14px; opacity: 0; transform: translateX(-4px); transition: opacity 0.3s, transform 0.4s var(--so-ease); }
+.settings-tab[aria-selected='true'] { color: var(--so-fink); font-weight: 600; }
+.settings-tab[aria-selected='true'] > i { background: var(--so-fink); color: var(--so-frame); }
+.settings-tab[aria-selected='true'] > svg { opacity: 1; transform: none; }
+.settings-rail { position: absolute; top: 0; left: 14px; right: 14px; height: 60px; border-radius: 20px; background: var(--so-fon); transition: transform 0.55s var(--so-ease); }
+.settings > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.settings > section > header { display: flex; align-items: center; gap: 14px; padding: 26px 24px 12px 28px; }
+.settings > section > header h3 { flex: 1; font-size: 26px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
+.settings > section > div { flex: 1; min-height: 0; padding: 8px 28px 28px; overflow: hidden auto; animation: so-fade 0.4s both; }
+.settings h4 { font-size: 13px; font-weight: 600; color: var(--so-ink2); }
+.settings .icb { width: 46px; height: 46px; }
+html[data-device='phone'] .settings { display: flex; flex-direction: column; width: 100%; height: calc(100dvh - 16px); border-radius: 30px; margin-bottom: var(--safe-b); animation: so-sheet 0.55s var(--so-ease) both; }
+html[data-device='phone'] .settings > aside { display: block; flex: none; padding: 14px 12px 10px; background: transparent; }
+html[data-device='phone'] .settings > aside h2, html[data-device='phone'] .settings-rail { display: none; }
+html[data-device='phone'] .settings > aside nav { display: flex; gap: 6px; overflow-x: auto; }
+html[data-device='phone'] .settings-tab { display: flex; flex: none; height: 44px; padding: 0 16px; border: 1px solid var(--so-line2); border-radius: 999px; color: var(--so-ink2); }
+html[data-device='phone'] .settings-tab > i, html[data-device='phone'] .settings-tab > svg { display: none; }
+html[data-device='phone'] .settings-tab[aria-selected='true'] { border-color: transparent; background: var(--so-ink); color: var(--so-panel); }
+html[data-device='phone'] .settings > section > header { padding: 6px 12px 8px 20px; }
+html[data-device='phone'] .settings > section > header h3 { font-size: 22px; }
+html[data-device='phone'] .settings > section > div { padding: 6px 16px 24px; }
+
+/* Large choices with a picture: theme and language. */
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.choices.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choice { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 14px 14px 16px; border: 1px solid var(--so-line2); border-radius: 24px; background: var(--so-card); text-align: left; transition: transform 0.35s var(--so-ease), border-color 0.3s; }
+.choice:hover { transform: translateY(-2px); }
+.choice[aria-checked='true'] { border-color: var(--so-ink); }
+.choice strong { font-size: 14px; font-weight: 600; }
+.choice small { display: block; margin-top: 2px; color: var(--so-ink2); font-size: 12px; }
+.choice > .tick { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--so-ink); color: var(--so-panel); opacity: 0; transform: scale(0.5); transition: opacity 0.25s, transform 0.4s var(--so-spring); }
+.choice > .tick svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.choice[aria-checked='true'] > .tick { opacity: 1; transform: none; }
+.look { display: grid; grid-template-columns: 26px 1fr; gap: 7px; height: 96px; padding: 8px; overflow: hidden; border-radius: 16px; background: #0b0b0b; }
+.look::before { content: ''; border-radius: 9px; background: linear-gradient(#3a3a3a 6px, transparent 6px) 5px 12px / 16px 14px repeat-y, #171717; }
+.look > i { border-radius: 9px; background: linear-gradient(#ededed 7px, transparent 7px) 10px 12px / 42% 7px no-repeat, linear-gradient(#2b2b2b 26px, transparent 26px) 10px 30px / calc(100% - 20px) 26px no-repeat, #141414; }
+.look.is-light { background: #262626; }
+.look.is-light::before { background: linear-gradient(#5a5a5a 6px, transparent 6px) 5px 12px / 16px 14px repeat-y, #2f2f2f; }
+.look.is-light > i { background: linear-gradient(#161616 7px, transparent 7px) 10px 12px / 42% 7px no-repeat, linear-gradient(#ffffff 26px, transparent 26px) 10px 30px / calc(100% - 20px) 26px no-repeat, #f2f2f2; }
+.look.is-both > i { background: linear-gradient(115deg, #141414 50%, #f2f2f2 50.3%); }
+html[data-device='phone'] .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+html[data-device='phone'] .choices.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html[data-device='phone'] .choice { padding: 10px 10px 12px; gap: 10px; border-radius: 20px; }
+html[data-device='phone'] .look { height: 72px; }
+
+/* The brand chooser */
+.brands { display: grid; gap: 10px; width: 100%; animation: so-rise 0.7s var(--so-ease) 0.12s both; }
+.brand-row { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 18px 12px 14px; border: 1px solid var(--so-line2); border-radius: 24px; background: var(--so-card); color: var(--so-ink); text-decoration: none; transition: transform 0.35s var(--so-ease), border-color 0.3s; }
+.brand-row:hover { transform: translateY(-1px); border-color: var(--so-ink3); }
+.brand-row > span:first-child { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 16px; background: var(--so-card2); font-size: 17px; font-weight: 650; }
+.brand-row strong { display: block; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.brand-row small { display: block; color: var(--so-ink2); font-size: 12.5px; }
+.brand-row > svg { width: 17px; height: 17px; color: var(--so-ink3); transition: transform 0.4s var(--so-ease); }
+.brand-row:hover > svg { transform: translateX(3px); }
+
+/* “This is also there in Indonesian” */
+.lang-hint { position: fixed; right: 26px; bottom: 26px; z-index: 90; display: flex; align-items: center; gap: 12px; width: min(400px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--so-line2); border-radius: 22px; background: var(--so-card); box-shadow: var(--so-sh2); animation: so-rise 0.6s var(--so-ease) both; }
+.lang-hint > i { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 14px; background: var(--so-card2); color: var(--so-ink2); font-style: normal; }
+.lang-hint > i svg { width: 19px; height: 19px; }
+.lang-hint > div { flex: 1; min-width: 0; font-size: 13px; }
+.lang-hint strong { display: block; font-weight: 600; }
+.lang-hint small { color: var(--so-ink2); font-size: 12px; }
+html[data-device='phone'] .lang-hint { top: calc(var(--safe-t) + 10px); right: 12px; bottom: auto; left: 12px; width: auto; }
+html[data-device='phone'] .so-app:has(.so-side.is-open) ~ .lang-hint, .scrim ~ .lang-hint { display: none; }

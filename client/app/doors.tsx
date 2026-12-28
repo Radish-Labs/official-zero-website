@@ -1,0 +1,171 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { api, useAction, useApi } from './api.ts'
+import { Link, navigate } from './router.tsx'
+import { useSession } from './session.tsx'
+import { t } from './i18n.ts'
+import { Icon } from '../ui/icons.tsx'
+import { Ready } from '../ui/data.tsx'
+import { BRANDS } from '../../shared/brands.ts'
+import { ROLE, ThemeButton } from './shell.tsx'
+import type { Role } from '../../shared/access.ts'
+
+export const Mark = () => (
+  <span className="so-mark" aria-hidden="true">
+    <svg viewBox="0 0 24 24">
+      <path d="M12 3.2 19.6 7.6v8.8L12 20.8 4.4 16.4V7.6z" />
+      <path d="m8.2 14 2.7-3 2.3 2 2.7-3.2" />
+    </svg>
+  </span>
+)
+
+export function Door({ title, note, children, build }: { title: string; note?: ReactNode; children: ReactNode; build: string }) {
+  document.title = `${title} · Zero Foods Marketing`
+  return (
+    <main className="so-sign">
+      <div>
+        <header>
+          <Mark />
+          <h1>{title}</h1>
+          {note && <p>{note}</p>}
+        </header>
+        {children}
+      </div>
+      <footer>Build {build}</footer>
+    </main>
+  )
+}
+const Go = ({ busy, label }: { busy: boolean; label: string }) => (
+  <button type="submit" className="so-go" disabled={busy} aria-label={label}>
+    {busy ? <span className="spin" /> : <Icon name="next" />}
+  </button>
+)
+
+export function SignIn({ build, done }: { build: string; done: () => void }) {
+  const [login, setLogin] = useState('')
+  const [password, setPassword] = useState('')
+  const [wrong, setWrong] = useState('')
+  const [run, busy] = useAction(
+    async () => {
+      await api('/api/sign-in', { body: { login, password } })
+      done()
+    },
+    (e) => (setWrong(e.message), setPassword('')),
+  )
+  return (
+    <Door title="Zero Foods Marketing" build={build}>
+      <form onSubmit={(e: FormEvent) => (e.preventDefault(), setWrong(''), void run())}>
+        <label className="sr" htmlFor="login">{t('Email or username')}</label>
+        <input id="login" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder={t('Email or username')} value={login} onChange={(e) => setLogin(e.target.value)} autoFocus />
+        <div className="so-pin">
+          <label className="sr" htmlFor="password">{t('Password')}</label>
+          <input id="password" name="password" type="password" autoComplete="current-password" placeholder={t('Password')} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Go busy={busy} label={t('Sign in')} />
+        </div>
+        {wrong && <p className="so-wrong" role="alert">{wrong}</p>}
+      </form>
+    </Door>
+  )
+}
+
+export function SetUp({ build, done }: { build: string; done: () => void }) {
+  const [form, setForm] = useState({ code: '', name: '', login: '', password: '' })
+  const [wrong, setWrong] = useState('')
+  const [run, busy] = useAction(
+    async () => {
+      await api('/api/set-up', { body: form })
+      done()
+    },
+    (e) => setWrong(e.message),
+  )
+  const field = (key: keyof typeof form, label: string, extra: Record<string, unknown> = {}) => (
+    <>
+      <label className="sr" htmlFor={key}>{label}</label>
+      <input id={key} placeholder={label} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...extra} />
+    </>
+  )
+  return (
+    <Door title={t('Set up the dashboard')} note={t('This happens once. You become the owner and can open every brand.')} build={build}>
+      <form onSubmit={(e: FormEvent) => (e.preventDefault(), setWrong(''), void run())}>
+        {field('code', t('Setup code from the host settings'), { autoComplete: 'off', autoFocus: true })}
+        {field('name', t('Your name'), { autoComplete: 'name' })}
+        {field('login', t('Email or username'), { autoComplete: 'username', autoCapitalize: 'none' })}
+        <div className="so-pin">
+          {field('password', t('Choose a password with 10 characters or more'), { type: 'password', autoComplete: 'new-password' })}
+          <Go busy={busy} label={t('Start')} />
+        </div>
+        {wrong && <p className="so-wrong" role="alert">{wrong}</p>}
+      </form>
+    </Door>
+  )
+}
+
+export function Join({ token, build, done }: { token: string; build: string; done: () => void }) {
+  const invite = useApi<{ name: string; login: string; kind: 'join' | 'reset'; brands: { id: keyof typeof BRANDS; role: Role }[] }>(`/api/join/${token}`)
+  const [password, setPassword] = useState('')
+  const [wrong, setWrong] = useState('')
+  const [run, busy] = useAction(
+    async () => {
+      await api(`/api/join/${token}`, { body: { password } })
+      navigate('/', { replace: true })
+      done()
+    },
+    (e) => setWrong(e.message),
+  )
+  if (invite.error)
+    return (
+      <Door title={t('This link does not work')} note={invite.error.message} build={build}>
+        <Link className="btn is-ghost" to="/">{t('Go to sign in')}</Link>
+      </Door>
+    )
+  return (
+    <Ready of={invite}>
+      {(data) => (
+        <Door
+          title={t('Hello {name}', { name: data.name })}
+          note={data.kind === 'reset' ? t('Choose a new password.') : t('Choose a password. You sign in with {login}.', { login: data.login })}
+          build={build}
+        >
+          <form onSubmit={(e: FormEvent) => (e.preventDefault(), setWrong(''), void run())}>
+            <input type="text" name="username" autoComplete="username" value={data.login} readOnly hidden />
+            <div className="so-pin">
+              <label className="sr" htmlFor="password">{t('New password')}</label>
+              <input id="password" type="password" autoComplete="new-password" autoFocus placeholder={t('At least 10 characters')} value={password} onChange={(e) => setPassword(e.target.value)} />
+              <Go busy={busy} label={t('Start')} />
+            </div>
+            {wrong && <p className="so-wrong" role="alert">{wrong}</p>}
+          </form>
+          {data.kind === 'join' && (
+            <p className="faint" style={{ textAlign: 'center' }}>{data.brands.map((b) => `${BRANDS[b.id].name}: ${t(ROLE[b.role])}`).join(' · ')}</p>
+          )}
+        </Door>
+      )}
+    </Ready>
+  )
+}
+
+/** People with one brand never see this. */
+export function Brands() {
+  const { me, build } = useSession()
+  return (
+    <>
+      <div style={{ position: 'fixed', top: 14, right: 14, zIndex: 2 }}>
+        <ThemeButton />
+      </div>
+      <Door title={t('Which brand?')} build={build}>
+        <nav className="brands" aria-label={t('Brands')}>
+          {me.brands.map((b) => (
+            <Link key={b.id} to={`/${b.id}`} className="brand-row">
+              <span>{b.name[0]}</span>
+              <span className="grow">
+                <strong>{b.name}</strong>
+                <small>{t(BRANDS[b.id].about)}</small>
+              </span>
+              <Icon name="next" />
+            </Link>
+          ))}
+          {!me.brands.length && <p className="soft" style={{ textAlign: 'center' }}>{t('You are not in a team yet. Ask a brand manager to add you.')}</p>}
+        </nav>
+      </Door>
+    </>
+  )
+}

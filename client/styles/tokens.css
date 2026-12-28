@@ -1,0 +1,112 @@
+/* The colours, type and motion of Store Ops 2.00.02, with the same names (redesign/base.css there), so a change can be carried over
+   line by line. Violet (--so-facc) marks the active place in the navigation and nothing else. Status colours appear only as text,
+   thin borders and dots. */
+:root,
+:root[data-admin-theme='dark'] {
+  color-scheme: dark;
+  --so-frame: #0b0b0b;
+  --so-panel: #141414;
+  --so-card: #1a1a1a;
+  --so-card2: #222222;
+  --so-raise: #2b2b2b;
+  --so-line: rgba(255, 255, 255, 0.08);
+  --so-line2: rgba(255, 255, 255, 0.14);
+  --so-ink: #ededed;
+  --so-ink2: #a8a8a8;
+  --so-ink3: #8c8c8c;
+  --so-fink: #ededed;
+  --so-fink2: #9c9c9c;
+  --so-fitem: #171717;
+  --so-fon: #1f1f1f;
+  --so-facc: #c9a0ff;
+  --so-fline: rgba(255, 255, 255, 0.1);
+  --so-red: #ff6b81;
+  --so-reds: rgba(255, 107, 129, 0.14);
+  --so-amber: #ffb547;
+  --so-ambers: rgba(255, 181, 71, 0.14);
+  --so-mint: #5ee0a6;
+  --so-mints: rgba(94, 224, 166, 0.13);
+  --so-cyan: #4fd8f0;
+  --so-cyans: rgba(79, 216, 240, 0.14);
+  --so-orange: #e8925a;
+  --so-danger-fill: #dc2643;
+  --so-sh1: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 18px -10px rgba(0, 0, 0, 0.85);
+  --so-sh2: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 30px 60px -24px rgba(0, 0, 0, 0.9), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --so-scrim: rgba(0, 0, 0, 0.62);
+  /* Chart series, in this order. Checked for colour blindness and contrast on --so-panel and --so-card. */
+  --c1: #338ced;
+  --c2: #e76624;
+  --c3: #00a888;
+  --c4: #d28e05;
+  --c5: #e24d8b;
+  --c6: #0aac23;
+  --c7: #9887ef;
+  --c8: #eb6263;
+  --c-rest: #6f6f6f;
+  --c-grid: rgba(255, 255, 255, 0.07);
+}
+
+:root[data-admin-theme='light'] {
+  /* The frame (sidebar, top bar) stays dark graphite; panels go light. */
+  color-scheme: light;
+  --so-frame: #262626;
+  --so-panel: #f2f2f2;
+  --so-card: #ffffff;
+  --so-card2: #f6f6f6;
+  --so-raise: #e9e9e9;
+  --so-line: rgba(0, 0, 0, 0.08);
+  --so-line2: rgba(0, 0, 0, 0.15);
+  --so-ink: #161616;
+  --so-ink2: #525252;
+  --so-ink3: #6b6b6b;
+  --so-fink: #efefef;
+  --so-fink2: #a6a6a6;
+  --so-fitem: #2f2f2f;
+  --so-fon: #3a3a3a;
+  --so-facc: #d2adff;
+  --so-fline: rgba(255, 255, 255, 0.12);
+  --so-red: #d42a48;
+  --so-reds: rgba(212, 42, 72, 0.1);
+  --so-amber: #a86400;
+  --so-ambers: rgba(214, 140, 20, 0.13);
+  --so-mint: #0e8f5b;
+  --so-mints: rgba(14, 143, 91, 0.1);
+  --so-cyan: #08819a;
+  --so-cyans: rgba(8, 129, 154, 0.1);
+  --so-orange: #b4541a;
+  --so-sh1: 0 1px 2px rgba(24, 20, 34, 0.06), 0 8px 20px -12px rgba(24, 20, 34, 0.25);
+  --so-sh2: 0 30px 60px -28px rgba(24, 20, 34, 0.45), 0 2px 8px rgba(24, 20, 34, 0.08);
+  --so-scrim: rgba(0, 0, 0, 0.42);
+  --c1: #257de0;
+  --c2: #f47230;
+  --c3: #00b894;
+  --c4: #f2a600;
+  --c5: #ee7fac;
+  --c6: #008a17;
+  --c7: #6a4ce2;
+  --c8: #ec4647;
+  --c-rest: #9a9a9a;
+  --c-grid: rgba(0, 0, 0, 0.08);
+}
+
+:root {
+  --so-font: 'Geist Variable', 'Geist', Inter, system-ui, sans-serif;
+  --so-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --so-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --so-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes so-rise { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes so-pop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
+@keyframes so-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes so-sheet { from { transform: translate3d(0, 104%, 0); } to { transform: none; } }
+@keyframes so-side { from { transform: translate3d(104%, 0, 0); } to { transform: none; } }
+@keyframes so-spin { to { transform: rotate(360deg); } }
+@keyframes so-breathe { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.data/
+.demo/
+*.log
+.env
+.env.*
+!.env.example
+tests/e2e/.out/
