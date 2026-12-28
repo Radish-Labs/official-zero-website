@@ -2,6 +2,7 @@ import type { MetricKey, Values } from './metrics.ts'
 import type { DateOrder, Zone } from './csv.ts'
 import type { Day } from './time.ts'
 import type { AdNetwork } from './ads.ts'
+import type { Stamp } from './types.ts'
 
 /** What a column of a file means. A metric key, or one of these. The last six only stand in files about ads. */
 export type Role = 'skip' | 'day' | 'link' | 'id' | 'title' | 'posted' | 'account' | 'campaign' | 'adset' | 'ad' | 'start' | 'end' | 'currency' | MetricKey
@@ -47,9 +48,11 @@ export type ImportPreview = {
   /** The first rows. For ads, they are added up already: one row for each campaign and day, the newest first. */
   rows: { line: number; label: string; day: Day | null; postId: string | null; values: Values; problem: string }[]
   counts: { rows: number; ready: number; values: number; left: number; replaced: number; same: number; twice: number }
+  /** The files and typed sets whose numbers would go, the newest first: a new number takes the place of the old one and is not added to it. */
+  older: { name: string; typed: boolean; day: Day | null; by?: Stamp }[]
   problems: { text: string; vars?: Record<string, string | number>; n: number }[]
   span: { from: Day; to: Day } | null
-  /** Only for ads: what stands in the file, and our campaigns to choose from. */
-  ads?: { groups: AdGroup[]; campaigns: AdCampaign[] }
+  /** Only for ads: what stands in the file, our campaigns to choose from, and how many rows hold the sum of others. Those are left out. */
+  ads?: { groups: AdGroup[]; campaigns: AdCampaign[]; totals: number }
 }
 export type ImportResult = { run: number; values: number; replaced: number; rows: number; span: { from: Day; to: Day } | null }

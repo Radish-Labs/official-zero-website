@@ -265,12 +265,12 @@ function landingOf(ctx: Ctx, row: Row): CampaignFull['landing'] {
   return { kind: kindOf(row.landing_url), url: row.landing_url, title: placeName(row.landing_url), online: true }
 }
 
-/** Everything about one campaign. Without a period: from its first day until today. */
+/** Everything about one campaign. Without a period: from its first day until today, or from the first results of its ads when they are older. */
 export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: string } = {}): CampaignPageData {
   guard(ctx, 'view', 'read')
   const row = ctx.db.get(`${CARD} AND c.id=?`, ctx.brand, campaignRow(ctx, id).id)!
-  const made = dayOf(row.created_at)
-  const start = [row.starts_on && row.starts_on < made ? row.starts_on : made, input.to || today(ctx)].sort()[0]
+  const { ads } = ctx.db.get<{ ads: Day | null }>("SELECT min(day) AS ads FROM metric_points WHERE brand_id=? AND subject='campaign' AND subject_id=?", ctx.brand, row.id)!
+  const start = [dayOf(row.created_at), row.starts_on, ads, input.to || today(ctx)].filter((day) => !!day).sort()[0]
   const oldest = addDays(today(ctx), 1 - LONGEST)
   const span = readPeriod({ from: input.from || (start < oldest ? oldest : start), to: input.to }, ctx.now, LONGEST)
   const links = linkRows(ctx, 'l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid', row.id)

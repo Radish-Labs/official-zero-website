@@ -32,21 +32,27 @@ const livePosts = (ctx: Ctx, account: AccountRow): Known[] =>
 /* ---- Reading, looking and saving ---- */
 
 /** What was read: `points` are its numbers, `days` the days that an account has answered for. */
-export type Ready = ImportPreview & { points: Point[]; days: Day[] }
+export type Ready = Omit<ImportPreview, 'older'> & { points: Point[]; days: Day[] }
 
 /** Reads a file. `fresh` are the numbers in it that are new or different, and `old` the rows that stand in the places of all of them. */
-function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings>): Ready & { fresh: Point[]; old: Row[] } {
+function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings>): Ready & { older: ImportPreview['older']; fresh: Point[]; old: Row[] } {
   const table = tableOf(bytes, wish.sheet ?? '')
   check(table.rows.length > 1, 'There are no rows in this file.')
   const stored = storedNumbers(ctx)
   const ready = (wish.kind ? wish.kind === 'ads' : aboutAds(table.rows)) ? readAds(ctx, table, name, wish, stored) : readNumbers(ctx, table, name, wish, stored)
-  const old = ready.points.map(stored.placeOf)
-  const fresh = ready.points.filter((p, i) => !old[i] || !alike(old[i], p))
-  const same = ready.points.length - fresh.length
-  const there = old.filter((row) => !!row)
-  return { ...ready, fresh, old: there, counts: { ...ready.counts, replaced: there.length - same, same } }
+  const places = ready.points.map((point) => ({ point, row: stored.placeOf(point) }))
+  const fresh = places.filter(({ point, row }) => !row || !alike(row, point))
+  const old = places.flatMap(({ row }) => row ?? [])
+  const gone = fresh.flatMap(({ row }) => row ?? [])
+  return { ...ready, older: setsOf(ctx, gone), fresh: fresh.map(({ point }) => point), old, counts: { ...ready.counts, replaced: gone.length, same: places.length - fresh.length } }
 }
 const alike = (a: Row, b: Row | Point) => Math.abs(a.value - b.value) < 1e-6
+/** The files and typed sets that these rows came with, the newest first. */
+const setsOf = (ctx: Ctx, rows: Row[]): ImportPreview['older'] =>
+  ctx.db.all<Row>('SELECT source, note, counts FROM sync_runs WHERE brand_id=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id DESC', ctx.brand, JSON.stringify([...new Set(rows.map((r) => r.run))])).map((r) => {
+    const { to, by } = json<{ to?: Day; by?: Stamp }>(r.counts, {})
+    return { name: r.note, typed: r.source === 'typed', day: to ?? null, by }
+  })
 
 /** One row for each day of an account, or one for each of its posts. */
 function readNumbers(ctx: Ctx, table: Table, name: string, wish: Partial<ImportSettings>, stored: Stored): Ready {
@@ -204,11 +210,24 @@ function readNumbers(ctx: Ctx, table: Table, name: string, wish: Partial<ImportS
 }
 
 const plainHandle = (a: AccountRow) => a.handle.replace(/^@/, '').toLowerCase()
+/** How a network is called, and what only its own columns are called. */
+const NETWORKS: [string, name: RegExp, column?: RegExp][] = [
+  ['youtube', /youtu|table data|chart data/, /subscribers|average view duration/],
+  ['tiktok', /tiktok/, /video views|total play time/],
+  ['instagram', /instagram/, /permalink.*saves|ig reel/],
+  ['facebook', /facebook|fb\.com/, /page name/],
+  ['shopee', /shopee/],
+  ['threads', /threads/],
+  ['linkedin', /linkedin/],
+]
 function guessPlatform(name: string, rows: string[][], accounts: AccountRow[]): string {
-  // The names of the columns and the starts of a few rows say it, not what stands in long texts.
-  const text = (name + ' ' + rows.slice(0, 12).flat().map((cell) => cell.slice(0, 60)).join(' ')).slice(0, 20_000).toLowerCase()
-  const marks: [string, RegExp][] = [['youtube', /youtu|table data|chart data|subscribers|average view duration/], ['tiktok', /tiktok|video views|total play time/], ['instagram', /instagram|permalink.*saves|ig reel/], ['facebook', /facebook|fb\.com|page name/], ['shopee', /shopee/], ['threads', /threads/], ['linkedin', /linkedin/]]
-  return marks.find(([platform, pattern]) => pattern.test(text) && accounts.some((a) => a.platform === platform))?.[0] ?? ''
+  const ours = NETWORKS.filter(([platform]) => accounts.some((a) => a.platform === platform))
+  // Whoever writes one network into the name of a file means that one. Words like “video views” say nothing there.
+  const called = ours.filter(([, mark]) => mark.test(name.toLowerCase()))
+  if (called.length === 1) return called[0][0]
+  // Else the names of the columns and the starts of a few rows say it, not what stands in long texts.
+  const text = rows.slice(0, 12).flat().map((cell) => cell.slice(0, 60)).join(' ').slice(0, 20_000).toLowerCase()
+  return ours.find(([, mark, column]) => mark.test(text) || column?.test(text))?.[0] ?? ''
 }
 
 export function previewImport(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings> = {}): ImportPreview {

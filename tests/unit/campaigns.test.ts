@@ -13,6 +13,7 @@ import * as live from '../../server/modules/live/service.ts'
 import { publicLink } from '../../server/modules/campaigns/facade.ts'
 import { trackingUrl } from '../../server/modules/campaigns/links.ts'
 import { campaignAttention } from '../../server/modules/campaigns/attention.ts'
+import { addNumbers } from '../../server/modules/metrics/manual.ts'
 import { profitPage } from '../../server/modules/profit/service.ts'
 import { newLinkCode } from '../../server/core/ids.ts'
 import { Problem } from '../../server/core/errors.ts'
@@ -293,6 +294,25 @@ describe('numbers', () => {
     const { values, fresh } = page(c.id)
     assert.equal(values.orders, 1)
     assert.deepEqual([fresh.state, fresh.note], ['failed', 'Executive is not connected any more. These are the last numbers that arrived.'])
+  })
+  it('begins with the first results of ads when they are older than the campaign, so that what somebody saved is there to see', () => {
+    const c = kit.at(kit.now - 3 * DAY, () => make('Iklan lebih dulu', { start: true })).campaign
+    const other = kit.at(kit.now - 3 * DAY, () => make('Tanpa iklan', { start: true })).campaign
+    const type = (day: string, impressions: number) => addNumbers(kit.ctx('zero', 'manager'), { campaignId: c.id, network: 'meta', day, values: { impressions } })
+    assert.equal(page(c.id).span.from, ago(3))
+    type(ago(1), 700)
+    assert.equal(page(c.id).span.from, ago(3), 'later results change nothing')
+    type(ago(9), 5000)
+    const { span, estimates } = page(c.id)
+    assert.deepEqual([span, estimates.ads.impressions, estimates.days], [{ from: ago(9), to: today }, 5700, { from: ago(9), to: ago(1) }])
+    assert.equal(page(other.id).span.from, ago(3))
+    // A period that somebody chose stays as it is, and one that ends before the campaign still finds what came before.
+    assert.equal(page(c.id, { from: ago(3), to: today }).estimates.ads.impressions, 700)
+    const early = campaigns.getCampaign(kit.ctx('zero', 'manager'), c.id, { to: ago(5) })
+    assert.deepEqual([early.span, early.estimates.ads.impressions], [{ from: ago(9), to: ago(5) }, 5000])
+    // Older than the longest period: the page shows as much as it can.
+    type(ago(LONGEST + 5), 1)
+    assert.deepEqual(page(c.id).span, { from: ago(LONGEST - 1), to: today })
   })
   it('reads a period by the same rules as every other page', () => {
     const c = running('Periode')

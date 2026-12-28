@@ -20,7 +20,7 @@ export function attention(ctx: Ctx): Attention[] {
   const name = (a: Row) => `${PLATFORMS[a.platform as Platform]?.name ?? a.platform} ${a.handle}`
 
   for (const a of accounts) {
-    const run = ctx.db.get<Row>(`SELECT source, state, counts, started_at FROM sync_runs WHERE scope=? AND brand_id=? AND source NOT IN ('file','buffer') AND ${NEWEST} ORDER BY id DESC LIMIT 1`, a.id, ctx.brand)
+    const run = ctx.db.get<Row>(`SELECT source, state, counts, started_at FROM sync_runs WHERE scope=? AND brand_id=? AND source NOT IN ('file','typed','buffer') AND ${NEWEST} ORDER BY id DESC LIMIT 1`, a.id, ctx.brand)
     const why = run?.state === 'failed' ? json<{ why?: string }>(run.counts, {}).why : ''
     if (why === 'key' || why === 'rights') {
       out.push({ key: `metrics-key:${a.id}`, level: 'amber', title: why === 'key' ? '{account}: the connection has ended, so no new numbers arrive' : '{account}: the connection may not read numbers', vars: { account: name(a) }, to: '/analytics?panel=sources', action: 'Open', at: run!.started_at, need: 'manage' })

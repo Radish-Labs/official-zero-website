@@ -49,14 +49,17 @@ const PLACES: { platforms: Platform[]; text: string }[] = [
 
 const AD_ICONS: Record<AdNetwork, Platform[]> = { meta: ['instagram', 'facebook'], tiktok: ['tiktok'], google: [], shopee: ['shopee'] }
 
-/** `account` or `campaign` is what the numbers belong to when somebody comes from there. The file itself says whether it is about ads. */
+/**
+ * `account` or `campaign` is what the numbers belong to when somebody comes from there. Whoever chooses ads gets them read as ads, also from
+ * a report that names no campaign. Else the file itself says what it is about.
+ */
 export function ImportDialog({ accounts, campaigns = [], account, campaign, ads = !!campaign, onType, close }: { accounts: Account[]; campaigns?: Campaign[]; account?: string; campaign?: Campaign; ads?: boolean; onType: () => void; close: () => void }) {
   const at = useAt()
   const after = useAfter()
   const undo = useUndo()
   const [file, setFile] = useState<File | null>(null)
-  const start: Partial<ImportSettings> = campaign ? { kind: 'ads', campaignId: campaign.id } : account ? { accountId: account } : {}
   const [about, setAbout] = useState<'accounts' | 'ads'>(ads ? 'ads' : 'accounts')
+  const start: Partial<ImportSettings> = about === 'ads' ? { kind: 'ads', campaignId: campaign?.id } : { accountId: account }
   const [wish, setWish] = useState(start)
   const [look, setLook] = useState<ImportPreview | null>(null)
   const [wrong, setWrong] = useState<ApiError | null>(null)
@@ -169,6 +172,12 @@ const UNITS: { value: TimeUnit; label: string }[] = [{ value: 's', label: 'Secon
 /** What the columns of a file about ads can say besides numbers. */
 const AD_ROLES: { value: Role; label: string }[] = [{ value: 'day', label: 'Day' }, { value: 'start', label: 'First day' }, { value: 'end', label: 'Last day' }, { value: 'campaign', label: 'Name of the campaign' }, { value: 'adset', label: 'Name of the ad set' }, { value: 'ad', label: 'Name of the ad' }, { value: 'currency', label: 'Currency' }]
 
+/** Whose numbers would go: 'Kenal.csv, what Putri typed in for 22 Dec'. */
+function olderOnes(older: ImportPreview['older']): string {
+  const names = older.map((o) => (o.typed ? t('what {name} typed in for {day}', { name: whoIs(o.by), day: plainDay(o.day!) }) : o.name))
+  return names.length > 3 ? t('{names} and {n} more', { names: names.slice(0, 3).join(', '), n: names.length - 3 }) : names.join(', ')
+}
+
 /** `only`: somebody came for the ads of a campaign, so the file is about nothing else. */
 function Mapping({ look, accounts, only, change }: { look: ImportPreview; accounts: Account[]; only: boolean; change: (next: Partial<ImportSettings>) => void }) {
   const s = look.settings
@@ -192,6 +201,7 @@ function Mapping({ look, accounts, only, change }: { look: ImportPreview; accoun
   // An export can have thirty columns. The ones that nobody needs are one tap away.
   const extra = look.columns.filter((x) => (x.role === 'skip' || !x.samples.length) && !touched.includes(x.index))
   const short = !every && extra.length > 3 && extra.length < look.columns.length
+  const replaces = c.replaced > 0 && tn(c.replaced, '{n} number replaces an older one: {names}.', '{n} numbers replace older ones: {names}.', { n: num(c.replaced), names: olderOnes(look.older) })
   return (
     <>
       <div className="an-file">
@@ -211,6 +221,7 @@ function Mapping({ look, accounts, only, change }: { look: ImportPreview; accoun
         {look.file.sheets.length > 1 && <Select label={t('Sheet')} value={s.sheet} onChange={(sheet) => change({ sheet, roles: undefined, header: undefined })} options={look.file.sheets.map((x) => ({ value: x, label: x }))} />}
       </div>
       {look.unsure.includes('span') && <Alert tone="amber" title={t('This report needs one row for each day')}>{s.network ? t(ADS[s.network].hint) : undefined}</Alert>}
+      {ads && s.network && replaces && <Alert title={replaces}>{t('One file has to hold all {network} of these days. A second one is not added to it, it takes its place.', { network: ADS[s.network].name })}</Alert>}
       {look.ads && !!look.ads.groups.length && <OurCampaigns {...look.ads} choose={(key, id) => change({ chosen: { ...s.chosen, [key]: id } })} />}
       <div className="stack tight">
         <span className="an-label">{t('Columns')}</span>
@@ -267,7 +278,7 @@ function Mapping({ look, accounts, only, change }: { look: ImportPreview; accoun
         </div>
       )}
       <div className="stack tight">
-        {c.replaced > 0 && <p className="soft">{tn(c.replaced, '{n} number replaces an older one.', '{n} numbers replace older ones.', { n: num(c.replaced) })}</p>}
+        {!ads && replaces && <p className="soft">{replaces}</p>}
         {c.same > 0 && <p className="faint">{tn(c.same, '{n} number is already here with the same value.', '{n} numbers are already here with the same value.', { n: num(c.same) })}</p>}
         {c.twice > 0 && <p className="t-amber">{tn(c.twice, '{n} row is in the file twice. The last one counts.', '{n} rows are in the file twice. The last ones count.', { n: num(c.twice) })}</p>}
         {look.problems.slice(0, 6).map((p) => (
@@ -275,6 +286,7 @@ function Mapping({ look, accounts, only, change }: { look: ImportPreview; accoun
             {t(p.text, p.vars)} {p.n > 1 && <span className="faint">{t('{n} times', { n: num(p.n) })}</span>}
           </p>
         ))}
+        {!!look.ads?.totals && <p className="faint">{tn(look.ads.totals, '{n} row is the sum of the others, so it is left out.', '{n} rows are sums of the others, so they are left out.', { n: num(look.ads.totals) })}</p>}
         {ads && <p className="faint">{t('Reach is left out, because people cannot be added up. What the ads cost comes from Executive.')}</p>}
       </div>
     </>
@@ -368,7 +380,7 @@ export function TypeDialog({ accounts = [], campaigns = [], post, campaign, clos
           />
         )}
         <div className="an-form">
-          {ads && <Select label={t('Where the ads ran')} value={network} onChange={(next) => setNetwork(next as AdNetwork)} empty={network ? undefined : t('Choose a network')} options={networkOptions} />}
+          {ads && <Select label={t('Where the ads ran')} value={network} onChange={(next) => setNetwork(next as AdNetwork)} empty={network ? undefined : t('Choose a network')} options={networkOptions} hint={t('All its ads there on this day, added up')} />}
           <DayField label={post ? t('Total until') : t('Day')} value={day} min={post?.born} max={today()} onChange={(next) => next && setDay(next)} />
           {keys.map((k) => METRICS[k].unit === 'idr' ? (
             <MoneyField key={k} label={t(METRICS[k].label)} value={values[k] ?? null} onChange={(amount) => setTexts({ ...texts, [k]: amount === null ? '' : String(amount) })} />

@@ -28,11 +28,15 @@ export function aboutAds(rows: string[][]): boolean {
   return roles.some((r) => r && ['campaign', 'adset', 'ad', 'start'].includes(r)) && roles.some((r) => AD_KEYS.includes(r as MetricKey)) && !heads.some((head) => guessRole(head, '') === 'link')
 }
 
-const MARKS: [AdNetwork, RegExp][] = [
-  ['tiktok', /tiktok|clicks? \(destination\)|klik \(tujuan\)|by day/],
-  ['google', /google|impr\.|conv\. value|nilai konv\.|nilai konversi(?! pembelian)|currency code|kode mata uang/],
-  ['shopee', /shopee|omzet penjualan|gmv/],
-  ['meta', /facebook|instagram|\bmeta\b|reporting starts|awal pelaporan|ad set|set iklan/],
+/**
+ * What gives a network away: its name, wherever it stands, and what only its own columns are called. Everybody can call a file “Meta by
+ * day”, so the names of columns say nothing in the name of a file.
+ */
+const MARKS: [AdNetwork, name: RegExp, column: RegExp][] = [
+  ['tiktok', /tiktok/, /clicks? \(destination\)|klik \(tujuan\)|by day/],
+  ['google', /google/, /impr\.|conv\. value|nilai konv\.|nilai konversi(?! pembelian)|currency code|kode mata uang/],
+  ['shopee', /shopee/, /omzet penjualan|gmv/],
+  ['meta', /facebook|instagram|(?<![a-z])meta(?![a-z])/, /reporting starts|awal pelaporan|ad set|set iklan/],
 ]
 
 /** Finds our campaign for a row: by its code anywhere in a name, the one closest to the ad first, and else by exactly its name. */
@@ -72,7 +76,9 @@ const rangeIn = (cell: string) => cell.replace(/^[^\d]*:\s*/, '').split(/\s+(?:-
 const CURRENCIES = ['IDR', 'USD', 'SGD', 'MYR', 'EUR', 'AUD', 'GBP', 'JPY', 'CNY', 'THB', 'PHP', 'VND', 'HKD', 'TWD', 'KRW', 'INR', 'AED', 'SAR']
 const SIGNS: [string, RegExp][] = [['IDR', /^(rp|idr)/i], ['SGD', /^(s\$|sgd)/i], ['USD', /^(us\$|\$|usd)/i], ['MYR', /^(rm|myr)/i], ['EUR', /^(€|eur)/i], ['GBP', /^(£|gbp)/i]]
 
-/** Under the table some managers write the sum of it: “Total: Campaigns” or “Total of 5 results”. */
+/** Columns that cut the numbers of an ad into smaller pieces, each in a row of its own. */
+const CUTS = /^(age|umur|usia|gender|jenis kelamin|country|negara|region|wilayah|(publisher )?platform|placement|penempatan|(impression )?device( platform)?|perangkat( impresi)?)$/i
+/** How managers call the sum of a table: “Total: Campaigns” or “Total of 5 results”. */
 const SUM = /^(grand )?(totals?|jumlah)(\s*[:–-].*|\s+(of |dari )?\d+( \w+)?)?$/i
 
 export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<ImportSettings>, stored: Stored): Ready {
@@ -90,8 +96,10 @@ export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<Impo
   const order = wish.order ?? guess.order
   const decimal = wish.decimal ?? decimalMark(body.flatMap((r) => metrics.map((i) => r[i] ?? '')))
   // What a campaign is called says nothing about where it ran, so only the file and the names of its columns are asked.
-  const looks = [file, ...above.flat(), ...heads].join(' ').slice(0, 20_000).toLowerCase()
-  const network = isAdNetwork(wish.network) ? wish.network : (MARKS.find(([, mark]) => mark.test(looks))?.[0] ?? '')
+  const looks = (...texts: string[]) => texts.join(' ').slice(0, 20_000).toLowerCase()
+  const [everything, titles] = [looks(file, ...above.flat(), ...heads), looks(...heads)]
+  const fits = MARKS.filter(([, name, column]) => name.test(everything) || column.test(titles))
+  const network = isAdNetwork(wish.network) ? wish.network : fits.length === 1 ? fits[0][0] : ''
   if (!network) unsure.push('network')
   if (!metrics.length) unsure.push('columns')
 
@@ -104,11 +112,18 @@ export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<Impo
   const find = finder(ours)
   const named = (['ad', 'adset', 'campaign'] as const).filter((role) => column(role) >= 0)
   const groups = new Map<string, AdGroup>()
+  const namesOf = (row: string[]) => named.map((role) => cell(row, role)).filter((v) => !isBlank(v))
+  /* Managers put the sum of the rows among them. It is called so, or it has nothing where the others say their day, their name or their piece. */
+  const pieces = heads.flatMap((head, i) => (guessRole(head, '') === 'account' || CUTS.test(head.trim()) ? [i] : []))
+  const said = [(row: string[]) => !isBlank(cell(row, 'day')), (row: string[]) => namesOf(row).length > 0, ...pieces.map((i) => (row: string[]) => !isBlank(row[i] ?? ''))].filter((has) => body.some(has))
+  let totals = 0
   const rows = body.flatMap((row, i) => {
-    const names = named.map((role) => cell(row, role)).filter((v) => !isBlank(v))
-    // A row without a name in a file with names holds the sum of the others, and so does one under the table.
-    if ((named.length && !names.length) || SUM.test((row.find(Boolean) ?? '').trim())) return []
+    const names = namesOf(row)
     const found = find(names)
+    if (!said.every((has) => has(row)) || (!found && [row.find(Boolean) ?? '', ...names].some((text) => SUM.test(text.trim())))) {
+      if (metrics.some((index) => !isBlank(row[index] ?? ''))) totals++
+      return []
+    }
     const name = names.at(-1) ?? ''
     const key = sha256(`${found?.id ?? ''} ${name}`).slice(0, 10)
     const group = groups.get(key) ?? { key, name, rows: 0, campaignId: found?.id ?? '', by: found?.by ?? '' }
@@ -134,7 +149,7 @@ export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<Impo
   const foreign = new Set<string>()
   /** Every row of a campaign and a day added up: a file can have one for each ad. */
   const sums = new Map<string, { campaign: AdCampaign; day: Day; line: number; values: Values }>()
-  const counts: Ready['counts'] = { rows: rows.length, ready: 0, values: 0, left: 0, replaced: 0, same: 0, twice: 0 }
+  const counts: Ready['counts'] = { rows: rows.length + totals, ready: 0, values: 0, left: totals, replaced: 0, same: 0, twice: 0 }
   for (const { row, group, line } of rows) {
     const days = daysOf(row)
     const values: Values = {}
@@ -196,7 +211,7 @@ export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<Impo
     problems: list(),
     span: days.length ? { from: days[0], to: days.at(-1)! } : null,
     // What still needs a person comes first.
-    ads: { groups: [...groups.values()].sort((a, b) => Number(!!a.by) - Number(!!b.by) || b.rows - a.rows), campaigns: ours },
+    ads: { groups: [...groups.values()].sort((a, b) => Number(!!a.by) - Number(!!b.by) || b.rows - a.rows), campaigns: ours, totals },
     points,
     days: [],
   }
