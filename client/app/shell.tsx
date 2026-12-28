@@ -20,7 +20,7 @@ export const nav = (): (NavItem | null)[] => [
   null,
   { id: 'campaigns', label: t('Campaigns'), icon: 'campaigns', path: '/campaigns' },
   { id: 'pages', label: t('Pages'), icon: 'pages', path: '/pages' },
-  { id: 'live', label: t('Live'), icon: 'live', path: '/live' },
+  { id: 'live', label: t('Live streams'), icon: 'live', path: '/live' },
   null,
   { id: 'analytics', label: t('Analytics'), icon: 'analytics', path: '/analytics' },
   { id: 'profit', label: t('Profit'), icon: 'profit', path: '/profit', profit: true },
