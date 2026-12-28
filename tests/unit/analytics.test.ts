@@ -1197,6 +1197,8 @@ describe('reading the networks', () => {
       await readAccount(kit.app, ZERO.ig)
       assert.equal(lastRun(ZERO.ig).state, 'part')
       assert.ok(pulse() > before)
+      // The head of the page says the same time as the list of accounts.
+      assert.deepEqual([report(ctx(), {}).readAt, sources(ctx())[0].at], [NOW, NOW])
     })
     it('waits as long as it is asked to, and tells when the key ended', async () => {
       connect(ZERO.ig, 'buffer', 'ch1', { info })

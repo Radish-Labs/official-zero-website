@@ -4,6 +4,7 @@ import type { MetricKey } from '../../shared/metrics.ts'
 import type { Format, Platform } from '../../shared/platforms.ts'
 import { DAY, HOUR, addDays, at, dayOf, daysBetween, minutesOf, weekday, type Day } from '../../shared/time.ts'
 import { approvePost, createPosts } from '../../server/modules/posts/service.ts'
+import { routesOf } from '../../server/modules/metrics/collect/run.ts'
 import { saveCoverage, savePoints, type Point } from '../../server/modules/metrics/facade.ts'
 import { addCustom } from '../../server/modules/metrics/custom.ts'
 
@@ -226,8 +227,9 @@ export async function seed(kit: Seed) {
   }
 
   for (const [id, shape] of Object.entries(SHAPES)) {
-    const platform = db.get<{ platform: string }>('SELECT platform FROM accounts WHERE id=?', id)?.platform
-    if (!platform) continue
+    const account = db.get<{ id: string; platform: string }>('SELECT * FROM accounts WHERE id=?', id)
+    if (!account) continue
+    const { platform } = account
     const ctx = ctxOf(shape.brand)
     const points: Point[] = []
     const covered: { day: Day; part: boolean }[] = []
@@ -282,6 +284,9 @@ export async function seed(kit: Seed) {
     if (shape.ends) for (const p of points) if (p.metric === 'followers') p.value += shape.ends - followers
     savePoints(ctx, 'demo', points)
     saveCoverage(ctx, id, 'demo', covered)
+    // The visit that brought these numbers. Without it the account still waits for a first one, under numbers that are there already.
+    const [route] = routesOf(kit.app, account)
+    if (route) db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, counts) VALUES (?, ?, ?, ?, ?, 'ok', ?)", route.collector.source, id, shape.brand, ctx.now - 4000, ctx.now, JSON.stringify({ values: points.length, days: covered.length }))
   }
 
   const own = (brand: BrandId, input: Parameters<typeof addCustom>[1]) => kit.at(kit.now - 20 * DAY, () => db.get('SELECT 1 FROM custom_metrics WHERE brand_id=? AND name=?', brand, input.name) || addCustom(kit.ctx(brand, 'manager'), input))

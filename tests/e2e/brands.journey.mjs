@@ -134,6 +134,14 @@ export async function run({ demo, as, phone, picture }) {
   await said.getByRole('button', { name: 'Buka' }).click()
   await small.getByRole('dialog').getByRole('heading', { name: old.title }).waitFor()
   check((await small.api('/api/b/zero/assets?kind=image&limit=100')).body.items.length === photos.length, 'nothing was added twice')
+  // Every account says when its numbers were read, and somebody who does not want to wait reads them again.
+  await small.goto('/zero/analytics?panel=sources')
+  const reads = small.locator('.an-source')
+  await reads.first().waitFor()
+  check((await reads.allInnerTexts()).every((text) => /dibaca/.test(text)), 'numbers that are there were read', await reads.allInnerTexts())
+  await small.getByRole('button', { name: 'Baca sekarang' }).click()
+  await until('every account was read again', async () => (await reads.allInnerTexts()).every((text) => /dibaca baru saja/.test(text)))
+  await fits(small, 'where the numbers come from')
   const doors = await (await fetch(`${demo.url}/.well-known/oauth-authorization-server`)).json()
   const redirect_uri = 'http://127.0.0.1:9/callback'
   const { client_id } = await (await fetch(doors.registration_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [redirect_uri], token_endpoint_auth_method: 'none' }) })).json()

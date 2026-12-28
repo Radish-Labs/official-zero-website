@@ -92,7 +92,7 @@ function stepsOf(ctx: Ctx, scope: Scope, brand: BrandNumbers): Report['site']['s
   return { days, values: Object.fromEntries((['visits', 'carts', 'checkouts', 'orders', 'handoffs'] as const).map((k) => [k, values[k] ?? null])) }
 }
 
-/** Which days of the period each account has numbers for. */
+/** Which days of the period each account has numbers for, and when it was last read. */
 export function coverageOf(ctx: Pick<Ctx, 'db' | 'brand'>, period: Period, accounts: { id: string }[]) {
   const out = new Map<string, { days: number; newest: Day | null; readAt: number | null; sources: string[] }>()
   const days = new Map<string, Set<Day>>()
@@ -115,7 +115,9 @@ export function coverageOf(ctx: Pick<Ctx, 'db' | 'brand'>, period: Period, accou
   for (const row of ctx.db.all<{ account_id: string; day: Day }>('SELECT DISTINCT account_id, day FROM metric_coverage WHERE brand_id=? AND day>=? AND day<=?', ctx.brand, period.from, period.to)) add(row.account_id, row.day)
   for (const { id } of accounts) {
     const found = last.get(id)
-    out.set(id, { days: days.get(id)?.size ?? 0, newest: found?.newest ?? null, readAt: found?.readAt || null, sources: [...(found?.sources ?? [])] })
+    // A visit that found nothing new has read the account too, as the list of accounts says.
+    const visit = ctx.db.get<{ ended_at: number }>("SELECT ended_at FROM sync_runs WHERE scope=? AND brand_id=? AND state IN ('ok','part') AND source NOT IN ('file','typed') ORDER BY id DESC LIMIT 1", id, ctx.brand)
+    out.set(id, { days: days.get(id)?.size ?? 0, newest: found?.newest ?? null, readAt: Math.max(found?.readAt ?? 0, visit?.ended_at ?? 0) || null, sources: [...(found?.sources ?? [])] })
   }
   return out
 }
