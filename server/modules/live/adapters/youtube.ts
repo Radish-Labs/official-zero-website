@@ -1,4 +1,4 @@
-import { LIVE_RULES, type Health } from '../../../../shared/live.ts'
+import { LIVE_RULES, type Health, type LivePrivacy, type Shown } from '../../../../shared/live.ts'
 import { dayOf, addDays, DAY } from '../../../../shared/time.ts'
 import { ask, Refused, Unclear, type Ask } from '../net.ts'
 import type { Adapter, Broadcast, Link, Made, Plan, Reading } from './types.ts'
@@ -104,7 +104,19 @@ function healthOf(status: any): Health | null {
 }
 
 const PARTS = 'id,snippet,status,contentDetails,statistics'
-const bodyOf = (plan: Plan, start: number) => ({ title: plan.title, description: plan.description, scheduledStartTime: iso(start) })
+const bodyOf = (to: Shown) => ({ title: to.title, description: to.description, scheduledStartTime: iso(to.startsAt) })
+/** What a broadcast of YouTube shows. A part that is missing in the answer is left out. */
+function shownOf(one: any): Partial<Shown> {
+  const { title, description, scheduledStartTime } = one?.snippet ?? {}
+  const startsAt = moment(scheduledStartTime)
+  const privacy = one?.status?.privacyStatus as LivePrivacy
+  return {
+    ...(typeof title === 'string' ? { title } : {}),
+    ...(typeof description === 'string' ? { description } : {}),
+    ...(startsAt !== null ? { startsAt } : {}),
+    ...(LIVE_RULES.youtube.privacy.includes(privacy) ? { privacy } : {}),
+  }
+}
 
 export const youtube: Adapter = {
   rule: LIVE_RULES.youtube,
@@ -140,14 +152,14 @@ export const youtube: Adapter = {
       keep({ streamId: stream.id, server, key: info.streamName })
     }
     if (!made.externalId) {
-      const start = made.sentStart ?? plan.startsAt
-      keep({ sentStart: start })
+      const { title, description, startsAt, privacy } = plan
+      keep({ shown: { title, description, startsAt, privacy } })
       const broadcast = await call(link, {
         method: 'POST',
         path: '/youtube/v3/liveBroadcasts',
         query: { part: 'id,snippet,status,contentDetails' },
         json: {
-          snippet: bodyOf(plan, start),
+          snippet: bodyOf(plan),
           status: { privacyStatus: plan.privacy, selfDeclaredMadeForKids: false },
           contentDetails: { enableAutoStart: false, enableAutoStop: false, enableDvr: true, latencyPreference: 'normal', monitorStream: { enableMonitorStream: false, broadcastStreamDelayMs: 0 } },
         },
@@ -168,12 +180,14 @@ export const youtube: Adapter = {
     if (plan.cover && !made.cover) keep({ cover: await sendCover(link, made, plan) })
   },
 
-  async find(link, plan, made) {
-    const start = made.sentStart ?? plan.startsAt
+  async find(link, made) {
+    const { shown } = made
+    // Nothing was sent, so there is nothing to find.
+    if (!shown) return 'none'
     let page: string | undefined
     for (let i = 0; i < 4; i++) {
       const list = await call(link, { path: '/youtube/v3/liveBroadcasts', query: { part: 'id,snippet', broadcastStatus: 'upcoming', maxResults: 50, pageToken: page } })
-      const found = (list?.items ?? []).find((one: any) => one?.snippet?.title === plan.title && moment(one?.snippet?.scheduledStartTime) === Math.floor(start / 1000) * 1000)
+      const found = (list?.items ?? []).find((one: any) => one?.snippet?.title === shown.title && moment(one?.snippet?.scheduledStartTime) === Math.floor((shown.startsAt ?? 0) / 1000) * 1000)
       if (found) return { ...made, externalId: found.id, watchUrl: watchUrl(found.id) }
       page = list?.nextPageToken
       if (!page) break
@@ -182,21 +196,26 @@ export const youtube: Adapter = {
   },
 
   async change(link, plan, made, what) {
-    let next = { ...made }
-    if (what.words || what.time || what.privacy) {
-      // An update replaces whole parts, so the parts are read first and sent back with the changes.
+    const next = { ...made }
+    if (what.title || what.description || what.time || what.privacy) {
       const list = await call(link, { path: '/youtube/v3/liveBroadcasts', query: { part: 'id,snippet,status', id: made.externalId } })
       const now = list?.items?.[0]
       if (!now) throw new Refused('gone', 'liveBroadcasts.list is empty')
-      const start = what.time ? plan.startsAt : (moment(now.snippet?.scheduledStartTime) ?? plan.startsAt)
+      // An update replaces whole parts. What a person changed here goes in, and the rest goes back as YouTube has it now.
+      const to: Shown = { title: plan.title, description: plan.description, startsAt: plan.startsAt, privacy: plan.privacy, ...shownOf(now) }
+      if (what.title) to.title = plan.title
+      if (what.description) to.description = plan.description
+      if (what.time) to.startsAt = plan.startsAt
+      if (what.privacy) to.privacy = plan.privacy
       await call(link, {
         method: 'PUT',
         path: '/youtube/v3/liveBroadcasts',
         query: { part: 'id,snippet,status' },
-        json: { id: made.externalId, snippet: bodyOf(plan, start), status: { privacyStatus: plan.privacy } },
+        json: { id: made.externalId, snippet: bodyOf(to), status: { privacyStatus: to.privacy } },
       })
-      next = { ...next, sentStart: start }
+      next.shown = to
     }
+    // There is a way to replace a cover, but none to take one away.
     if (what.cover && plan.cover) next.cover = await sendCover(link, made, plan)
     return next
   },
@@ -208,7 +227,7 @@ export const youtube: Adapter = {
     if (!one) return { ...nothing, broadcast: 'gone', word: 'missing' }
     const word = String(one.status?.lifeCycleStatus ?? '')
     const broadcast = LIFE[word] ?? 'unknown'
-    const reading: Reading = { ...nothing, broadcast, word, startedAt: moment(one.snippet?.actualStartTime), endedAt: moment(one.snippet?.actualEndTime), watchUrl: watchUrl(String(one.id)) }
+    const reading: Reading = { ...nothing, broadcast, word, shown: shownOf(one), startedAt: moment(one.snippet?.actualStartTime), endedAt: moment(one.snippet?.actualEndTime), watchUrl: watchUrl(String(one.id)) }
     if (broadcast === 'ended') reading.aired = reading.startedAt !== null
     if (broadcast === 'live') reading.viewers = count(one.statistics?.concurrentViewers)
     if (broadcast !== 'ended' && broadcast !== 'revoked' && made.streamId) {

@@ -138,10 +138,12 @@ function Desk({ first }: { first: PageFull }) {
 
   /* ---- Decisions ---- */
 
+  const [reason, setReason] = useState('')
   const [act, acting] = useAction(
     async (name: string, body: object, done: (next: PageFull) => void) => {
       const exact = ['approve', 'publish', 'roll-back'].includes(name)
-      if (read && ['approve', 'publish'].includes(name)) return setAsked('changed')
+      // Nobody decides about words that came while they were reading others, also not in a question that was open already.
+      if (read && ['approve', 'publish', 'send-back'].includes(name)) return setAsked('changed')
       // A decision is about the version on this screen, not about one that arrived in this very moment.
       const typed = work.state !== 'saved'
       if (!(await work.flush())) return
@@ -164,7 +166,7 @@ function Desk({ first }: { first: PageFull }) {
   )
   const submit = (note: string) => act('submit', { note }, () => toast(t('Submitted for review.')))
   const approve = () => (blocked ? showChecks() : void act('approve', {}, () => (setUnlocked(false), setOpen(null), toast(t('Approved.'), { note: t('It is not on the website yet.') }))))
-  const sendBack = (note: string) => act('send-back', { note }, () => toast(t('Sent back.')))
+  const sendBack = () => act('send-back', { note: reason.trim() }, () => (setReason(''), toast(t('Sent back.'))))
   const seeIt = { label: t('Open'), run: () => window.open(page.url, '_blank', 'noopener') }
   const publish = () => act('publish', {}, () => toast(t('Published.'), { note: t('The website shows it within about a minute.'), action: seeIt }))
   const offline = () => act('offline', {}, () => toast(t('Taken off the website.'), { note: t('Visitors read that this page is no longer available.') }))
@@ -213,7 +215,6 @@ function Desk({ first }: { first: PageFull }) {
   const live = liveState(page)
   const actions: ReactNode[] = []
   if (!looking) {
-    // Nobody decides about words that came while they were reading others.
     if (read && decides) actions.push(<Button key="changed" kind="main" onClick={() => setAsked('changed')}>{t('See what changed')}</Button>)
     else if (page.status === 'approved') {
       if (page.board === 'live') actions.push(<Button key="see" kind={phone ? 'main' : 'ghost'} icon="open" href={page.url}>{t('See it on the website')}</Button>)
@@ -441,7 +442,7 @@ function Desk({ first }: { first: PageFull }) {
 
       {asked === 'changed' && read && <ChangedDialog read={read} page={page} close={() => setAsked(null)} seen={() => (seen(), setAsked(null))} />}
       {asked === 'submit' && <SubmitDialog page={page} busy={acting} close={() => setAsked(null)} submit={(note) => void submit(note)} />}
-      {asked === 'send-back' && <SendBackDialog busy={acting} close={() => setAsked(null)} send={(note) => void sendBack(note)} />}
+      {asked === 'send-back' && <SendBackDialog note={reason} write={setReason} busy={acting} close={() => setAsked(null)} send={() => void sendBack()} />}
       {asked === 'publish' && <PublishDialog page={page} busy={acting} close={() => setAsked(null)} publish={() => void publish()} />}
       {asked === 'offline' && (
         <Confirm danger title={t('Take this page off the website?')} note={t('Visitors read that it is no longer available. Your campaign links lead to the start page instead. You can put it online again at any time.')} yes={t('Take it off')} busy={acting} onYes={() => void offline()} close={() => setAsked(null)}>

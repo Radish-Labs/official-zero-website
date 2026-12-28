@@ -1,7 +1,7 @@
 import type { App } from '../../core/app.ts'
 import { Reply } from '../../core/http.ts'
 import { sha256 } from '../../core/ids.ts'
-import { DAY, dayOf } from '../../../shared/time.ts'
+import { DAY, MINUTE, dayOf, type Day } from '../../../shared/time.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
 import { SITE_BRANDS, isSite, type SiteId } from '../../../shared/pages.ts'
 import { marks } from '../pages/content.ts'
@@ -16,19 +16,26 @@ const MARKS_KEPT = 2 * DAY
 const LARGEST = 4096
 const MOST_EVENTS = 10
 
-/** Requests in the current minute, only in memory. One address can be a whole office or the website's own server, so the limit is wide. */
-const PER_ADDRESS = 300
-const PER_SITE = 6000
-type Minute = { at: number; seen: Map<string, number> }
-function tooMany(minute: Minute, now: number, key: string, max: number): boolean {
-  const at = Math.floor(now / 60_000)
-  if (minute.at !== at || minute.seen.size > 20_000) {
-    minute.at = at
-    minute.seen.clear()
+/**
+ * Anybody can send us these. So one address alone must not shape the numbers of a campaign, and what all of them together make us keep
+ * has an end. One address can be a whole office or a mobile network, so the limits are wide. A click on /go/ is reported by the
+ * website's own server, which is one address for everybody.
+ */
+const REQUESTS = { address: 300, site: 6000 } // in a minute
+export const COUNTED = { address: 600, handoffs: 5000, site: 200_000 } // on a day
+
+/** How many came in the present minute or on this day, only in memory. An address is only kept while its website has room, so they cannot pile up. */
+export class Tally {
+  private at: number | string = 0
+  private seen = new Map<string, number>()
+  /** Adds one to each of these, or to none of them when one is full. */
+  take(at: number | string, ...all: [key: string, max: number][]): boolean {
+    if (this.at !== at) this.seen.clear()
+    this.at = at
+    if (all.some(([key, max]) => (this.seen.get(key) ?? 0) >= max)) return false
+    for (const [key] of all) this.seen.set(key, (this.seen.get(key) ?? 0) + 1)
+    return true
   }
-  const n = (minute.seen.get(key) ?? 0) + 1
-  minute.seen.set(key, n)
-  return n > max
 }
 
 export function originsOf(app: Pick<App, 'config'>, site: SiteId): Set<string> {
@@ -44,7 +51,8 @@ export function originsOf(app: Pick<App, 'config'>, site: SiteId): Set<string> {
 
 export function collectRoutes(app: App) {
   const { db } = app
-  const minute: Minute = { at: 0, seen: new Map() }
+  const minute = new Tally()
+  const today = new Tally()
   app.jobs.every(DAY / 4, 'site-marks', () => void db.run('DELETE FROM site_marks WHERE at < ?', app.now() - MARKS_KEPT))
 
   app.router.post('/api/site/:site/collect', 'public', async ({ params, req, ip, bytes }) => {
@@ -54,7 +62,7 @@ export function collectRoutes(app: App) {
     const origin = String(req.headers.origin ?? '')
     if (!originsOf(app, site).has(origin)) return done()
     const now = app.now()
-    if (tooMany(minute, now, ip, PER_ADDRESS) || tooMany(minute, now, site, PER_SITE)) return done(origin)
+    if (!minute.take(Math.floor(now / MINUTE), [site, REQUESTS.site], [ip, REQUESTS.address])) return done(origin)
     let events: unknown
     try {
       events = JSON.parse((await bytes(LARGEST)).toString('utf8'))?.events
@@ -63,13 +71,13 @@ export function collectRoutes(app: App) {
     }
     if (!Array.isArray(events) || events.length > MOST_EVENTS) return done(origin)
     db.tx(() => {
-      for (const event of events) count(app, site, event, now)
+      for (const event of events) count(app, site, event, now, (handoff) => today.take(dayOf(now), [site, COUNTED.site], handoff ? ['/go/ ' + ip, COUNTED.handoffs] : [ip, COUNTED.address]))
     })
     return done(origin)
   })
 }
 
-function count(app: App, site: SiteId, raw: unknown, now: number) {
+function count(app: App, site: SiteId, raw: unknown, now: number, room: (handoff: boolean) => boolean) {
   if (typeof raw !== 'object' || raw === null) return
   const { event, link = '', page = '', brand = '', mark } = raw as Record<string, unknown>
   if (typeof event !== 'string' || !EVENTS.includes(event)) return
@@ -84,13 +92,12 @@ function count(app: App, site: SiteId, raw: unknown, now: number) {
   const known = place && db.get('SELECT id, brand_id FROM pages WHERE site=? AND kind=? AND slug=? AND first_live_at IS NOT NULL ORDER BY live_revision IS NULL, archived_at IS NOT NULL LIMIT 1', site, place[1], place[2])
   const owner = brands.includes(brand as BrandId) ? brand : (known?.brand_id ?? brands[0])
   const id = sha256([site, mark, event, code, known?.id ?? '', owner].join('|'))
-  if (!db.run('INSERT OR IGNORE INTO site_marks (id, at) VALUES (?, ?)', id, now)) return
-  db.run(
-    'INSERT INTO site_counts (brand_id, day, link_code, event, page_id, n) VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT (brand_id, day, link_code, event, page_id) DO UPDATE SET n = n + 1',
-    owner,
-    dayOf(now),
-    code,
-    event,
-    known?.id ?? '',
-  )
+  if (db.get('SELECT 1 FROM site_marks WHERE id=?', id)) return
+  // What is left out is one number a day, so that the analytics can say so.
+  if (!room(event === 'handoff')) return add(app, owner, dayOf(now), '', 'refused', '')
+  db.run('INSERT INTO site_marks (id, at) VALUES (?, ?)', id, now)
+  add(app, owner, dayOf(now), code, event, known?.id ?? '')
 }
+
+const add = (app: App, ...key: [brand: string, day: Day, code: string, event: string, page: string]) =>
+  void app.db.run('INSERT INTO site_counts (brand_id, day, link_code, event, page_id, n) VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT (brand_id, day, link_code, event, page_id) DO UPDATE SET n = n + 1', ...key)

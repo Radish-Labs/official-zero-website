@@ -10,6 +10,7 @@ import {
   type CampaignResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
 } from '../../../shared/profit.ts'
 import { comparison } from '../../../shared/analytics.ts'
+import { fill } from '../../../shared/text.ts'
 import { addDays, dayOf, daysFrom, monthOf, type Day } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { add, advise, againstGoal, blindSpend, chargeParts, counts, entriesOf, group, inSpan, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
@@ -80,9 +81,9 @@ export function profitPage(ctx: Ctx, input: { from?: string | null; to?: string 
     remarks,
     campaigns: campaignResults(ctx, span, book, pair, sees),
     sources: sourceResults(book.mine, sees),
-    unassigned: unassignedOf(book),
-    committed: committedOf(ctx),
-    deposits: totals(book.records.charges.filter((c) => c.kind === 'deposit' && c.brand === ctx.brand && c.state !== 'void').map((c) => c.amount)),
+    unassigned: book.known && unassignedOf(book),
+    committed: coverage(ctx.db).spend ? committedOf(ctx) : null,
+    deposits: book.known && totals(book.records.charges.filter((c) => c.kind === 'deposit' && c.brand === ctx.brand && c.state !== 'void').map((c) => c.amount)),
     company: companyMonths(ctx),
     executive: resolvePage(ctx.app),
   }
@@ -635,10 +636,7 @@ const cell = (value: string | number | null | undefined) => {
 export const csv = (head: string[], rows: (string | number | null | undefined)[][]) => '\uFEFF' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n'
 
 /** A sentence of the server with its amounts filled in, for files and for the tools. */
-export const sayFilled = (text: string, vars: Record<string, string | number> = {}) => {
-  const words = wordVars(vars)
-  return text.replace(/\{(\w+)\}/g, (whole, key) => words[key] ?? whole)
-}
+export const sayFilled = (text: string, vars: Record<string, string | number> = {}) => fill(text, wordVars(vars))
 const SOURCE_NAMES: Record<string, string> = { website: 'Website, without a campaign', refunds: 'Refunds without a website order', spend: 'Costs without a campaign' }
 
 export const EXPORTS = ['campaigns', 'days', 'orders', 'costs'] as const

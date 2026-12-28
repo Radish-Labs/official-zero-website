@@ -34,7 +34,7 @@ export function Calculator({ page, close }: { page: ProfitPage; close: () => voi
           ) : left <= 0 ? (
             <p className="pf-lead">{t('This cannot break even. Every order costs more than it brings, before any ads.')}</p>
           ) : (
-            <p className="pf-lead">{rich('{n} orders pay for {spend}.', { n: strong(num(need)), spend: strong(idr(spend)) })}</p>
+            <p className="pf-lead">{rich(need === 1 ? '{n} order pays for {spend}.' : '{n} orders pay for {spend}.', { n: strong(num(need)), spend: strong(idr(spend)) })}</p>
           )}
           {left != null && left > 0 && (
             <ul className="pf-lines">
@@ -66,7 +66,7 @@ export function Calculator({ page, close }: { page: ProfitPage; close: () => voi
           )}
           {result != null && (
             <p className="pf-verdict">
-              {result >= 0 ? rich('With {n} orders {brand} keeps {amount}.', { n: num(orders), brand: brand.name, amount: strong(idr(result), 't-mint') }) : rich('With {n} orders {brand} loses {amount}.', { n: num(orders), brand: brand.name, amount: strong(idr(-result), 't-red') })}
+              {result >= 0 ? rich(orders === 1 ? 'With {n} order {brand} keeps {amount}.' : 'With {n} orders {brand} keeps {amount}.', { n: num(orders), brand: brand.name, amount: strong(idr(result), 't-mint') }) : rich(orders === 1 ? 'With {n} order {brand} loses {amount}.' : 'With {n} orders {brand} loses {amount}.', { n: num(orders), brand: brand.name, amount: strong(idr(-result), 't-red') })}
             </p>
           )}
         </div>

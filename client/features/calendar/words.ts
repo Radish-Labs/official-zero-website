@@ -71,15 +71,15 @@ function dueWords(posts: PostCard[], now: number): string {
   return alone ? t('It is planned for {when}.', { when }) : t('The first is planned for {when}.', { when })
 }
 /** One true sentence about what waits for a review, or about what comes next. */
-export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, approver: boolean): string {
+export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, approver: boolean, filtered: boolean): string {
   if (!todo.length) {
     const next = posts.filter((post) => (momentOf(post) ?? 0) > now && ['approved', 'scheduled'].includes(post.board)).sort(inOrder)[0]
-    if (!next) return posts.length ? t('Nothing else is planned yet.') : t('Write the first post, or ask Claude for a plan.')
+    if (!next) return filtered ? t('Nothing else is planned with this filter.') : posts.length ? t('Nothing else is planned yet.') : t('Write the first post, or ask Claude for a plan.')
     return t(next.board === 'scheduled' ? 'Next is “{title}”, {when}.' : '“{title}” is approved for {when}, but nobody scheduled it yet.', { title: next.title, when: whenWords(momentOf(next)!) })
   }
   if (!approver) return `${t('An approver decides about these.')} ${dueWords(todo, now)}`
   const soon = todo.filter((post) => post.scheduledAt !== null && post.scheduledAt < now + 2 * DAY)
-  if (soon.length > 1 && !todo.some((post) => isLate(post, now))) return t('{n} of them are planned within two days, the first {when}.', { n: soon.length, when: whenWords(soon[0].scheduledAt!) })
+  if (soon.length > 1 && !todo.some((post) => isLate(post, now))) return t(soon.length === todo.length ? 'All of them are planned within two days, the first {when}.' : '{n} of them are planned within two days, the first {when}.', { n: soon.length, when: whenWords(soon[0].scheduledAt!) })
   return dueWords(todo, now)
 }
 /** What a writer reads first: the posts that came back, and how soon they are due. */

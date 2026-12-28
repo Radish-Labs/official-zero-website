@@ -164,7 +164,7 @@ const toOptions = (o: Options): PublishOptions =>
     }).filter(([, value]) => value !== undefined),
   )
 /** The choices of a post as sentences, such as 'Marked as made with AI'. */
-const optionList = (o: PublishOptions) => optionWords(o).map(([text, vars]) => text.replace(/\{(\w+)\}/g, (_, name) => vars?.[name] ?? ''))
+const optionList = (o: PublishOptions) => optionWords(o).map(([text, vars]) => say(text, vars))
 const time = s.moment('Jakarta date and time, such as 2026-12-30T19:00')
 const campaign = s.text(40, 'The code of a campaign, such as ZERO-0012')
 const title = s.text(200, 'A short working title. On YouTube, and for a PDF on LinkedIn, everybody sees it.')
@@ -201,7 +201,7 @@ export function postTools(app: App) {
         const skip = Math.min(200, Number(args.cursor) || 0)
         const campaignId = args.campaign ? ctx.db.get<{ id: string }>('SELECT id FROM campaigns WHERE brand_id=? AND (id=? OR code=?)', ctx.brand, args.campaign, args.campaign.toUpperCase())?.id : undefined
         if (args.campaign) check(campaignId, 'This brand has no such campaign.', 404, {}, 'missing')
-        const found = posts.listPosts(ctx, { board: args.status, accountId: args.account_id, campaignId, q: args.search, from: args.from, to: args.to, limit: Math.min(200, skip + size) })
+        const found = posts.listPosts(ctx, { board: args.status, account: args.account_id, campaign: campaignId, q: args.search, from: args.from, to: args.to, limit: Math.min(200, skip + size) })
         const items = found.items.slice(skip)
         const full = skip + size >= 200 && found.more
         return {

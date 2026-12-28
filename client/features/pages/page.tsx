@@ -110,7 +110,7 @@ export default function Pages(_: PlaceProps) {
                 </Empty>
               )}
               {all.more && <p className="faint pg-foot">{t('Only the newest 200 pages are listed. Use the search to find older ones.')}</p>}
-              {!all.counted && <p className="faint pg-foot">{t('Visits and orders appear here once {site} reports them.', { site })}</p>}
+              {!all.counted && <p className="faint pg-foot">{t('Visits and checkouts appear here once {site} reports them.', { site })}</p>}
             </div>
           )
         }
@@ -175,7 +175,7 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
     ...(counted
       ? ([
           { key: 'visits', label: t('Visits'), num: true, width: 90, why: t('Visits in the last 30 days, as the website counted them. A line means that this page has not been online.'), sort: (p) => p.visits, render: (p) => (p.visits === null || (!p.wasOnline && !p.visits) ? <None /> : num(p.visits)) },
-          { key: 'orders', label: t('Orders'), num: true, width: 90, why: t('Visits in the last 30 days that ended with an order on the website. Orders at Shopee and other marketplaces are not in here.'), sort: (p) => p.orders, render: (p) => (p.orders === null || (!p.wasOnline && !p.orders) ? <None /> : num(p.orders)) },
+          { key: 'checkouts', label: t('Checkouts'), num: true, width: 104, why: t('Visits in the last 30 days that ended with an order on the website, paid or not. Paid orders are under Analytics. Orders at Shopee and other marketplaces are not in here.'), sort: (p) => p.checkouts, render: (p) => (p.checkouts === null || (!p.wasOnline && !p.checkouts) ? <None /> : num(p.checkouts)) },
         ] satisfies Column<PageCard>[])
       : []),
     { key: 'updated', label: t('Last change'), width: 150, hidePhone: true, sort: (p) => p.updatedAt, render: (p) => <span className="soft">{ago(p.updatedAt)}</span> },

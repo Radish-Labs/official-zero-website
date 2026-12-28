@@ -140,4 +140,39 @@ export async function run({ browser, demo, as, phone, picture }) {
   const typed = await until('the results are saved', async () => { const live = await read(app2); return live.results.live_viewers && live })
   check(typed.results.live_viewers.value === 1240 && typed.results.live_viewers.source === 'person', 'they are marked as typed in', typed.results)
   await picture(putri, '6-by-hand')
+
+  // 7. Two people work on one plan. Whoever saves an open form does not put the old words over the new ones of somebody else.
+  const forgotten = await plan(putri, 'TikTok', 'Live uji yang lupa diakhiri')
+  await press(putri, 'Change')
+  const change = putri.getByRole('dialog').last()
+  await change.getByLabel('Host').fill('Rina')
+  await dimas.api(`/api/b/zero/live/${forgotten}`, 'PATCH', { version: (await read(forgotten)).version, title: 'Judul baru dari Dimas' })
+  putri.expect(/^409 PATCH .*\/live\//)
+  await change.getByRole('button', { name: 'Save' }).click()
+  await putri.getByText('Somebody changed this live in the meantime. Look at it again first.').waitFor()
+  await putri.getByText('Judul baru dari Dimas').first().waitFor({ state: 'attached' })
+  await change.getByRole('button', { name: 'Save' }).click()
+  await until('the host is saved', async () => (await read(forgotten)).host === 'Rina')
+  check((await read(forgotten)).title === 'Judul baru dari Dimas', 'and the title of the other person stays')
+
+  // 8. Nobody presses “We are done”. Hours later the dashboard asks instead of saying that the live still runs.
+  const waiting = (await dimas.api('/api/b/zero/live', 'POST', { accountId: planned.accountId, title: 'Live uji yang terlambat', startsAt: Date.now() + ahead + 20 * MINUTE, minutes: 30 })).body
+  await dimas.api(`/api/b/zero/live/${waiting.id}/make`, 'POST', { version: waiting.version })
+  await press(putri, 'We have started')
+  await putri.getByText('says your team').waitFor()
+  await demo.later((ahead += 5 * 60 * MINUTE))
+  await putri.clock.install({ time: Date.now() + ahead })
+  await putri.reload()
+  await putri.getByText('The planned time is over. Is the live still running in TikTok?').waitFor()
+  await press(putri, 'We are done')
+  await picture(putri, '7-when-did-it-end')
+  await putri.getByRole('dialog', { name: 'When did the live end?' }).getByRole('button', { name: 'It ended at this time' }).click()
+  const late = await until('the live is over', async () => { const live = await read(forgotten); return live.state === 'ended' && live })
+  check(late.results.live_minutes.value === 60 * MINUTE, 'with the length that was planned, not with five hours', late.results)
+
+  // 9. The one at YouTube is hours late, too, and can still begin. Whoever looks for its picture always gets an answer.
+  await putri.goto(`/zero/live/${waiting.id}`)
+  await putri.getByText('The time has passed. Did the live take place?').waitFor()
+  await press(putri, 'Look for the picture')
+  await putri.getByText('YouTube does not receive a picture yet. Start the stream in OBS first.').waitFor()
 }

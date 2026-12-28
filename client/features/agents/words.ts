@@ -49,6 +49,7 @@ const DONE: Record<string, [IconName, string]> = {
   'live.planned': ['live', 'Planned a live stream'],
   'live.changed': ['live', 'Changed a live stream'],
   'live.moved': ['clock', 'Moved a live stream'],
+  'live.sent-again': ['cloud', 'Sent the plan of a live stream to the platform again'],
   'live.cancelled': ['live', 'Cancelled a live stream'],
   'live.make': ['live', 'Made a live stream at the platform'],
   'live.start': ['live', 'Pressed Go live'],

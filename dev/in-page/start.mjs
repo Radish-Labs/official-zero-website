@@ -87,7 +87,7 @@ async function claude(kit) {
       const post = await tools.find('posts_get').run(ctx, { post_id })
       const lines = String(post.caption ?? '').split('\n')
       const tags = lines.at(-1)?.startsWith('#') ? lines.pop() : ''
-      const caption = [lines.join('\n').trim(), 'Cek link di bio untuk pesan.', tags].filter(Boolean).join('\n\n')
+      const caption = [lines.join('\n').trim(), 'Mau tanya dulu? Tulis di komentar ya.', tags].filter(Boolean).join('\n\n')
       await tools.find('posts_revise').run(ctx, { post_id, version: post.version, caption, note: `Sudah diubah sesuai catatan: ${String(post.reviewer_note?.text ?? post.reviewer_note ?? '').slice(0, 160)}`, submit: true })
       changed++
     }

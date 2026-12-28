@@ -15,6 +15,7 @@ import { cleanUtm, defaultLabel, isLinkCode, kindOf, ownAddress, placeName, shop
 import { METRICS, isMetric, ratio, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { isPlatform } from '../../../shared/platforms.ts'
 import { addDays, dayOf, isDay, monthOf, type Day } from '../../../shared/time.ts'
+import { cut } from '../../../shared/text.ts'
 
 const NOBODY: Stamp = { type: 'system', id: 'system', name: '' }
 const MANY = 60
@@ -278,7 +279,7 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
   const span = readPeriod({ from: input.from || (start < oldest ? oldest : start), to: input.to }, ctx.now, LONGEST)
   const links = linkRows(ctx, 'l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid', row.id)
   const results = resultsFor(ctx, span)
-  const posts = listPosts(ctx, { campaignId: row.id, limit: 60, order: 'time' }).items
+  const posts = listPosts(ctx, { campaign: row.id, limit: 60, order: 'time' }).items
   return {
     campaign: {
       ...toCard(row),
@@ -627,7 +628,7 @@ function insertLinks(ctx: Ctx, campaign: Row, list: NewLink[], fixed: Fixed[] = 
     const wanted = cleanLabel(item.label ?? '') || defaultLabel({ placement, platform, creative: asset?.title })
     // Two links with one name cannot be told apart in a table.
     let label = wanted
-    for (let n = 2; taken.has(label.toLowerCase()); n++) label = `${wanted.slice(0, 76)} ${n}`
+    for (let n = 2; taken.has(label.toLowerCase()); n++) label = `${cut(wanted, 76)} ${n}`
     taken.add(label.toLowerCase())
     const utm = utmFor({ placement, platform, campaignCode: campaign.code, creative: asset?.title, account: account?.handle, label })
     if (item.utm?.source) utm.source = cleanSource(item.utm.source)

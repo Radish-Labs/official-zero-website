@@ -398,13 +398,16 @@ export const profit: Record<string, string> = {
   'Write a whole number.': 'Tulis angka bulat.',
   'Fill in the first three amounts.': 'Isi tiga jumlah pertama.',
   'This cannot break even. Every order costs more than it brings, before any ads.': 'Tidak bisa balik modal. Biaya setiap pesanan lebih besar dari hasilnya, bahkan sebelum iklan.',
+  '{n} order pays for {spend}.': '{n} pesanan menutup {spend}.',
   '{n} orders pay for {spend}.': '{n} pesanan menutup {spend}.',
   'Left of each order before marketing': 'Sisa setiap pesanan sebelum marketing',
   'Winning an order may cost this much, not more.': 'Biaya untuk mendapat satu pesanan paling banyak sebesar ini.',
   'That is this much of the net sales': 'Bagiannya dari penjualan bersih',
   'ROAS that is needed': 'ROAS yang diperlukan',
   'Below this every order loses money.': 'Di bawah ini setiap pesanan merugi.',
+  'With {n} order {brand} keeps {amount}.': 'Dengan {n} pesanan, {brand} menyisakan {amount}.',
   'With {n} orders {brand} keeps {amount}.': 'Dengan {n} pesanan, {brand} menyisakan {amount}.',
+  'With {n} order {brand} loses {amount}.': 'Dengan {n} pesanan, {brand} rugi {amount}.',
   'With {n} orders {brand} loses {amount}.': 'Dengan {n} pesanan, {brand} rugi {amount}.',
 
   // The link to Executive
@@ -460,6 +463,7 @@ export const profit: Record<string, string> = {
   '“{name}” loses money: {loss} in 4 weeks.': '“{name}” merugi: {loss} dalam 4 minggu.',
   'The ads of “{name}” cost more than they sell': 'Biaya iklan “{name}” lebih besar dari penjualannya',
   'Pause them, or change the ad, the page or the offer.': 'Jeda iklannya, atau ubah iklan, halaman, atau penawarannya.',
+  'One sold product has no product cost in Executive, so the profit looks too good.': 'Satu produk terjual belum punya harga pokok di Executive, jadi profitnya terlihat terlalu bagus.',
   '{units} sold products have no product cost in Executive, so the profit looks too good.': '{units} produk terjual belum punya harga pokok di Executive, jadi profitnya terlihat terlalu bagus.',
   'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.': 'Saldo Shopee bulan {month} belum lengkap di Executive, jadi mungkin ada biaya iklan yang belum masuk.',
   'A wallet of {month} is not complete in Executive, so ad costs can be missing.': 'Satu saldo toko bulan {month} belum lengkap di Executive, jadi mungkin ada biaya iklan yang belum masuk.',
@@ -467,6 +471,7 @@ export const profit: Record<string, string> = {
   // Sentences that Executive sends
   'Shopee wallet': 'Saldo Shopee',
   'TikTok wallet': 'Saldo TikTok',
+  'Tokopedia wallet': 'Saldo Tokopedia',
   'Online payments': 'Pembayaran online',
   'Sales per day': 'Penjualan per hari',
   '{a} wallet: {b}': 'Saldo {a}: {b}',

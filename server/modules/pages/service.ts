@@ -27,7 +27,7 @@ import {
 } from '../../../shared/pages.ts'
 import { templateBlocks } from '../../../shared/page-templates.ts'
 import { leads } from '../campaigns/leads.ts'
-import { addressOf, digestPage, docAt, docOf, issuesFor, marks, mediaFor, mergeDoc, pageRow, revisionRow } from './content.ts'
+import { addressOf, digestPage, docAt, docOf, issuesFor, KNOWN, marks, mediaFor, mergeDoc, pageRow, revisionRow } from './content.ts'
 
 type Versioned = { version: number }
 const NOBODY: Stamp = { type: 'system', id: 'system', name: '' }
@@ -91,7 +91,7 @@ SELECT p.*, r.content, r.actor AS changed_by, r.created_at AS changed_at
 FROM pages p JOIN page_revisions r ON r.page_id = p.id AND r.revision = p.revision
 WHERE p.brand_id = ? AND p.archived_at IS NULL`
 
-type Counts = Map<string, { visits: number; orders: number }> | null
+type Counts = Map<string, { visits: number; checkouts: number }> | null
 /** What the website counted in the last 30 days. null means that it has not reported anything yet, which is not the same as zero. */
 function countsFor(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, ids: string[]): Counts {
   const brands = SITE_BRANDS[siteOf(ctx.brand)]
@@ -99,11 +99,11 @@ function countsFor(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, ids: string[]): Count
   const out: Counts = new Map()
   if (!ids.length) return out
   for (const row of ctx.db.all(
-    `SELECT page_id, sum(CASE event WHEN 'visit' THEN n ELSE 0 END) AS visits, sum(CASE event WHEN 'checkout' THEN n ELSE 0 END) AS orders
+    `SELECT page_id, sum(CASE event WHEN 'visit' THEN n ELSE 0 END) AS visits, sum(CASE event WHEN 'checkout' THEN n ELSE 0 END) AS checkouts
      FROM site_counts WHERE day >= ? AND page_id IN (${marks(ids)}) GROUP BY page_id`,
     addDays(dayOf(ctx.now), -29),
     ...ids,
-  )) out.set(row.page_id, { visits: row.visits, orders: row.orders })
+  )) out.set(row.page_id, { visits: row.visits, checkouts: row.checkouts })
   return out
 }
 
@@ -133,7 +133,7 @@ function toCard(ctx: Ctx, row: Row, counts: Counts): PageCard {
     checkedAt: row.live_checked_at,
     cover: thumb ? { assetId: cover, thumb: !!thumb.thumb } : null,
     visits: counts && row.first_live_at ? (numbers?.visits ?? 0) : null,
-    orders: counts && row.first_live_at ? (numbers?.orders ?? 0) : null,
+    checkouts: counts && row.first_live_at ? (numbers?.checkouts ?? 0) : null,
     updatedAt: row.updated_at,
     updatedBy: json(row.changed_by, NOBODY),
     version: row.version,
@@ -241,13 +241,16 @@ export function getRevision(ctx: Ctx, id: string, revision: number) {
 export function choices(ctx: Ctx): PageChoices {
   guard(ctx, 'view', 'read')
   const pages = ctx.db.all(
-    `SELECT p.id, p.brand_id, p.kind, p.title, p.slug, p.live_revision, r.content FROM pages p JOIN page_revisions r ON r.page_id=p.id AND r.revision=p.revision
-     WHERE p.site=? AND p.archived_at IS NULL AND (p.brand_id=? OR p.live_revision IS NOT NULL) ORDER BY p.live_revision IS NULL, p.updated_at DESC LIMIT 300`,
-    siteOf(ctx.brand),
+    `SELECT p.id, p.brand_id, p.kind, p.slug, p.live_revision, r.content FROM pages p JOIN page_revisions r ON ${KNOWN}
+     WHERE p.site=? AND p.archived_at IS NULL ORDER BY p.live_revision IS NULL, p.updated_at DESC LIMIT 300`,
     ctx.brand,
+    siteOf(ctx.brand),
   )
   return {
-    pages: pages.map((p) => ({ id: p.id, kind: p.kind, title: p.title, path: pagePath(p.brand_id as BrandId, { kind: p.kind, slug: p.slug, topic: docOf(p).topic }), online: p.live_revision != null, mine: p.brand_id === ctx.brand })),
+    pages: pages.map((p) => {
+      const { title, topic } = docOf(p)
+      return { id: p.id, kind: p.kind, title, path: pagePath(p.brand_id as BrandId, { kind: p.kind, slug: p.slug, topic }), online: p.live_revision != null, mine: p.brand_id === ctx.brand }
+    }),
     links: ctx.db
       .all('SELECT l.id, l.code, l.label, l.dest_kind, l.dest_url, l.status, c.name AS campaign FROM links l JOIN campaigns c ON c.id=l.campaign_id WHERE l.brand_id=? ORDER BY l.status, l.created_at DESC LIMIT 300', ctx.brand)
       .map((l) => ({ id: l.id, code: l.code, label: l.label, kind: l.dest_kind, url: l.dest_url, active: l.status === 'active', campaign: l.campaign })),

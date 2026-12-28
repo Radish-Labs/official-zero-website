@@ -23,12 +23,13 @@ const TONE: Record<LivePhase, Tone> = {
   live: { tone: 'mint', beat: true },
   ending: { tone: 'amber', beat: true },
   running: { tone: 'mint', beat: true },
+  overtime: { tone: 'amber', beat: true },
   over: { tone: 'amber' },
   ended: {},
   cancelled: { ring: true },
   failed: { tone: 'red' },
 }
-type Timed = Pick<LiveCard, 'state' | 'asked' | 'clock' | 'startsAt' | 'minutes' | 'endedAt'>
+type Timed = Pick<LiveCard, 'state' | 'asked' | 'clock' | 'startsAt' | 'startedAt' | 'minutes' | 'endedAt'>
 export function StateWord({ live, now, strong }: { live: Timed; now: number; strong?: boolean }) {
   const phase = phaseOf(live, now)
   return (

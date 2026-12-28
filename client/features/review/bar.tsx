@@ -6,7 +6,7 @@ import { Dot, ago, nameOf } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { Dialog, useLayer } from '../../ui/overlay.tsx'
-import { blocks, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { blocks, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
 import { calm } from '../previews/parts.tsx'
 import { STATUS, brief, dayShort, eventWords, momentWords, names } from './words.ts'
 
@@ -290,13 +290,16 @@ export function NoteForm({ post, kind, phone, busy, close, onSend }: { post: Pos
 }
 
 /** Only what still needs a decision, or every post around this one. */
-export const Scope = ({ value, onChange, open }: { value: 'review' | 'all'; onChange: (value: 'review' | 'all') => void; open: number }) => (
+export type Which = BoardStatus | 'all'
+export const Scope = ({ value, onChange, open }: { value: Which; onChange: (value: Which) => void; open?: number }) => (
   <Segmented
     label={t('Which posts to show')}
     value={value}
     onChange={onChange}
     options={[
       { value: 'review', label: t('To review'), count: open },
+      // The calendar showed only posts of this status when it opened the review.
+      ...(value !== 'review' && value !== 'all' ? [{ value, label: t(STATUS[value].label) }] : []),
       { value: 'all', label: t('All') },
     ]}
   />

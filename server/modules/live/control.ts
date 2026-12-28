@@ -6,15 +6,15 @@ import { Problem, check } from '../../core/errors.ts'
 import type { Row } from '../../core/db.ts'
 import { seal } from '../../core/seal.ts'
 import type { BrandId } from '../../../shared/brands.ts'
-import { LIVE_RULES, type LiveFull, type LivePlatform } from '../../../shared/live.ts'
+import { LIVE_RULES, type LiveFull, type LivePlatform, type LivePrivacy } from '../../../shared/live.ts'
 import { clockOf, DAY, dayOf, HOUR, MINUTE } from '../../../shared/time.ts'
 import { assetFile } from '../media/service.ts'
-import { ADAPTERS, type Made, type Plan, type Reading } from './adapters/index.ts'
+import { ADAPTERS, type Made, type Plan, type Reading, type What } from './adapters/index.ts'
 import { connectionOf, linkFor, markConnection } from './connections.ts'
 import { Refused, Unclear } from './net.ts'
 import { SOURCE, storeResults } from './results.ts'
-import { coverFits, currentLive, externalOf, getLive, ingestOf, liveEvent, liveRow, STALE, writeLive } from './service.ts'
-import { settle, type External } from './state.ts'
+import { coverFits, currentLive, externalOf, getLive, ingestOf, liveEvent, liveRow, saveResults, STALE, writeLive, type ResultInput } from './service.ts'
+import { differences, settle, type External } from './state.ts'
 import { troubleText } from './words.ts'
 
 /**
@@ -27,6 +27,10 @@ import { troubleText } from './words.ts'
 const JOB = 'live.watch'
 const jobKey = (id: string) => 'live:' + id
 const SOON = 60 * MINUTE
+/** Long before a live, a look every two hours is enough to notice what somebody changed at the platform. */
+const SELDOM = 2 * HOUR
+/** New lives can take a moment to appear in the platform's list, so until then its “no” does not count. */
+const LISTED = 4 * MINUTE
 const nameOf = (live: Row) => LIVE_RULES[live.platform as LivePlatform].name
 
 function planOf(ctx: Pick<Ctx, 'app' | 'db' | 'brand'>, live: Row, withCover: boolean): Plan {
@@ -75,7 +79,8 @@ function claim(ctx: Ctx, live: Row, asked: 'create' | 'start' | 'end', kind: str
     const now = liveRow(ctx, live.id)
     const ex = externalOf(now)
     check(now.version === live.version && now.state === live.state, STALE, 409, {}, 'stale')
-    check(!ex.asked || ex.asked !== asked || ctx.now - (ex.askedAt ?? 0) > MINUTE, 'Somebody else is doing this right now.', 409, {}, 'busy-here')
+    // A second “make” only comes after we know what became of the first one, see `resume`.
+    check(ex.asked !== asked || (asked !== 'create' && ctx.now - (ex.askedAt ?? 0) > MINUTE), 'Somebody else is doing this right now.', 409, {}, 'busy-here')
     writeLive(ctx, now, { external: JSON.stringify({ ...ex, asked, askedAt: ctx.now }), trouble: '' }, true)
     liveEvent(ctx, live.id, kind)
     audit(ctx, action, { type: 'stream', id: live.id, name: live.title }, '', { platform: live.platform, account: live.handle, privacy: live.privacy })
@@ -136,9 +141,12 @@ async function build(ctx: Ctx, id: string): Promise<void> {
   }
   try {
     // A live that we sent and never heard of again may exist. It is looked up before another one is made.
-    if (made.sentStart && !made.externalId) {
-      const found = await adapter.find(link, { ...plan, startsAt: made.sentStart }, made)
+    if (made.shown && !made.externalId) {
+      const found = await adapter.find(link, made)
       if (typeof found === 'object') save(found)
+      // Somebody may have changed the plan since it was sent.
+      const off = differences(live, made.shown)
+      if (made.externalId && Object.keys(off).length) save(await adapter.change(link, plan, made, { title: 'title' in off, description: 'description' in off, time: 'startsAt' in off, privacy: 'privacy' in off, cover: false }))
     }
     await adapter.make(link, plan, made, save)
     put(ctx, id, (row, now) => ({
@@ -162,7 +170,8 @@ async function build(ctx: Ctx, id: string): Promise<void> {
     }
     if (error instanceof Refused) {
       const problem = said(ctx.app, live, error)
-      put(ctx, id, (_, now) => ({ columns: { trouble: '' }, external: { ...now, asked: '' }, event: ['refused', problem.message] }))
+      // A clear no: what was sent does not exist, so nobody has to look for it later.
+      put(ctx, id, (_, now) => ({ columns: { trouble: '' }, external: { ...now, asked: '', made: made.externalId ? now.made : { ...now.made, shown: undefined } }, event: ['refused', problem.message] }))
       throw problem
     }
     throw error
@@ -176,13 +185,12 @@ async function resume(ctx: Ctx, id: string) {
   const adapter = adapterOf(live)
   const { link } = linkOf(ctx, live)
   if (ex.made?.externalId) return build(ctx, id)
-  const found = await adapter.find(link, planOf(ctx, live, false), { ...ex.made })
+  const found = await adapter.find(link, { ...ex.made })
   if (typeof found === 'object') {
     put(ctx, id, (_, now) => ({ columns: { external_id: found.externalId ?? null, watch_url: found.watchUrl ?? '' }, external: { ...now, made: { ...now.made, externalId: found.externalId, watchUrl: found.watchUrl } } }))
     return build(ctx, id)
   }
-  // New lives can take a moment to appear in the list, so one “no” is not enough.
-  if (ctx.app.now() - (ex.askedAt ?? 0) < 4 * MINUTE) return
+  if (ctx.app.now() - (ex.askedAt ?? 0) < LISTED) return
   put(ctx, id, (_, now) => ({ columns: { trouble: found === 'none' ? 'not-made' : 'maybe-hidden' }, external: { ...now, asked: '' }, event: ['not-made'] }))
 }
 
@@ -211,7 +219,12 @@ async function look(ctx: Ctx, id: string): Promise<Reading | null> {
       Object.assign(next, { state: 'failed', trouble: 'expired', external: { ...next.external, asked: '', signal: null, health: null } })
       next.happened.push({ kind: 'failed', note: 'expired' })
     }
-    if (reading.videoId || reading.watchUrl) next.external.made = { ...next.external.made, ...(reading.videoId ? { videoId: reading.videoId } : {}) }
+    next.external.made = {
+      ...next.external.made,
+      ...(reading.videoId ? { videoId: reading.videoId } : {}),
+      // When a person changed the live here while the platform was answering, this answer is older than that.
+      ...(reading.shown && fresh.version === live.version ? { shown: reading.shown } : {}),
+    }
     const over = ['ended', 'failed'].includes(next.state)
     writeLive(
       later, fresh,
@@ -265,10 +278,10 @@ export async function lookNow(ctx: Ctx, id: string, { auto = false }: { auto?: b
 
 /**
  * Puts a live on air. The person sends back the title, the account and the audience that the question showed, so nobody starts
- * something other than what they read. The answer of the platform decides what the page says: after this call the live may still be
- * starting.
+ * something other than what they read. What people will see counts, and that is what the platform shows at this moment.
+ * The answer of the platform decides what the page says: after this call the live may still be starting.
  */
-export async function goLive(ctx: Ctx, id: string, input: { title: string; accountId: string; privacy?: string }): Promise<LiveFull> {
+export async function goLive(ctx: Ctx, id: string, input: { title: string; accountId: string; privacy?: LivePrivacy }): Promise<LiveFull> {
   guard(ctx, 'approve')
   requirePerson(ctx.actor)
   const live = liveRow(ctx, id)
@@ -276,7 +289,7 @@ export async function goLive(ctx: Ctx, id: string, input: { title: string; accou
   const platform = nameOf(live)
   check(live.state !== 'live', 'This live is on air already.', 409)
   check(['created', 'ready'].includes(live.state), 'This live does not exist at {platform} yet.', 409, { platform })
-  check(input.title === live.title && input.accountId === live.account_id && (input.privacy ?? live.privacy) === live.privacy, STALE, 409, {}, 'stale')
+  check(input.accountId === live.account_id, STALE, 409, {}, 'stale')
   const { link } = linkOf(ctx, live)
   const adapter = adapterOf(live)
   const made = externalOf(live).made ?? {}
@@ -286,6 +299,8 @@ export async function goLive(ctx: Ctx, id: string, input: { title: string; accou
     if (reading?.broadcast === 'live' || reading?.broadcast === 'starting') return getLive(ctx, id)
     const fresh = liveRow(ctx, id)
     check(['created', 'ready'].includes(fresh.state), 'This live cannot start any more. Look at it again.', 409, {}, 'stale')
+    const shown = { title: fresh.title, privacy: fresh.privacy, ...differences(fresh, externalOf(fresh).made?.shown) }
+    check(input.title === shown.title && (input.privacy ?? shown.privacy) === shown.privacy, STALE, 409, {}, 'stale')
     check(reading?.signal, '{platform} does not receive a picture yet. Start the stream in OBS first.', 409, { platform }, 'no-signal')
     claim(ctx, fresh, 'start', 'start-asked', 'live.start')
   } catch (error) {
@@ -368,7 +383,7 @@ export function revealKey(ctx: Ctx, id: string): { server: string; key: string; 
 
 /* ---- Changes and cancelling at the platform ---- */
 
-export async function sendChanges(ctx: Ctx, live: Row, merged: Row, what: { words: boolean; time: boolean; privacy: boolean; cover: boolean }): Promise<External> {
+export async function sendChanges(ctx: Ctx, live: Row, merged: Row, what: What): Promise<External> {
   const { rule } = adapterOf(live)
   const ex = externalOf(live)
   const made = ex.made ?? {}
@@ -379,7 +394,11 @@ export async function sendChanges(ctx: Ctx, live: Row, merged: Row, what: { word
   try {
     return { made: await adapterOf(live).change(link, planOf(ctx, merged, what.cover), made, what) }
   } catch (error) {
-    if (error instanceof Unclear) throw new Problem(502, '{platform} did not answer, so nothing was changed here. Try again in a moment.', { platform: rule.name }, 'unclear')
+    if (error instanceof Unclear) {
+      // The platform may have done it. The next look tells, and the page then shows both sides.
+      ctx.app.jobs.add(JOB, jobKey(live.id), ctx.app.now() + MINUTE)
+      throw new Problem(502, '{platform} did not answer, so nothing was changed here. Try again in a moment.', { platform: rule.name }, 'unclear')
+    }
     if (error instanceof Refused) throw said(ctx.app, live, error)
     throw error
   }
@@ -395,8 +414,11 @@ export async function removeAtPlatform(ctx: Ctx, live: Row): Promise<void> {
   let made: Made = { ...ex.made }
   try {
     if (!made.externalId) {
-      const found = await adapter.find(link, planOf(ctx, live, false), made)
-      if (typeof found !== 'object') return
+      const found = await adapter.find(link, made)
+      if (typeof found !== 'object') {
+        check(found !== 'none' || ex.asked !== 'create' || ctx.now - (ex.askedAt ?? 0) >= LISTED, 'We do not know yet whether {platform} made this live. Try again in a few minutes.', 409, { platform }, 'unclear')
+        return
+      }
       made = found
     }
     const reading = await adapter.read(link, made)
@@ -405,7 +427,11 @@ export async function removeAtPlatform(ctx: Ctx, live: Row): Promise<void> {
     await adapter.remove(link, made)
   } catch (error) {
     if (error instanceof Refused && error.code === 'gone') return
-    if (error instanceof Unclear) throw new Problem(502, '{platform} did not answer, so the live was not cancelled. Try again in a moment.', { platform }, 'unclear')
+    if (error instanceof Unclear) {
+      // It may be gone all the same. The next look tells.
+      ctx.app.jobs.add(JOB, jobKey(live.id), ctx.app.now() + MINUTE)
+      throw new Problem(502, '{platform} did not answer, so the live was not cancelled. Try again in a moment.', { platform }, 'unclear')
+    }
     if (error instanceof Refused) throw said(ctx.app, live, error)
     throw error
   }
@@ -413,10 +439,13 @@ export async function removeAtPlatform(ctx: Ctx, live: Row): Promise<void> {
 
 /* ---- Results from the platform ---- */
 
+/** The one that the platform had on air. When a person said that the live took place, it ran somewhere else, and these numbers would be wrong. */
+const aired = (live: Row) => live.state === 'ended' && !!live.external_id && externalOf(live).clock !== 'person'
+
 async function readResults(ctx: Ctx, id: string) {
   const live = liveRow(ctx, id)
   const adapter = adapterOf(live)
-  if (adapter.rule.mode !== 'api' || live.state !== 'ended' || !live.external_id) return
+  if (adapter.rule.mode !== 'api' || !aired(live)) return
   const { link } = linkOf(ctx, live)
   const now = ctx.app.now()
   const values = await adapter.results(link, externalOf(live).made ?? {}, { startedAt: live.started_at ?? live.starts_at, endedAt: live.ended_at ?? live.starts_at + live.minutes * MINUTE, now })
@@ -428,6 +457,7 @@ export async function resultsNow(ctx: Ctx, id: string): Promise<LiveFull> {
   const live = liveRow(ctx, id)
   apiOnly(live)
   check(live.state === 'ended', 'Results come after the live.', 409)
+  check(aired(live), 'This live did not run through the dashboard, so {platform} has no numbers for it here. Type them in.', 409, { platform: nameOf(live) })
   try {
     await readResults(ctx, id)
   } catch (error) {
@@ -438,9 +468,28 @@ export async function resultsNow(ctx: Ctx, id: string): Promise<LiveFull> {
   return getLive(ctx, id)
 }
 
+/**
+ * What a person wrote down after the live. “Yes, it took place” also counts for a live that the platform never put on air, for example
+ * because the team went live from a phone. The platform is asked first, because it may know better or have the live on air right now.
+ */
+export async function writeResults(ctx: Ctx, id: string, input: ResultInput): Promise<LiveFull> {
+  guard(ctx, 'create')
+  const live = liveRow(ctx, id)
+  if (['created', 'ready'].includes(live.state)) {
+    try {
+      await look(ctx, id)
+    } catch (error) {
+      if (error instanceof Unclear) throw new Problem(502, '{platform} did not answer. Try again in a moment.', { platform: nameOf(live) }, 'unclear')
+      // Without a connection nobody can ask, so the word of the person counts.
+      if (!(error instanceof Refused || (error instanceof Problem && error.code === 'not-connected'))) throw error
+    }
+  }
+  return saveResults(ctx, id, input)
+}
+
 /* ---- Watching ---- */
 
-/** Around the time of a live we look every half minute. Days before it we do not ask at all, because each question costs quota. */
+/** Around the time of a live we look every half minute, and before that a few times a day, because each question costs quota. */
 function nextLook(live: Row, now: number): number | null {
   const ex = externalOf(live)
   const slow = Math.min(5 * MINUTE, 30_000 * 2 ** Math.min(ex.misses ?? 0, 4))
@@ -448,11 +497,11 @@ function nextLook(live: Row, now: number): number | null {
   if (live.state === 'live') return now + (ex.asked === 'end' && !ex.misses ? 10_000 : now - (live.started_at ?? now) > 13 * HOUR ? 10 * MINUTE : slow)
   if (live.state === 'created' || live.state === 'ready') {
     if (ex.asked) return now + (ex.misses ? slow : 10_000)
-    if (now < live.starts_at - SOON) return live.starts_at - SOON
+    if (now < live.starts_at - SOON) return Math.min(live.starts_at - SOON, now + SELDOM)
     // Three hours late and still nothing: the page asks whether the live took place.
     return now < live.starts_at + 3 * HOUR || live.state === 'ready' ? now + slow : null
   }
-  if (live.state === 'ended' && live.external_id) {
+  if (aired(live)) {
     const end = live.ended_at ?? live.starts_at + live.minutes * MINUTE
     return [10 * MINUTE, DAY, 3 * DAY + 2 * HOUR].map((after) => end + after).find((time) => time > now) ?? null
   }

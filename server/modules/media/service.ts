@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { App } from '../../core/app.ts'
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
-import { stampOf, type Actor } from '../../core/actor.ts'
-import { check, fail, missing } from '../../core/errors.ts'
+import { can, stampOf } from '../../core/actor.ts'
+import { Problem, check, fail, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId, randomText, sha256 } from '../../core/ids.ts'
 import { probe } from '../../core/probe.ts'
@@ -13,6 +13,7 @@ import type { Asset } from '../../../shared/types.ts'
 import { boardStatus } from '../../../shared/posts.ts'
 import { DAY, HOUR } from '../../../shared/time.ts'
 import { cut } from '../../../shared/text.ts'
+import { agentOf } from '../agents/grants.ts'
 
 export const PART = 8 * 1024 * 1024
 export const LARGEST = 1024 * 1024 * 1024
@@ -115,7 +116,7 @@ export function changeAsset(ctx: Ctx, id: string, input: { title?: string; alt?:
     ctx.db.run(
       'UPDATE assets SET title=?, alt=?, tags=?, archived_at=? WHERE id=?',
       cut((input.title ?? row.title).trim(), 200) || row.title,
-      (input.alt ?? row.alt).trim().slice(0, 1000),
+      cut((input.alt ?? row.alt).trim(), 1000),
       input.tags ? JSON.stringify([...new Set(input.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 20)) : row.tags,
       input.archived === undefined ? row.archived_at : input.archived ? ctx.now : null,
       id,
@@ -128,13 +129,16 @@ export function changeAsset(ctx: Ctx, id: string, input: { title?: string; alt?:
 
 /* ---- Uploading in parts, so a large video survives a bad connection ---- */
 
+/** How many files one person or one app may announce without sending a byte. Beyond that the one that waits longest makes room. */
+const MOST_WAITING = 100
+
 export function openUpload(ctx: Ctx, input: { name: string; bytes: number; meta?: Record<string, unknown> }, withLink = false) {
   guard(ctx, 'create', 'assets.write')
   check(Number.isInteger(input.bytes) && input.bytes > 0, 'This file is empty.')
   check(input.bytes <= LARGEST, 'This file is too large. The limit is 1 GB.', 413)
   sweep(ctx.app)
-  const open = ctx.db.get<{ n: number; size: number }>('SELECT count(*) AS n, coalesce(sum(bytes),0) AS size FROM uploads WHERE brand_id=? AND asset_id IS NULL', ctx.brand)!
-  check(open.n < 40 && open.size + input.bytes < 6 * LARGEST, 'Too many uploads are still open. Wait until they finish.', 429)
+  const maker = stampOf(ctx.actor)
+  for (const { id } of ctx.db.all<{ id: string }>("SELECT id FROM uploads WHERE brand_id=? AND json_extract(actor,'$.id')=? AND begun_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?", ctx.brand, maker.id, MOST_WAITING - 1)) dropUpload(ctx.app, id)
   const id = newId('up')
   // Letters and digits only: some chats drop a dash at the end of a link.
   const token = withLink ? randomText(40) : null
@@ -142,7 +146,7 @@ export function openUpload(ctx: Ctx, input: { name: string; bytes: number; meta?
     'INSERT INTO uploads (id, brand_id, actor, name, bytes, token, meta, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     ctx.brand,
-    JSON.stringify(stampOf(ctx.actor)),
+    JSON.stringify(maker),
     cleanName(input.name),
     input.bytes,
     token && sha256(token),
@@ -153,6 +157,22 @@ export function openUpload(ctx: Ctx, input: { name: string; bytes: number; meta?
   return { id, part: PART, received: 0, link: token ? `${ctx.app.config.origin}/api/uploads/${token}` : null }
 }
 
+/** The first byte is there, so from now on the upload takes room, and one person or app cannot take all of it from the others. */
+export function beginUpload(app: App, upload: Row) {
+  const open = app.db.get<{ n: number; size: number }>("SELECT count(*) AS n, coalesce(sum(bytes),0) AS size FROM uploads WHERE brand_id=? AND json_extract(actor,'$.id')=? AND begun_at IS NOT NULL AND asset_id IS NULL", upload.brand_id, JSON.parse(upload.actor).id)!
+  check(open.n < 40 && open.size + upload.bytes < 6 * LARGEST, 'Too many uploads are still open. Wait until they finish.', 429)
+  app.db.run('UPDATE uploads SET begun_at=?, expires_at=max(expires_at, ?) WHERE id=?', app.now(), app.now() + HOUR, upload.id)
+}
+/** Nothing useful arrived, so the link may be tried again. */
+export function giveBack(app: App, id: string) {
+  rmSync(partFile(app, id), { force: true })
+  app.db.run('UPDATE uploads SET begun_at=NULL WHERE id=?', id)
+}
+function dropUpload(app: App, id: string) {
+  rmSync(partFile(app, id), { force: true })
+  app.db.run('DELETE FROM uploads WHERE id=?', id)
+}
+
 const cleanName = (name: string) => cut(name.normalize('NFC').replace(/[\u0000-\u001f\u007f/\\]/g, ' ').replace(/\s+/g, ' ').trim(), 200) || 'File'
 const partFile = (app: App, id: string) => join(app.config.uploadDir, id)
 
@@ -160,6 +180,7 @@ export function addPart(app: App, upload: Row, from: number, bytes: Buffer) {
   check(upload.asset_id == null, 'This upload is already finished.', 409)
   check(from === upload.received, 'This part does not fit. Continue from {received}.', 409, { received: upload.received }, 'wrong-part')
   check(from + bytes.length <= upload.bytes, 'This is more than the file should be.', 400)
+  if (upload.begun_at == null) beginUpload(app, upload)
   const file = partFile(app, upload.id)
   // A part that was written but not counted would otherwise appear twice.
   if (existsSync(file) && statSync(file).size !== upload.received) {
@@ -180,9 +201,15 @@ export function finishUpload(ctx: Ctx, id: string, meta: { alt?: string; title?:
   const upload = uploadRow(ctx, id)
   if (upload.asset_id) return toAsset(assetRow(ctx, upload.asset_id))
   check(upload.received === upload.bytes, 'The file is not complete yet.', 409, { received: upload.received }, 'incomplete')
-  const asset = addFile(ctx, partFile(ctx.app, id), upload.name, { ...json(upload.meta, {}), ...meta }, JSON.parse(upload.actor))
-  ctx.db.run('UPDATE uploads SET asset_id=? WHERE id=?', asset.id, id)
-  return asset
+  try {
+    const asset = addFile(ctx, partFile(ctx.app, id), upload.name, { ...json(upload.meta, {}), ...meta }, JSON.parse(upload.actor))
+    ctx.db.run('UPDATE uploads SET asset_id=? WHERE id=?', asset.id, id)
+    return asset
+  } catch (error) {
+    // The file itself is no good, so its upload is over as well.
+    if (error instanceof Problem) dropUpload(ctx.app, id)
+    throw error
+  }
 }
 
 /** Puts a finished file into the library. Also used by the demo and by links that an agent hands in. */
@@ -195,6 +222,7 @@ export function addFile(ctx: Ctx, file: string, name: string, meta: { alt?: stri
   const bytes = statSync(file).size
   check(found.kind !== 'image' || bytes <= LARGEST_IMAGE, 'This picture is too large. The limit is 40 MB.', 413)
   check(found.kind !== 'image' || (found.width && found.height), 'This picture is damaged. Save it again and retry.', 415)
+  check(found.kind !== 'video' || found.codec, 'There is no video in this file, or it is damaged. Save it again and retry.', 415)
   const digest = hashFile(file)
   const existing = ctx.db.get('SELECT * FROM assets WHERE brand_id=? AND sha256=?', ctx.brand, digest)
   if (existing) {
@@ -224,7 +252,7 @@ export function addFile(ctx: Ctx, file: string, name: string, meta: { alt?: stri
       found.codec,
       found.audio == null ? null : found.audio ? 1 : 0,
       cut(meta.title || cleanName(name).replace(/\.\w{2,5}$/, ''), 200),
-      (meta.alt ?? '').slice(0, 1000),
+      cut(meta.alt ?? '', 1000),
       JSON.stringify(meta.tags ?? []),
       typeof by === 'string' ? by : JSON.stringify(by),
       ctx.now,
@@ -276,21 +304,16 @@ export function previewType(file: string) {
 
 /** Removes parts of uploads that nobody finished. */
 export function sweep(app: App) {
-  for (const row of app.db.all<{ id: string }>('SELECT id FROM uploads WHERE expires_at < ?', app.now())) {
-    rmSync(partFile(app, row.id), { force: true })
-    app.db.run('DELETE FROM uploads WHERE id=?', row.id)
-  }
+  for (const row of app.db.all<{ id: string }>('SELECT id FROM uploads WHERE expires_at < ?', app.now())) dropUpload(app, row.id)
 }
 
-/** The one-time link that an agent gets, so a file never has to pass through a chat. */
+/**
+ * The one-time link that an app gets, so a file never has to pass through a chat. It is worth only as much as the app at this moment:
+ * when its connection has ended, or its person may not add files here any more, the link is gone too.
+ */
 export function linkedUpload(app: App, token: string): { ctx: Ctx; row: Row } {
   const row = app.db.get('SELECT * FROM uploads WHERE token=? AND expires_at > ?', sha256(token), app.now())
-  if (!row) throw missing('This upload link')
-  const by = JSON.parse(row.actor)
-  // The link carries only the right to finish this one file: the actor has a name for the log, and no permissions.
-  const actor: Actor =
-    by.type === 'agent'
-      ? { type: 'agent', id: by.id, name: by.name, userId: by.userId, userName: by.userName, memberships: {}, scopes: [] }
-      : { type: 'user', id: by.id, name: by.name, owner: false, memberships: {}, sessionId: '' }
-  return { ctx: app.ctx(actor, row.brand_id as BrandId), row }
+  const agent = row && agentOf(app, JSON.parse(row.actor).id)
+  if (!agent || !can(agent, row.brand_id as BrandId, 'create') || !agent.scopes.includes('assets.write')) throw missing('This upload link')
+  return { ctx: app.ctx(agent, row.brand_id as BrandId), row }
 }

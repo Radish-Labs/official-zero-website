@@ -418,6 +418,7 @@ html[data-device='phone'] .pl-post.is-row .pl-more { right: 0; width: 44px; heig
 .is-phone .pl-rest { height: 44px; padding: 0 16px; font-size: 13.5px; }
 .is-phone .pl-found { min-height: 52px; padding: 4px 16px; border-top: 0; border-bottom: 1px solid var(--so-line); background: transparent; font-size: 14px; }
 .is-phone .pl-found .btn { min-height: 38px; }
+.pl-earlier { padding: 22px 16px 8px; border-bottom: 1px solid var(--so-line); color: var(--so-ink2); font-size: 13.5px; }
 
 .pl-float { position: fixed; right: 14px; bottom: calc(86px + var(--safe-b)); left: 14px; z-index: 40; display: flex; gap: 8px; max-width: 420px; margin: 0 auto; opacity: 0; pointer-events: none; transform: translateY(14px); transition: opacity 0.25s, transform 0.4s var(--so-ease); }
 .pl-float.is-on { opacity: 1; pointer-events: auto; transform: none; }

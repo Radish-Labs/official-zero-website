@@ -6,6 +6,7 @@ import { at, clockOf, dayOf } from '../../../shared/time.ts'
 import { s } from '../../../shared/schema.ts'
 import { LIVE_RULES, nextStep, PHASE_LABEL, phaseOf, RESULT_KEYS, type LiveCard, type LiveFull, type LiveResult } from '../../../shared/live.ts'
 import { isTyped, METRICS } from '../../../shared/metrics.ts'
+import { fill } from '../../../shared/text.ts'
 import * as lives from './service.ts'
 import { resultValues } from './routes.ts'
 
@@ -41,23 +42,24 @@ function card(live: LiveCard, now: number) {
 function full(app: App, live: LiveFull) {
   const now = app.now()
   const step = nextStep(live, now)
-  const say = (text: string, vars: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''))
   return {
     ...card(live, now),
     description: live.description,
     link: live.link,
     rundown: live.rundown.map((item) => ({ minute: item.at, what: item.what, product: item.sku || undefined })),
     checklist: [
-      ...live.auto.map((c) => ({ text: say(c.label, c.vars ?? {}), done: c.ok, checkedBy: 'the dashboard', note: say(c.note, c.vars ?? {}) || undefined })),
+      ...live.auto.map((c) => ({ text: fill(c.label, c.vars), done: c.ok, checkedBy: 'the dashboard', note: fill(c.note, c.vars) || undefined })),
       ...live.checks.map((c) => ({ text: c.text, done: !!c.done, checkedBy: 'a person' })),
     ],
-    problem: live.problem ? say(live.problem.text, live.problem.vars) : null,
-    nextStep: say(step.text, step.vars),
+    problem: live.problem ? fill(live.problem.text, live.problem.vars) : null,
+    nextStep: fill(step.text, step.vars),
     howItRuns: LIVE_RULES[live.platform].mode === 'api' ? 'A person starts and ends it in the dashboard, with a picture from OBS. The stream key is only shown to approvers there.' : `A person goes live in the ${live.platformName} app. The dashboard cannot start, end or measure it.`,
     startedAt: moment(live.startedAt),
     endedAt: moment(live.endedAt),
     startedAccordingTo: live.clock === 'person' ? 'a person' : live.clock === 'platform' ? live.platformName : null,
     watchUrl: live.watchUrl || null,
+    // Somebody changed it at the platform itself. Until a person decides in the dashboard which side counts, both are true.
+    changedAtPlatform: live.differs && { ...live.differs, ...(live.differs.startsAt === undefined ? {} : { startsAt: moment(live.differs.startsAt) }) },
     results: Object.entries(live.results).map(([key, r]) => {
       const def = METRICS[key as keyof typeof METRICS]
       const plain = (value: number) => (key === 'live_minutes' ? Math.round(value / 60_000) : value)
@@ -131,7 +133,7 @@ export function liveTools(app: App) {
     {
       name: 'live_results_add',
       title: 'Write down results of a live stream',
-      description: 'Saves results that a person gave you or that you read in a report. Never guess: leave out what you do not know, and use 0 only when it was really counted as zero. live_minutes is in minutes, est_sales in rupiah. Orders and sales are what the platform claims, not confirmed money. A result that the platform reported or that a person typed stays, and the answer lists those under not_saved. What you save is shown as typed by you.',
+      description: 'Saves results that a person gave you or that you read in a report. Never guess: leave out what you do not know, and use 0 only when it was really counted as zero. live_minutes is in minutes, est_sales in rupiah. Orders and sales are what the platform claims, not confirmed money. When a live was only planned, a person says in the dashboard first that it took place. A result that the platform reported or that a person typed stays, and the answer lists those under not_saved. What you save is shown as typed by you.',
       scope: 'live.write', need: 'create', brand: 'one', readOnly: false,
       input: s.object({ id: s.id('The id from live_list'), values: resultValues, notes: s.text(4000, 'What worked and what did not. It replaces the old notes') }, ['id']),
       run(ctx, { id, values, notes }) {

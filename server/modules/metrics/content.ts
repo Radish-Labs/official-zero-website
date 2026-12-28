@@ -13,6 +13,7 @@ import { completed, countedSince, postResults, siteValues } from './facade.ts'
 import { reports } from './grid.ts'
 import { allowed, readScope, type Ask, type Scope } from './scope.ts'
 import { History, mainKey, usualOf } from './usual.ts'
+import { cut } from '../../../shared/text.ts'
 
 const POSTS = `
 SELECT p.id, p.title, p.caption, p.account_id, p.format, p.live_at, p.live_url, p.campaign_id, p.link_id, a.platform, a.handle,
@@ -28,7 +29,7 @@ WHERE p.brand_id=? AND p.delivery='live' AND p.live_at IS NOT NULL AND p.deleted
 
 const excerptOf = (row: Row) => {
   const text = String(row.caption).replace(/\s+/g, ' ').trim()
-  return text.length > 140 ? text.slice(0, 139).trimEnd() + '…' : text
+  return text.length > 140 ? cut(text, 139).trimEnd() + '…' : text
 }
 const toRow = (row: Row, results: Pick<ContentRow, 'values' | 'typed'> = { values: {}, typed: {} }, usual: ContentRow['usual']): ContentRow => ({
   id: row.id,

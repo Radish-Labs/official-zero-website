@@ -92,7 +92,7 @@ export function profitTools(app: App) {
           period: page.span,
           known_days: page.known,
           to_know: page.remarks.map(sayRemark),
-          totals: page.known && page.unassigned,
+          totals: page.unassigned,
           charges: costs.items.slice(0, limit).map((c) => ({ id: c.id, day: c.day, kind: c.kind, channel: c.channel, label: c.label, amount: c.amount, without_campaign: c.left, shared_by_brands: c.shared })),
           resolve_charges_at: costs.executive,
           orders: orders.items.map((o) => ({ id: o.id, day: o.day, net_sales: o.sold, products: o.lines.map((l) => `${l.quantity} × ${l.name}`), why: o.reason === 'late' ? 'The click was more than 30 days before the order' : o.reason === 'unknown' ? 'The link is not known here' : 'It came without a campaign link' })),

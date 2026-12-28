@@ -17,6 +17,10 @@ class ByLink extends Map<string, Values> {
 /** The first day on which this brand's website counted anything. Before that day the numbers are unknown, not zero. */
 export const countedSince = (ctx: Pick<Ctx, 'db' | 'brand'>): Day | null => ctx.db.get<{ day: Day | null }>('SELECT min(day) AS day FROM site_counts WHERE brand_id=?', ctx.brand)?.day ?? null
 
+/** What the website reported and we did not count, because it was more than people send. */
+export const refusedOn = (ctx: Pick<Ctx, 'db' | 'brand'>, span: Period): number =>
+  ctx.db.get<{ n: number }>("SELECT coalesce(sum(n), 0) AS n FROM site_counts WHERE brand_id=? AND event='refused' AND day>=? AND day<=?", ctx.brand, span.from, span.to)!.n
+
 /**
  * Visits, carts, checkouts and handoffs that our websites counted. A link to a marketplace or WhatsApp has clicks and nothing else: nobody
  * arrives on our website through it, and what happens over there is unknown.

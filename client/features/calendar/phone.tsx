@@ -13,7 +13,7 @@ import { calm } from './carry.tsx'
 import { AccountFilter, CampaignFilter } from './desk.tsx'
 import { Item } from './item.tsx'
 import { Alert, Headline, StatusChips, Todo, startWords } from './lead.tsx'
-import { byDay, daysOfWeek, momentOf, weeksBetween } from './plan.ts'
+import { daysOfWeek, momentOf, weeksBetween } from './plan.ts'
 import type { Calendar } from './use-calendar.tsx'
 import { StreamItem } from './weeks.tsx'
 import { STATUS, foundWords, fullDay, monthsWords } from './words.ts'
@@ -99,7 +99,11 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
   }
 
   const days = useMemo(() => daysFrom(start, c.window.to), [start, c.window.to])
-  const found = useMemo(() => byDay(c.found), [c.found])
+  /** Somebody who searches mostly wants what comes next, so what has passed stands below it, the newest first. */
+  const found = useMemo(() => {
+    const dated = [...c.days.keys()].filter(Boolean).sort()
+    return { ahead: dated.filter((date) => date >= today), past: dated.filter((date) => date < today).reverse() }
+  }, [c.days, today])
   const undated = c.days.get('') ?? []
 
   const row = (post: PostCard) => <Item key={post.id} post={post} look="row" now={c.now} href={tools.link(post)} named waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
@@ -138,7 +142,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
     <>
       <div className="pl is-phone" ref={c.root} {...c.listen}>
         <div className="pl-top" ref={head}>
-          <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+          <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} filtered={c.filtered} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
           <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setSheet('todo')} />
         </div>
         <div className="pl-chips" role="group" aria-label={t('Show only')}>
@@ -154,14 +158,16 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
             <>
               <div className="pl-found" role="status">
                 <span className="clip">
-                  <b>{foundWords(filters, c.found.length)}</b>
+                  <b>{c.total === null ? (c.search.error?.message ?? t('Searching…')) : foundWords(filters, c.total)}</b>
                 </span>
                 <Button small icon="close" onClick={c.clear}>
                   {t('Clear')}
                 </Button>
               </div>
-              {[...found].filter(([date]) => date).sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, posts]) => section(date, posts, true))}
-              {!c.found.length && <Empty small icon="search" title={t('No post fits these filters.')} />}
+              {found.ahead.map((date) => section(date, c.days.get(date)!, true))}
+              {found.ahead.length > 0 && found.past.length > 0 && <p className="pl-earlier">{t('Earlier')}</p>}
+              {found.past.map((date) => section(date, c.days.get(date)!, true))}
+              {c.total === 0 && <Empty small icon="search" title={t('No post fits these filters.')} />}
             </>
           ) : (
             <>
@@ -228,7 +234,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
             <>
               {filtered && <Button tall onClick={() => (c.clear(), closeSheet())}>{t('Clear')}</Button>}
               <Button kind="main" tall className="grow" onClick={closeSheet}>
-                {filtered ? tn(c.found.length, 'Show {n} post', 'Show {n} posts') : t('Done')}
+                {filtered && c.total !== null ? tn(c.total, 'Show {n} post', 'Show {n} posts') : t('Done')}
               </Button>
             </>
           }

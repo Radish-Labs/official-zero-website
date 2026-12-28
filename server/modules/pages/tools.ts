@@ -159,7 +159,7 @@ export function pageTools(app: App) {
     {
       name: 'pages_list',
       title: 'List pages',
-      description: 'Landing pages and articles of one brand with their status, address, and visits and orders of the last 30 days when the website has reported them.',
+      description: 'Landing pages and articles of one brand with their status, address, and visits and checkouts of the last 30 days when the website has reported them. A checkout is an order that was made on the website, paid or not, so it is no sale: ask analytics_question for paid orders.',
       scope: 'read',
       need: 'view',
       brand: 'one',
@@ -168,7 +168,7 @@ export function pageTools(app: App) {
       run: (ctx, args) => {
         const found = pages.listPages(ctx, { kind: args.kind, board: args.status, q: args.search, limit: args.limit ?? 30 })
         return {
-          pages: found.pages.map((p) => ({ id: p.id, kind: p.kind, title: p.title, status: p.board, online: p.online, address: p.url, visits: p.visits, orders: p.orders, reviewer_note: p.noted, updated_at: p.updatedAt })),
+          pages: found.pages.map((p) => ({ id: p.id, kind: p.kind, title: p.title, status: p.board, online: p.online, address: p.url, visits: p.visits, checkouts: p.checkouts, reviewer_note: p.noted, updated_at: p.updatedAt })),
           more: found.more,
           counts: found.counts,
         }

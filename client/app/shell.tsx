@@ -7,7 +7,7 @@ import { t } from './i18n.ts'
 import { Icon, PanelIcon, type IconName } from '../ui/icons.tsx'
 import { cx } from '../ui/controls.tsx'
 import { Menu, usePhone, type MenuItem } from '../ui/overlay.tsx'
-import { initials } from '../ui/data.tsx'
+import { initials, Worm } from '../ui/data.tsx'
 import { Settings, isTab, type SettingsTab } from './settings.tsx'
 import { LangHint } from './lang-hint.tsx'
 
@@ -283,6 +283,13 @@ export function Shell({ active, children }: { active: string; children: ReactNod
     </ShellContext.Provider>
   )
 }
+
+/** What stands there while the code of a page is on its way, so a slow phone does not show an empty screen. */
+export const Coming = ({ place }: { place: string }) => (
+  <Page title={nav().find((item) => item?.id === place)?.label ?? ''}>
+    <Worm />
+  </Page>
+)
 
 type PageProps = {
   title: ReactNode

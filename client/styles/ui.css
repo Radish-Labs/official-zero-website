@@ -271,12 +271,14 @@ html:has(body > .scrim) .toasts { top: calc(14px + var(--safe-t)); bottom: auto 
 .empty.is-small { min-height: 130px; padding: 20px; font-size: 13.5px; }
 .empty.is-small > i { width: 48px; height: 48px; border-radius: 17px; }
 .empty.is-small > i svg { width: 21px; height: 21px; }
-.worm { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 160px; }
+/* It waits a moment before it shows, so what arrives quickly does not flicker. */
+.worm { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 160px; animation: late 0.2s 0.25s backwards; }
 .worm i { width: 10px; height: 10px; border-radius: 50%; background: var(--so-ink3); animation: worm 1.2s var(--so-ease) infinite; }
 .worm i:nth-child(2) { animation-delay: 0.1s; }
 .worm i:nth-child(3) { animation-delay: 0.2s; }
 .worm i:nth-child(4) { animation-delay: 0.3s; }
 .worm i:nth-child(5) { animation-delay: 0.4s; }
+@keyframes late { from { opacity: 0; } }
 @keyframes worm { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-9px); } }
 .is-old { opacity: 0.55; transition: opacity 0.3s; pointer-events: none; }
 .bone { border-radius: 10px; background: var(--so-card2); animation: so-breathe 1.8s ease-in-out infinite; }

@@ -11,6 +11,7 @@ import type { Stamp } from '../../../shared/types.ts'
 import { closedOn, loadGrid, once, pairSums, together, typedIn, type Grid } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
 import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandNumbers, type Scope } from './scope.ts'
+import { cut } from '../../../shared/text.ts'
 
 /** A formula that cannot be read is told in words, never as a code. */
 export function readFormula(text: string): Node {
@@ -146,7 +147,7 @@ function clean(ctx: Ctx, input: CustomInput) {
   check(name.length >= 2 && [...name].length <= 60, 'Give it a name of 2 to 60 characters.')
   const node = readFormula(input.formula)
   check(!needsProfit(node) || seesProfit(ctx), 'This formula uses profit numbers, and you cannot see those for this brand.', 403)
-  return { name, formula: input.formula.trim(), unit: input.unit ?? 'number', good: input.good ?? '', note: (input.note ?? '').trim().slice(0, 300) }
+  return { name, formula: input.formula.trim(), unit: input.unit ?? 'number', good: input.good ?? '', note: cut((input.note ?? '').trim(), 300) }
 }
 const free = (ctx: Ctx, name: string, id = '') => check(!ctx.db.get('SELECT 1 FROM custom_metrics WHERE brand_id=? AND name=? COLLATE NOCASE AND id<>? AND archived_at IS NULL', ctx.brand, name, id), 'There already is a number with this name.', 409)
 

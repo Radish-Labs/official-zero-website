@@ -36,6 +36,9 @@ export const useAddress = () =>
     () => location.pathname + location.search,
   )
 
+/** 'account=instagram&q=kopi': what is set, for behind the question mark. */
+export const queryOf = (values: Record<string, string>) => new URLSearchParams(Object.entries(values).filter(([, value]) => value)).toString()
+
 export function useQuery(): [URLSearchParams, (changes: Record<string, string | null | undefined>, options?: { push?: boolean }) => void] {
   const address = useAddress()
   const query = new URLSearchParams(address.split('?')[1] ?? '')

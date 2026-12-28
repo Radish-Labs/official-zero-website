@@ -192,6 +192,8 @@ export async function serve(app: App, req: IncomingMessage, res: ServerResponse)
     return
   }
   const path = url.pathname
+  // For the log. Some addresses are a secret themselves, such as an invitation or an upload link, so only their shape is written down.
+  let shape = '/' + path.split('/')[1]
   security(app, res, path)
   try {
     if (path === '/health') return send(req, res, new Reply(JSON.stringify({ ok: true, build: app.config.build }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }))
@@ -202,6 +204,7 @@ export async function serve(app: App, req: IncomingMessage, res: ServerResponse)
     }
     const found = app.router.match(req.method || 'GET', path)
     if (found && found !== 'method') {
+      shape = found.route.pattern
       const out = await run(app, req, url, found.route, found.params)
       send(req, res, out)
       app.woke()
@@ -216,12 +219,12 @@ export async function serve(app: App, req: IncomingMessage, res: ServerResponse)
     app.woke()
   } catch (error) {
     const problem = error instanceof Problem ? error : null
-    if (!problem) app.log('error', `${req.method} ${path}`, error)
+    if (!problem) app.log('error', `${req.method} ${shape}`, error)
     if (!res.headersSent) send(req, res, problemReply(problem ?? new Problem(500, 'Something went wrong on our side. Try again in a moment.')))
     else res.end()
   } finally {
     const took = Date.now() - started
-    if (took > 3000) app.log('info', `slow ${req.method} ${path} ${took}ms`)
+    if (took > 3000) app.log('info', `slow ${req.method} ${shape} ${took}ms`)
   }
 }
 
@@ -239,11 +242,13 @@ async function run(app: App, req: IncomingMessage, url: URL, route: Route, param
       const raw = await readBytes(req, limit)
       if (!raw.length) return {}
       check(String(req.headers['content-type'] || '').startsWith('application/json'), 'Send this as JSON.', 415)
+      let value: unknown
       try {
-        return JSON.parse(raw.toString('utf8'))
-      } catch {
-        return fail(400, 'That could not be read. Reload the page and try again.')
-      }
+        value = JSON.parse(raw.toString('utf8'))
+      } catch {}
+      // Every route expects fields by name, so nothing else gets through: no list, no bare number and no null.
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) fail(400, 'That could not be read. Reload the page and try again.')
+      return value
     },
   } as Call
   if (route.access !== 'public') {

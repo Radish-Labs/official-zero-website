@@ -66,6 +66,7 @@ export const server: Record<string, string> = {
   'The file is not complete yet.': 'File belum lengkap.',
   'This picture is too large. The limit is 40 MB.': 'Gambar ini terlalu besar. Batasnya 40 MB.',
   'This picture is damaged. Save it again and retry.': 'Gambar ini rusak. Simpan ulang, lalu coba lagi.',
+  'There is no video in this file, or it is damaged. Save it again and retry.': 'Tidak ada video di file ini, atau filenya rusak. Simpan ulang, lalu coba lagi.',
   'This preview has the wrong size.': 'Ukuran pratinjau ini tidak sesuai.',
   'This preview is not a picture.': 'Pratinjau ini bukan gambar.',
   'This upload link is not here any more.': 'Link unggahan ini sudah tidak ada.',

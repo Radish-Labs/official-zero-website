@@ -6,6 +6,9 @@ import { isDay, type Day } from './time.ts'
  */
 export type CellValue = string | number | null | undefined
 
+/** What is read of a table that somebody brings. No network exports more, and everybody waits while a larger one is read. */
+export const MOST = { rows: 20_000, columns: 200, letters: 1000 }
+
 /** UTF-8 with a mark, semicolons and decimal commas: what Excel expects on an Indonesian computer. */
 export function toCsv(rows: CellValue[][]): string {
   const cell = (value: CellValue): string => {
@@ -26,7 +29,7 @@ export function decodeText(bytes: Uint8Array): string {
   return text.includes('\ufffd') ? new TextDecoder('windows-1252').decode(bytes) : text
 }
 
-/** Splits a text into rows. Quotes may hold separators, line breaks and doubled quotes. */
+/** Splits a text into rows. Quotes may hold separators, line breaks and doubled quotes. One row more than `MOST` says that there are too many. */
 export function readCsv(text: string): string[][] {
   let source = text.replace(/^\ufeff/, '')
   let separator = ''
@@ -40,28 +43,33 @@ export function readCsv(text: string): string[][] {
   let row: string[] = []
   let cell = ''
   let quoted = false
-  for (let i = 0; i < source.length; i++) {
+  const endCell = () => {
+    if (row.length < MOST.columns) row.push(cell.trim().slice(0, MOST.letters))
+    cell = ''
+  }
+  const endRow = () => {
+    endCell()
+    if (row.some(Boolean)) rows.push(row)
+    row = []
+  }
+  for (let i = 0; i < source.length && rows.length <= MOST.rows; i++) {
     const c = source[i]
     if (quoted) {
       if (c !== '"') cell += c
       else if (source[i + 1] === '"') (cell += '"'), i++
       else quoted = false
-    } else if (c === '"' && !cell.trim()) (quoted = true), (cell = '')
-    else if (c === separator) row.push(cell), (cell = '')
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && source[i + 1] === '\n') i++
-      row.push(cell)
-      rows.push(row)
-      row = []
-      cell = ''
-    } else cell += c
+    } else if (c === '"' && !cell) quoted = true
+    else if (c === separator) endCell()
+    else if (c === '\n' || c === '\r') endRow()
+    // Spaces in front of a cell do not belong to it, so a quote behind them still opens it.
+    else if (cell || c.trim()) cell += c
   }
-  if (cell || row.length) rows.push([...row, cell])
-  return rows.map((r) => r.map((c) => c.trim())).filter((r) => r.some(Boolean))
+  endRow()
+  return rows
 }
 
 function guessSeparator(text: string): string {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim()).slice(0, 20)
+  const lines = text.slice(0, 100_000).split(/\r?\n/).filter((l) => l.trim()).slice(0, 20)
   let best = ','
   let points = 0
   for (const mark of [';', '\t', ',', '|']) {
@@ -74,6 +82,8 @@ function guessSeparator(text: string): string {
   return best
 }
 
+/** No number and no date is longer. */
+const LONGEST = 80
 const EMPTY = /^(?:-+|–|—|n\/?a|null|nan|none|tidak ada|\.\.\.)?$/i
 export const isBlank = (text: string) => EMPTY.test(text.trim())
 
@@ -100,7 +110,7 @@ export function decimalMark(values: string[]): '.' | ',' | '' {
 
 /** Reads '1.234', '1,234.5', '12,3%', '4,2 rb' or '1.2K'. Null when the cell holds no number: a missing number is never zero. */
 export function readNumber(raw: string, mark: '.' | ',' | '' = ''): number | null {
-  if (isBlank(raw)) return null
+  if (raw.length > LONGEST || isBlank(raw)) return null
   const match = raw.trim().replace(/^(?:rp|idr|usd|\$)\s*/i, '').match(/^([-+−]?)\s*([\d.,\s\u00a0]*\d)\s*(%|k|rb|ribu|m|jt|juta|b|mlr|miliar)?$/i)
   if (!match) return null
   const unit = (match[3] ?? '').toLowerCase()
@@ -127,7 +137,7 @@ export function readNumber(raw: string, mark: '.' | ',' | '' = ''): number | nul
 
 /** '0:12', '1:02:03', '12.5s' or '1h 3m' as milliseconds. A bare number uses `unit`. */
 export function readDuration(raw: string, unit: 'ms' | 's' | 'min' | 'h' = 's', mark: '.' | ',' | '' = ''): number | null {
-  if (isBlank(raw)) return null
+  if (raw.length > LONGEST || isBlank(raw)) return null
   const text = raw.trim().toLowerCase()
   const clock = text.match(/^(?:(\d+):)?(\d{1,3}):(\d{2})(?:[.,]\d+)?$/)
   if (clock) return ((Number(clock[1] ?? 0) * 60 + Number(clock[2])) * 60 + Number(clock[3])) * 1000
@@ -156,7 +166,7 @@ const pad = (n: number, size = 2) => String(n).padStart(size, '0')
  */
 export function readDate(raw: string, order: DateOrder = 'dmy', today: Day | '' = ''): ReadDate | null {
   const text = raw.trim().replace(/\s+/g, ' ')
-  if (!text) return null
+  if (!text || text.length > LONGEST) return null
   let y = 0
   let m = 0
   let d = 0
@@ -223,8 +233,11 @@ export function momentIn(zone: Zone, day: Day, clock: string, offset: number | n
   for (let i = 0; i < 2; i++) guess += plain - wallClock(zone, guess)
   return guess
 }
+/** Making a clock takes much longer than reading it, and a file asks for every row. */
+const CLOCKS = new Map<Zone, Intl.DateTimeFormat>()
 function wallClock(zone: Zone, moment: number): number {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(moment).map((p) => [p.type, p.value]))
+  if (!CLOCKS.has(zone)) CLOCKS.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }))
+  const parts = Object.fromEntries(CLOCKS.get(zone)!.formatToParts(moment).map((p) => [p.type, p.value]))
   return Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second)
 }
 /** The calendar day of a moment in another place. */

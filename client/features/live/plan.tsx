@@ -79,10 +79,10 @@ export function PlanForm({ live, day, close, done }: { live?: LiveFull; day?: Da
   const rule = platform ? LIVE_RULES[platform] : null
   const wrong = {
     account: !accountId ? t('Choose where the live runs.') : null,
-    title: !draft.title.trim() ? t('Write a title.') : rule && [...draft.title.trim()].length > rule.title ? t('This title is too long for {platform}.', { platform: rule.name }) : null,
+    title: !draft.title.trim() ? t('Write a title.') : rule && [...draft.title.trim()].length > rule.title ? t('This title is too long for {platform}.', { platform: rule.name }) : platform === 'youtube' && /[<>]/.test(draft.title) ? t('YouTube does not accept < and > in a title.') : null,
     start: draft.startsAt === null ? t('Choose a day and a time.') : draft.startsAt !== first.startsAt && draft.startsAt <= Date.now() ? t('Choose a time in the future.') : null,
     length: rule?.longest && draft.minutes > rule.longest ? t('A live on {platform} can last {max} minutes at most.', { platform: rule.name, max: rule.longest }) : null,
-    description: rule && [...draft.description.trim()].length > rule.description ? t('This description is too long for {platform}.', { platform: rule.name }) : null,
+    description: rule && [...draft.description.trim()].length > rule.description ? t('This description is too long for {platform}.', { platform: rule.name }) : platform === 'youtube' && /[<>]/.test(draft.description) ? t('YouTube does not accept < and > in a description.') : null,
     rundown: draft.rundown.some((step) => step.what.trim() && !/^\d{1,3}$/.test(step.at.trim())) ? t('Each step needs a minute, for example 15.') : null,
   }
   const bad = Object.values(wrong).some(Boolean)
@@ -108,10 +108,10 @@ export function PlanForm({ live, day, close, done }: { live?: LiveFull; day?: Da
       ...(draft.checks ? { checks: draft.checks.filter((text) => text.trim()) } : {}),
     }
     if (live) {
-      // Only what changed is sent, so two people can work on different things.
-      const old = fromLive(live)
+      // Only what changed since the form was opened is sent, so two people can work on different things.
+      const old = first
       const same: [string, boolean][] = [
-        ['accountId', accountId === live.accountId], ['title', draft.title === old.title], ['description', draft.description === old.description], ['startsAt', draft.startsAt === old.startsAt], ['minutes', draft.minutes === old.minutes],
+        ['accountId', accountId === old.accountId], ['title', draft.title === old.title], ['description', draft.description === old.description], ['startsAt', draft.startsAt === old.startsAt], ['minutes', draft.minutes === old.minutes],
         ['host', draft.host === old.host], ['campaignId', draft.campaignId === old.campaignId], ['linkId', draft.linkId === old.linkId], ['coverId', draft.cover?.assetId === old.cover?.assetId], ['privacy', draft.privacy === old.privacy],
         ['rundown', JSON.stringify(draft.rundown) === JSON.stringify(old.rundown)], ['checks', JSON.stringify(draft.checks) === JSON.stringify(old.checks)],
       ]
@@ -122,7 +122,11 @@ export function PlanForm({ live, day, close, done }: { live?: LiveFull; day?: Da
     toast(live ? t('Saved.') : t('The live is planned.'))
     close()
     done(next)
-  }, toastError)
+  }, (error) => {
+    toastError(error)
+    // What was written stays, and the page behind it shows what the other person changed. After that saving works.
+    if (error.code === 'stale') renew(at)
+  })
 
   return (
     <Sheet
@@ -164,7 +168,9 @@ function Fields({ live, draft, set, wrong, data, platform, accountId, shown }: F
   const running = !!live && !over && (live.state === 'live' || !!live.startedAt)
   // At YouTube and Facebook these words are public already, so only somebody who may approve changes them.
   const there = !!live && ['created', 'ready', 'live'].includes(live.state)
-  const words = there && !can('approve')
+  // While YouTube is asked for the live, nobody changes what was sent. Otherwise it would not be found again after a lost answer.
+  const asking = live?.asked === 'create'
+  const words = asking || (there && !can('approve'))
   const time = words || over || running
   const say = (text: string | null) => (shown ? text : null)
   const links = useMemo(() => data.links.filter((link) => !draft.campaignId || link.campaignId === draft.campaignId), [data.links, draft.campaignId])
@@ -190,7 +196,7 @@ function Fields({ live, draft, set, wrong, data, platform, accountId, shown }: F
         {say(wrong.account) ? <span className="wrong" role="alert">{wrong.account}</span> : platform && <span className="hint">{howLabel(platform)}{account?.mode === 'api' && !account.connected ? ` ${t('{platform} is not connected yet. You can plan now and connect it later.', { platform: rule!.name })}` : ''}</span>}
       </div>
 
-      {words && <Alert title={t('{platform} shows this live already. A reviewer or manager changes title, description, time, cover and privacy.', { platform: live!.platformName })} />}
+      {words && <Alert title={t(asking ? 'We are asking {platform} for this live right now. Title, description, time, privacy and cover can change again in a few minutes.' : '{platform} shows this live already. A reviewer or manager changes title, description, time, cover and privacy.', { platform: live!.platformName })} />}
 
       <div className="lv-form">
         <TextField className="is-full" label={t('Title')} value={draft.title} disabled={words} wrong={say(wrong.title)} count={rule ? `${[...draft.title.trim()].length}/${rule.title}` : undefined} onChange={(value) => set('title', value)} placeholder={t('For example: Live bareng ahli gizi')} data-autofocus={live ? undefined : true} />

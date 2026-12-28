@@ -203,7 +203,7 @@ export async function run(app: App): Promise<number | undefined> {
     if (mark === last) app.db.run('UPDATE deliveries SET next_at=? WHERE id=?', app.now() + MINUTE, d.id)
     else await step(app, d, end)
     last = mark
-    if (Date.now() >= end) return app.now()
+    if (Date.now() >= end || app.jobs.stopping) return app.now()
   }
   return app.now()
 }

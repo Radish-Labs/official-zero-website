@@ -5,9 +5,9 @@ import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, POST_KEYS } from '../../../shared/analytics.ts'
 import { dayOf, isDay, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
-import { isReported, type Point } from './facade.ts'
+import { storedNumbers, type Point } from './facade.ts'
 import { addsUpPosts } from './grid.ts'
-import { bringIn, placeOf } from './import.ts'
+import { bringIn } from './import.ts'
 
 export type ManualInput = {
   /** One of these two says what the numbers are about. The results of a live are written down at the live itself. */
@@ -51,11 +51,12 @@ export function addNumbers(ctx: Ctx, input: ManualInput): ManualResult {
     const level = !!post || METRICS[metric as MetricKey].sum === 'last'
     return { subject: post ? 'post' : 'account', subjectId: post?.id ?? account.id, accountId: account.id, metric: metric === 'reach' && !post && input.reachDays && input.reachDays > 1 ? `reach:${input.reachDays}` : metric, kind: level ? 'total' : 'day', day, value }
   })
-  const reported = given.filter((p) => isReported(ctx, p) || (!post && addsUpPosts(ctx, account.id, p.metric)))
-  const points = given.filter((p) => !reported.includes(p) && !(isAgent(ctx.actor) && ['person', 'file'].includes(placeOf(ctx, p)?.source)))
+  const stored = storedNumbers(ctx)
+  const reported = given.filter((p) => stored.isReported(p) || (!post && addsUpPosts(ctx, account.id, p.metric)))
+  const points = given.filter((p) => !reported.includes(p) && !(isAgent(ctx.actor) && ['person', 'file'].includes(stored.placeOf(p)?.source)))
   if (!points.length) fail(409, reported.length ? '{platform} reported this itself, so its number stays.' : 'A person already gave this number, so an app cannot replace it.', { platform }, 'reported')
   const kept = given.filter((p) => !points.includes(p)).map((p) => p.metric.split(':')[0] as MetricKey)
-  const old = points.map((p) => placeOf(ctx, p)).filter((row) => !!row)
+  const old = points.map(stored.placeOf).filter((row) => !!row)
   const run = ctx.db.tx(() => {
     audit(ctx, 'metrics.typed', { type: post ? 'post' : 'account', id: post?.id ?? account.id, name: about }, `${day}: ${points.map((p) => `${p.metric} ${p.value}`).join(', ')}`.slice(0, 400))
     return bringIn(ctx, 'typed', { accountId: account.id, name: post?.title ?? '', about: { from: day, to: day }, points, old, days: post ? [] : [day] })

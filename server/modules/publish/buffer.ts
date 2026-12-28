@@ -3,6 +3,7 @@ import type { Config } from '../../core/config.ts'
 import type { PostContent } from '../../../shared/posts.ts'
 import type { Platform } from '../../../shared/platforms.ts'
 import { remindsOnly, type Channel, type PublishOptions } from '../../../shared/publish.ts'
+import { cut } from '../../../shared/text.ts'
 
 /**
  * Buffer's API, and the only file that knows its names. Two kinds of failure, and everything else rests on keeping them apart:
@@ -416,7 +417,7 @@ export function postInput(content: PostContent & { platform: Platform }, channel
           },
         }
       case 'threads':
-        return Object.keys(card).length || options.topic ? { threads: { ...card, ...(options.topic ? { topic: String(options.topic).slice(0, 50) } : {}) } } : null
+        return Object.keys(card).length || options.topic ? { threads: { ...card, ...(options.topic ? { topic: cut(String(options.topic), 50) } : {}) } } : null
       case 'linkedin':
         return Object.keys({ ...comment, ...card }).length ? { linkedin: { ...comment, ...card } } : null
       case 'twitter':

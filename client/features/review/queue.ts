@@ -1,23 +1,24 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useApi } from '../../app/api.ts'
+import { queryOf } from '../../app/router.tsx'
 import { useAt } from '../../app/session.tsx'
-import type { PostCard, PostFull } from '../../../shared/posts.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
+import type { BoardStatus, PostCard, PostFull } from '../../../shared/posts.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
 import { arrange } from './order.ts'
 
 type Answer = { items?: PostCard[]; posts?: PostCard[]; waiting?: PostCard[] }
-export type Filter = { board: string; campaign: string; account: string }
+export type Filter = { board: BoardStatus | ''; campaign: string; account: string; q: string }
 
 /**
- * The posts of this visit: the ones that a list or filter gave, or everything around the post that was opened first. Posts that
- * were decided here stay in their place with their new status, although the server no longer counts them as “to review”.
+ * The posts of this visit: everything that waits for a decision, or what lies around the post that was opened first, and of both only what
+ * the filter lets through. Posts that were decided here stay in their place with their new status, although the server no longer
+ * counts them as “to review”.
  */
 export function useQueue({ id, current, filter }: { id?: string; current?: PostFull; filter: Filter }) {
   const at = useAt()
   const [turn, redraw] = useReducer((n: number) => n + 1, 0)
-  const narrow = !id || !!(filter.board || filter.campaign || filter.account)
-  const key = narrow ? JSON.stringify([filter.board || (id ? '' : 'review'), filter.campaign, filter.account]) : 'around'
+  const board = filter.board || (id ? '' : 'review')
+  const key = queryOf({ ...filter, board })
   const memory = useRef({ key: '', order: [] as string[], cards: new Map<string, PostCard>(), decided: new Set<string>() })
 
   const [around, setAround] = useState<Day | null>(null)
@@ -26,17 +27,9 @@ export function useQueue({ id, current, filter }: { id?: string; current?: PostF
     if (day && !around) setAround(day)
   }, [day, around])
 
-  // The calendar can also filter by all accounts of one network.
-  const network = filter.account in PLATFORMS ? filter.account : ''
   let path: string | null = null
-  if (narrow) {
-    const query = new URLSearchParams({ limit: '200' })
-    const board = filter.board || (id ? '' : 'review')
-    if (board) query.set('board', board)
-    if (filter.campaign) query.set('campaign', filter.campaign)
-    if (filter.account && !network) query.set('account', filter.account)
-    path = at(`/posts?${query}`)
-  } else if (around) path = at(`/board?from=${addDays(around, -14)}&to=${addDays(around, 35)}`)
+  if (board === 'review') path = at(`/posts?${queryOf({ limit: '200', ...filter, board })}`)
+  else if (around) path = at(`/board?${queryOf({ from: addDays(around, -14), to: addDays(around, 35), ...filter })}`)
   const list = useApi<Answer>(path)
 
   const items = useMemo(() => {
@@ -47,7 +40,7 @@ export function useQueue({ id, current, filter }: { id?: string; current?: PostF
       // A slow list may still hold a post as it was before the last decision.
       if ((kept.cards.get(card.id)?.version ?? 0) <= card.version) kept.cards.set(card.id, card)
     }
-    const fresh = [...(list.data?.waiting ?? []), ...(list.data?.items ?? list.data?.posts ?? [])].filter((card) => !network || card.platform === network)
+    const fresh = [...(list.data?.waiting ?? []), ...(list.data?.items ?? list.data?.posts ?? [])]
     fresh.forEach(put)
     if (current) put(current)
     if (list.data) kept.order = arrange(kept.order, kept.cards, fresh, (one) => kept.decided.has(one) || one === id)
