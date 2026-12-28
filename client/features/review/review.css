@@ -159,8 +159,8 @@ html[data-device='computer'] .rv-strip { padding-inline: 20px; -webkit-mask-imag
 .rv-accounts { display: flex; flex-direction: column; }
 .rv-accounts li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; border-bottom: 1px solid var(--so-line); }
 .rv-accounts li:last-child { border-bottom: 0; }
-.rv-accounts .check { flex: 1; align-items: center; min-width: 0; min-height: 46px; }
-.rv-accounts .check > span { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.rv-accounts li > .check { flex: 1; align-items: center; min-width: 0; min-height: 46px; }
+.rv-accounts li > .check > span { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .rv-accounts strong { font-weight: 600; }
 .rv-keys { display: flex; flex-direction: column; gap: 9px; }
 .rv-keys > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px; }
