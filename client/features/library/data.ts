@@ -44,10 +44,10 @@ export function useLibrary({ q, kind, tag }: Filter) {
   /** Shows a change at once, before the server is asked again. */
   const patch = (id: string, change: Partial<Asset> | null) => {
     const apply = (list: Asset[]) => (change ? list.map((one) => (one.id === id ? { ...one, ...change } : one)) : list.filter((one) => one.id !== id))
-    first.set((old) => ({ items: apply(old?.items ?? []), more: old?.more ?? false }))
+    first.set((old) => ({ ...old, items: apply(old.items) }))
     setOlder((old) => old && { ...old, items: apply(old.items) })
   }
-  const put = (asset: Asset) => first.set((old) => ({ items: [asset, ...(old?.items ?? []).filter((one) => one.id !== asset.id)], more: old?.more ?? false }))
+  const put = (asset: Asset) => first.set((old) => ({ ...old, items: [asset, ...old.items.filter((one) => one.id !== asset.id)] }))
   return { items, more, next, loading, ready: first.data !== undefined, error: first.data === undefined ? first.error : null, reload: first.reload, patch, put }
 }
 

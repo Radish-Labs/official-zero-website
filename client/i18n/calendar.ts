@@ -179,6 +179,8 @@ export const calendar: Record<string, string> = {
   '{n} approved post is late': '{n} posting yang disetujui sudah lewat waktunya',
   '{n} approved posts are late': '{n} posting yang disetujui sudah lewat waktunya',
   '{n} not scheduled yet': '{n} belum dijadwalkan',
+  '{n} live stream': '{n} live',
+  '{n} live streams': '{n} live',
   '{n} to post by hand': '{n} perlu diposting manual',
   'Approved, not scheduled yet': 'Disetujui, belum dijadwalkan',
   'To post by hand': 'Perlu diposting manual',

@@ -128,7 +128,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             </Ready>
           </aside>
         )}
-        <section className="pl-board" aria-label={t('Calendar')}>
+        <section className={cx('pl-board', !c.complete && 'is-loading')} aria-label={t('Calendar')}>
           <header className="pl-bar">
             <div className="pl-steps">
               <IconButton icon="back" small label={view === 'week' ? t('Previous week') : t('Previous month')} onClick={() => step(-1)} />
@@ -154,7 +154,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
           ) : view === 'week' ? (
             <OneWeek week={week} posts={c.days} today={today} tools={c.dayTools} area={area} />
           ) : (
-            <Weeks weeks={weeks} posts={c.days} today={today} tools={c.dayTools} area={area} onScroll={onScroll} busy={c.board.data === undefined} earlier={() => c.reach(weeks[0], 4, 0)} later={() => c.reach(weeks.at(-1)!, 0, 4)} />
+            <Weeks weeks={weeks} posts={c.days} today={today} tools={c.dayTools} area={area} onScroll={onScroll} earlier={() => c.reach(weeks[0], 4, 0)} later={() => c.reach(weeks.at(-1)!, 0, 4)} />
           )}
         </section>
         {c.tip && <Tip post={c.posts.find((post) => post.id === c.tip!.post.id) ?? c.tip.post} now={c.now} box={c.tip.box} />}

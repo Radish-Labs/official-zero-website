@@ -430,7 +430,7 @@ function Checklist({ live, edit }: { live: LiveFull; edit?: () => void }) {
   const page = useApi<LiveFull>(at(`/live/${live.id}`))
   const [tick] = useAction(async (item: string, done: boolean) => {
     // The tick shows at once. When the server says no, the real state comes back.
-    page.set((old) => ({ ...(old ?? live), checks: (old ?? live).checks.map((c) => (c.id === item ? { ...c, done: done ? { by: { type: 'user', id: '', name: t('You') }, at: Date.now() } : null } : c)) }))
+    page.set((old) => ({ ...old, checks: old.checks.map((c) => (c.id === item ? { ...c, done: done ? { by: { type: 'user', id: '', name: t('You') }, at: Date.now() } : null } : c)) }))
     try {
       page.set(await send<LiveFull>('POST', at(`/live/${live.id}/tick`), { item, done }))
       renew(at)

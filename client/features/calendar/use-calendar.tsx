@@ -78,6 +78,8 @@ export function useCalendar() {
   const streamData = useApi(noStreams ? null : at(`/streams?from=${window_.from}&to=${window_.to}`), { keep: true })
   if (streamData.error?.status === 404) noStreams = true
   const streams = useMemo(() => streamsByDay(readStreams(streamData.data)), [streamData.data])
+  /** The posts and the streams are there, so nothing on the page moves any more because something else arrives. */
+  const complete = board.data !== undefined && (noStreams || streamData.data !== undefined || streamData.error !== null)
 
   const root = useRef<HTMLDivElement>(null)
   const glide = useGlide(root)
@@ -359,7 +361,7 @@ export function useCalendar() {
   return {
     brand, now, today, writer, approver, query, change,
     filters, setFilters, filtered, clear: () => setFilters(NONE), found, search,
-    board, accounts, campaigns, posts, shown, days, counts, todo, back, work, unscheduled: open_, inFilter, streams: filtered ? NO_STREAMS : streams,
+    board, accounts, campaigns, posts, shown, days, counts, todo, back, work, unscheduled: open_, inFilter, streams: filtered ? NO_STREAMS : streams, complete,
     window: window_, reach, keep: keep.current, memory,
     tools, dayTools: filtered ? { ...dayTools, streams: NO_STREAMS } : dayTools, held: carry.held, layers, tip,
     setMore, onNew, start, scroller, root,

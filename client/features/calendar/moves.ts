@@ -19,7 +19,8 @@ const everything = (board: Board | undefined) => [...(board?.posts ?? []), ...(b
 type Change = { id: string; to: number | null }
 /** One thing that somebody did, and how to take it back. A trade is one step with two changes. */
 type Step = { changes: (Change & { from: number | null })[] }
-type Task = { path: string; body: (version: (id: string) => number) => unknown; ids: string[]; done?: () => void; failed?: () => void }
+/** `said` is the message about it, which goes away when the move is turned back. */
+type Task = { path: string; body: (version: (id: string) => number) => unknown; ids: string[]; said: string; done?: () => void }
 
 /**
  * Puts posts on other days. The page shows a move at once and the server hears about it right after, one move at a time, with the
@@ -34,6 +35,15 @@ export function useMoves({ board, api, before }: { board: Loaded<Board>; api: (p
   const running = useRef(false)
   const steps = useRef<Step[]>([])
   const gone = useRef(false)
+  /** The last message about each post. The next move takes it away, so that none names a day that is no longer true. */
+  const told = useRef(new Map<string, string>())
+  const tell = (ids: string[], title: string, more: Parameters<typeof toast>[1]) => {
+    for (const id of ids) {
+      dropToast(told.current.get(id) ?? '')
+      told.current.set(id, title)
+    }
+    toast(title, more)
+  }
   /** The newest version that an answer gave, for when the next move is quicker than the next look at the board. */
   const kept = useRef(new Map<string, number>())
   useEffect(() => {
@@ -64,16 +74,16 @@ export function useMoves({ board, api, before }: { board: Loaded<Board>; api: (p
         // Later moves of the same post are still on their way, so the page keeps showing those.
         const free = task.ids.filter((id) => !tasks.current.some((other) => other.ids.includes(id)))
         const fresh = (list: PostCard[]) => list.map((post) => changed.find((c) => c.id === post.id) ?? post)
-        latest.current.board.set((old) => ({ ...old!, posts: fresh(old!.posts), waiting: fresh(old!.waiting) }))
+        latest.current.board.set((old) => ({ ...old, posts: fresh(old.posts), waiting: fresh(old.waiting) }))
         setAhead((old) => Object.fromEntries(Object.entries(old).filter(([id]) => !free.includes(id))))
         task.done?.()
       } catch (error) {
-        // Everything that was built on this move is off as well.
+        // Everything that was built on this move is off as well, and so is what the page said about it.
         const lost = [...new Set(tasks.current.flatMap((other) => other.ids))]
+        for (const { said } of tasks.current) dropToast(said)
         tasks.current = []
         steps.current = steps.current.filter((step) => !step.changes.some((change) => lost.includes(change.id)))
         if (!gone.current) drop(lost)
-        task.failed?.()
         toastError(error instanceof ApiError ? error : new Error(t('Something went wrong. Try again in a moment.')))
         break
       }
@@ -84,14 +94,16 @@ export function useMoves({ board, api, before }: { board: Loaded<Board>; api: (p
     refresh(latest.current.api('/counts'))
   }
 
-  const put = (changes: Change[], task: Omit<Task, 'ids'>) => {
+  const put = (changes: Change[], task: Omit<Task, 'ids' | 'said'>, said: string, more: Parameters<typeof toast>[1]) => {
     latest.current.before()
     setAhead((old) => ({ ...old, ...Object.fromEntries(changes.map(({ id, to }) => [id, { at: to, waits: isHanded(find(id)!) }])) }))
-    tasks.current.push({ ...task, ids: changes.map((change) => change.id) })
+    const ids = changes.map((change) => change.id)
+    tasks.current.push({ ...task, ids, said })
+    tell(ids, said, more)
     void work()
   }
-  const moveTask = (id: string, to: number | null, more: Partial<Task> = {}): Omit<Task, 'ids'> => ({ path: `/posts/${id}/move`, body: (version) => ({ version: version(id), scheduledAt: to }), ...more })
-  const tradeTask = (a: string, b: string): Omit<Task, 'ids'> => ({ path: '/posts/swap', body: (version) => ({ a: { id: a, version: version(a) }, b: { id: b, version: version(b) } }) })
+  const moveTask = (id: string, to: number | null, done?: () => void) => ({ path: `/posts/${id}/move`, body: (version: (id: string) => number) => ({ version: version(id), scheduledAt: to }), done })
+  const tradeTask = (a: string, b: string) => ({ path: '/posts/swap', body: (version: (id: string) => number) => ({ a: { id: a, version: version(a) }, b: { id: b, version: version(b) } }) })
 
   /** Takes back one move, or the last one. A post that somebody else moved in the meantime stays where they put it. */
   const undo = useCallback((wanted?: Step) => {
@@ -102,9 +114,9 @@ export function useMoves({ board, api, before }: { board: Loaded<Board>; api: (p
         continue
       }
       const [a, b] = step.changes
-      if (b) put([{ id: a.id, to: a.from }, { id: b.id, to: b.from }], tradeTask(a.id, b.id))
-      else put([{ id: a.id, to: a.from }], moveTask(a.id, a.from))
-      toast(b ? t('Both posts have their own times again.') : a.from === null ? t('Back to no date.') : t('Back to {when}.', { when: whenWords(a.from) }), { tone: 'info', icon: 'undo' })
+      const more = { tone: 'info', icon: 'undo' } as const
+      if (b) put([{ id: a.id, to: a.from }, { id: b.id, to: b.from }], tradeTask(a.id, b.id), t('Both posts have their own times again.'), more)
+      else put([{ id: a.id, to: a.from }], moveTask(a.id, a.from), a.from === null ? t('Back to no date.') : t('Back to {when}.', { when: whenWords(a.from) }), more)
       return true
     }
     return false
@@ -131,30 +143,16 @@ export function useMoves({ board, api, before }: { board: Loaded<Board>; api: (p
     if (goal.kind === 'trade') {
       const { other } = goal
       const takeBack = remember([{ id: post.id, from: post.scheduledAt, to: other.scheduledAt }, { id: other.id, from: other.scheduledAt, to: post.scheduledAt }])
-      put([{ id: post.id, to: other.scheduledAt }, { id: other.id, to: post.scheduledAt }], tradeTask(post.id, other.id))
-      toast(t('The two posts traded times.'), { note: `${post.title} · ${whenWords(other.scheduledAt!)}`, action: takeBack })
+      put([{ id: post.id, to: other.scheduledAt }, { id: other.id, to: post.scheduledAt }], tradeTask(post.id, other.id), t('The two posts traded times.'), { note: `${post.title} · ${whenWords(other.scheduledAt!)}`, action: takeBack })
       return
     }
     // Nobody can put a post back to a time that has passed.
     const action = post.scheduledAt === null || post.scheduledAt > Date.now() ? remember([{ id: post.id, from: post.scheduledAt, to: goal.at }]) : undefined
     const title = goal.at === null ? t('No date any more') : t('Moved to {when}', { when: whenWords(goal.at) })
-    if (!isHanded(post)) {
-      put([{ id: post.id, to: goal.at }], moveTask(post.id, goal.at))
-      toast(title, { note: post.title, action })
-      return
-    }
+    if (!isHanded(post)) return put([{ id: post.id, to: goal.at }], moveTask(post.id, goal.at), title, { note: post.title, action })
     const waiting = goal.at === null ? t('Taking it back from Buffer…') : t('Asking Buffer for the new time…')
-    toast(waiting, { note: t('Nothing has changed until Buffer confirms it.'), tone: 'info', icon: 'clock', for: 60_000 })
-    put(
-      [{ id: post.id, to: goal.at }],
-      moveTask(post.id, goal.at, {
-        done: () => {
-          dropToast(waiting)
-          toast(title, { note: goal.at === null ? t('Buffer no longer has it.') : t('Buffer confirmed the new time.'), action })
-        },
-        failed: () => dropToast(waiting),
-      }),
-    )
+    const confirmed = () => tell([post.id], title, { note: goal.at === null ? t('Buffer no longer has it.') : t('Buffer confirmed the new time.'), action })
+    put([{ id: post.id, to: goal.at }], moveTask(post.id, goal.at, confirmed), waiting, { note: t('Nothing has changed until Buffer confirms it.'), tone: 'info', icon: 'clock', for: 60_000 })
   }
 
   return { posts, waits: (id: string) => !!ahead[id]?.waits, act, undo, find }

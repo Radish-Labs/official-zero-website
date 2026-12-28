@@ -3,15 +3,17 @@ import { lang, t, tn } from '../../app/i18n.ts'
 import { Page } from '../../app/shell.tsx'
 import { Button, IconButton, Search, cx } from '../../ui/controls.tsx'
 import { Sheet } from '../../ui/overlay.tsx'
-import { Empty, Ready } from '../../ui/data.tsx'
+import { Empty, Ready, Worm } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
+import { Thumb } from '../../ui/media.tsx'
 import type { PostCard } from '../../../shared/posts.ts'
-import { addDays, addMonths, dayLabel, daysFrom, monthStart, weekStart, weekdayName, weekdayNames, type Day } from '../../../shared/time.ts'
+import { addDays, addMonths, clockOf, dayLabel, daysFrom, monthStart, weekStart, weekdayName, weekdayNames, type Day } from '../../../shared/time.ts'
 import { useAnchor } from './anchor.ts'
+import { calm } from './carry.tsx'
 import { AccountFilter, CampaignFilter } from './desk.tsx'
 import { Item } from './item.tsx'
 import { Alert, Headline, StatusChips, Todo, startWords } from './lead.tsx'
-import { byDay, daysOfWeek } from './plan.ts'
+import { byDay, daysOfWeek, momentOf, weeksBetween } from './plan.ts'
 import type { Calendar } from './use-calendar.tsx'
 import { StreamItem } from './weeks.tsx'
 import { STATUS, foundWords, fullDay, monthsWords } from './words.ts'
@@ -19,8 +21,16 @@ import { STATUS, foundWords, fullDay, monthsWords } from './words.ts'
 /** How many posts a day shows in the list. The rest is one tap away. */
 const FIT = 4
 
+/** Everything appears at once, so nothing moves under a thumb that is about to tap. */
+export const Phone = ({ calendar: c }: { calendar: Calendar }) => (
+  <Page title={t('Calendar')} flush>
+    <Ready of={c.board}>{() => (c.complete ? <Plan calendar={c} /> : <Worm />)}</Ready>
+    {c.layers}
+  </Page>
+)
+
 /** The calendar in one hand: the week on top, the days below, and the two main buttons always within reach. */
-export function Phone({ calendar: c }: { calendar: Calendar }) {
+function Plan({ calendar: c }: { calendar: Calendar }) {
   const { today, filters, setFilters, tools, filtered } = c
   const [start, setStart] = useState<Day>(c.memory.start)
   c.keep.start = start
@@ -49,7 +59,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
     const target = head.current?.querySelector('.pl-do')
     if (target) watcher.observe(target)
     return () => watcher.disconnect()
-  }, [c.board.data === undefined, c.work.length > 0])
+  }, [c.work.length > 0])
 
   const anchor = useAnchor({
     area: () => agenda.current,
@@ -125,25 +135,19 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
 
   const count = [filters.account, filters.campaign, filters.q.trim()].filter(Boolean).length
   return (
-    <Page title={t('Calendar')} flush>
+    <>
       <div className="pl is-phone" ref={c.root} {...c.listen}>
-        <Ready of={c.board}>
-          {() => (
-            <>
-              <div className="pl-top" ref={head}>
-                <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
-                <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setSheet('todo')} />
-              </div>
-              <div className="pl-chips" role="group" aria-label={t('Show only')}>
-                <button type="button" className={cx('chip', !count && 'is-round')} aria-pressed={count > 0} aria-haspopup="dialog" aria-label={t('Search and filter')} onClick={() => setSheet('filters')}>
-                  <Icon name="filter" />
-                  {count > 0 && <b>{count}</b>}
-                </button>
-                <StatusChips counts={c.counts} value={filters.status} onChange={(status) => setFilters({ status })} />
-              </div>
-            </>
-          )}
-        </Ready>
+        <div className="pl-top" ref={head}>
+          <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+          <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setSheet('todo')} />
+        </div>
+        <div className="pl-chips" role="group" aria-label={t('Show only')}>
+          <button type="button" className={cx('chip', !count && 'is-round')} aria-pressed={count > 0} aria-haspopup="dialog" aria-label={t('Search and filter')} onClick={() => setSheet('filters')}>
+            <Icon name="filter" />
+            {count > 0 && <b>{count}</b>}
+          </button>
+          <StatusChips counts={c.counts} value={filters.status} onChange={(status) => setFilters({ status })} />
+        </div>
         <Strip box={strip} calendar={c} week={week} day={day} month={month} setMonth={setMonth} to={to} flip={flip} />
         <div className="pl-agenda" ref={agenda}>
           {filtered ? (
@@ -191,7 +195,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
             </div>
           )
         ) : (
-          <div className={cx('pl-float', away && 'is-on')} inert={!away}>
+          <div className={cx('pl-float', away && !month && 'is-on')} inert={!away || !!month}>
             {c.work.length > 0 && (
               <Button kind={c.approver || c.back.length ? 'main' : 'ghost'} onClick={c.start}>
                 {startWords(c)}
@@ -236,33 +240,51 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
           </div>
         </Sheet>
       )}
-      {c.layers}
-    </Page>
+    </>
   )
 }
 
-/** One week with a mark for each post, and the whole month one tap away. A post can be dropped on any of its days. */
+/** One week with the first picture of each day, and the whole month one tap away. A post can be dropped on any of the days. */
 function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box: React.RefObject<HTMLDivElement | null>; calendar: Calendar; week: Day; day: Day; month: Day | null; setMonth: (month: Day | null) => void; to: (day: Day) => void; flip: (by: 1 | -1) => void }) {
   const { today } = c
   const touch = useRef({ x: 0, y: 0 })
   const show = (next: Day | null) => {
     setMonth(next)
-    if (next) c.reach(weekStart(next), 0, 6)
+    if (!next) return
+    c.reach(weekStart(next), 0, 6)
+    // A month needs the whole screen, so the week goes to the top.
+    box.current?.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth' })
   }
   const cell = (date: Day, out = false) => {
     const posts = c.days.get(date) ?? []
+    const streams = c.streams.get(date) ?? []
     const goal = c.held?.day === date ? c.held.goal : undefined
+    const [first] = posts
+    const moment = first ? momentOf(first) : streams[0]?.startsAt
     return (
       <button
         key={date}
         type="button"
         data-day={date}
         className={cx(date === today && 'is-today', date === day && 'is-here', date < today && 'is-past', out && 'is-out', goal && (goal.kind === 'no' ? 'is-no' : goal.kind !== 'stay' && 'is-over'))}
-        aria-label={fullDay(date, today) + ', ' + tn(posts.length, '{n} post', '{n} posts')}
+        aria-label={[fullDay(date, today), tn(posts.length, '{n} post', '{n} posts'), streams.length > 0 && tn(streams.length, '{n} live stream', '{n} live streams')].filter(Boolean).join(', ')}
         aria-current={date === today ? 'date' : undefined}
         onClick={() => (setMonth(null), to(date))}
       >
         <b>{Number(date.slice(8))}</b>
+        {first ? (
+          <Thumb media={first.cover} count={first.mediaCount} durationMs={first.cover?.durationMs}>
+            {posts.length > 1 && <em>+{posts.length - 1}</em>}
+          </Thumb>
+        ) : (
+          streams.length > 0 && (
+            <span className="thumb">
+              <Icon name="live" />
+            </span>
+          )
+        )}
+        {first && streams.length > 0 && <Icon name="live" />}
+        {!!moment && <small>{clockOf(moment)}</small>}
         <span className="pl-marks">
           {posts.slice(0, 4).map((post) => (
             <i key={post.id} className={`pl-dot is-${STATUS[post.board].tone}`} />
@@ -282,7 +304,6 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
       else flip(x < 0 ? 1 : -1)
     },
   }
-  const first = month && weekStart(month)
   return (
     <div className="pl-strip" ref={box} data-calm>
       <div className="pl-strip-top">
@@ -306,9 +327,9 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
       <div className="pl-strip-days" key={week} {...swipe}>
         {daysOfWeek(week).map((date) => cell(date))}
       </div>
-      {first && (
+      {month && (
         <div className="pl-strip-month" {...swipe}>
-          {Array.from({ length: 42 }, (_, i) => addDays(first, i)).map((date) => cell(date, date.slice(0, 7) !== month!.slice(0, 7)))}
+          {weeksBetween(month, addDays(addMonths(month, 1), -1)).flatMap(daysOfWeek).map((date) => cell(date, date.slice(0, 7) !== month.slice(0, 7)))}
         </div>
       )}
     </div>
