@@ -61,6 +61,7 @@ const DONE: Record<string, [IconName, string]> = {
   'metrics.typed': ['analytics', 'Typed in numbers'],
   'metrics.imported': ['upload', 'Imported numbers'],
   'metrics.exported': ['download', 'Exported numbers'],
+  'profit.exported': ['download', 'Exported sales and costs'],
   'order.credit': ['profit', 'Gave an order to a campaign'],
   'order.credit-undo': ['profit', 'Took an order out of a campaign'],
   'connection.added': ['connections', 'Connected a service'],

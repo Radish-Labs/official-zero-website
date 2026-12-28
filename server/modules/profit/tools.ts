@@ -31,7 +31,7 @@ export function profitTools(app: App) {
     {
       name: 'profit_brand',
       title: 'Result of a brand',
-      description: `What a brand sold, spent and kept in a period: net sales over all channels, refunds, product cost, packing, other costs per order, ad spend, other campaign costs, contribution, margin, ROAS against break-even, cost per order and cost per new customer, with the same period before. The field where_it_comes_from splits the same result into website orders of campaigns, other website orders, each marketplace or other channel, refunds without an order and spend without a campaign; these rows add up to it. It also returns the Profit and Loss of the whole company per month, which is something else than contribution. ${RULES}`,
+      description: `What a brand sold, spent and kept in a period: net sales over all channels, refunds, product cost, packing, other costs per order, ad spend, other campaign costs, contribution, margin, ROAS against break-even, cost per order and cost per new customer, with the same period before. The field where_it_comes_from splits the same result into website orders of campaigns, other website orders, each marketplace or other channel, refunds without an order and spend without a campaign; these rows add up to it. The net profit of the whole company is not in here: only the owner sees it, on the Profit page. ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',
@@ -51,7 +51,6 @@ export function profitTools(app: App) {
           where_it_comes_from: page.sources,
           not_paid_yet: page.committed,
           wallet_top_ups_not_counted: page.deposits,
-          company_profit_and_loss: page.company,
           ...(page.sees ? {} : { hidden: HIDDEN }),
         }
       },

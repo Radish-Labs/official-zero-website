@@ -61,7 +61,9 @@ Hostinger stops the app when nobody uses it. This wakes it, so that posts, remin
 | Creator | make posts, campaigns, pages; send them for review |
 | Approver | also approve, send back, publish |
 | Manager | also invite people, connect accounts, switch on automatic publishing |
-| + Profit | also see product costs, margins and contribution |
+| + Profit | also see product costs, margins and contribution of the brand |
+
+The Profit and Loss of the whole company, with its salaries, is only shown to the owner.
 
 ## 2. Executive
 

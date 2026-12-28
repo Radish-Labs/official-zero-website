@@ -19,8 +19,8 @@ export type OrderRecord = {
   /** Who gets the credit, see attribution.ts. */
   campaign: { id: string; brand: BrandId } | null
   linkId: string | null
-  /** A person decided where it belongs, or that it belongs to no campaign. */
-  decided: boolean
+  /** The brands whose team decided where it belongs, or that it belongs to no campaign. */
+  decided: BrandId[]
   lines: OrderLine[]
 }
 export type RefundRecord = { id: string; orderId: string; brand: BrandId | ''; day: Day; amount: number; label: string }
@@ -127,7 +127,7 @@ export function entriesOf(records: Records): Entry[] {
         campaignId: place === 'campaign' ? order.campaign!.id : null,
         via: place === 'cross' ? order.campaign!.id : null,
         linkId: order.linkId,
-        open: place === 'none' && !order.decided,
+        open: place === 'none' && !order.decided.some((brand) => brand === line.brand),
         sold: line.net,
         product_cost: line.cost,
         packing: line.packing,

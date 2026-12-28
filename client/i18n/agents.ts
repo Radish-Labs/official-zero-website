@@ -288,6 +288,7 @@ export const agents: Record<string, string> = {
   'Typed in numbers': 'Mengisi angka',
   'Imported numbers': 'Mengimpor angka',
   'Exported numbers': 'Mengekspor angka',
+  'Exported sales and costs': 'Mengekspor penjualan dan biaya',
   'Gave an order to a campaign': 'Memasukkan pesanan ke kampanye',
   'Took an order out of a campaign': 'Mengeluarkan pesanan dari kampanye',
   'Connected a service': 'Menghubungkan layanan',

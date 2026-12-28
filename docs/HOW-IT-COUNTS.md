@@ -57,7 +57,7 @@ Executive recognises customers by phone number when there is one. The older chec
 | CAC | ad spend and other campaign costs ÷ new customers |
 | Margin | contribution ÷ net sales |
 
-**Contribution is not company profit.** Salaries, rent, software and everything else that all brands share comes afterwards. The Profit page shows both, one below the other, and the last line is the net profit of Executive's Profit and Loss.
+**Contribution is not company profit.** Salaries, rent, software and everything else that all brands share comes afterwards. The owner sees both on the Profit page, one below the other, and the last line is the net profit of Executive's Profit and Loss. Everybody else, also with the profit permission, only sees the numbers of the own brand, and so do connected apps.
 
 Product cost and packing follow Executive's Profit and Loss, so the totals can be compared. Products without a cost in Executive are counted as sold and listed with their amount; the result says that it looks better than it is.
 

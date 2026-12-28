@@ -284,7 +284,7 @@ export function knownOf(db: Db): Known {
     links,
     tags,
     campaigns: new Map(db.all('SELECT id, code, brand_id FROM campaigns').map((c) => [campaignCode(c.code), { id: c.id, brand: c.brand_id }])),
-    decisions: new Map(db.all('SELECT order_id, campaign_id FROM order_credits').map((d) => [d.order_id, { campaignId: d.campaign_id }])),
+    decisions: new Map(db.all('SELECT order_id, campaign_id FROM order_credits WHERE campaign_id IS NOT NULL ORDER BY at DESC').map((d) => [d.order_id, { campaignId: d.campaign_id }])),
   }
 }
 

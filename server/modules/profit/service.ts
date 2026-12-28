@@ -77,7 +77,7 @@ export function profitPage(ctx: Ctx, input: { from?: string | null; to?: string 
     unassigned: unassignedOf(book),
     committed: committedOf(ctx),
     deposits: totals(book.records.charges.filter((c) => c.kind === 'deposit' && c.brand === ctx.brand && c.state !== 'void').map((c) => c.amount)),
-    company: sees ? companyMonths(ctx) : null,
+    company: companyMonths(ctx),
     executive: resolvePage(ctx.app),
   }
 }
@@ -170,13 +170,14 @@ function committedByCampaign(ctx: Pick<Ctx, 'db'>) {
   return out
 }
 
-/** Profit and Loss of the whole company, newest month first. Salaries, rent and fees are one line; only the owner sees them apart. */
-export function companyMonths(ctx: Ctx, count = 6): CompanyMonth[] {
-  const owner = ctx.actor.type === 'user' && ctx.actor.owner
-  return ctx.db.all('SELECT * FROM ex_months ORDER BY month DESC LIMIT ?', count).map((m) => {
+/**
+ * Profit and Loss of the whole company, newest month first. Only the owner sees it, and only in the dashboard: the profit permission is
+ * given for one brand, and this is about every brand and about salaries.
+ */
+function companyMonths(ctx: Ctx): CompanyMonth[] | null {
+  if (ctx.actor.type !== 'user' || !ctx.actor.owner) return null
+  return ctx.db.all('SELECT * FROM ex_months ORDER BY month DESC LIMIT 6').map((m) => {
     const d = json<Record<string, number | null>>(m.data, {})
-    const parts = [d.payroll, d.operations, d.fees]
-    const shared = parts.some((p) => p == null) ? null : (parts as number[]).reduce((a, b) => a + b, 0)
     return {
       month: m.month,
       complete: !!m.complete,
@@ -187,9 +188,10 @@ export function companyMonths(ctx: Ctx, count = 6): CompanyMonth[] {
       gross_profit: d.gross_profit ?? null,
       ads: d.ads ?? null,
       other_marketing: d.other_marketing ?? null,
-      shared,
+      payroll: d.payroll ?? null,
+      operations: d.operations ?? null,
+      fees: d.fees ?? null,
       net_profit: d.net_profit ?? null,
-      ...(owner ? { parts: { payroll: d.payroll ?? null, operations: d.operations ?? null, fees: d.fees ?? null } } : {}),
     }
   })
 }
@@ -298,7 +300,7 @@ function rowsFor(ctx: Ctx, orders: OrderRecord[], sees: boolean): OrderRow[] {
   if (!orders.length) return []
   const campaigns = new Map(ctx.db.all('SELECT id, code, name, brand_id FROM campaigns').map((c) => [c.id, c]))
   const links = new Map(ctx.db.all('SELECT id, label FROM links WHERE brand_id=?', ctx.brand).map((l) => [l.id, l.label as string]))
-  const decisions = new Map(ctx.db.all('SELECT * FROM order_credits').map((d) => [d.order_id, d]))
+  const decisions = new Map(ctx.db.all('SELECT * FROM order_credits WHERE brand_id=?', ctx.brand).map((d) => [d.order_id, d]))
   const refunds = group2(ctx.db.all("SELECT order_id, brand_id, day, amount FROM ex_refunds WHERE order_id <> '' ORDER BY day"), (r) => r.order_id as string)
   const raw = new Map<string, Row>()
   for (let i = 0; i < orders.length; i += 400) {
@@ -485,7 +487,8 @@ export function campaignProfit(ctx: Ctx, id: string, input: { from?: string | nu
 
 /**
  * For an order that came without a link, for example after a chat or a live. A tracked link always wins over this, because it is a
- * fact. The decision survives every refresh, can be taken back, and stays in the activity log.
+ * fact. The decision survives every refresh, can be taken back, and stays in the activity log. It is the decision of one brand: when an
+ * order also holds products of another one, that team neither reads the reason nor takes it back.
  */
 export function assignOrder(ctx: Ctx, orderId: string, input: { campaignId: string | null; note: string }): OrderRow {
   guard(ctx, 'create', 'campaigns.write')
@@ -499,11 +502,11 @@ export function assignOrder(ctx: Ctx, orderId: string, input: { campaignId: stri
   const campaign = input.campaignId ? ctx.db.get('SELECT id, name FROM campaigns WHERE id=? AND brand_id=?', input.campaignId, ctx.brand) : null
   if (input.campaignId && !campaign) fail(404, 'This campaign is not here any more.', {}, 'missing')
   if (order.campaign && order.campaign.brand !== ctx.brand) fail(409, 'The team of {brand} already gave this order to one of its campaigns.', { brand: BRANDS[order.campaign.brand].name }, 'other-brand')
-  const before = ctx.db.get('SELECT campaign_id, note FROM order_credits WHERE order_id=?', orderId)
+  const before = ctx.db.get('SELECT campaign_id, note FROM order_credits WHERE order_id=? AND brand_id=?', orderId, ctx.brand)
   ctx.db.tx(() => {
     ctx.db.run(
-      'INSERT INTO order_credits (order_id, campaign_id, note, by, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (order_id) DO UPDATE SET campaign_id=excluded.campaign_id, note=excluded.note, by=excluded.by, at=excluded.at',
-      orderId, campaign?.id ?? null, note, JSON.stringify(stampOf(ctx.actor)), ctx.now,
+      'INSERT INTO order_credits (order_id, brand_id, campaign_id, note, by, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (order_id, brand_id) DO UPDATE SET campaign_id=excluded.campaign_id, note=excluded.note, by=excluded.by, at=excluded.at',
+      orderId, ctx.brand, campaign?.id ?? null, note, JSON.stringify(stampOf(ctx.actor)), ctx.now,
     )
     creditOrders(ctx.db, orderId)
     audit(ctx, 'order.credit', { type: 'order', id: orderId, name: orderId }, note, { campaign: campaign?.id ?? null, before: before ?? null })
@@ -516,11 +519,11 @@ export function releaseOrder(ctx: Ctx, orderId: string): OrderRow {
   guard(ctx, 'create', 'campaigns.write')
   const order = ordersById(ctx.db, [orderId]).get(orderId)
   if (!order || !mayTouch(ctx, order)) fail(404, 'This order is not here any more.', {}, 'missing')
-  const before = ctx.db.get('SELECT campaign_id, note, by FROM order_credits WHERE order_id=?', orderId)
+  const before = ctx.db.get('SELECT campaign_id, note, by FROM order_credits WHERE order_id=? AND brand_id=?', orderId, ctx.brand)
   if (order.campaign && order.campaign.brand !== ctx.brand) fail(409, 'The team of {brand} already gave this order to one of its campaigns.', { brand: BRANDS[order.campaign.brand].name }, 'other-brand')
   if (before)
     ctx.db.tx(() => {
-      ctx.db.run('DELETE FROM order_credits WHERE order_id=?', orderId)
+      ctx.db.run('DELETE FROM order_credits WHERE order_id=? AND brand_id=?', orderId, ctx.brand)
       creditOrders(ctx.db, orderId)
       audit(ctx, 'order.credit-undo', { type: 'order', id: orderId, name: orderId }, before.note, { before })
       touch(ctx, 'profit')
@@ -583,8 +586,10 @@ export const csv = (head: string[], rows: (string | number | null | undefined)[]
 export const EXPORTS = ['campaigns', 'days', 'orders', 'costs'] as const
 export function exportCsv(ctx: Ctx, kind: string, input: { from?: string | null; to?: string | null }): { name: string; text: string } {
   guard(ctx, 'view', 'read')
+  check((EXPORTS as readonly string[]).includes(kind), 'There is no such file.', 404)
   const span = spanOf(input, ctx.now)
   const sees = seesProfit(ctx)
+  audit(ctx, 'profit.exported', { type: 'brand', id: ctx.brand, name: BRANDS[ctx.brand].name }, `${kind} ${span.from} – ${span.to}`)
   const name = `${ctx.brand}-${kind}-${span.from}-${span.to}.csv`
   const own = (r: Result) => (sees ? [r.product_cost, r.packing, r.variable_costs] : [])
   const head = ['Sold', 'Refunds', 'Net sales', ...(sees ? ['Product cost', 'Packing', 'Other costs per order'] : []), 'Ad spend', 'Other campaign costs', ...(sees ? ['Contribution', 'Margin', 'Break-even ROAS'] : []), 'ROAS', 'Website orders', 'New customers', 'Cost per order', 'Cost per new customer', ...(sees ? ['Products without cost'] : [])]
@@ -613,13 +618,11 @@ export function exportCsv(ctx: Ctx, kind: string, input: { from?: string | null;
       ])),
     }
   }
-  if (kind === 'costs')
-    return {
-      name,
-      text: csv(['Id', 'Day', 'Kind', 'Channel', 'Label', 'Amount', `Carried by ${BRANDS[ctx.brand].name}`, 'Counted', 'Why', 'State', 'Campaigns', 'Without a campaign'], listCosts(ctx, input).items.map((c) => [
-        c.id, c.day, c.kind, c.channel, c.label, c.amount, c.mine, c.counted ? 'yes' : 'no', c.why, c.state, c.given.map((g) => `${g.code} ${g.amount}`).join(', '), c.counted ? c.left : null,
-      ])),
-    }
-  return fail(404, 'There is no such file.')
+  return {
+    name,
+    text: csv(['Id', 'Day', 'Kind', 'Channel', 'Label', 'Amount', `Carried by ${BRANDS[ctx.brand].name}`, 'Counted', 'Why', 'State', 'Campaigns', 'Without a campaign'], listCosts(ctx, input).items.map((c) => [
+      c.id, c.day, c.kind, c.channel, c.label, c.amount, c.mine, c.counted ? 'yes' : 'no', c.why, c.state, c.given.map((g) => `${g.code} ${g.amount}`).join(', '), c.counted ? c.left : null,
+    ])),
+  }
 }
 

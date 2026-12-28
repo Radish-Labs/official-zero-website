@@ -2,28 +2,21 @@ import { useState } from 'react'
 import { t } from '../../app/i18n.ts'
 import { Alert } from '../../ui/data.tsx'
 import { Select } from '../../ui/controls.tsx'
-import { Bridge, type BridgeStep } from '../../charts/bars.tsx'
+import { Bridge } from '../../charts/bars.tsx'
 import type { CompanyMonth } from '../../../shared/profit.ts'
 import { idr, idrShort } from '../../../shared/money.ts'
 import { fromExecutive, monthLabel, rich } from './words.tsx'
 
 /**
  * Profit and Loss of the whole company, exactly as Executive has it. It is on its own at the end of the page, because it answers
- * another question than the numbers of a brand: what is left after salaries, operations and fees.
+ * another question than the numbers of a brand: what is left after salaries, operations and fees. Only the owner gets it.
  */
 export function Company({ months }: { months: CompanyMonth[] }) {
   // A month that is over is the better answer; the running one still misses most of its costs.
   const [month, setMonth] = useState(() => (months.find((m) => m.complete) ?? months[0])?.month ?? '')
   const m = months.find((one) => one.month === month) ?? months[0]
   if (!m) return null
-  const minus = (value: number | null | undefined) => (value == null ? null : -value)
-  const shared: BridgeStep[] = m.parts
-    ? [
-        { key: 'payroll', label: t('Salaries'), amount: minus(m.parts.payroll), kind: 'change' },
-        { key: 'operations', label: t('Operations and tax'), amount: minus(m.parts.operations), kind: 'change' },
-        { key: 'fees', label: t('Bank and payment fees'), amount: minus(m.parts.fees), kind: 'change' },
-      ]
-    : [{ key: 'shared', label: t('Shared costs'), amount: minus(m.shared), kind: 'change', note: t('salaries, operations, tax and bank fees') }]
+  const minus = (value: number | null) => (value == null ? null : -value)
   const net = m.net_profit
   return (
     <section className="card is-quiet pf-company">
@@ -54,7 +47,9 @@ export function Company({ months }: { months: CompanyMonth[] }) {
             { key: 'gross', label: t('Gross profit'), amount: m.gross_profit, kind: 'total' },
             { key: 'ads', label: t('Ad spend'), amount: minus(m.ads), kind: 'change' },
             { key: 'marketing', label: t('Other marketing'), amount: minus(m.other_marketing), kind: 'change' },
-            ...shared,
+            { key: 'payroll', label: t('Salaries'), amount: minus(m.payroll), kind: 'change' },
+            { key: 'operations', label: t('Operations and tax'), amount: minus(m.operations), kind: 'change' },
+            { key: 'fees', label: t('Bank and payment fees'), amount: minus(m.fees), kind: 'change' },
             { key: 'net', label: t('Net profit'), amount: net, kind: 'total' },
           ]}
         />
