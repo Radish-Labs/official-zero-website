@@ -187,6 +187,8 @@ check(str_contains($zfit['html'], '<body class="landing-page landing-zfit">') &&
 $preview = zero_landing_response($template, null, ['status' => 200, 'page' => $page], true);
 check($preview['status'] === 200 && str_starts_with($preview['robots'], 'noindex') && str_contains($preview['html'], 'data-mk-preview') && str_contains($preview['html'], 'Pratinjau'), 'A preview says that it is one.');
 check(!str_contains($preview['html'], 'data-mk-collect') && !str_contains($preview['html'], 'rel="canonical"') && !str_contains($preview['html'], 'ld+json'), 'A preview is neither counted nor offered to search engines.');
+$preview = zero_landing_response($template, null, ['status' => 200, 'page' => ['brand' => 'zfit'] + $page], true);
+check(preg_match('~<main[^>]* data-mk-brand="zfit"~', $preview['html']) === 1 && !str_contains($preview['html'], 'data-mk-page'), 'A preview has the colours of its brand, and still does not count.');
 foreach ([404, 410, 503] as $status) {
     $missing = zero_landing_response($template, 'kopi', ['status' => $status, 'page' => null]);
     check($missing['status'] === $status && str_starts_with($missing['robots'], 'noindex') && str_contains($missing['html'], 'href="/catalog/"') && !str_contains($missing['html'], 'data-mk-collect'), 'Status ' . $status . ' has a page that helps.');

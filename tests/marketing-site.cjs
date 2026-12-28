@@ -461,6 +461,17 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
       assert.ok(looks.every((row) => row.filter((look) => look.endsWith('filled')).length <= 1), `${address}: one button of a row is the first choice. ${JSON.stringify(looks)}`);
       if (address === landing) assert.deepEqual(looks.slice(0, 2), [['Tambah ke keranjang: filled', 'Beli di Shopee: outlined'], ['Lihat hasil lab: outlined', 'Pilih rasa: filled']], 'The buy button is the first choice, wherever it stands.');
     }
+    // A preview shows the page in the colours that it will have.
+    const colour = async (address) => {
+      await page.goto(site.base + address);
+      return page.locator('.mk-page').evaluate((column) => getComputedStyle(column).getPropertyValue('--mk-button').trim());
+    };
+    const ofZero = await colour(landing);
+    for (const [kind, address] of [['landing', '/p/serat-harian/'], ['article', '/articles/keeping-fit/tidak-diindeks/']]) {
+      const published = await colour(address);
+      assert.ok(published && published !== ofZero, `${address} has the colours of ZFIT.`);
+      assert.equal(await colour(`/p/preview/?token=${PREVIEW_TOKEN}-zfit-${kind}`), published, `${address} looks the same before and after it is published.`);
+    }
     // An article can sell too: it gets the dialog and a cart button.
     await page.goto(`${site.base}/articles/healthy-eating/es-kopi-susu/`);
     await addToCart(page, '.mk-product button[data-product="syrup"]', 'plain');

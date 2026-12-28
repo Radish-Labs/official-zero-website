@@ -104,7 +104,7 @@ function zero_marketing_article_preview(array $page): string
     $post = ['slug' => 'pratinjau'] + zero_marketing_article_post(['published_at' => null] + $page);
     if (!isset($topics[$post['topic']])) $post['topic'] = array_key_first($topics);
     // Without these the browser does not count anything.
-    $post['body_html'] = preg_replace('~ data-mk-(?:page|brand|collect)="[^"]*"~', '', $post['body_html'], 3);
+    $post['body_html'] = preg_replace('~ data-mk-(?:page|collect)="[^"]*"~', '', $post['body_html'], 2);
     $template = file_get_contents(__DIR__ . '/articles/index.html');
     if ($template === false) throw new RuntimeException('Article template is unavailable.');
     $payload = ['available' => true, 'visibility' => 'live', 'posts' => [$post]];

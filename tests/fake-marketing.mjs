@@ -99,6 +99,8 @@ export const startFakeMarketing = async (port = 0) => {
   const drafts = {
     [PREVIEW_TOKEN]: () => ({ ...pages()[0], slug: 'belum-terbit', title: 'Halaman uji', published_at: null }),
     [`${PREVIEW_TOKEN}-artikel`]: () => ({ ...pages()[3], slug: 'artikel-baru', title: 'Artikel uji', published_at: null }),
+    ...Object.fromEntries(['landing', 'article'].map((kind) => [`${PREVIEW_TOKEN}-zfit-${kind}`,
+      () => ({ ...pages().find((entry) => entry.kind === kind && entry.brand === 'zfit'), slug: 'zfit-belum-terbit', published_at: null })])),
   };
   const links = {
     k7m2qd: { brand: 'zero', kind: 'marketplace', url: 'https://shopee.co.id/zerofoods?af_sub=k7m2qd' },

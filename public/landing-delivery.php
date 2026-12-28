@@ -81,10 +81,11 @@ function zero_landing_response(string $template, ?string $slug, array $result, b
     // Error pages and previews have no address that search engines should remember.
     if ($page && !$preview) $head .= '<link rel="canonical" href="' . $e($canonical) . '">' . $schema;
 
-    $main = ' lang="' . $lang . '"';
+    // The brand gives the page its colours, also in a preview.
+    $main = ' lang="' . $lang . '"' . ($page ? ' data-mk-brand="' . $brand . '"' : '');
     if ($page && !$preview) {
         // These two let the browser count the visit. A preview and an error page do not have them.
-        $main .= ' data-mk-page="landing/' . $e($slug) . '" data-mk-brand="' . $brand . '" data-mk-collect="' . $e(zero_marketing_base() . '/collect') . '"';
+        $main .= ' data-mk-page="landing/' . $e($slug) . '" data-mk-collect="' . $e(zero_marketing_base() . '/collect') . '"';
     }
     $slots = [
         '~<html\b[^>]*>~' => '<html lang="' . $lang . '">',
