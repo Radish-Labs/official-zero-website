@@ -46,7 +46,7 @@ export function Calculator({ page, close }: { page: ProfitPage; close: () => voi
   const [text, setText] = useState('')
   const orders = /^\d{1,7}$/.test(text.replace(/\./g, '')) ? Number(text.replace(/\./g, '')) : null
   const { left, need, roas, result } = breakEven(price, cost, spend, orders)
-  const strong = (value: string, tone = '') => <b className={`mono ${tone}`}>{value}</b>
+  const strong = (value: string, tone = '') => <b className={tone || undefined}>{value}</b>
   return (
     <Dialog title={t('Break-even')} note={t('How many orders pay for the marketing? Nothing here is saved.')} close={close} size="wide">
       <div className="pf-calc">
@@ -68,7 +68,10 @@ export function Calculator({ page, close }: { page: ProfitPage; close: () => voi
             <ul className="pf-lines">
               <li>
                 <div>
-                  <span className="grow">{t('Left of each order before marketing')}</span>
+                  <span className="grow">
+                    {t('Left of each order before marketing')}
+                    <small>{t('Winning an order may cost this much, not more.')}</small>
+                  </span>
                   <b className="mono">{idr(left)}</b>
                 </div>
               </li>
@@ -85,12 +88,6 @@ export function Calculator({ page, close }: { page: ProfitPage; close: () => voi
                     <small>{t('Below this every order loses money.')}</small>
                   </span>
                   <b className="mono">{times(roas)}</b>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <span className="grow">{t('The most that an order may cost')}</span>
-                  <b className="mono">{idr(left)}</b>
                 </div>
               </li>
             </ul>

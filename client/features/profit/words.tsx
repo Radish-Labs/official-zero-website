@@ -12,7 +12,8 @@ export const daysIn = (span: Span) => daysBetween(span.from, span.to) + 1
 
 /** A sentence of the server, with its amounts, days and months in the language of the reader. */
 export function say(text: string, vars: Record<string, string | number> = {}): string {
-  const words = wordVars(vars)
+  // An amount and its unit stay on one line.
+  const words = Object.fromEntries(Object.entries(wordVars(vars)).map(([key, value]) => [key, typeof vars[key] === 'number' ? value.replace(/ /g, '\u00a0') : value]))
   if (typeof vars.month === 'string') words.month = monthLabel(vars.month)
   if (typeof vars.day === 'string') words.day = dayWords(vars.day)
   if (typeof vars.note === 'string') words.note = fromExecutive(vars.note)

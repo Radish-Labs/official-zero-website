@@ -398,12 +398,15 @@ export function listRefunds(ctx: Ctx, input: { from?: string | null; to?: string
     const part = refundParts(r, order).find((p) => p.brand === ctx.brand || p.brand === '')
     if (!part) return []
     const campaign = order?.campaign && names.has(order.campaign.id) ? { id: order.campaign.id, name: names.get(order.campaign.id)! } : null
+    const mine = part.brand === ctx.brand
     if (input.campaign && campaign?.id !== input.campaign) return []
-    if (input.kind === 'open' && r.orderId) return []
-    return [{ id: r.id, day: r.day, amount: part.amount, label: r.label, order: r.orderId, website: !!order, orderDay: order?.day ?? null, campaign }]
+    if (input.kind === 'open' && (r.orderId || !mine)) return []
+    if (input.kind === 'shared' ? mine : input.kind && !mine) return []
+    return [{ id: r.id, day: r.day, amount: part.amount, label: r.label, order: r.orderId, website: !!order, orderDay: order?.day ?? null, mine, campaign }]
   })
   items.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
-  return { items, total: items.reduce((sum, r) => sum + r.amount, 0) }
+  // The sum is the one in the result of the brand. What belongs to no brand is in the list, but not in it.
+  return { items, total: items.reduce((sum, r) => sum + (r.mine || input.kind === 'shared' ? r.amount : 0), 0) }
 }
 
 /** What was sold: website products one by one, every other channel as one row, because that is all it reports. */

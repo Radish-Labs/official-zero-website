@@ -53,7 +53,8 @@ export default function Place(_: PlaceProps) {
         <>
           {!phone && picker}
           {data?.sees && data.fresh.from && <Tool icon="target" label={t('Break-even')} onClick={() => open('calculator', null)} />}
-          <MoreMenu
+          <span className="pf-more">
+            <MoreMenu
             items={[
               can('profit') && { label: t('Refresh now'), note: t('Read orders and costs from Executive again'), icon: 'refresh', onClick: () => void refresh(), disabled: refreshing || data?.fresh.state === 'off' },
               can('profit') && 'line',
@@ -63,7 +64,8 @@ export default function Place(_: PlaceProps) {
               { label: t('Orders'), icon: 'download', onClick: file('orders') },
               { label: t('Costs'), icon: 'download', onClick: file('costs') },
             ]}
-          />
+            />
+          </span>
         </>
       }
     >
@@ -134,18 +136,23 @@ function Body({ page, open, refresh, refreshing }: { page: ProfitPage; open: Ope
           {t(fresh.note)}
         </Alert>
       )}
-      <div className="split is-main">
-        <Answer page={page} open={open} />
-        <div className="stack">
-          {sees || remarks.length ? <Remarks remarks={remarks} open={open} /> : null}
-          <Unassigned page={page} open={open} />
+      <Answer page={page} open={open} />
+      {sees ? (
+        <div className="split is-main">
+          <Figure title={t('From sales to what is left')} note={t('Every line opens the records behind it.')}>
+            <Bridge steps={bridgeOf(page.result, { page, open: (what) => open(what) })} format={idr} label={t('From sales to what is left')} />
+          </Figure>
+          <Remarks remarks={remarks} open={open} />
         </div>
-      </div>
+      ) : (
+        remarks.length > 0 && <Remarks remarks={remarks} open={open} />
+      )}
       <Campaigns page={page} open={open} />
-      <div className="split">
+      <div className="split is-main">
         <Sources page={page} open={open} />
-        <Days page={page} />
+        <Unassigned page={page} open={open} />
       </div>
+      <Days page={page} />
       {page.company && <Company months={page.company} />}
     </>
   )
@@ -160,7 +167,7 @@ function Answer({ page, open }: { page: ProfitPage; open: Open }) {
   const brand = useBrand()
   const { result: r, before, sees } = page
   const missing = page.remarks.filter((x) => x.level === 'missing')
-  const net = <b className="mono">{idrShort(r.net_sales)}</b>
+  const net = <b>{idrShort(r.net_sales)}</b>
   const kept = r.contribution
   const lead =
     !r.sold && !r.refunds && !r.ad_spend && !r.campaign_costs
@@ -170,8 +177,8 @@ function Answer({ page, open }: { page: ProfitPage; open: Open }) {
         : kept == null
           ? rich('What {brand} kept from {net} net sales is not known.', { brand: brand.name, net })
           : kept < 0
-            ? rich('{brand} lost {loss} on {net} net sales.', { brand: brand.name, loss: <b className="mono t-red">{idrShort(-kept)}</b>, net })
-            : rich(missing.length === 0 ? '{brand} kept {kept} from {net} net sales.' : missing.every((x) => FLATTERS(x.key)) ? '{brand} kept at most {kept} from {net} net sales.' : '{brand} kept about {kept} from {net} net sales.', { brand: brand.name, kept: <b className="mono">{idrShort(kept)}</b>, net })
+            ? rich('{brand} lost {loss} on {net} net sales.', { brand: brand.name, loss: <b className="t-red">{idrShort(-kept)}</b>, net })
+            : rich(missing.length === 0 ? '{brand} kept {kept} from {net} net sales.' : missing.every((x) => FLATTERS(x.key)) ? '{brand} kept at most {kept} from {net} net sales.' : '{brand} kept about {kept} from {net} net sales.', { brand: brand.name, kept: <b>{idrShort(kept)}</b>, net })
   const now = sees ? r.contribution : r.net_sales
   const old = sees ? before?.contribution : before?.net_sales
   const n = daysIn(page.span)
@@ -188,11 +195,9 @@ function Answer({ page, open }: { page: ProfitPage; open: Open }) {
         <p className="soft">{than}</p>
       </div>
       <Kpis items={kpisOf(page, open)} />
-      {sees ? (
-        <Bridge steps={bridgeOf(r, { page, open: (what) => open(what) })} format={idr} label={t('From net sales to what is left')} />
-      ) : (
+      {!sees && (
         <p className="soft pf-hint">
-          <Icon name="lock" /> {t('You see sales, orders and spend. Product cost, margin and profit are only for people whom the owner allows it.')}
+          <Icon name="lock" /> {t('You see sales, orders and spend. Product cost, margin and profit are only shown to people whom the owner has chosen.')}
         </p>
       )}
     </section>
@@ -206,7 +211,7 @@ function kpisOf(page: ProfitPage, open: Open): Kpi[] {
     label: 'ROAS',
     value: times(r.roas),
     why: t('Net sales of all channels for every rupiah of ad spend. Marketplaces do not say which sales came from ads, so for a whole brand this is an overview and not proof that the ads work.'),
-    foot: sees && need != null ? t('needs {need} to break even', { need: times(need) }) : <Delta now={r.roas} before={b?.roas} good="up" />,
+    foot: sees && need != null ? t('break-even at {need}', { need: times(need) }) : <Delta now={r.roas} before={b?.roas} good="up" />,
     tone: sees && need != null && r.roas != null && r.roas < need ? 'red' : undefined,
   }
   const each: Kpi = { label: t('Cost per order'), value: idrShort(r.cost_per_order), why: t('Ad spend and other campaign costs divided by all orders of the brand, on every channel.'), foot: <Delta now={r.cost_per_order} before={b?.cost_per_order} good="down" /> }
@@ -222,7 +227,7 @@ function kpisOf(page: ProfitPage, open: Open): Kpi[] {
     onClick: () => open('orders'),
   }
   const cac: Kpi = {
-    label: t('Cost per new customer'),
+    label: t('Per new customer'),
     value: r.cac == null ? MISSING : (r.guessed_customers ? '±' : '') + idrShort(r.cac),
     why: t('What campaigns cost, divided by the new customers they brought. New means that nobody ordered with this phone number before. Some people are only recognised by name, so this is an estimate.'),
     foot: <Delta now={r.cac} before={b?.cac} good="down" />,
@@ -324,7 +329,7 @@ function Unassigned({ page, open }: { page: ProfitPage; open: Open }) {
   const nothing = !u.spend.amount && !u.orders.count && !u.refunds.count && !u.others.count
   const shared = [
     u.nobody.spend.count > 0 && <Line key="spend" label={t('Spend')} note={t('shared by brands, or without a brand')} amount={idrShort(u.nobody.spend.amount)} onClick={() => open('costs-shared')} />,
-    u.nobody.refunds.count > 0 && <Line key="refunds" label={t('Refunds')} note={tn(u.nobody.refunds.count, 'one, without an order number', '{n}, without an order number')} amount={idrShort(u.nobody.refunds.amount)} />,
+    u.nobody.refunds.count > 0 && <Line key="refunds" label={t('Refunds')} note={tn(u.nobody.refunds.count, 'one, its brand is not known', '{n}, their brand is not known')} amount={idrShort(u.nobody.refunds.amount)} onClick={() => open('refunds-shared')} />,
     u.nobody.products.units > 0 && <Line key="products" label={t('Sold products')} note={t('{n} products that Executive cannot give to a brand', { n: num(u.nobody.products.units) })} amount={idrShort(u.nobody.products.sold)} onClick={() => open('orders-unknown')} />,
   ].filter(Boolean)
   return (
@@ -451,6 +456,7 @@ function Sources({ page, open }: { page: ProfitPage; open: Open }) {
   const names = (key: string): [string, string] => (SOURCES[key] ? [t(SOURCES[key][0]), t(SOURCES[key][1])] : [channelName(key), ''])
   const goTo: Record<string, string> = { campaigns: 'orders', website: 'orders-open', refunds: 'refunds', spend: 'costs-open' }
   const costs = (r: Result) => r.ad_spend + r.campaign_costs
+  const phone = usePhone()
   return (
     <section className="card" id="pf-sources">
       <header className="card-head">
@@ -459,6 +465,16 @@ function Sources({ page, open }: { page: ProfitPage; open: Open }) {
           <p>{t('These lines add up to the result above.')}</p>
         </div>
       </header>
+      {phone && sources.length > 0 ? (
+        <ul className="pf-lines">
+          {sources.map(({ key, result: r }) => {
+            const left = sees ? r.contribution : r.net_sales || -costs(r)
+            const facts = [r.net_sales !== 0 && t('net sales {amount}', { amount: idrShort(r.net_sales) }), costs(r) !== 0 && t('costs {amount}', { amount: idrShort(costs(r)) })].filter(Boolean)
+            return <Line key={key} label={names(key)[0]} note={facts.join(' · ')} amount={<span className={left != null && left < 0 ? 't-red' : undefined}>{idrShort(left)}</span>} onClick={() => open(goTo[key] ?? 'products')} />
+          })}
+          <Line label={<strong>{t('Together')}</strong>} amount={idrShort(sees ? result.contribution : result.net_sales)} />
+        </ul>
+      ) : (
       <Table
         caption={t('Where it comes from')}
         rows={sources}
@@ -472,6 +488,7 @@ function Sources({ page, open }: { page: ProfitPage; open: Open }) {
           ...(sees ? [{ key: 'left', label: t('Contribution'), num: true, total: idrShort(result.contribution), render: (s: SourceResult) => <strong className={s.result.contribution != null && s.result.contribution < 0 ? 't-red' : undefined}>{idrShort(s.result.contribution)}</strong> }] : []),
         ]}
       />
+      )}
     </section>
   )
 }

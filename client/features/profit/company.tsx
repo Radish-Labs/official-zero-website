@@ -39,7 +39,7 @@ export function Company({ months }: { months: CompanyMonth[] }) {
           <p className="pf-lead">
             {net == null
               ? t('The net profit of {month} is not known yet.', { month: monthLabel(m.month) })
-              : rich(net >= 0 ? (m.complete ? 'The company made {amount} net profit in {month}.' : 'So far the company made {amount} net profit in {month}.') : m.complete ? 'The company lost {amount} in {month}.' : 'So far the company lost {amount} in {month}.', { amount: <b className={`mono ${net < 0 ? 't-red' : ''}`}>{idrShort(Math.abs(net))}</b>, month: monthLabel(m.month) })}
+              : rich(net >= 0 ? (m.complete ? 'The company made {amount} net profit in {month}.' : 'So far the company made {amount} net profit in {month}.') : m.complete ? 'The company lost {amount} in {month}.' : 'So far the company lost {amount} in {month}.', { amount: <b className={net < 0 ? 't-red' : undefined}>{idrShort(Math.abs(net))}</b>, month: monthLabel(m.month) })}
           </p>
           {!m.complete && <Alert tone="amber" title={t('This month is not complete.')}>{fromExecutive(m.why)}</Alert>}
           <p className="soft">{t('What a brand keeps is not net profit. From the contribution of all brands together the company still pays salaries, rent, operations and fees. These costs belong to no single brand, so they are not divided over the brands here.')}</p>

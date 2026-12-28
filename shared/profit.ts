@@ -230,6 +230,8 @@ export type RefundRow = {
   /** The order came through one of our websites. Otherwise it is an order of a marketplace, of WhatsApp or from before the first day that was read. */
   website: boolean
   orderDay: Day | null
+  /** false: Executive does not know the brand, so it is in no brand's result. */
+  mine: boolean
   campaign: { id: string; name: string } | null
 }
 export type ProductRow = { key: string; name: string; sku: string; channel: string; units: number; net: number; cost?: number | null; missing: number; before_marketing?: number | null }

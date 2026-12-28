@@ -25,6 +25,7 @@ export function CampaignSheet({ id, span, open, close }: { id: string; span: Spa
       close={close}
       wide
       tall
+      className="pf-sheet"
       footer={
         <>
           <Button onClick={() => open('costs')}>{t('Its costs')}</Button>
@@ -52,20 +53,26 @@ function Detail({ found, open }: { found: Found; open: Open }) {
       label: 'ROAS',
       value: times(r.roas),
       why: t('Net sales for every rupiah of ad spend. A goal is set in the campaign.'),
-      foot: sees && need != null ? t('needs {need} to break even', { need: times(need) }) : targetRoas ? t('the goal is {goal}', { goal: times(targetRoas) }) : <Delta now={r.roas} before={b?.roas} good="up" />,
+      foot: sees && need != null ? t('break-even at {need}', { need: times(need) }) : targetRoas ? t('the goal is {goal}', { goal: times(targetRoas) }) : <Delta now={r.roas} before={b?.roas} good="up" />,
       tone: sees && need != null && r.roas != null && r.roas < need ? 'red' : undefined,
     },
     {
       label: t('Orders'),
       value: num(r.orders),
-      foot: sees && r.break_even_orders != null ? t('{n} pay for the costs', { n: num(r.break_even_orders) }) : <Delta now={r.orders} before={b?.orders} good="up" />,
+      foot: sees && r.break_even_orders != null ? t('break-even at {need}', { need: num(r.break_even_orders) }) : <Delta now={r.orders} before={b?.orders} good="up" />,
       why: sees ? t('How many orders like these are needed until the marketing is paid.') : undefined,
       onClick: () => open('orders'),
     },
     { label: t('Cost per order'), value: idrShort(r.cost_per_order), foot: <Delta now={r.cost_per_order} before={b?.cost_per_order} good="down" /> },
-    { label: t('Cost per new customer'), value: r.cac == null ? MISSING : (r.guessed_customers ? '±' : '') + idrShort(r.cac), foot: tn(r.new_customers, 'one new customer', '{n} new customers', { n: num(r.new_customers) }) },
+    { label: t('Per new customer'), value: r.cac == null ? MISSING : (r.guessed_customers ? '±' : '') + idrShort(r.cac), foot: tn(r.new_customers, 'one new customer', '{n} new customers', { n: num(r.new_customers) }) },
   ]
-  if (sees) kpis.unshift({ label: t('Margin'), value: percent(r.margin), tone: r.margin != null && r.margin < 0 ? 'red' : undefined, foot: b?.margin != null ? t('{before} before', { before: percent(b.margin) }) : undefined })
+  // The bridge has the amounts. Without it the two that everybody may see need a place of their own.
+  const first: Kpi[] = sees
+    ? [{ label: t('Margin'), value: percent(r.margin), tone: r.margin != null && r.margin < 0 ? 'red' : undefined, foot: b?.margin != null ? t('{before} before', { before: percent(b.margin) }) : undefined }]
+    : [
+        { label: t('Net sales'), value: idrShort(r.net_sales), foot: <Delta now={r.net_sales} before={b?.net_sales} good="up" />, onClick: () => open('orders') },
+        { label: t('Costs'), value: idrShort(spent), onClick: () => open('costs') },
+      ]
   return (
     <div className="stack">
       {c.advice && (
@@ -73,8 +80,8 @@ function Detail({ found, open }: { found: Found; open: Open }) {
           <AdviceLine campaign={c} />
         </p>
       )}
-      <Kpis items={kpis} />
-      {sees ? <Bridge label={t('From net sales to what is left')} format={idr} steps={bridgeOf(r, { open: (what) => open(what) })} /> : null}
+      <Kpis items={[...first, ...kpis]} />
+      {sees ? <Bridge label={t('From sales to what is left')} format={idr} steps={bridgeOf(r, { open: (what) => open(what) })} /> : null}
       {budget != null && budget > 0 && (
         <div className="stack tight">
           <div className="row">

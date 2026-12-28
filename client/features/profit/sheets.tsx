@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useApi } from '../../app/api.ts'
 import { useAt, useBrand } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
-import { Empty, Ready, Table } from '../../ui/data.tsx'
+import { Alert, Empty, Ready, Table } from '../../ui/data.tsx'
 import { Button, Segmented, cx } from '../../ui/controls.tsx'
 import { Sheet } from '../../ui/overlay.tsx'
 import { periodLabel } from '../../ui/dates.tsx'
@@ -46,6 +46,7 @@ export function CostsSheet({ span, kind, campaign, open, close }: Props) {
       close={close}
       wide
       tall
+      className="pf-sheet"
       actions={back(campaign, close)}
       footer={
         costs.data?.executive && !campaign && (show === 'open' || show === 'shared' || show === '') ? (
@@ -127,10 +128,12 @@ const partOf = (c: CostRow, campaign: string | null) => (campaign ? c.given.redu
 
 function Cost({ cost: c, show, campaign }: { cost: CostRow; show: string; campaign: string | null }) {
   const amount = show === 'open' ? openPart(c) : show === 'shared' ? c.left : show === 'out' ? c.amount : partOf(c, campaign)
+  // When one campaign carries everything, its name is enough.
+  const alone = c.given.length === 1 && c.given[0].amount === c.amount
   const parts: ReactNode[] = [
-    ...c.given.map((g) => (
+    ...(alone && campaign ? [] : c.given).map((g) => (
       <span key={g.code}>
-        {g.name || t('a campaign that is not known here')} <b className="mono">{idr(g.amount)}</b>
+        {g.name || t('a campaign that is not known here')} {!alone && <b className="mono">{idr(g.amount)}</b>}
       </span>
     )),
     c.others > 0 && (
@@ -140,7 +143,7 @@ function Cost({ cost: c, show, campaign }: { cost: CostRow; show: string; campai
     ),
     c.left !== 0 && (c.given.length > 0 || c.others > 0 || !c.settled) && (
       <span key="left" className={c.settled ? undefined : 't-amber'}>
-        {c.settled ? t('belongs to no campaign') : c.shared ? t('not divided yet') : t('no campaign yet')} <b className="mono">{idr(c.left)}</b>
+        {c.settled ? t('belongs to no campaign') : c.shared ? t('not divided yet') : t('no campaign yet')} {c.left !== c.amount && <b className="mono">{idr(c.left)}</b>}
       </span>
     ),
   ].filter(Boolean)
@@ -170,22 +173,30 @@ function Cost({ cost: c, show, campaign }: { cost: CostRow; show: string; campai
 
 export function RefundsSheet({ span, kind, campaign, open, close }: Props) {
   const at = useAt()
-  const refunds = useApi<{ items: RefundRow[]; total: number }>(at(`/profit/refunds?${new URLSearchParams({ from: span.from, to: span.to, ...(kind === 'open' ? { kind } : {}), ...(campaign ? { campaign } : {}) })}`), { keep: true })
+  const show = kind === 'open' || kind === 'shared' ? kind : ''
+  const refunds = useApi<{ items: RefundRow[]; total: number }>(at(`/profit/refunds?${new URLSearchParams({ from: span.from, to: span.to, ...(show ? { kind: show } : {}), ...(campaign ? { campaign } : {}) })}`), { keep: true })
   return (
     <Sheet title={t('Refunds')} note={periodLabel(span)} close={close} tall actions={back(campaign, close)}>
       <div className="stack">
         {!campaign && (
           <Segmented
             label={t('Which refunds')}
-            value={kind === 'open' ? 'open' : ''}
-            onChange={(next) => open(next ? 'refunds-open' : 'refunds')}
+            value={show}
+            onChange={(next) => open(next ? `refunds-${next}` : 'refunds')}
             options={[
               { value: '', label: t('All') },
               { value: 'open', label: t('Without an order number') },
+              { value: 'shared', label: t('Without a brand') },
             ]}
           />
         )}
-        <p className="soft">{kind === 'open' ? t('Nobody entered the order number, so no campaign carries these refunds. They still lower the result of the brand. Add the number in Executive.') : t('A refund counts on the day when the money went back, and it lowers the campaign that got the sale.')}</p>
+        <p className="soft">
+          {show === 'open'
+            ? t('Nobody entered the order number, so no campaign carries these refunds. They still lower the result of the brand. Add the number in Executive.')
+            : show === 'shared'
+              ? t('Executive does not know the brand of these refunds, so they are in no brand’s result.')
+              : t('A refund counts on the day when the money went back, and it lowers the campaign that got the sale.')}
+        </p>
         <Ready of={refunds}>
           {(found) =>
             found.items.length ? (
@@ -193,7 +204,7 @@ export function RefundsSheet({ span, kind, campaign, open, close }: Props) {
                 <p className="soft">{t('Together {amount}', { amount: idr(found.total) })}</p>
                 <ul className="pf-costs">
                   {found.items.map((r) => (
-                    <li key={r.id}>
+                    <li key={r.id} className={r.mine || show === 'shared' ? undefined : 'is-out'}>
                       <span className="grow">
                         <strong>{r.order ? <span className="mono">{r.order}</span> : t('No order number')}</strong>
                         <small>
@@ -201,15 +212,18 @@ export function RefundsSheet({ span, kind, campaign, open, close }: Props) {
                           {r.orderDay && ` · ${t('ordered on {day}', { day: dayWords(r.orderDay) })}`}
                           {r.order && !r.website && ` · ${t('not an order of our website')}`}
                         </small>
+                        {!r.mine && show !== 'shared' && <small className="t-amber">{t('in no brand’s result')}</small>}
                         {r.campaign && <small>{r.campaign.name}</small>}
                       </span>
-                      <b className="mono">{idr(r.amount)}</b>
+                      <span className="pf-sum">
+                        <b className="mono">{idr(r.amount)}</b>
+                      </span>
                     </li>
                   ))}
                 </ul>
               </>
             ) : (
-              <Empty small icon="receipt" title={kind === 'open' ? t('Every refund has its order number.') : t('Nothing was refunded in this period.')} />
+              <Empty small icon="receipt" title={show === 'open' ? t('Every refund has its order number.') : show === 'shared' ? t('Every refund has its brand.') : t('Nothing was refunded in this period.')} />
             )
           }
         </Ready>
@@ -231,12 +245,9 @@ export function ProductsSheet({ span, campaign, close }: Pick<Props, 'span' | 'c
     <Sheet title={t('What was sold')} note={t('{period} · before refunds', { period: periodLabel(span) })} close={close} wide tall actions={back(campaign, close)}>
       <div className="stack">
         {missing.length > 0 && (
-          <div className="alert is-amber">
-            <div>
-              <strong>{t('Some products have no cost in Executive.')}</strong>
-              <p>{t('Their sales are counted, but their cost is not, so the result looks too good. Add the cost to the product in Executive.')}</p>
-            </div>
-          </div>
+          <Alert tone="amber" title={t('Some products have no cost in Executive.')}>
+            {t('Their sales are counted, but their cost is not, so the result looks too good. Add the cost to the product in Executive.')}
+          </Alert>
         )}
         <Ready of={products}>
           {(found) => (
@@ -250,6 +261,7 @@ export function ProductsSheet({ span, campaign, close }: Pick<Props, 'span' | 'c
                   key: 'name',
                   label: t('Product'),
                   sort: name,
+                  total: t('Together'),
                   render: (p) => (
                     <div className="pf-name">
                       <span>

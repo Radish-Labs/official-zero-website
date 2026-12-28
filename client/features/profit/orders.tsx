@@ -124,7 +124,7 @@ function Order({ order: o, sees, start, give }: { order: OrderRow; sees: boolean
         <span className="grow">
           <strong className="clip">{o.lines.map((l) => `${num(l.quantity)} × ${l.name}`).join(', ')}</strong>
           <small className="clip">
-            <span className="mono">{o.id}</span> · {dayWords(o.day)} · {o.campaign ? (own ? o.campaign.name : t('campaign of {brand}', { brand: BRANDS[o.campaign.brand].name })) : o.decision ? t('belongs to no campaign') : <span className="t-amber">{t('no campaign')}</span>}
+            {dayWords(o.day)} · {o.campaign ? (own ? o.campaign.name : t('campaign of {brand}', { brand: BRANDS[o.campaign.brand].name })) : o.decision ? t('belongs to no campaign') : <span className="t-amber">{t('no campaign')}</span>} · <span className="mono">{o.id}</span>
           </small>
         </span>
         <span className="pf-sum">
