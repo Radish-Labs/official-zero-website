@@ -1,0 +1,453 @@
+import { useCallback, useState, type ReactNode } from 'react'
+import { lang, t, tn } from '../../app/i18n.ts'
+import { refresh, send, useAction, useApi } from '../../app/api.ts'
+import { Link, useQuery } from '../../app/router.tsx'
+import { Page, Tool } from '../../app/shell.tsx'
+import { useAt, useCan, useGo } from '../../app/session.tsx'
+import { Button, copyText } from '../../ui/controls.tsx'
+import { Alert, Bone, Empty, Kpis, Meter, Ready, Timeline, ago } from '../../ui/data.tsx'
+import { PeriodPicker, today } from '../../ui/dates.tsx'
+import { Confirm, Menu, Why } from '../../ui/overlay.tsx'
+import { Icon, PlatformIcon, type IconName } from '../../ui/icons.tsx'
+import { Thumb } from '../../ui/media.tsx'
+import { toast, toastError } from '../../ui/toast.tsx'
+import { Funnel } from '../../charts/bars.tsx'
+import { Composer } from '../composer/composer.tsx'
+import { idr, idrShort, num, times } from '../../../shared/money.ts'
+import { dayLabel, isDay, monthName } from '../../../shared/time.ts'
+import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
+import { phaseOf, type CampaignEvent, type CampaignPageData, type CampaignStatus } from '../../../shared/campaigns.ts'
+import { BOARD } from '../../../shared/posts.ts'
+import { marketplaceOf } from '../../../shared/links.ts'
+import { About } from './about.tsx'
+import { AddLinks, EditCampaign } from './builder.tsx'
+import { LinkTables, copyAll, isHandoff } from './links.tsx'
+import { Missing, State, Value, countdown, dates, goalName, reason, say, useWrite } from './words.tsx'
+
+type Open = 'links' | 'edit' | 'post' | 'end' | 'about' | null
+
+export function One({ id }: { id: string }) {
+  const at = useAt()
+  const go = useGo()
+  const can = useCan()
+  const write = useWrite()
+  const [query, setQuery] = useQuery()
+  const from = query.get('from')
+  const to = query.get('to')
+  const span = isDay(from) && isDay(to) ? `?from=${from}&to=${to}` : ''
+  const page = useApi<CampaignPageData>(at(`/campaigns/${id}${span}`), { keep: true })
+  const [open, setOpen] = useState<Open>(query.get('links') === '1' ? 'links' : null)
+  const [more, setMore] = useState<HTMLElement | null>(null)
+  const closeMore = useCallback(() => setMore(null), [])
+  const done = useCallback(() => (refresh(at('/campaigns')), refresh(at('/links'))), [at])
+  const close = () => (setOpen(null), query.get('links') && setQuery({ links: null }))
+
+  const c = page.data?.campaign
+  const [status, moving] = useAction(async (next: CampaignStatus) => {
+    await send('POST', at(`/campaigns/${c!.id}/status`), { version: c!.version, status: next })
+    setOpen(null)
+    done()
+    toast(next === 'active' ? (c!.status === 'draft' ? t('Campaign started') : t('Campaign runs again')) : next === 'paused' ? t('Campaign paused') : t('Campaign ended'), next === 'active' ? {} : { note: t('Ads on the platforms do not stop by themselves.') })
+  }, (error) => (setOpen(null), done(), toastError(error)))
+  const [archive] = useAction(async (archived: boolean) => {
+    await send('POST', at(`/campaigns/${c!.id}/archive`), { version: c!.version, archived })
+    done()
+    toast(archived ? t('Campaign archived') : t('Campaign is back'))
+  }, (error) => (done(), toastError(error)))
+
+  const phase = c && phaseOf(c, today())
+  const draft = c?.status === 'draft'
+  return (
+    <Page
+      title={c?.name ?? t('Campaign')}
+      name={c?.name}
+      note={c ? `${c.code} · ${dates(c)}` : undefined}
+      back={go('/campaigns')}
+      actions={
+        c && (
+          <>
+            {write && !c.archived && draft && <Tool icon="play" label={t('Start campaign')} main onClick={() => void status('active')} />}
+            {write && !c.archived && !draft && <Tool icon="plus" label={t('New links')} main onClick={() => setOpen('links')} />}
+            <button type="button" className="so-tool is-icon" aria-label={t('More')} title={t('More')} aria-haspopup="menu" aria-expanded={!!more} onClick={(e) => setMore(e.currentTarget)}>
+              <Icon name="more" />
+            </button>
+            {more && (
+              <Menu
+                anchor={more}
+                close={closeMore}
+                label={t('More')}
+                items={[
+                  write && !c.archived && draft && { label: t('New links'), icon: 'plus', onClick: () => setOpen('links') },
+                  write && !c.archived && { label: t('New post'), icon: 'calendar', onClick: () => setOpen('post') },
+                  write && !c.archived && { label: t('Edit campaign'), icon: 'edit', onClick: () => setOpen('edit') },
+                  { label: t('About these numbers'), icon: 'info', onClick: () => setOpen('about') },
+                  write && 'line',
+                  write && c.status === 'active' && { label: t('Pause campaign'), icon: 'pause', onClick: () => void status('paused') },
+                  write && !c.archived && (c.status === 'paused' || c.status === 'ended') && { label: c.status === 'paused' ? t('Resume campaign') : t('Start again'), icon: 'play', onClick: () => void status('active') },
+                  write && (c.status === 'active' || c.status === 'paused') && { label: t('End campaign'), icon: 'hold', onClick: () => setOpen('end') },
+                  write && c.status !== 'active' && { label: c.archived ? t('Bring back') : t('Archive'), icon: c.archived ? 'undo' : 'package', onClick: () => void archive(!c.archived) },
+                ]}
+              />
+            )}
+          </>
+        )
+      }
+    >
+      <Ready of={page} wait={<Waiting />}>
+        {(data) => (
+          <div className="stack cp-one">
+            <Head data={data} fixed={!!span} onPeriod={(next) => setQuery(next ? { from: next.from, to: next.to } : { from: null, to: null })} />
+            {c!.archived && (
+              <Alert title={t('This campaign is archived')} icon="package" action={write && <Button small onClick={() => void archive(false)}>{t('Bring back')}</Button>}>
+                {t('Its links keep working and its results stay.')}
+              </Alert>
+            )}
+            {phase === 'over' && (
+              <Alert tone="amber" title={countdown(c!)} action={write && <Button small onClick={() => setOpen('end')}>{t('End campaign')}</Button>}>
+                {t('End it, or choose a later last day.')}
+              </Alert>
+            )}
+            {c!.budget != null && c!.budget > 0 && c!.spent != null && c!.spent > c!.budget && (
+              <Alert tone="red" title={t('{amount} over the budget', { amount: idr(c!.spent - c!.budget) })}>{t('Check the ads on the platforms. They do not know this budget and keep running.')}</Alert>
+            )}
+            <Results data={data} profit={can('profit')} />
+            <div className="split is-main">
+              <Way data={data} />
+              <div className="stack">
+                <Handoffs data={data} />
+                <Estimates data={data} />
+              </div>
+            </div>
+            <section className="stack tight" aria-label={t('Links')}>
+              <div className="section-head">
+                <h2>{t('Links')}</h2>
+                <span className="push row tight">
+                  {data.links.length > 1 && <Button kind="plain" small icon="copy" onClick={() => void copyAll(data.links)}>{t('Copy all')}</Button>}
+                  {write && !c!.archived && <Button small icon="plus" onClick={() => setOpen('links')}>{t('New links')}</Button>}
+                </span>
+              </div>
+              {data.links.length ? (
+                <LinkTables data={data} done={done} />
+              ) : (
+                <Empty small icon="link" title={t('No link yet')} note={t('Without a link, no order can be matched with this campaign.')}>
+                  {write && <Button kind="main" icon="plus" onClick={() => setOpen('links')}>{t('Create links')}</Button>}
+                </Empty>
+              )}
+            </section>
+            <Posts data={data} add={write && !c!.archived ? () => setOpen('post') : undefined} />
+            <div className="split is-main">
+              <Costs data={data} />
+              <section className="card">
+                <div className="card-head"><h2>{t('Activity')}</h2></div>
+                <Activity events={data.activity} />
+              </section>
+            </div>
+          </div>
+        )}
+      </Ready>
+      {c && open === 'links' && <AddLinks campaign={c} close={close} done={done} />}
+      {c && open === 'edit' && <EditCampaign campaign={c} close={close} done={done} />}
+      {c && open === 'post' && <Composer campaignId={c.id} close={close} onSaved={done} />}
+      {open === 'about' && <About close={close} />}
+      {c && open === 'end' && <Confirm busy={moving} title={t('End “{name}”?', { name: c.name })} note={t('Its links keep working and its results stay. Ads on the platforms do not stop by themselves, so stop them there too.')} yes={t('End campaign')} onYes={() => void status('ended')} close={close} />}
+    </Page>
+  )
+}
+
+const Waiting = () => (
+  <div className="stack" aria-busy="true">
+    <Bone width={260} />
+    <Bone height={78} />
+    <Bone height={260} />
+  </div>
+)
+
+function Head({ data, fixed, onPeriod }: { data: CampaignPageData; fixed: boolean; onPeriod: (period: { from: string; to: string } | null) => void }) {
+  const c = data.campaign
+  const left = countdown(c)
+  return (
+    <div className="cp-head">
+      <State of={c} />
+      {left && phaseOf(c, today()) !== 'over' && <span className="soft">{left}</span>}
+      <span className="soft cp-dates">{dates(c)}</span>
+      <button type="button" className="pill cp-code" title={t('Copy the code')} aria-label={t('Copy the code {code}', { code: c.code })} onClick={() => void copyText(c.code).then(() => toast(t('Copied')))}>
+        {c.code}
+        <Icon name="copy" size={12} />
+      </button>
+      <span className="faint">{goalName(c.goal)}</span>
+      <span className="push row tight">
+        {fixed && <Button kind="plain" small onClick={() => onPeriod(null)}>{t('Whole campaign')}</Button>}
+        <PeriodPicker value={data.span} onChange={onPeriod} />
+      </span>
+      {c.brief && <p className="soft cp-brief">{c.brief}</p>}
+    </div>
+  )
+}
+
+function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) {
+  const { values: v, campaign: c } = data
+  const about = { links: data.links.length, fresh: data.fresh, spend: v.ad_spend, orders: v.orders }
+  const reached = c.targetRoas != null && v.roas != null ? v.roas >= c.targetRoas : null
+  return (
+    <>
+      <Kpis
+        items={[
+          { label: t('Paid orders'), value: <Value of={v.orders} why={reason('orders', about)} />, why: t('Paid website orders that came from a link of this campaign, confirmed by Executive.'), foot: v.cost_per_order != null ? t('{amount} each in ads', { amount: idrShort(v.cost_per_order) }) : undefined },
+          { label: t('Net sales'), value: <Value of={v.net_sales} format={idrShort} why={reason('net_sales', about)} />, why: METRICS.net_sales.about ? t(METRICS.net_sales.about) : undefined, foot: v.aov != null ? t('{amount} per order', { amount: idrShort(v.aov) }) : undefined },
+          { label: t('Ad spend'), value: <Value of={v.ad_spend} format={idrShort} why={reason('ad_spend', about)} />, foot: c.budget != null ? t('budget {amount}', { amount: idrShort(c.budget) }) : undefined },
+          { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: reached === null ? undefined : reached ? 'mint' : 'amber' },
+          ...(profit ? [{ label: t('Contribution'), value: <Value of={v.contribution} format={idrShort} why={reason('contribution', about)} />, why: t('What is left of net sales after product cost, packing, fees, ad spend and other campaign costs.') }] : []),
+        ]}
+      />
+      {!data.complete && data.fresh.state !== 'never' && data.notes.length > 0 && <p className="faint cp-small cp-notes">{data.notes.map(say).join(' ')}</p>}
+    </>
+  )
+}
+
+/** Only our own website and Executive. Nothing in this card is an estimate. */
+function Way({ data }: { data: CampaignPageData }) {
+  const v = data.values
+  const about = { links: data.links.length, fresh: data.fresh }
+  const own = data.links.filter((link) => !isHandoff(link)).length
+  const step = (key: 'visits' | 'carts' | 'checkouts' | 'orders', label: string, note?: string) => ({ key, label, value: v[key] ?? null, note, why: v[key] == null ? reason(key, about) : undefined })
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div className="grow">
+          <h2>{t('On our website')}</h2>
+          <p>{t('Everybody who came through a link of this campaign')}</p>
+        </div>
+        <span className="pill is-mint">{t('Confirmed')}</span>
+      </div>
+      {own ? (
+        <Funnel
+          label={t('From visit to paid order')}
+          format={num}
+          steps={[
+            step('visits', t('Visits')),
+            step('carts', t('Added to cart')),
+            step('checkouts', t('Checkouts'), t('Ordered, but not paid yet')),
+            step('orders', t('Paid orders'), data.fresh.at ? t('Executive, {time}', { time: ago(data.fresh.at) }) : t('Confirmed by Executive')),
+          ]}
+        />
+      ) : (
+        <Empty small icon="globe" title={t('No link leads to our website')} note={t('Only orders on our own website can be matched with a campaign.')} />
+      )}
+    </section>
+  )
+}
+
+function Handoffs({ data }: { data: CampaignPageData }) {
+  const places = new Map<string, number | null>()
+  for (const link of data.links.filter(isHandoff)) {
+    const name = link.kind === 'whatsapp' ? 'WhatsApp' : (marketplaceOf(link.destUrl)?.name ?? t('Marketplace'))
+    const n = link.values?.handoffs ?? null
+    places.set(name, places.get(name) == null ? n : n == null ? places.get(name)! : places.get(name)! + n)
+  }
+  if (!places.size) return null
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div className="grow">
+          <h2>{t('Handed over')}</h2>
+          <p>{t('Clicks only. No sale is known.')}</p>
+        </div>
+        <Why label={t('Handed over')}>{t('These people left for a marketplace or a chat. Those places do not tell us who bought, so we never count these clicks as sales.')}</Why>
+      </div>
+      <ul className="cp-facts">
+        {[...places].map(([name, n]) => (
+          <li key={name}>
+            <span>{name}</span>
+            <b className="mono">{n == null ? <Missing why={t('The website has not reported any clicks yet.')} /> : tn(n, '1 click', '{n} clicks', { n: num(n) })}</b>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function Estimates({ data }: { data: CampaignPageData }) {
+  const { ads, posts, readAt } = data.estimates
+  const line = (key: MetricKey, label: string, value: number | null | undefined, format = num): { key: string; label: string; text: string } | null => (value == null ? null : { key, label, text: format(value) })
+  const lines = [
+    line('est_orders', t('Orders they claim'), ads.est_orders),
+    line('est_sales', t('Sales they claim'), ads.est_sales, idrShort),
+    line('impressions', t('Ad impressions'), ads.impressions),
+    line('clicks', t('Ad clicks'), ads.clicks),
+    line('views', t('Views of the posts'), posts.views),
+    line('interactions', t('Interactions with the posts'), posts.interactions),
+  ].filter((one) => one !== null)
+  return (
+    <section className="card cp-claims">
+      <div className="card-head">
+        <div className="grow">
+          <h2>{t('What the platforms say')}</h2>
+          <p>{t('Their own estimates, never added to sales')}</p>
+        </div>
+        <span className="pill">{t('Estimate')}</span>
+      </div>
+      {lines.length ? (
+        <>
+          <ul className="cp-facts">
+            {lines.map((one) => (
+              <li key={one.key}>
+                <span>{one.label}</span>
+                <b className="mono">{one.text}</b>
+              </li>
+            ))}
+          </ul>
+          <p className="faint cp-small">
+            {ads.est_orders != null && data.values.orders != null && ads.est_orders > data.values.orders ? `${t('They claim more orders than we really got from these links.')} ` : ''}
+            {readAt ? t('Read {time}', { time: ago(readAt) }) : ''}
+          </p>
+        </>
+      ) : (
+        <p className="soft cp-small">{t('Nothing yet. Numbers appear here once a post is live or somebody imports the results of an ad account.')}</p>
+      )}
+    </section>
+  )
+}
+
+function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
+  const go = useGo()
+  const l = lang()
+  return (
+    <section className="stack tight" aria-label={t('Posts')}>
+      <div className="section-head">
+        <h2>{t('Posts')}</h2>
+        {add && <span className="push"><Button small icon="plus" onClick={add}>{t('New post')}</Button></span>}
+      </div>
+      {data.posts.length ? (
+        <ul className="cp-posts">
+          {data.posts.map((post) => (
+            <li key={post.id}>
+              <Link to={go(`/calendar?post=${post.id}`)}>
+                <Thumb media={post.cover} count={post.mediaCount} alt="" />
+                <strong className="lines2">{post.title || post.excerpt || t('Without text')}</strong>
+                <small>
+                  <PlatformIcon platform={post.platform} size={13} />
+                  <span className="clip">
+                    {t(BOARD.find((b) => b.id === post.board)!.label)}
+                    {(post.liveAt ?? post.scheduledAt) ? ` · ${dayLabel(new Date((post.liveAt ?? post.scheduledAt)! + 7 * 3600_000).toISOString().slice(0, 10), l, today())}` : ''}
+                  </span>
+                </small>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty small icon="calendar" title={t('No post belongs to this campaign yet')} note={t('Choose the campaign when you write a post, or start one here.')} />
+      )}
+    </section>
+  )
+}
+
+const KIND = (kind: string): string => ({ ads: t('Ads'), creator: t('Creator'), sample: t('Samples'), print: t('Print'), other: t('Other cost') })[kind] ?? t('Other cost')
+function Costs({ data }: { data: CampaignPageData }) {
+  const { costs, campaign: c } = data
+  const [all, setAll] = useState(false)
+  const l = lang()
+  const never = data.fresh.state === 'never'
+  const planned = data.links.reduce((sum, link) => sum + (link.budget ?? 0), 0)
+  const missing = costs.unassigned != null && costs.unassigned > 0
+  const items = all ? costs.items : costs.items.slice(0, 6)
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div className="grow">
+          <h2>{t('Costs')}</h2>
+          <p>{t('Ad spend is assigned to campaigns in Executive, under Ads.')}</p>
+        </div>
+      </div>
+      {c.budget != null && (
+        <div className="cp-plan">
+          <div className="row">
+            <span className="grow">{t('Used of the budget')}</span>
+            <b className="mono">{c.spent == null ? <Missing why={reason('ad_spend', { links: data.links.length, fresh: data.fresh })} /> : idr(c.spent)}</b>
+            <span className="faint">{t('of {amount}', { amount: idr(c.budget) })}</span>
+          </div>
+          <Meter value={c.spent ?? 0} max={c.budget} tone={c.spent != null && c.spent > c.budget ? 'red' : undefined} label={t('Budget used')} />
+        </div>
+      )}
+      <ul className="cp-facts">
+        {planned > 0 && <Fact label={t('Planned for single links')} value={idr(planned)} />}
+        {costs.pending > 0 && <Fact label={t('Waiting in Executive, not paid yet')} value={idr(costs.pending)} />}
+        {!never && <Fact label={t('Ad spend of this time without a campaign')} value={costs.unassigned == null ? '–' : idr(costs.unassigned)} tone={missing ? 't-amber' : undefined} />}
+      </ul>
+      {missing && <p className="soft cp-small">{t('Part of it may belong here. Until somebody assigns it, this campaign looks cheaper than it is.')}</p>}
+      {costs.gaps.map((gap) => (
+        <p key={gap.month + gap.source} className="t-amber cp-small">{t('{month}: {note}', { month: `${monthName(gap.month + '-01', l)} ${gap.month.slice(0, 4)}`, note: gap.note || t('a part is missing') })}</p>
+      ))}
+      {items.length > 0 ? (
+        <ul className="cp-costs">
+          {items.map((item) => (
+            <li key={item.id + item.label}>
+              <small className="mono">{dayLabel(item.day, l, today())}</small>
+              <span className="grow">
+                <span className="clip">{item.label || KIND(item.kind)}</span>
+                <small className="clip">{[item.label ? KIND(item.kind) : '', item.channel, item.pending ? t('not paid yet') : !item.counted ? t('not counted') : ''].filter(Boolean).join(' · ')}</small>
+              </span>
+              <b className={item.counted ? 'mono' : 'mono faint'}>{idr(item.amount)}</b>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="soft cp-small">{never ? t('Executive is not connected yet, so paid orders and costs are not known.') : t('Nothing is assigned yet. In Executive, open Ads, choose the top-up or bill and pick {code}.', { code: c.code })}</p>
+      )}
+      {costs.items.length > items.length && <Button kind="plain" small className="cp-start" onClick={() => setAll(true)}>{tn(costs.items.length - items.length, 'Show 1 more', 'Show {n} more')}</Button>}
+    </section>
+  )
+}
+const Fact = ({ label, value, tone }: { label: string; value: ReactNode; tone?: string }) => (
+  <li>
+    <span>{label}</span>
+    <b className={tone ? `mono ${tone}` : 'mono'}>{value}</b>
+  </li>
+)
+
+function Activity({ events }: { events: CampaignEvent[] }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? events : events.slice(0, 6)
+  return (
+    <>
+      <Timeline items={shown.map((e) => ({ key: e.id, icon: iconOf(e.action), title: titleOf(e), at: e.at, by: e.by, body: bodyOf(e) }))} />
+      {events.length > shown.length && <Button kind="plain" small className="cp-start" onClick={() => setAll(true)}>{t('Show all')}</Button>}
+    </>
+  )
+}
+const iconOf = (action: string): IconName =>
+  (({ 'campaign.created': 'plus', 'campaign.changed': 'edit', 'campaign.started': 'play', 'campaign.resumed': 'play', 'campaign.paused': 'pause', 'campaign.ended': 'check', 'campaign.archived': 'package', 'campaign.restored': 'undo', 'link.created': 'link', 'link.changed': 'edit', 'link.off': 'pause', 'link.on': 'play', 'link.deleted': 'trash' }) as Record<string, IconName>)[action] ?? 'history'
+function titleOf(e: CampaignEvent): string {
+  const links = (e.detail?.links as { label: string }[] | undefined) ?? []
+  const name = e.name
+  return (
+    ({
+      'campaign.created': t('Campaign created'),
+      'campaign.changed': t('Campaign changed'),
+      'campaign.started': t('Campaign started'),
+      'campaign.resumed': t('Campaign runs again'),
+      'campaign.paused': t('Campaign paused'),
+      'campaign.ended': t('Campaign ended'),
+      'campaign.archived': t('Campaign archived'),
+      'campaign.restored': t('Campaign is back'),
+      'link.created': links.length === 1 ? t('Link created: {name}', { name: links[0].label }) : t('{n} links created', { n: links.length }),
+      'link.changed': t('Link changed: {name}', { name }),
+      'link.off': t('Link switched off: {name}', { name }),
+      'link.on': t('Link switched on: {name}', { name }),
+      'link.deleted': t('Link deleted: {name}', { name }),
+    }) as Record<string, string>
+  )[e.action] ?? t('Something changed')
+}
+/** 'Budget: Rp3.500.000 → Rp4.000.000'. Only what people can read. */
+function bodyOf(e: CampaignEvent): string | undefined {
+  if (e.action !== 'campaign.changed' && e.action !== 'link.changed') return e.note || undefined
+  const before = (e.detail?.before ?? {}) as Record<string, unknown>
+  const after = (e.detail?.after ?? {}) as Record<string, unknown>
+  const l = lang()
+  const show = (key: string, value: unknown) =>
+    value == null || value === '' ? '–' : key === 'budget' ? idr(value as number) : key.endsWith('_on') ? dayLabel(String(value), l, today()) : key === 'target_roas' ? times(value as number) : String(value)
+  const names: Record<string, string> = { name: t('Name'), label: t('Name'), budget: t('Budget'), starts_on: t('First day'), ends_on: t('Last day'), target_roas: t('Target ROAS') }
+  const lines = Object.keys(names).filter((key) => key in after).map((key) => `${names[key]}: ${show(key, before[key])} → ${show(key, after[key])}`)
+  if ((e.detail?.fields as string[] | undefined)?.some((field) => ['page_id', 'landing_url', 'dest_url', 'dest_kind'].includes(field))) lines.push(t('It leads to another page now'))
+  return lines.join('\n') || undefined
+}
