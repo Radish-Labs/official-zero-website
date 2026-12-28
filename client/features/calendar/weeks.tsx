@@ -15,13 +15,14 @@ import { fullDay } from './words.ts'
 /** A live stream, as far as the calendar needs to know it. */
 export type Stream = { id: string; title: string; startsAt: number; minutes: number; state: string; platform: Platform | null; handle: string }
 
-export function StreamItem({ stream, link, wide }: { stream: Stream; link: string; wide?: boolean }) {
+/** wide: in lists and on phones. tall: in the week view, where the title has room under the time. */
+export function StreamItem({ stream, link, wide, tall }: { stream: Stream; link: string; wide?: boolean; tall?: boolean }) {
   const on = stream.state === 'live'
   return (
-    <Link to={link} className={cx('pl-stream', wide && 'is-row')} aria-label={[t('Live stream'), stream.title, clockOf(stream.startsAt)].join(', ')} title={stream.title} data-still>
+    <Link to={link} className={cx('pl-stream', wide && 'is-row', tall && 'is-tall')} aria-label={[t('Live stream'), stream.title, clockOf(stream.startsAt)].join(', ')} title={stream.title} data-still>
       <Icon name="live" />
       <b>{clockOf(stream.startsAt)}</b>
-      <span className="clip">{wide ? stream.title : on ? t('Live now') : t('Stream')}</span>
+      <span className={tall ? 'lines2' : 'clip'}>{wide || tall ? stream.title : on ? t('Live now') : t('Stream')}</span>
       {wide && stream.platform && <PlatformIcon platform={stream.platform} />}
     </Link>
   )
@@ -68,7 +69,7 @@ function DayCell({ day, today, posts, tools, look, month }: { day: Day; today: D
         )}
       </header>
       {streams.map((stream) => (
-        <StreamItem key={stream.id} stream={stream} link={tools.streamLink(stream)} />
+        <StreamItem key={stream.id} stream={stream} link={tools.streamLink(stream)} tall={look === 'tall'} />
       ))}
       {shown.map((post) => (
         <Item key={post.id} post={post} look={look} now={tools.now} href={tools.link(post)} named={tools.named(post)} waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />

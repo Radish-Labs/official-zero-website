@@ -23,8 +23,11 @@ export const STATUS: Record<BoardStatus, { label: string; tone: string; icon: Ic
  * “Live” is also the name of the page for live streams, and Indonesian has a word of its own for each.
  */
 export function statusWords(board: BoardStatus, place?: 'list' | 'cell'): string {
-  if (lang() === 'id' && board === 'live') return 'Tayang'
-  if (lang() === 'id' && board === 'review' && place === 'cell') return 'Tinjau'
+  if (lang() === 'id') {
+    if (board === 'live') return 'Tayang'
+    const short = { review: 'Tinjau', sent_back: 'Revisi', failed: 'Gagal' }[board as string]
+    if (short && place === 'cell') return short
+  }
   return board === 'draft' && place === 'list' ? t('Drafts') : t(STATUS[board].label)
 }
 

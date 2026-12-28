@@ -104,7 +104,9 @@ export function Item({ post, look, now, href, named, waits, held, traded, from, 
           </span>
           <span className="pl-title">{post.title}</span>
           <span className="pl-foot">
-            {look === 'cell' && post.changed ? <span className="tag">{t('Changed')}</span> : <Status board={post.board} small={look !== 'row'}>{post.changed && <span className="tag">{t('Changed')}</span>}</Status>}
+            {/* A small cell has room for one of the two, and a changed post always waits for a review. */}
+            {(look !== 'cell' || !post.changed) && <Status board={post.board} small={look !== 'row'} />}
+            {post.changed && <span className="tag">{t('Changed')}</span>}
             {post.campaign && <span className="pl-code">{post.campaign.code}</span>}
           </span>
         </span>
