@@ -68,7 +68,7 @@ html[data-device='phone'] .combo > input { font-size: 16px; }
 .switch input:checked::after { transform: translateX(18px); }
 .switch input:disabled { opacity: 0.5; cursor: not-allowed; }
 .check { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
-.check input { appearance: none; display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--so-ink3); border-radius: 7px; background: transparent; cursor: pointer; transition: background-color 0.2s, border-color 0.2s; }
+.check input { appearance: none; display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--so-ink3); border-radius: 5px; background: transparent; cursor: pointer; transition: background-color 0.2s, border-color 0.2s; }
 .check input::after { content: ''; width: 5px; height: 9px; margin-top: -2px; border: solid var(--so-panel); border-width: 0 2px 2px 0; opacity: 0; transform: rotate(45deg) scale(0.6); transition: opacity 0.2s, transform 0.3s var(--so-spring); }
 .check input:checked { border-color: var(--so-ink); background: var(--so-ink); }
 .check input:checked::after { opacity: 1; transform: rotate(45deg); }
@@ -127,15 +127,15 @@ html[data-device='phone'] .kbd { display: none; }
 .card { min-width: 0; padding: 16px; border: 1px solid var(--so-line); border-radius: 20px; background: var(--so-card); }
 .card.is-quiet { background: transparent; }
 .card-head { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-bottom: 12px; }
-.card-head h2, .section-head h2 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.card-head h2, .section-head h2 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
 .card-head p { color: var(--so-ink3); font-size: 12px; }
 .section-head { display: flex; align-items: baseline; gap: 12px; min-height: 26px; }
 .section-head p { color: var(--so-ink2); font-size: 12.5px; }
 a.card, button.card { display: block; width: 100%; text-align: left; text-decoration: none; transition: transform 0.35s var(--so-ease), border-color 0.3s; }
 a.card:hover, button.card:hover { transform: translateY(-1px); border-color: var(--so-line2); }
-.kpis { container: kpis / inline-size; display: flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--so-line2); border-radius: 16px; }
+.kpis { container: kpis / inline-size; display: flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--so-line); border-radius: 16px; }
 /* Each tile draws the lines on its left and above it. The strip hides those at its own edge, so the tiles can take several rows. */
-.kpi { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; margin: -1px 0 0 -1px; padding: 11px 16px; border: 0 solid var(--so-line2); border-width: 1px 0 0 1px; background: transparent; text-align: left; }
+.kpi { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; margin: -1px 0 0 -1px; padding: 11px 16px; border: 0 solid var(--so-line); border-width: 1px 0 0 1px; background: transparent; text-align: left; }
 .kpi > span { overflow: hidden; color: var(--so-ink3); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .kpi > strong { overflow: hidden; font: 600 19px/1.25 var(--so-mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 /* What does not fit beside the first part drops out of sight as a whole, instead of ending in half a word. */

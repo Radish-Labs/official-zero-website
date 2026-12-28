@@ -1,32 +1,45 @@
 /* Settings: the dialog of Store Ops with a dark rail of tabs; a normal page of sections on phones. */
 .settings { position: relative; display: grid; grid-template-columns: 250px minmax(0, 1fr); width: min(960px, calc(100vw - 48px)); height: min(720px, calc(100svh - 48px)); overflow: hidden; border-radius: 36px; background: var(--so-panel); box-shadow: var(--so-sh2); animation: so-rise 0.5s var(--so-ease) both; }
-.settings > aside { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 24px 14px 18px; background: var(--so-frame); color: var(--so-fink); }
-.settings > aside h2 { padding: 0 12px 16px; font-size: 22px; font-weight: 650; letter-spacing: -0.025em; }
-.settings-tab { position: relative; z-index: 1; display: grid; width: 100%; grid-template-columns: 40px minmax(0, 1fr) 14px; align-items: center; gap: 12px; height: 60px; padding: 0 14px 0 10px; border: 0; border-radius: 20px; background: transparent; color: var(--so-fink2); font-size: 13.5px; font-weight: 500; text-align: left; transition: color 0.3s; }
+.settings > aside { position: relative; display: flex; flex-direction: column; padding: 18px 14px; background: var(--so-frame); color: var(--so-fink); }
+.settings-brand { display: flex; align-items: center; gap: 12px; padding: 4px 6px 20px; }
+.settings-brand > i { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 16px; background: var(--so-fitem); }
+.settings-brand > i svg { width: 22px; height: 22px; }
+.settings-brand strong { display: block; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; }
+.settings-brand small { display: block; color: var(--so-fink2); font-size: 11.5px; line-height: 1.35; }
+.settings > aside nav { display: flex; flex-direction: column; gap: 6px; }
+.settings-tab { position: relative; z-index: 1; display: grid; width: 100%; grid-template-columns: 40px minmax(0, 1fr) 16px; align-items: center; gap: 12px; height: 64px; padding: 0 12px 0 10px; border: 0; border-radius: 22px; background: transparent; color: var(--so-fink2); text-align: left; transition: color 0.3s; }
+.settings-tab strong { display: block; font-size: 14px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.settings-tab small { display: block; overflow: hidden; color: var(--so-fink2); font-size: 11.5px; font-weight: 400; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .settings-tab:hover { color: var(--so-fink); }
-.settings-tab > i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--so-fitem); font-style: normal; transition: background-color 0.35s, color 0.35s; }
+.settings-tab > i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--so-fitem); font-style: normal; transition: background-color 0.4s, color 0.4s; }
 .settings-tab > i svg { width: 18px; height: 18px; }
-.settings-tab > svg { width: 14px; height: 14px; opacity: 0; transform: translateX(-4px); transition: opacity 0.3s, transform 0.4s var(--so-ease); }
-.settings-tab[aria-selected='true'] { color: var(--so-fink); font-weight: 600; }
+.settings-tab > svg { width: 16px; height: 16px; opacity: 0.35; transition: opacity 0.3s, transform 0.45s var(--so-ease); }
+.settings-tab[aria-selected='true'] { color: var(--so-fink); }
 .settings-tab[aria-selected='true'] > i { background: var(--so-fink); color: var(--so-frame); }
-.settings-tab[aria-selected='true'] > svg { opacity: 1; transform: none; }
-.settings-rail { position: absolute; top: 0; left: 14px; right: 14px; height: 60px; border-radius: 20px; background: var(--so-fon); transition: transform 0.55s var(--so-ease); }
+.settings-tab[aria-selected='true'] > svg { opacity: 0.9; transform: translateX(2px); }
+.settings-rail { position: absolute; top: 0; left: 14px; right: 14px; height: 64px; border-radius: 22px; background: var(--so-fon); box-shadow: var(--so-sh1); transition: transform 0.55s var(--so-ease); }
 .settings > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.settings > section > header { display: flex; align-items: center; gap: 14px; padding: 26px 24px 12px 28px; }
-.settings > section > header h3 { flex: 1; font-size: 26px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
+.settings > section > header { display: flex; align-items: flex-start; gap: 16px; padding: 26px 28px 16px; }
+.settings > section > header > div { flex: 1; min-width: 0; }
+.settings > section > header h3 { font-size: 30px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
+.settings > section > header p { margin-top: 6px; color: var(--so-ink2); font-size: 13px; line-height: 1.45; }
 .settings > section > div { flex: 1; min-height: 0; padding: 8px 28px 28px; overflow: hidden auto; animation: so-fade 0.4s both; }
 .settings h4 { font-size: 13px; font-weight: 600; color: var(--so-ink2); }
 .settings .icb { width: 46px; height: 46px; }
 html[data-device='phone'] .settings { display: flex; flex-direction: column; width: 100%; height: calc(100dvh - 16px); border-radius: 30px; margin-bottom: var(--safe-b); animation: so-sheet 0.55s var(--so-ease) both; }
-html[data-device='phone'] .settings > aside { display: block; flex: none; padding: 14px 12px 10px; background: transparent; }
-html[data-device='phone'] .settings > aside h2, html[data-device='phone'] .settings-rail { display: none; }
-html[data-device='phone'] .settings > aside nav { display: flex; gap: 6px; overflow-x: auto; }
+html[data-device='phone'] .settings > aside { display: block; flex: none; padding: 10px 8px 6px; background: transparent; }
+html[data-device='phone'] :is(.settings-brand, .settings-rail, .settings-tab small) { display: none; }
+html[data-device='phone'] .settings > aside nav { flex-direction: row; padding: 4px; overflow-x: auto; }
 html[data-device='phone'] .settings-tab { display: flex; flex: none; width: auto; height: 44px; padding: 0 16px; border: 1px solid var(--so-line2); border-radius: 999px; color: var(--so-ink2); }
 html[data-device='phone'] .settings-tab > i, html[data-device='phone'] .settings-tab > svg { display: none; }
 html[data-device='phone'] .settings-tab[aria-selected='true'] { border-color: transparent; background: var(--so-ink); color: var(--so-panel); }
-html[data-device='phone'] .settings > section > header { padding: 6px 12px 8px 20px; }
+html[data-device='phone'] .settings-tab strong { font-size: 13.5px; font-weight: 500; }
+html[data-device='phone'] .settings-tab[aria-selected='true'] strong { font-weight: 600; }
+html[data-device='phone'] .settings > section > header { align-items: center; padding: 6px 12px 8px 20px; }
 html[data-device='phone'] .settings > section > header h3 { font-size: 22px; }
+html[data-device='phone'] .settings > section > header p { margin-top: 2px; }
 html[data-device='phone'] .settings > section > div { padding: 6px 16px 24px; }
+html[data-device='phone'] .settings .row.wrap > .push { margin-left: 0; }
 
 /* Large choices with a picture: theme and language. */
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

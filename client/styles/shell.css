@@ -38,8 +38,8 @@ html[data-device='computer'] .so-head { display: grid; grid-template-columns: 40
 
 .so-brand { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 2px 8px 2px 6px; margin-left: -6px; border: 0; border-radius: 12px; background: transparent; color: var(--so-fink); text-align: left; white-space: nowrap; transition: background-color 0.25s, opacity 0.3s, transform 0.5s var(--so-ease); }
 button.so-brand:hover, button.so-brand[aria-expanded='true'] { background: var(--so-fitem); }
-.so-brand strong { display: block; overflow: hidden; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; text-overflow: ellipsis; }
-.so-brand small { display: block; color: var(--so-fink2); font-size: 11.5px; }
+.so-brand strong { display: block; overflow: hidden; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; text-overflow: ellipsis; }
+.so-brand small { display: block; color: var(--so-fink2); font-size: 11.5px; line-height: 1.2; }
 .so-brand svg { width: 15px; height: 15px; color: var(--so-fink2); }
 
 .so-nav { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; scrollbar-width: none !important; }
@@ -83,8 +83,8 @@ html[data-device='computer'] .so-profile { display: grid; grid-template-columns:
 html[data-device='computer'] .so-profile:hover { transform: translateY(-1px); }
 html[data-device='computer'] .so-profile:active { transform: scale(0.97); transition-duration: 0.08s; }
 .so-face { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--so-fon); box-shadow: 0 0 0 1px var(--so-fline); color: var(--so-fink); font-size: 14px; font-weight: 650; }
-.so-profile strong { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
-.so-profile small { color: var(--so-fink2); font-size: 11.5px; }
+.so-profile strong { display: block; overflow: hidden; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; }
+.so-profile small { display: block; color: var(--so-fink2); font-size: 11.5px; line-height: 1.2; }
 .so-profile > span:last-of-type { min-width: 0; transition: opacity 0.3s, transform 0.5s var(--so-ease); }
 html[data-device='computer'] .so-foot .so-item { margin-top: 2px; }
 .so-foot .so-item svg { transition: transform 0.8s var(--so-ease); }

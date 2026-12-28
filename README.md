@@ -30,6 +30,14 @@ Open http://localhost:4300. The password for everybody is `demo-marketing`.
 
 Every start begins with fresh data. `npm run demo -- --keep` goes on where you stopped.
 
+### One file to pass on
+
+```bash
+npm run preview
+```
+
+makes `dist/preview.html`, about 6 MB: the whole dashboard with the invented data in one page. It opens in any current browser, also on a phone, without a server and without the internet. It is the same code as the demo. The small button at the right edge changes the person, lets Claude answer the posts that were sent back, and lets time pass. Closing the page forgets everything.
+
 ## Day to day
 
 1. **Calendar** – Monday to Sunday, with the picture, account, time and state of every post. Drag a post to another day, or use its menu. Press `+` on a day to make one there.
@@ -43,7 +51,8 @@ Every start begins with fresh data. `npm run demo -- --keep` goes on where you s
 | | |
 |---|---|
 | [docs/SETUP.md](docs/SETUP.md) | putting it on Hostinger, connecting Executive, the websites, Buffer, YouTube, Facebook, Claude and ChatGPT; staging, going back, backups |
-| [docs/HOW-IT-COUNTS.md](docs/HOW-IT-COUNTS.md) | which campaign gets a sale, what counts as profit, and what is only an estimate |
+| [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | which campaign gets a sale, with examples, and what the rule cannot do |
+| [docs/HOW-IT-COUNTS.md](docs/HOW-IT-COUNTS.md) | what counts as a sale, a cost and profit, and what is only an estimate |
 | [docs/CONTRACTS.md](docs/CONTRACTS.md) | what the four systems tell each other |
 | [docs/GUIDE.md](docs/GUIDE.md) | for whoever works on this code |
 
@@ -61,7 +70,7 @@ npm test
 npm run e2e
 ```
 
-`e2e` clicks through the dashboard in a real browser at desktop and phone size.
+`e2e` clicks through the dashboard in a real browser at desktop and phone size. `npm run e2e -- --at "2027-01-01 00:30"` does the same as if it were that moment in Jakarta, to find errors that only show at night or when a month ends.
 
 ```bash
 npm run world:journey

@@ -6,11 +6,13 @@
  *   npm run e2e -- review            only journeys with this word in their name
  *   npm run e2e -- --pictures shots  also keeps pictures of the important moments
  *   npm run e2e -- --at-once 1       one after another, for a slow computer
+ *   npm run e2e -- --at "2027-01-01 00:30"   as if it were this moment in Jakarta
  */
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildWeb } from '../../scripts/build.mjs'
+import { pretend } from '../other-time.mjs'
 import { person, picture, playwright, root, startDemo } from './kit.mjs'
 
 process.chdir(root)
@@ -18,6 +20,8 @@ const args = process.argv.slice(2)
 const option = (name) => { const at = args.indexOf('--' + name); return at < 0 ? undefined : args.splice(at, 2)[1] }
 const pictures = option('pictures')
 const atOnce = Number(option('at-once')) || Math.max(1, Math.min(4, availableParallelism() - 1))
+const at = option('at')
+if (at) pretend(at)
 const words = args
 
 const jobs = []

@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { moveTime } from '../other-time.mjs'
 
 /** What the journeys share: a dashboard of their own, people who are signed in, and an app that talks to the dashboard like Claude does. */
 
@@ -29,7 +30,7 @@ const takePort = () => (next = next.then(async (last) => {
 }))
 
 /** A dashboard with fresh demo data, only for one journey. */
-export async function startDemo(web) {
+export async function startDemo(web, tries = 3) {
   const port = await takePort()
   const home = mkdtempSync(join(tmpdir(), 'zfm-e2e-'))
   const url = `http://localhost:${port}`
@@ -38,7 +39,12 @@ export async function startDemo(web) {
   child.stdout.on('data', (d) => (log += d))
   child.stderr.on('data', (d) => (log += d))
   for (let i = 0; ; i++) {
-    if (child.exitCode !== null || i > 720) throw new Error('The demo did not start:\n' + log)
+    if (child.exitCode !== null || i > 720) {
+      rmSync(home, { recursive: true, force: true })
+      // Another program took one of the ports in the moment between looking and starting.
+      if (tries > 1 && log.includes('EADDRINUSE')) return startDemo(web, tries - 1)
+      throw new Error('The demo did not start:\n' + log)
+    }
     if (await fetch(url + '/health').then((r) => r.ok, () => false)) break
     await new Promise((r) => setTimeout(r, 125))
   }
@@ -74,9 +80,10 @@ export const DEVICES = {
  * Signs somebody in. `page.problems` collects everything the browser complained about; a journey that expects a refusal says so
  * with `page.expect(/403 .*approve/)`.
  */
-export async function person(browser, demo, login, device, { theme = 'dark', lang = 'en' } = {}) {
-  const context = await browser.newContext({ ...DEVICES[device], baseURL: demo.url, locale: 'en-GB', timezoneId: 'Asia/Jakarta', deviceScaleFactor: 1 })
+export async function person(browser, demo, login, device, { theme = 'dark', lang = 'en', sharp = 1 } = {}) {
+  const context = await browser.newContext({ ...DEVICES[device], baseURL: demo.url, locale: 'en-GB', timezoneId: 'Asia/Jakarta', deviceScaleFactor: sharp })
   context.setDefaultTimeout(8000)
+  if (Number(process.env.TIME_AHEAD)) await context.addInitScript(moveTime, Number(process.env.TIME_AHEAD))
   const page = await context.newPage()
   const expected = []
   page.problems = []
@@ -87,7 +94,7 @@ export async function person(browser, demo, login, device, { theme = 'dark', lan
   page.on('response', (r) => r.status() >= 400 && complain(`${r.status()} ${r.request().method()} ${r.url().replace(demo.url, '')}`))
   await page.goto('/health')
   await page.evaluate(([theme, lang]) => {
-    localStorage.setItem('jg-admin-theme', theme)
+    localStorage.setItem('zfm-theme', theme)
     localStorage.setItem('zfm-lang', lang)
   }, [theme, lang])
   page.api = (path, method = 'GET', body) => page.evaluate(async ([path, method, body]) => {
