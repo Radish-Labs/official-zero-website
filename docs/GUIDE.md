@@ -36,7 +36,7 @@ npm run preview      # the demo as one file, dist/preview.html
 - Say what went wrong with `fail(status, 'Sentence.', vars, code)` or `check(ok, 'Sentence.', status)`. The sentence is shown to people and is the translation key.
 - Unknown is `null`, never 0. Secrets are sealed with `seal(app.config.key, value, purpose)` and never leave the server.
 - Outside services: their address comes from `app.config.endpoints.<name> ?? 'https://…'`, every call has a timeout, and nothing is reported as done before the service confirmed it.
-- Background work goes through `app.jobs` (`on`, `every`, `add(kind, key, runAt, payload)`), never a bare timer. The host stops the process when idle and cuts requests after 120 seconds.
+- Background work goes through `app.jobs` (`on`, `every`, `add(kind, key, runAt, payload)`), never a bare timer. The host stops the process when idle and cuts requests after 120 seconds. A job that was cut off runs again, so a handler first looks at what is already done.
 - Anything that needs a person is reported with `app.attention.push((ctx) => [...])` (type `Attention` in `shared/types.ts`).
 - Tables are in `server/schema/`. A new column or table goes into the schema file of its part.
 

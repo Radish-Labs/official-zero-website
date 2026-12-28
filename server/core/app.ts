@@ -63,5 +63,9 @@ export function createApp(config: Config, now: () => number = Date.now): App {
 export async function start(env: NodeJS.ProcessEnv = process.env) {
   process.umask(0o077)
   const app = createApp(loadConfig(env))
-  return (req: IncomingMessage, res: ServerResponse) => serve(app, req, res)
+  return {
+    handle: (req: IncomingMessage, res: ServerResponse) => serve(app, req, res),
+    /** Before the process ends. */
+    stop: () => app.jobs.stop(),
+  }
 }

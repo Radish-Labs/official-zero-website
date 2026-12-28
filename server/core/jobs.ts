@@ -9,8 +9,17 @@ export type Job = { key: string; kind: string; payload: any; tries: number; now:
 /** Return a time to run again, or nothing when the job is finished. */
 export type JobHandler = (app: App, job: Job) => Promise<number | void> | number | void
 
-const LEASE = 5 * 60_000
+/** A job belongs to its process for this long, and the process says so again while it works. So a crash holds nothing up for long. */
+const LEASE = 20_000
+const BEAT = 5000
 const LONGEST_WAIT = 60_000
+/** How long a process that has to end waits for its running job. */
+const PATIENCE = 5000
+/**
+ * A free job is due at its time. One that a process took is due when nothing is heard of that process any more. Each further time
+ * takes a minute longer, because the job itself may be what brings the process down.
+ */
+const DUE = 'CASE WHEN lease_until > 0 THEN lease_until + max(0, tries - 1) * 60000 ELSE run_at END'
 
 export class Jobs {
   app: App
@@ -20,6 +29,9 @@ export class Jobs {
   timer: NodeJS.Timeout | null = null
   timerAt = 0
   started = false
+  stopping = false
+  /** The job that this process works on, and until when it has said so. */
+  private taken: { key: string; until: number } | null = null
   constructor(app: App) {
     this.app = app
   }
@@ -70,8 +82,8 @@ export class Jobs {
   }
 
   schedule() {
-    if (this.running) return
-    const next = this.app.db.get<{ at: number | null }>('SELECT min(max(run_at, lease_until)) AS at FROM jobs')?.at
+    if (this.running || this.stopping) return
+    const next = this.app.db.get<{ at: number | null }>(`SELECT min(${DUE}) AS at FROM jobs`)?.at
     if (next == null) return
     const now = this.app.now()
     const wait = Math.min(LONGEST_WAIT, Math.max(0, next - now))
@@ -83,7 +95,7 @@ export class Jobs {
     this.timerAt = now + wait
     this.timer = setTimeout(() => {
       this.timer = null
-      void this.run()
+      this.run().catch((error) => this.app.log('error', 'The background work stopped, and starts again soon', error))
     }, wait)
     this.timer.unref?.()
   }
@@ -98,17 +110,40 @@ export class Jobs {
     return this.running
   }
 
+  /** The process has to end. Nothing new starts, the running job gets a moment, and the next process can go on with it at once. */
+  async stop(patience = PATIENCE) {
+    this.stopping = true
+    if (this.timer) clearTimeout(this.timer)
+    let enough: NodeJS.Timeout | undefined
+    await Promise.race([this.running?.catch(() => {}), new Promise((done) => (enough = setTimeout(done, patience)))])
+    clearTimeout(enough)
+    if (this.taken) this.app.db.run('UPDATE jobs SET run_at=?, lease_until=0 WHERE key=? AND lease_until=?', this.app.now(), this.taken.key, this.taken.until)
+  }
+
+  private renew() {
+    if (!this.taken || this.stopping) return
+    const until = this.app.now() + LEASE
+    try {
+      if (this.app.db.run('UPDATE jobs SET lease_until=? WHERE key=? AND lease_until=?', until, this.taken.key, this.taken.until)) this.taken.until = until
+    } catch {
+      // Another process may be writing just now. The next beat comes long before the lease ends.
+    }
+  }
+
   private async drain() {
     const { db } = this.app
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 200 && !this.stopping; i++) {
       const now = this.app.now()
       const row = db.tx(() => {
-        const due = db.get('SELECT key, kind, payload, tries FROM jobs WHERE run_at <= ? AND lease_until <= ? ORDER BY run_at LIMIT 1', now, now)
+        const due = db.get(`SELECT key, kind, payload, tries, ${DUE} AS due FROM jobs WHERE due <= ? ORDER BY due LIMIT 1`, now)
         // Moving run_at tells us later whether somebody asked for this job again while it was running.
         if (due) db.run('UPDATE jobs SET lease_until=?, run_at=?, tries=tries+1 WHERE key=?', now + LEASE, now + 10 * 365 * 86_400_000, due.key)
         return due
       })
       if (!row) return
+      const taken = (this.taken = { key: row.key as string, until: now + LEASE })
+      const beat = setInterval(() => this.renew(), BEAT)
+      beat.unref?.()
       const handler = this.handlers.get(row.kind)
       const every = this.recurring.find((r) => r.key === row.key)?.every
       let again: number | void = undefined
@@ -120,15 +155,23 @@ export class Jobs {
         error = e instanceof Error ? e.message : String(e)
         this.app.log('error', `job ${row.key}`, e)
         again = now + Math.min(30, 2 ** Math.min(row.tries, 5)) * 60_000
+      } finally {
+        clearInterval(beat)
+        this.taken = null
       }
       if (again === undefined && every) again = this.app.now() + every
-      if (again === undefined) {
-        // Keep the row when it was asked for again in the meantime.
-        const gone = db.run('DELETE FROM jobs WHERE key=? AND run_at > ?', row.key, now + 5 * 365 * 86_400_000)
-        if (!gone) db.run('UPDATE jobs SET lease_until=0 WHERE key=?', row.key)
-      } else {
-        db.run('UPDATE jobs SET run_at=min(run_at, ?), lease_until=0, error=?, tries=CASE WHEN ? IS NULL THEN 0 ELSE tries END WHERE key=?', again, error, error, row.key)
-      }
+      db.tx(() => {
+        // After a long standstill another process may have taken the job over. Then it ends there.
+        const until = db.get<{ until: number }>('SELECT lease_until AS until FROM jobs WHERE key=?', row.key)?.until
+        if (until && until !== taken.until) return
+        if (again === undefined) {
+          // Keep the row when it was asked for again in the meantime.
+          const gone = db.run('DELETE FROM jobs WHERE key=? AND run_at > ?', row.key, now + 5 * 365 * 86_400_000)
+          if (!gone) db.run('UPDATE jobs SET lease_until=0 WHERE key=?', row.key)
+        } else {
+          db.run('UPDATE jobs SET run_at=min(run_at, ?), lease_until=0, error=?, tries=CASE WHEN ? IS NULL THEN 0 ELSE tries END WHERE key=?', again, error, error, row.key)
+        }
+      })
     }
   }
 }
