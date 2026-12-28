@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react'
 import { lang, t } from '../../app/i18n.ts'
+import { Alert } from '../../ui/data.tsx'
 import { today } from '../../ui/dates.tsx'
-import { CHANNELS, SPEND_CHANNELS, executiveWords, wordVars, type Span } from '../../../shared/profit.ts'
+import { CHANNELS, SPEND_CHANNELS, executiveWords, wordVars, type Remark, type Span } from '../../../shared/profit.ts'
 import { idr, idrShort } from '../../../shared/money.ts'
 import { dayLabel, daysBetween, monthName } from '../../../shared/time.ts'
 
@@ -19,11 +20,13 @@ export function say(text: string, vars: Record<string, string | number> = {}): s
   // An amount and its unit stay on one line.
   const words = Object.fromEntries(Object.entries(wordVars(vars)).map(([key, value]) => [key, typeof vars[key] === 'number' ? value.replace(/ /g, '\u00a0') : value]))
   if (typeof vars.month === 'string') words.month = monthLabel(vars.month)
-  if (typeof vars.day === 'string') words.day = dayWords(vars.day)
   if (typeof vars.source === 'string') words.source = t(vars.source)
   if (typeof vars.note === 'string') words.note = fromExecutive(vars.note)
   return t(text, words)
 }
+
+/** Above a list: which of its days nobody knows, and why. Otherwise an empty list would look like a period without sales. */
+export const Unknown = ({ remarks }: { remarks: Remark[] }) => (remarks.length ? <Alert tone="amber" title={remarks.map((r) => say(r.text, r.vars)).join(' ')} /> : null)
 
 /** A sentence in which some of the words are more than text, for example a bold amount. */
 export function rich(text: string, parts: Record<string, ReactNode>): ReactNode {

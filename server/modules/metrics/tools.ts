@@ -2,7 +2,7 @@ import type { App } from '../../core/app.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
 import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
-import { decimal, duration, idr, num, percent } from '../../../shared/money.ts'
+import { decimal, duration, idr, percent, plain, times } from '../../../shared/money.ts'
 import { clockOf, dayOf } from '../../../shared/time.ts'
 import { formatName, content, lives, works } from './content.ts'
 import { GROUP_BY, ask, definitions, type AnswerCell } from './question.ts'
@@ -18,7 +18,7 @@ const filters: Record<string, Schema> = {
   compare: s.pick(COMPARE, 'before: the period just before it (default). year: the same days one year earlier. none: no comparison.'),
   accounts: s.list(s.text(40), 20, 'Account ids. Leave it out for all accounts. analytics_overview lists them.'),
   formats: s.list(s.pick(['feed', 'carousel', 'reel', 'story', 'short', 'video', 'text']), 7, 'Only posts of these formats. Then numbers of whole accounts, visits and money are not available.'),
-  campaign: s.text(40, 'Id or code of one campaign, for example ZERO-2612-01.'),
+  campaign: s.text(40, 'Id or code of one campaign, for example ZERO-0002. none: everything that belongs to no campaign.'),
 }
 /** The value as a person would read it. Agents quote this instead of working out units themselves. */
 export function say(key: string, value: number | null | undefined, unit = METRICS[key as MetricKey]?.unit): string {
@@ -26,8 +26,8 @@ export function say(key: string, value: number | null | undefined, unit = METRIC
   if (unit === 'percent') return percent(value, 1)
   if (unit === 'idr') return idr(value)
   if (unit === 'ms') return duration(value)
-  if (unit === 'times') return `${decimal(value, 1)}×`
-  return num(Math.round(value * 10) / 10)
+  if (unit === 'times') return times(value)
+  return plain(value)
 }
 const RULES = 'Unknown is not zero: a number without a value was not reported. Reach counts people and is never added up. Always mention coverage when days or accounts are missing.'
 
@@ -59,7 +59,7 @@ export function metricTools(app: App) {
           numbers: keys.map((key) => {
             const c = shown.totals[key]
             const own = shown.custom.find((m) => m.id === key)
-            const people = c.best && c.how === 'best' ? `At least this many people: best single day ${c.best.day} on ${name(c.best.account)}.` : c.best && c.how === 'period' ? `People counted by ${name(c.best.account)} for the whole period.` : ''
+            const about = c.best && c.how === 'best' ? `At least this many people: ${c.best.days ? `${name(c.best.account)} counted them in ${c.best.days} days until ${c.best.day}` : `best single day ${c.best.day} on ${name(c.best.account)}`}.` : c.best && c.how === 'period' ? `People counted by ${name(c.best.account)} for the whole period.` : ''
             return {
               key,
               label: own?.name ?? METRICS[key as MetricKey].label,
@@ -68,7 +68,7 @@ export function metricTools(app: App) {
               before: c.before,
               change: c.fair && c.fair.before ? percent((c.fair.now - c.fair.before) / Math.abs(c.fair.before), 1) : null,
               ...(c.of ? { days_with_numbers: `${c.days} of ${c.of}` } : {}),
-              ...(people ? { note: people } : {}),
+              ...(about || own?.notes.length ? { note: [about, ...(own?.notes ?? [])].filter(Boolean).join(' ') } : {}),
             }
           }),
           not_reported: METRIC_KEYS.filter((k) => shown.totals[k] && shown.totals[k].value === null).map((k) => METRICS[k].label),

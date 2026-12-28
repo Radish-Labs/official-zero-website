@@ -68,6 +68,8 @@ export const say = (note: Note) => t(note.text, note.vars)
 export function reason(key: MetricKey, about: { links: number; fresh?: CampaignPageData['fresh']; spend?: number | null; orders?: number | null }): string {
   if (key === 'visits' || key === 'carts' || key === 'checkouts' || key === 'handoffs') return about.links ? t('The website has not reported any visits yet.') : t('This campaign has no tracking link yet.')
   if (!about.fresh || about.fresh.state === 'never') return t('Executive is not connected yet, so paid orders and costs are not known.')
+  // When not even the orders of these days are known, nothing can be said about the costs either.
+  if (about.orders == null) return t('Executive has not reported this yet.')
   if (key === 'roas' || key === 'ad_spend' || key === 'contribution') return about.spend === 0 ? t('Nothing was spent on ads in this period.') : t('No ad spend is assigned to this campaign in Executive yet.')
   if (key === 'cost_per_order') return about.spend == null ? t('No ad spend is assigned to this campaign in Executive yet.') : t('There is no paid order in this period yet.')
   return t('Executive has not reported this yet.')

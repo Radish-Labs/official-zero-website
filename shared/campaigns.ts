@@ -3,6 +3,8 @@ import type { Values } from './metrics.ts'
 import type { Day } from './time.ts'
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'ended'
+/** A campaign can run for years, so its pages show up to three of them. Other pages stop earlier. */
+export const LONGEST = 1100
 export const GOALS = ['sales', 'launch', 'traffic', 'awareness', 'retention'] as const
 export type Goal = (typeof GOALS)[number]
 export const PLACEMENTS = ['bio', 'post', 'story', 'live', 'ad', 'creator', 'whatsapp', 'email', 'print', 'other'] as const
@@ -101,13 +103,15 @@ export type CampaignPageData = {
   values: Values
   complete: boolean
   notes: Note[]
+  /** From a visit to a paid order, counted over the days for which both are known. null: there is no such day. */
+  way: { days: { from: Day; to: Day } | null; values: Values }
   /** What the networks and ad accounts say themselves. Never added to confirmed sales. */
   estimates: { ads: Values; posts: Values; sources: string[]; readAt: number | null }
   costs: {
     items: CampaignCost[]
-    /** Bills in Executive that nobody paid yet. */
+    /** Bills in Executive that nobody paid yet, and charges that wait for approval. They are among the items, but not in the results. */
     pending: number
-    /** Ad spend of this brand in the time of the campaign that belongs to no campaign yet. null: not known. */
+    /** Costs of this brand in the time of the campaign that belong to no campaign yet, as on the profit page. null: not known. */
     unassigned: number | null
     gaps: { month: string; source: string; note: string }[]
   }

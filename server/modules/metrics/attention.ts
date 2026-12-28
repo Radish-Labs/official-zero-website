@@ -33,7 +33,7 @@ export function attention(ctx: Ctx): Attention[] {
   }
 
   // The last seven days that are over, so that an unfinished day never looks like a loss.
-  const period = { from: addDays(today, -8), to: addDays(today, -1) }
+  const period = { from: addDays(today, -7), to: addDays(today, -1) }
   const grid = loadGrid(ctx, period, accounts as { id: string; platform: string }[], ['growth', 'followers'])
   for (const a of accounts) {
     const growth = grid.lines.get(a.id)?.get('growth')

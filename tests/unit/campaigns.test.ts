@@ -1,21 +1,23 @@
-import { after, before, describe, it } from 'node:test'
+import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { LINK_CODE, PLANS, linkId, seed as seedCampaigns } from '../../dev/seed/campaigns.ts'
+import { booksOf } from './books.kit.ts'
 import * as campaigns from '../../server/modules/campaigns/service.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import { publicLink } from '../../server/modules/campaigns/facade.ts'
 import { trackingUrl } from '../../server/modules/campaigns/links.ts'
 import { campaignAttention } from '../../server/modules/campaigns/attention.ts'
+import { profitPage } from '../../server/modules/profit/service.ts'
 import { newLinkCode } from '../../server/core/ids.ts'
 import { Problem } from '../../server/core/errors.ts'
 import { validate } from '../../shared/schema.ts'
 import { LINK_LETTERS, cleanPhone, cleanUtm, isLinkCode, ownAddress, shopAddress, utmFor, whatsAppAddress, withFields } from '../../shared/links.ts'
-import { addDays, dayOf } from '../../shared/time.ts'
-import { phaseOf } from '../../shared/campaigns.ts'
+import { DAY, addDays, dayOf } from '../../shared/time.ts'
+import { LONGEST, phaseOf } from '../../shared/campaigns.ts'
 import { indonesian } from '../../client/i18n/index.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'zfm-campaigns-'))
@@ -201,11 +203,104 @@ describe('campaigns', () => {
     assert.equal(campaigns.known(sold, new Set(['ads'])).ad_spend, 0, 'spent earlier, but not in this period')
     const creator = campaigns.known({ ...sold, campaign_costs: 90_000, cost_per_order: 22_500 }, new Set(['campaign_cost']))
     assert.deepEqual([creator.ad_spend, creator.campaign_costs, creator.cost_per_order], [null, 90_000, 22_500])
+    assert.equal(campaigns.known({ orders: 0, net_sales: 0, contribution: 0 }, undefined).contribution, null, 'nothing sold and nothing assigned is no result')
+    assert.equal(campaigns.known({ orders: 1, net_sales: 9_000, contribution: 0 }, undefined).contribution, 0)
   })
   it('asks for the campaign list to be shared after every change', () => {
     const waiting = () => kit.app.db.get("SELECT count(*) AS n FROM jobs WHERE kind='campaigns.share'")?.n
     make()
     assert.equal(waiting(), 1, 'one job is enough for many changes')
+  })
+})
+
+describe('numbers', () => {
+  const books = booksOf(() => kit)
+  const ago = (days: number) => addDays(today, -days)
+  /** A campaign that began forty days ago, with one link to our website. */
+  const running = (name: string) => {
+    const { campaign, links } = kit.at(kit.now - 40 * DAY, () => make(name, { start: true, links: [{ placement: 'email' }] }))
+    return { ...campaign, link: links[0] }
+  }
+  const page = (id: string, span?: { from: string; to: string }) => campaigns.getCampaign(kit.ctx('zero', 'manager'), id, span)
+  const inList = (id: string, span?: { from: string; to: string }) => campaigns.listCampaigns(kit.ctx('zero', 'manager'), span).items.find((c) => c.id === id)!
+  beforeEach(() => books.clear())
+  after(() => books.clear())
+
+  it('divides orders by visits only over the days on which both are known', () => {
+    const c = running('Dari kunjungan ke pesanan')
+    books.executive(ago(39))
+    for (const days of [30, 20, 10, 2, 1]) books.sold(ago(days), 100_000, { campaign: c.id, link: c.link.id })
+    books.visits(ago(2), c.link.code, 40)
+    books.visits(ago(1), c.link.code, 60)
+    const { values, way, links, notes, complete } = page(c.id)
+    assert.deepEqual([values.orders, values.visits], [5, 100])
+    assert.deepEqual([values.order_rate, links[0].values!.order_rate, inList(c.id).values!.order_rate], [0.02, 0.02, 0.02], 'two orders, not five')
+    assert.deepEqual(way, { days: { from: ago(2), to: today }, values: { visits: 100, carts: 0, checkouts: 0, orders: 2 } })
+    assert.deepEqual(notes.find((n) => n.text === 'Visits are only known from {day} on.')?.vars, { day: ago(2) })
+    assert.equal(complete, false)
+  })
+  it('calls the days that nobody read unknown, for the campaign, its links and the list', () => {
+    const c = running('Sebelum terbaca')
+    books.executive(ago(20))
+    const early = { from: ago(35), to: ago(25) }
+    for (const values of [page(c.id, early).values, page(c.id, early).links[0].values!, inList(c.id, early).values!]) assert.deepEqual([values.orders ?? null, values.net_sales ?? null, values.ad_spend ?? null, values.contribution ?? null], [null, null, null, null])
+    const why = 'Sales and costs are only known from {day} on.'
+    assert.equal(page(c.id, early).complete, false)
+    assert.ok(page(c.id, early).notes.some((n) => n.text === why))
+    assert.ok(campaigns.listCampaigns(kit.ctx('zero'), early).notes.some((n) => n.text === why))
+    assert.equal(page(c.id, { from: ago(15), to: ago(10) }).values.orders, 0, 'these days were read, so nothing really is nothing')
+  })
+  it('does not set the costs of this week against orders that stopped arriving', () => {
+    const c = running('Setengah terbaca')
+    books.executive(ago(39), { orders: kit.now - 5 * DAY })
+    books.sold(ago(12), 300_000, { campaign: c.id, link: c.link.id })
+    books.spent(ago(10), 100_000, c.id)
+    books.spent(ago(1), 900_000, c.id)
+    const { values, notes, campaign } = page(c.id)
+    assert.deepEqual([values.ad_spend, values.roas, campaign.spent], [100_000, 3, 100_000])
+    assert.ok(notes.some((n) => n.text.startsWith('Website orders are only known until {day}.')))
+  })
+  it('shows a bill that nobody paid yet, and does not count it', () => {
+    const c = running('Tagihan')
+    books.executive(ago(39))
+    books.spent(ago(3), 400_000, c.id)
+    books.bill(addDays(today, 9), 900_000, c.code)
+    books.bill(addDays(today, 9), 70_000, 'ZERO-9999')
+    const { costs, campaign, values } = page(c.id)
+    assert.deepEqual(costs.items.map((i) => [i.kind, i.amount, i.counted, i.pending]), [['bill', 900_000, false, true], ['ads', 400_000, true, false]])
+    assert.deepEqual([costs.pending, campaign.spent, values.ad_spend], [900_000, 400_000, 400_000])
+  })
+  it('names the same costs without a campaign as the profit page', () => {
+    const c = running('Biaya terbuka')
+    books.executive(ago(60))
+    books.spent(ago(5), 100_000)
+    books.spent(ago(5), 11_000, null, 'zero', { kind: 'tax' })
+    books.spent(ago(4), 50_000, null, 'zero', { kind: 'campaign_cost' })
+    books.spent(ago(4), 70_000, null, 'zero', { settled: true })
+    books.spent(ago(4), 90_000, null, 'zero', { state: 'pending' })
+    books.spent(ago(50), 80_000)
+    assert.equal(page(c.id).costs.unassigned, 161_000)
+    assert.equal(profitPage(kit.ctx('zero', 'manager'), { from: ago(40), to: today }).unassigned.spend.amount, 161_000)
+  })
+  it('keeps the last numbers when somebody takes the connection away, and says so', () => {
+    const c = running('Terputus')
+    books.executive(ago(39))
+    books.sold(ago(10), 300_000, { campaign: c.id })
+    const { values, fresh } = page(c.id)
+    assert.equal(values.orders, 1)
+    assert.deepEqual([fresh.state, fresh.note], ['failed', 'Executive is not connected any more. These are the last numbers that arrived.'])
+  })
+  it('reads a period by the same rules as every other page', () => {
+    const c = running('Periode')
+    const list = (from: string, to: string) => campaigns.listCampaigns(kit.ctx('zero'), { from, to })
+    assert.deepEqual(page(c.id, { from: ago(5), to: addDays(today, 10) }).span, { from: ago(5), to: today })
+    assert.deepEqual(list(ago(5), addDays(today, 10)).span, { from: ago(5), to: today })
+    assert.throws(() => list(ago(1), ago(5)), /comes after/)
+    assert.throws(() => list(addDays(today, 3), addDays(today, 5)), /not started/)
+    assert.throws(() => list('kemarin', today), /first and a last day/)
+    assert.deepEqual(campaigns.listCampaigns(kit.ctx('zero')).span, { from: ago(89), to: today })
+    const forever = kit.at(kit.now - 2000 * DAY, () => make('Selalu')).campaign
+    assert.equal(page(forever.id).span.from, ago(LONGEST - 1), 'a campaign that runs for years still opens')
   })
 })
 

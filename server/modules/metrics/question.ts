@@ -1,7 +1,9 @@
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { check } from '../../core/errors.ts'
+import type { Row } from '../../core/db.ts'
 import { METRICS, isMetric, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, ENOUGH, HOURS, POST_KEYS, SITE_KEYS, hourPart, isProfitKey, median, type Cell, type Note, type Period } from '../../../shared/analytics.ts'
+import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { addDays, addMonths, dayLabel, dayOf, monthName, monthOf, monthStart, weekStart, weekday, weekdayNames, type Day } from '../../../shared/time.ts'
 import { cellOf, loadGrid } from './grid.ts'
 import { belongsToBrand, brandValues, inPlay, readScope, seesProfit, type Ask, type Scope } from './scope.ts'
@@ -31,7 +33,8 @@ export type Answer = {
   before: Period | null
   by: GroupBy
   measures: { key: string; label: string; unit: Unit; about: string; adding: string }[]
-  rows: { key: string; label: string; posts?: number; values: Record<string, AnswerCell> }[]
+  /** `archived`: a campaign in the archive. Its numbers still count. */
+  rows: { key: string; label: string; posts?: number; archived?: true; values: Record<string, AnswerCell> }[]
   more: number
   coverage: { account: string; days: number; of: number; newest: Day | null }[]
   warnings: Note[]
@@ -74,7 +77,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
         const without = isMetric(key) && !belongsToBrand(key) ? list.filter((a) => !cell.from.includes(a.id)).map((a) => name(a.id)) : []
         return [key, {
           value: cell.value,
-          ...(cell.best ? { about: cell.how === 'period' ? `People that ${name(cell.best.account)} counted for the whole period. Other networks may have reached the same people.` : `At least this many: the best single day, ${cell.best.day} on ${name(cell.best.account)}.` } : cell.posts && !['format', 'campaign'].includes(by) && !scope.choice ? { about: 'Added up from the posts, because the network gives no number for the whole account.' } : {}),
+          ...(cell.best ? { about: cell.how === 'period' ? `People that ${name(cell.best.account)} counted for the whole period. Other networks may have reached the same people.` : `At least this many: ${cell.best.days ? `${name(cell.best.account)} counted them in ${cell.best.days} days until ${cell.best.day}` : `the best single day, ${cell.best.day} on ${name(cell.best.account)}`}.` } : cell.posts && !['format', 'campaign'].includes(by) && !scope.choice ? { about: 'Added up from the posts for the days on which there is no number for the whole account.' } : {}),
           before: cell.before,
           change: cell.fair && cell.fair.before ? (cell.fair.now - cell.fair.before) / Math.abs(cell.fair.before) : null,
           days: cell.days,
@@ -122,15 +125,17 @@ export function ask(ctx: Ctx, question: Question): Answer {
     })
     if (accountOnly.length) warnings.push({ text: 'Visits, orders and money cannot be split by format.' })
   } else if (by === 'campaign') {
-    const list = ctx.db.all<{ id: string; code: string; name: string }>('SELECT id, code, name FROM campaigns WHERE brand_id=? AND archived_at IS NULL ORDER BY seq DESC LIMIT 60', ctx.brand).filter((c) => !scope.campaign || c.id === scope.campaign.id)
+    // Also those in the archive, and what came without a campaign: the rows have to add up to the total.
+    const list = [...ctx.db.all<Row>('SELECT id, code, name, archived_at FROM campaigns WHERE brand_id=? ORDER BY seq DESC', ctx.brand), { id: NO_CAMPAIGN }]
     rows = list
+      .filter((c) => !scope.campaign || c.id === scope.campaign.id)
       .map((c) => {
         const part = readScope(ctx, { ...question, campaign: c.id }, scope.cache)
-        return { key: c.id, label: `${c.code} ${c.name}`, posts: part.choice!.ids.size, values: tell(totalsFor(ctx, part).totals, inPlay(part)) }
+        return { key: c.id, label: [c.code, part.campaign!.name].filter(Boolean).join(' '), posts: part.choice!.ids.size, ...(c.archived_at ? { archived: true as const } : {}), values: tell(totalsFor(ctx, part).totals, inPlay(part)) }
       })
       .filter((r) => r.posts > 0 || Object.values(r.values).some((v) => v.value))
   } else {
-    const posts = content(ctx, { ...question, sort: isMetric(keys[0]) && (POST_KEYS as string[]).includes(keys[0]) ? keys[0] : 'views', order: 'down', limit: 500 })
+    const posts = content(ctx, { ...question, sort: isMetric(keys[0]) && (POST_KEYS as string[]).includes(keys[0]) ? keys[0] : 'views', order: 'down', limit: Infinity })
     const cannot = keys.filter((k) => !isMetric(k) || belongsToBrand(k) || METRICS[k].from === 'site')
     if (cannot.length) warnings.push({ text: 'A single post has no visits, orders or money of its own. Ask by campaign for those.' })
     if (by === 'post') {
@@ -160,10 +165,10 @@ export function ask(ctx: Ctx, question: Question): Answer {
   if (scope.accounts.length > 1 && keys.some((k) => isMetric(k) && METRICS[k].sum === 'never')) warnings.push({ text: 'The same person can follow you on several networks. That is why reach is never added up: you see the highest single number.' })
   if (keys.some((k) => isMetric(k) && METRICS[k].estimate)) warnings.push({ text: 'Orders and sales that a platform claims are its own estimate and not confirmed money.' })
   const brandKeys = keys.filter((k) => isMetric(k) && belongsToBrand(k))
-  if (brandKeys.some((k) => !SITE_KEYS.includes(k as MetricKey)) && by !== 'post') {
-    const money = brandValues(ctx, scope.period, scope)
-    if (!money.complete) warnings.push(...money.notes)
-  }
+  // An own number may hold money too, and has its own things to be careful about.
+  const own = custom.filter((m) => keys.includes(m.id))
+  if ((own.length || brandKeys.some((k) => !SITE_KEYS.includes(k as MetricKey))) && by !== 'post') warnings.push(...brandValues(ctx, scope.period, scope).notes)
+  for (const m of own) warnings.push(...m.notes.map((text) => ({ text })))
   return {
     period: scope.period,
     before: ['none', 'account', 'platform', 'campaign', 'format'].includes(by) ? scope.before : null,

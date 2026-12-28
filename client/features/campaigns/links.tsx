@@ -137,6 +137,9 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
   })
   const site = data.links.filter((link) => !isHandoff(link))
   const away = data.links.filter(isHandoff)
+  // Some orders carry only the code of the campaign, and others were assigned by a person. Without this line the links seem to lose them.
+  const left = (key: 'orders' | 'net_sales') => (data.values[key] ?? 0) - site.reduce((sum, link) => sum + (link.values?.[key] ?? 0), 0)
+  const others = left('orders')
   return (
     <>
       {site.length > 0 && (
@@ -146,6 +149,11 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
           id={(link) => link.id}
           columns={[first, number('visits', t('Visits')), number('carts', t('Carts')), number('checkouts', t('Checkouts')), number('orders', t('Paid orders')), number('net_sales', t('Net sales'), idrShort), tools]}
         />
+      )}
+      {others > 0 && (
+        <p className="faint cp-small">
+          {tn(others, '1 more paid order ({amount}) belongs to this campaign without a link of its own: its address had only the campaign code, or somebody assigned it.', '{n} more paid orders ({amount}) belong to this campaign without a link of their own: their address had only the campaign code, or somebody assigned them.', { amount: idr(left('net_sales')) })}
+        </p>
       )}
       {away.length > 0 && (
         <div className="stack tight">

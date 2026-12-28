@@ -2,10 +2,11 @@ import { guard, type Ctx } from '../../core/ctx.ts'
 import { check, fail } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { METRICS, isMetric, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { ENOUGH, HOURS, LENGTHS, LIVE_KEYS, POST_KEYS, hourPart, lengthPart, median, type ContentRow, type LiveRow, type PostReport, type Works, type WorksGroup } from '../../../shared/analytics.ts'
+import { ENOUGH, HOURS, LENGTHS, LIVE_KEYS, POST_KEYS, cutTo, hourPart, lengthPart, median, type ContentRow, type LiveRow, type Period, type PostReport, type Works, type WorksGroup } from '../../../shared/analytics.ts'
 import { addDays, at, dayOf, daysBetween, weekday, weekdayNames } from '../../../shared/time.ts'
 import { formatRule, type Format, type Platform } from '../../../shared/platforms.ts'
-import { moneyByCampaign, moneyByLink } from '../profit/facade.ts'
+import { NO_CAMPAIGN } from '../../../shared/profit.ts'
+import { knownDays, moneyByCampaign, moneyByLink } from '../profit/facade.ts'
 import { completed, countedSince, postValues, siteValues } from './facade.ts'
 import { reports } from './grid.ts'
 import { allowed, readScope, type Ask, type Scope } from './scope.ts'
@@ -51,7 +52,7 @@ const toRow = (row: Row, values: Values, usual: ContentRow['usual']): ContentRow
 const inPeriod = (scope: Scope) => [at(scope.period.from), at(addDays(scope.period.to, 1))] as const
 
 export type ContentAsk = Ask & { sort?: string; order?: 'up' | 'down'; q?: string; limit?: number }
-/** Posts that went live in the period, with everything they collected until today. */
+/** Posts that went live in the period, with everything they collected until today. The first 100, unless somebody asks for another number. */
 export function content(ctx: Ctx, ask: ContentAsk): { rows: ContentRow[]; total: number; shown: number } {
   guard(ctx, 'view', 'read')
   const scope = readScope(ctx, ask)
@@ -75,7 +76,7 @@ export function content(ctx: Ctx, ask: ContentAsk): { rows: ContentRow[]; total:
     const [x, y] = [of(a), of(b)]
     return x == null ? (y == null ? b.liveAt - a.liveAt : 1) : y == null ? -1 : (down ? y - x : x - y) || b.liveAt - a.liveAt
   })
-  const limit = Math.min(ask.limit ?? 100, 500)
+  const limit = ask.limit ?? 100
   return { rows: list.slice(0, limit), total: list.length, shown: Math.min(limit, list.length) }
 }
 
@@ -161,7 +162,6 @@ export function lives(ctx: Ctx, ask: Ask): { rows: LiveRow[]; totals: Partial<Re
   guard(ctx, 'view', 'read')
   const scope = readScope(ctx, ask)
   if (scope.formats.length) return { rows: [], totals: {}, best: null }
-  const since = countedSince(ctx)
   const rows = ctx.db
     .all(
       `SELECT s.*, a.platform, a.handle, k.code AS campaign_code, k.name AS campaign_name FROM streams s JOIN accounts a ON a.id=s.account_id
@@ -169,17 +169,23 @@ export function lives(ctx: Ctx, ask: Ask): { rows: LiveRow[]; totals: Partial<Re
        WHERE s.brand_id=? AND s.state IN ('live','ended') AND coalesce(s.started_at, s.starts_at)>=? AND coalesce(s.started_at, s.starts_at)<? ORDER BY coalesce(s.started_at, s.starts_at) DESC`,
       ctx.brand, ...inPeriod(scope),
     )
-    .filter((s) => scope.accounts.some((a) => a.id === s.account_id) && (!scope.campaign || s.campaign_id === scope.campaign.id))
+    .filter((s) => scope.accounts.some((a) => a.id === s.account_id) && (!scope.campaign || (s.campaign_id ?? NO_CAMPAIGN) === scope.campaign.id))
     .map((s): LiveRow => {
       const start = s.started_at ?? s.starts_at
       const values: Values = {}
       for (const [key, found] of Object.entries(json<Record<string, { value?: unknown }>>(s.results, {}))) if (isMetric(key) && typeof found?.value === 'number') values[key] = found.value
       for (const p of ctx.db.all<{ metric: string; value: number }>("SELECT metric, value, max(day) FROM metric_points WHERE subject='stream' AND subject_id=? AND brand_id=? GROUP BY metric", s.id, ctx.brand)) if (isMetric(p.metric)) values[p.metric] = p.value
       if (values.live_minutes == null && s.started_at && s.ended_at) values.live_minutes = s.ended_at - s.started_at
-      // What happened through the link of a live: on its day and the six days after it.
-      const span = { from: dayOf(start), to: addDays(dayOf(start), 6) }
-      const visits = s.link_id && since && since <= span.from ? (siteValues(ctx, span).byLink.get(s.link_id)?.visits ?? null) : null
-      const orders = s.link_id ? (moneyByLink(ctx, span).get(s.link_id)?.orders ?? null) : null
+      // What happened through the link of a live: on its day and the six days after it, or until the next live takes the link over.
+      const link = s.link_id && ctx.db.get<{ placement: string; posts: number; next: number | null }>(
+        `SELECT placement, (SELECT count(*) FROM posts p WHERE p.link_id=l.id AND p.delivery='live' AND p.deleted_at IS NULL) AS posts,
+           (SELECT min(coalesce(n.started_at, n.starts_at)) FROM streams n WHERE n.link_id=l.id AND n.state IN ('live','ended') AND coalesce(n.started_at, n.starts_at)>?) AS next
+         FROM links l WHERE l.id=? AND l.brand_id=?`,
+        start, s.link_id, ctx.brand,
+      )
+      const week = { from: dayOf(start), to: addDays(dayOf(start), 6) }
+      const span = link && cutTo(week, week.from, link.next ? addDays(dayOf(link.next), -1) : week.to)
+      const { visits, handoffs, orders } = span ? throughLink(ctx, s.link_id, span) : { visits: null, handoffs: null, orders: null }
       return {
         id: s.id,
         title: s.title,
@@ -192,7 +198,9 @@ export function lives(ctx: Ctx, ask: Ask): { rows: LiveRow[]; totals: Partial<Re
         campaign: s.campaign_code ? { id: s.campaign_id, code: s.campaign_code, name: s.campaign_name } : null,
         values: Object.fromEntries(LIVE_KEYS.filter((k) => values[k] != null).map((k) => [k, values[k]])),
         visits,
+        handoffs,
         orders,
+        shared: !!link && (link.placement !== 'live' || link.posts > 0),
       }
     })
   const totals: Partial<Record<string, number | null>> = {}
@@ -203,6 +211,16 @@ export function lives(ctx: Ctx, ask: Ask): { rows: LiveRow[]; totals: Partial<Re
   const top = [...rows].filter((r) => r.values.live_peak != null).sort((a, b) => b.values.live_peak! - a.values.live_peak!)[0]
   return { rows, totals, best: top ? { key: 'live_peak', id: top.id, value: top.values.live_peak! } : null }
 }
+
+/** What came through one link. Unknown when the counting, or Executive, only began after the first of these days. */
+function throughLink(ctx: Ctx, id: string, span: Period): Record<'visits' | 'handoffs' | 'orders' | 'net_sales', number | null> {
+  const since = countedSince(ctx)
+  const site = since && since <= span.from ? siteValues(ctx, span).byLink.get(id) : undefined
+  const money = knownFrom(ctx, span) ? moneyByLink(ctx, span).get(id) : undefined
+  const visits = site?.visits ?? null
+  return { visits, handoffs: visits === null ? (site?.handoffs ?? null) : null, orders: money?.orders ?? null, net_sales: money?.net_sales ?? null }
+}
+const knownFrom = (ctx: Ctx, span: Period) => knownDays(ctx, span)?.from === span.from
 
 /* ---- One post ---- */
 
@@ -252,15 +270,10 @@ export function postReport(ctx: Ctx, id: string): PostReport {
 function linkOf(ctx: Ctx, row: Row): PostReport['link'] {
   const link = row.link_id && ctx.db.get<{ id: string; label: string; code: string; created_at: number }>('SELECT id, label, code, created_at FROM links WHERE id=? AND brand_id=?', row.link_id, ctx.brand)
   if (!link) return null
-  const span = { from: dayOf(row.live_at), to: dayOf(ctx.now) }
-  const since = countedSince(ctx)
-  const money = moneyByLink(ctx, span).get(link.id)
   return {
     label: link.label,
     posts: ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM posts WHERE link_id=? AND brand_id=? AND delivery='live' AND deleted_at IS NULL", link.id, ctx.brand)!.n,
-    visits: since && since <= span.from ? (siteValues(ctx, span).byLink.get(link.id)?.visits ?? null) : null,
-    orders: money?.orders ?? null,
-    net_sales: money?.net_sales ?? null,
+    ...throughLink(ctx, link.id, { from: dayOf(row.live_at), to: dayOf(ctx.now) }),
   }
 }
 
@@ -271,6 +284,6 @@ function campaignOf(ctx: Ctx, row: Row): PostReport['campaign'] {
   const since = countedSince(ctx)
   const byLink = siteValues(ctx, span).byLink
   const visits = since && since <= span.from && links.length ? links.reduce((s, l) => s + (byLink.get(l.id)?.visits ?? 0), 0) : null
-  const money = allowed(ctx, moneyByCampaign(ctx, span).get(row.campaign_id)?.values ?? {})
+  const money = knownFrom(ctx, span) ? allowed(ctx, moneyByCampaign(ctx, span).get(row.campaign_id)!.values) : {}
   return { id: row.campaign_id, code: row.campaign_code, name: row.campaign_name, values: { ...completed({ ...money, visits }) }, links: links.length }
 }

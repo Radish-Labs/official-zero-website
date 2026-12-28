@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApi } from '../../app/api.ts'
 import { navigate } from '../../app/router.tsx'
 import { useAt, useGo } from '../../app/session.tsx'
-import { t, tn } from '../../app/i18n.ts'
+import { t } from '../../app/i18n.ts'
 import { Button, IconButton, Search, Select, cx } from '../../ui/controls.tsx'
 import { Empty, Ready } from '../../ui/data.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
@@ -10,7 +10,7 @@ import { Thumb } from '../../ui/media.tsx'
 import { Why, usePhone } from '../../ui/overlay.tsx'
 import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import { dayOf } from '../../../shared/time.ts'
-import { POST_KEYS, type ContentRow } from '../../../shared/analytics.ts'
+import { POSTS_SHOWN, POST_KEYS, type ContentRow } from '../../../shared/analytics.ts'
 import { MISSING, askText, formatName, num, plainDay, say, times, type Filters } from './bits.tsx'
 
 const MAIN: MetricKey[] = ['views', 'reach', 'interactions', 'shares', 'saves', 'engagement']
@@ -30,7 +30,7 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
     const timer = setTimeout(() => setQ(typed.trim()), 250)
     return () => clearTimeout(timer)
   }, [typed])
-  const list = useApi<{ rows: ContentRow[]; total: number; shown: number }>(at(`/analytics/content${askText(filters, { sort, order, q, limit: all ? '500' : String(FIRST) })}`), { keep: true })
+  const list = useApi<{ rows: ContentRow[]; total: number; shown: number }>(at(`/analytics/content${askText(filters, { sort, order, q, limit: String(all ? POSTS_SHOWN : FIRST) })}`), { keep: true })
   const columns = isMetric(sort) && !MAIN.includes(sort) ? [...MAIN.slice(0, 5), sort] : MAIN
   const open = (row: ContentRow) => navigate(go(`/analytics/post/${row.id}`))
   const head = (key: string, label: string, why?: string) => (
@@ -111,8 +111,9 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
               </div>
               {data.total > FIRST && (
                 <footer className="an-more">
+                  {all && data.shown < data.total && <p className="faint an-small">{t('{n} of {of} posts. The export for Excel has all of them.', { n: num(data.shown), of: num(data.total) })}</p>}
                   <Button small kind="plain" onClick={() => setAll(!all)}>
-                    {all ? t('Show fewer') : tn(data.total, 'Show all {n} posts', 'Show all {n} posts', { n: num(data.total) })}
+                    {all ? t('Show fewer') : data.total > POSTS_SHOWN ? t('Show {n} of {of} posts', { n: num(POSTS_SHOWN), of: num(data.total) }) : t('Show all {n} posts', { n: num(data.total) })}
                   </Button>
                 </footer>
               )}

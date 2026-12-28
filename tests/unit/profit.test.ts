@@ -103,7 +103,7 @@ describe('dividing an amount', () => {
 /* ---- What is left ---- */
 
 const line = (brand: BrandId | '', net: number, cost: number | null = Math.round(net * 0.4), quantity = 1): OrderLine => ({ brand, sku: `${brand}-${net}`, name: 'Produk', quantity, net, cost, packing: 1000 * quantity, variable: null })
-const order = (id: string, lines: OrderLine[], more: Partial<OrderRecord> = {}): OrderRecord => ({ id, day: TODAY, customer: 'new', matchedBy: 'name', affiliate: false, campaign: null, linkId: null, decided: false, lines, ...more })
+const order = (id: string, lines: OrderLine[], more: Partial<OrderRecord> = {}): OrderRecord => ({ id, day: TODAY, customer: 'new', matchedBy: 'name', affiliate: false, campaign: null, linkId: null, decided: [], lines, ...more })
 const charge = (id: string, amount: number, more: Partial<ChargeRecord> = {}): ChargeRecord => ({ id, brand: 'zero', day: TODAY, paid: TODAY, kind: 'ads', channel: 'meta', label: '', amount, counted: true, why: '', state: 'posted', source: 'accounting', settled: false, given: [], ...more })
 const records = (more: Partial<Records> = {}): Records => ({ orders: [], refunded: new Map(), refunds: [], sales: [], charges: [], ...more })
 const kopi = { id: 'ca_kopi', brand: 'zero' as const }
@@ -367,6 +367,12 @@ async function room(world: World = smallWorld()): Promise<Room> {
 const week = { from: addDays(TODAY, -6), to: TODAY }
 const ctxOf = (kit: Seed, actor: Actor, brand: BrandId): Ctx => kit.app.ctx(actor, brand)
 const agent = (scopes: Scope[], mayProfit: boolean): Actor => ({ type: 'agent', id: 'gr_test', name: 'Claude', userId: 'us_sari', userName: 'Sari', memberships: { zero: { role: 'manager', profit: mayProfit } }, scopes })
+/** The page of a period that is known, which is every one here unless a test says otherwise. */
+const pageOf = (...ask: Parameters<typeof profit.profitPage>) => {
+  const page = profit.profitPage(...ask)
+  assert.ok(page.result)
+  return { ...page, result: page.result }
+}
 const problem = (code: number, words?: RegExp) => (error: any) => error.status === code && (!words || words.test(error.message))
 
 describe('the copy of Executive', () => {
@@ -380,7 +386,7 @@ describe('the copy of Executive', () => {
   it('gives the numbers of a small world exactly', async () => {
     const { kit, sync } = await room()
     assert.equal((await sync(true)).state, 'ok')
-    const page = profit.profitPage(kit.ctx('zero', 'manager'), week)
+    const page = pageOf(kit.ctx('zero', 'manager'), week)
     const r = page.result
     // Website 100.000 + 89.000 + 68.000 + 79.000, Shopee 300.000. The refund of an order from May comes off in this week.
     assert.equal(r.sold, 636_000)
@@ -410,7 +416,7 @@ describe('the copy of Executive', () => {
       ['spend', 0, -10_000],
     ])
     assert.equal(sum(page.sources.map((s) => s.result.contribution!)), r.contribution)
-    const other = profit.profitPage(kit.ctx('zfit', 'manager'), week)
+    const other = pageOf(kit.ctx('zfit', 'manager'), week)
     assert.deepEqual(other.unassigned.others, { count: 1, sold: 118_000 })
     assert.equal(other.campaigns.length, 0)
   })
@@ -422,18 +428,18 @@ describe('the copy of Executive', () => {
   it('lets an order and a charge disappear, and come back', async () => {
     const { kit, sync, world } = await room()
     await sync()
-    const before = profit.profitPage(kit.ctx('zero', 'manager'), week).result
+    const before = pageOf(kit.ctx('zero', 'manager'), week).result
     const [gone] = world.orders.splice(0, 1)
     const [paid] = world.spend.splice(0, 1)
     assert.equal((await sync()).changed, true)
-    const without = profit.profitPage(kit.ctx('zero', 'manager'), week).result
+    const without = pageOf(kit.ctx('zero', 'manager'), week).result
     assert.equal(without.sold, before.sold - 100_000)
     assert.equal(without.ad_spend, 0)
     assert.throws(() => profit.getOrder(kit.ctx('zero', 'manager'), 'Z-1'), problem(404))
     world.orders.unshift(gone)
     world.spend.unshift(paid)
     await sync()
-    assert.deepEqual(profit.profitPage(kit.ctx('zero', 'manager'), week).result, before)
+    assert.deepEqual(pageOf(kit.ctx('zero', 'manager'), week).result, before)
   })
   it('follows a corrected order, a new refund and a void', async () => {
     const { kit, sync, world } = await room()
@@ -442,11 +448,11 @@ describe('the copy of Executive', () => {
     world.refunds.push({ id: 'txn:r2', order_id: 'Z-2', brand: '', day: TODAY, amount: 207_000, label: '' })
     Object.assign(world.spend[0], { state: 'void', counted: false })
     await sync()
-    const r = profit.profitPage(kit.ctx('zero', 'manager'), week).result
+    const r = pageOf(kit.ctx('zero', 'manager'), week).result
     assert.equal(r.no_cost!.units, 0)
     assert.equal(r.refunds, 119_000)
     assert.equal(r.ad_spend, 0)
-    assert.equal(profit.profitPage(kit.ctx('zfit', 'manager'), week).result.refunds, 118_000)
+    assert.equal(pageOf(kit.ctx('zfit', 'manager'), week).result.refunds, 118_000)
   })
   it('keeps the old copy of a part that fails, refreshes the rest and says so', async () => {
     const { kit, fake, sync, world } = await room()
@@ -457,7 +463,7 @@ describe('the copy of Executive', () => {
     const run = await sync()
     assert.equal(run.state, 'part')
     assert.equal(run.parts.spend!.ok, false)
-    const page = profit.profitPage(kit.ctx('zero', 'manager'), week)
+    const page = pageOf(kit.ctx('zero', 'manager'), week)
     assert.equal(page.result.ad_spend, 50_000)
     assert.equal(page.result.sold, 536_000)
     assert.equal(page.fresh.state, 'part')
@@ -471,7 +477,7 @@ describe('the copy of Executive', () => {
     world.spend.push(feedCharge('txn:9', TODAY, 0.5))
     const run = await sync()
     assert.equal(run.parts.spend!.ok, false)
-    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).result.ad_spend, 50_000)
+    assert.equal(pageOf(kit.ctx('zero', 'manager'), week).result.ad_spend, 50_000)
   })
   it('shows a difference between an order and its products instead of hiding it', async () => {
     const { kit, sync, world } = await room()
@@ -479,7 +485,7 @@ describe('the copy of Executive', () => {
     await sync()
     const entries = entriesOf(load(kit.app.db, week, null))
     assert.equal(add(entries.filter((e) => e.source === 'order' && e.brand === '')).sold, 5_000)
-    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).unassigned.nobody.products.sold, 5_000)
+    assert.equal(pageOf(kit.ctx('zero', 'manager'), week).unassigned.nobody.products.sold, 5_000)
   })
   it('stops when Executive is away, keeps its numbers, and never shows a key', async () => {
     const { kit, fake, sync } = await room()
@@ -491,7 +497,7 @@ describe('the copy of Executive', () => {
     assert.equal(state.state, 'failed')
     assert.ok(state.at)
     assert.equal(JSON.stringify(state).includes('token'), false)
-    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).result.sold, 636_000)
+    assert.equal(pageOf(kit.ctx('zero', 'manager'), week).result.sold, 636_000)
     assert.deepEqual(Object.keys(run.parts), ['status'])
   })
   it('reads more orders than fit in one answer', async () => {
@@ -508,9 +514,108 @@ describe('the copy of Executive', () => {
     assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).remarks[0].key, 'never')
     await sync(true)
     assert.equal(coveredFrom(kit.app.db), addDays(TODAY, -80))
-    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), { from: addDays(TODAY, -90), to: TODAY }).remarks.some((r) => r.key === 'from'), true)
+    assert.equal(pageOf(kit.ctx('zero', 'manager'), { from: addDays(TODAY, -90), to: TODAY }).remarks.some((r) => r.key === 'from'), true)
     const late = (hours: number) => kit.at(NOW + hours * HOUR, () => kit.app.attention.flatMap((look) => look(kit.ctx('zero', 'manager'))).some((a) => a.key === 'executive' && a.level === 'red'))
     assert.deepEqual([late(5), late(7)], [false, true])
+  })
+  describe('when one part of Executive fails', () => {
+    // One order of Rp100.000 and Rp500.000 of ads a day, all of it for the same campaign.
+    const daily = (): World => {
+      const days = Array.from({ length: 40 }, (_, i) => addDays(TODAY, -i))
+      return {
+        ...smallWorld(), refunds: [], sales: [], committed: [],
+        orders: days.map((day, i) => feedOrder(`D-${i}`, day, [feedLine('zero', 100_000)], 'k7m2qd')),
+        spend: days.map((day, i) => feedCharge(`txn:${i}`, day, 500_000, { allocations: [{ campaign: 'ZERO-0002', brand: 'zero', amount: 500_000 }] })),
+      }
+    }
+    const saysOf = (page: { remarks: { key: string; vars?: object }[] }) => page.remarks.map((r) => [r.key, r.vars])
+    for (const part of ['orders', 'spend'] as const) {
+      it(`knows no result as long as the ${part} were never read, and judges nobody`, async () => {
+        const { kit, fake, sync } = await room(daily())
+        fake.broken.add(part)
+        await sync()
+        const ctx = kit.ctx('zero', 'manager')
+        const page = profit.profitPage(ctx, week)
+        assert.deepEqual([page.result, page.known, page.compared, page.campaigns, page.sources], [null, null, null, [], []])
+        assert.deepEqual(saysOf(page), [[`unread:${part}`, undefined]])
+        assert.deepEqual([profit.listOrders(ctx, week).total, profit.listCosts(ctx, week).counted, profit.campaignProfit(ctx, 'ca_zero_kopi', week).campaign], [null, null, null])
+        assert.deepEqual([moneyOfBrand(ctx, week).values, moneyByDay(ctx, week).length, moneyByLink(ctx, week).size], [{}, 0, 0])
+        for (const [id, money] of moneyByCampaign(ctx, week)) assert.deepEqual([money.values, money.advice, money.complete], [{}, undefined, false], id)
+        assert.ok(kit.app.attention.flatMap((look) => look(ctx)).every((a) => !a.key.startsWith('campaign-loss')))
+        // As soon as it answers everything is there.
+        fake.broken.clear()
+        await sync()
+        assert.equal(pageOf(ctx, week).result.sold, 700_000)
+      })
+      it(`leaves out the days after the ${part} stopped, on both sides, and says since when`, async () => {
+        const world = daily()
+        const { kit, fake, sync } = await room(world)
+        const old = NOW - 9 * 24 * HOUR
+        const all = { ...world }
+        world.orders = all.orders.filter((o: any) => o.paid_at <= old)
+        world.spend = all.spend.filter((c: any) => at(c.day) <= old)
+        await kit.at(old, () => sync())
+        Object.assign(world, all)
+        fake.broken.add(part)
+        await sync()
+        const ctx = kit.ctx('zero', 'manager')
+        // The last day on which both are complete is the one before the last good refresh.
+        const until = addDays(TODAY, -10)
+        assert.deepEqual(saysOf(profit.profitPage(ctx, week)), [[`until:${part}`, { day: until }]])
+        assert.equal(profit.profitPage(ctx, week).result, null)
+        const page = pageOf(ctx, { from: addDays(TODAY, -27), to: TODAY })
+        assert.deepEqual([page.known?.to, page.result.sold, page.result.ad_spend], [until, 1_800_000, 9_000_000])
+        assert.deepEqual(saysOf(page)[0], [`until:${part}`, { day: until }])
+        const [campaign] = page.campaigns
+        assert.deepEqual([campaign.advice!.tone, campaign.advice!.vars], ['amber', { day: until }])
+        assert.equal(page.fresh.at, old)
+        const reminders = kit.app.attention.flatMap((look) => look(ctx))
+        assert.ok(reminders.every((a) => !a.key.startsWith('campaign-loss')))
+        assert.equal(reminders.find((a) => a.key === 'executive')?.level, 'red')
+        assert.equal(profit.profitDays(ctx, { from: addDays(TODAY, -27), to: TODAY }).at(-1)!.day, until)
+        // A period that ends before that day is as good as ever.
+        const before = pageOf(ctx, { from: addDays(until, -6), to: until })
+        assert.equal(before.campaigns[0].advice!.tone, 'red')
+        assert.equal(before.remarks.some((r) => r.key.startsWith('until')), false)
+      })
+    }
+  })
+  it('compares only days that are over, and nothing with days that were never read', async () => {
+    const { kit, sync, world } = await room()
+    // The day before the week that is compared, today, and an order on the day that matches today.
+    world.orders.push(feedOrder('T-1', TODAY, [feedLine('zero', 500_000)]), feedOrder('T-2', addDays(TODAY, -7), [feedLine('zero', 40_000)]), feedOrder('T-3', addDays(TODAY, -9), [feedLine('zero', 200_000)]))
+    await sync(true)
+    const ctx = kit.ctx('zero', 'manager')
+    const page = pageOf(ctx, week)
+    assert.equal(page.result.sold, 1_136_000)
+    assert.deepEqual(page.compared!.span, { from: week.from, to: addDays(TODAY, -1) })
+    assert.deepEqual(page.compared!.beforeSpan, { from: addDays(TODAY, -13), to: addDays(TODAY, -8) })
+    assert.deepEqual([page.compared!.now.sold, page.compared!.before.sold], [636_000, 200_000])
+    assert.equal(pageOf(ctx, { from: TODAY, to: TODAY }).compared, null)
+    // Whole months that are over are compared as a whole.
+    assert.deepEqual(pageOf(ctx, { from: '2026-06-01', to: '2026-06-30' }).compared!.beforeSpan, { from: '2026-05-01', to: '2026-05-31' })
+    // The first sale was 80 days ago. The 30 days before the last 60 are only half known.
+    assert.equal(pageOf(ctx, { from: addDays(TODAY, -59), to: TODAY }).compared, null)
+  })
+  it('knows nothing about days before the first one that was read, and never says zero', async () => {
+    const { kit, sync } = await room()
+    await sync(true)
+    const ctx = kit.ctx('zero', 'manager')
+    const early = { from: addDays(TODAY, -120), to: addDays(TODAY, -100) }
+    const page = profit.profitPage(ctx, early)
+    assert.deepEqual([page.known, page.result, page.remarks.map((r) => r.key)], [null, null, ['from']])
+    assert.deepEqual([profit.listOrders(ctx, early).total, profit.listOrders(ctx, early).sold, profit.listRefunds(ctx, early).total, profit.listProducts(ctx, early).known], [null, null, null, null])
+    assert.deepEqual([moneyOfBrand(ctx, early).values, moneyByDay(ctx, early)], [{}, []])
+    const reader = ctxOf(kit, agent(['read'], true), 'zero')
+    const orders: any = kit.app.tools.find('orders_list')!.run(reader, early)
+    assert.deepEqual([orders.total, orders.net_sales, orders.to_know.length], [null, null, 1])
+    const open: any = kit.app.tools.find('profit_unassigned')!.run(reader, early)
+    assert.deepEqual([open.totals, open.known_days, open.to_know.length], [null, null, 1])
+    const half = pageOf(ctx, { from: addDays(TODAY, -90), to: addDays(TODAY, -61) })
+    assert.deepEqual(half.known, { from: addDays(TODAY, -80), to: addDays(TODAY, -61) })
+    // The file has no line of zeros for it either, only the reason.
+    assert.match(profit.exportCsv(ctx, 'campaigns', early).text, /Good to know\r\nSales and costs are only known from/)
+    assert.doesNotMatch(profit.exportCsv(ctx, 'campaigns', early).text, /ZERO, all channels/)
   })
   it('counts an invoice in the month of Profit and Loss, also when it was paid later', async () => {
     assert.equal(countsOn('2026-07-02', '2026-06'), '2026-06-30')
@@ -520,8 +625,8 @@ describe('the copy of Executive', () => {
     world.spend.push(feedCharge('txn:late', '2026-07-02', 300_000, { month: '2026-06' }))
     await sync()
     const ctx = kit.ctx('zero', 'manager')
-    assert.equal(profit.profitPage(ctx, { from: '2026-06-01', to: '2026-06-30' }).result.ad_spend, 300_000)
-    assert.equal(profit.profitPage(ctx, { from: '2026-07-01', to: '2026-07-20' }).result.ad_spend, 50_000)
+    assert.equal(pageOf(ctx, { from: '2026-06-01', to: '2026-06-30' }).result.ad_spend, 300_000)
+    assert.equal(pageOf(ctx, { from: '2026-07-01', to: '2026-07-20' }).result.ad_spend, 50_000)
     const [row] = profit.listCosts(ctx, { from: '2026-06-01', to: '2026-06-30' }).items
     assert.deepEqual([row.day, row.month], ['2026-07-02', '2026-06'])
   })
@@ -529,7 +634,7 @@ describe('the copy of Executive', () => {
     const { kit, sync, world } = await room()
     Object.assign(world.spend[0], { no_campaign: true })
     await sync()
-    const page = profit.profitPage(kit.ctx('zero', 'manager'), week)
+    const page = pageOf(kit.ctx('zero', 'manager'), week)
     assert.equal(page.result.ad_spend, 50_000)
     assert.deepEqual(page.unassigned.spend, { amount: 0, count: 0 })
     assert.equal(profit.listCosts(kit.ctx('zero', 'manager'), { ...week, kind: 'open' }).items.length, 0)
@@ -543,7 +648,7 @@ describe('the copy of Executive', () => {
       { id: 'wallet:jg:2026-07', brand: 'jenang-gemi', source: 'Shopee wallet', month: '2026-07', note: 'Another brand.' },
     )
     assert.equal((await sync()).state, 'ok')
-    const remarks = profit.profitPage(kit.ctx('zero', 'manager'), week).remarks.filter((r) => r.key.startsWith('gap:'))
+    const remarks = pageOf(kit.ctx('zero', 'manager'), week).remarks.filter((r) => r.key.startsWith('gap:'))
     assert.deepEqual(remarks.map((r) => [r.key, r.level]), [['gap:wallet:zero-shopee:2026-07', 'missing'], ['gap:tiktok-ads:zero-tiktok', 'note']])
     assert.deepEqual(remarks[0].vars, { source: 'Shopee wallet', month: '2026-07', note: 'Nothing of this wallet was imported for this month.' })
     // The other pages translate a note as a whole, so it must not hold a sentence of Executive as a part.
@@ -558,7 +663,7 @@ describe('the copy of Executive', () => {
     world.gaps.push({ id: 'payment-fees', brand: 'zero', source: 'Online payments', month: '', note: 'What the payment provider keeps is not recorded for 90 online orders, so it is not in the costs of those orders.' })
     await sync()
     const ctx = kit.ctx('zero', 'manager')
-    const page = profit.profitPage(ctx, week)
+    const page = pageOf(ctx, week)
     assert.deepEqual([page.result.variable_costs, page.result.unknown_fees], [1_100, 2])
     assert.equal(page.result.contribution, 606_000 - 252_800 - 8_000 - 1_100 - 50_000)
     assert.deepEqual([page.campaigns[0].result.variable_costs, page.campaigns[0].result.unknown_fees], [1_100, 0])
@@ -567,19 +672,19 @@ describe('the copy of Executive', () => {
     const rows = Object.fromEntries(profit.listOrders(ctx, week).items.map((o) => [o.id, [o.variable_costs, o.earned]]))
     assert.deepEqual(rows['Z-2'], [400, 89_000 - 35_600 - 1_000 - 400])
     assert.deepEqual(rows['Z-3'], [null, 68_000 - 27_200 - 1_000])
-    const open = profit.profitPage(kit.ctx('zero', 'creator'), week)
+    const open = pageOf(kit.ctx('zero', 'creator'), week)
     assert.equal('unknown_fees' in open.result, false)
     assert.equal(open.remarks.some((r) => r.key === 'fees'), false)
     fee('Z-3', 480)
     fee('Z-4', 0)
     await sync()
-    const later = profit.profitPage(ctx, week)
+    const later = pageOf(ctx, week)
     assert.deepEqual([later.result.variable_costs, later.result.unknown_fees], [1_580, 0])
     assert.equal(later.remarks.some((r) => /payment/i.test(r.text)), false)
     // Another channel whose fee is missing must not look like a channel without fees.
     world.sales.find((s: any) => s.channel === 'shopee' && s.brand === 'zero')!.variable = null
     await sync()
-    const shop = profit.profitPage(ctx, week)
+    const shop = pageOf(ctx, week)
     assert.deepEqual([shop.result.variable_costs, shop.result.unknown_fees], [1_580, 3])
     assert.deepEqual(shop.remarks.find((r) => r.key === 'fees')?.vars, { n: 3 })
   })
@@ -587,19 +692,19 @@ describe('the copy of Executive', () => {
     const { kit, sync, world } = await room()
     const ctx = kit.ctx('zero', 'manager')
     await sync(true)
-    assert.equal(profit.profitPage(ctx, week).fresh.from, addDays(TODAY, -80))
+    assert.equal(pageOf(ctx, week).fresh.from, addDays(TODAY, -80))
     const gap = { id: 'sales-history', brand: '', source: 'Sales per day', month: '2026-05', note: 'Sales before 20 May 2026 are totals that were typed in, without orders behind them. Before that day the sales per day do not add up to Profit and Loss.' }
     world.gaps.push(gap)
     await sync()
-    const page = profit.profitPage(ctx, { from: '2026-05-10', to: '2026-05-30' })
+    const page = pageOf(ctx, { from: '2026-05-10', to: '2026-05-30' })
     assert.equal(page.fresh.from, '2026-05-20')
     assert.deepEqual(page.remarks.filter((r) => r.level === 'missing').map((r) => [r.key, r.vars]), [['from', { day: '2026-05-20' }]])
-    const after = profit.profitPage(ctx, { from: '2026-05-25', to: '2026-06-05' })
-    assert.equal(after.before, null)
+    const after = pageOf(ctx, { from: '2026-05-25', to: '2026-06-05' })
+    assert.equal(after.compared, null)
     assert.equal(after.remarks.some((r) => r.key === 'from' || r.key.startsWith('gap:')), false)
     world.gaps.length = 0
     await sync()
-    assert.equal(profit.profitPage(ctx, week).fresh.from, '2026-05-20')
+    assert.equal(pageOf(ctx, week).fresh.from, '2026-05-20')
     assert.equal(salesStart([{ ...gap, note: 'Older sales were typed in.' }]), '2026-06-01')
     assert.equal(salesStart([]), null)
   })
@@ -615,7 +720,7 @@ describe('the copy of Executive', () => {
     const { kit, sync } = await room()
     await sync()
     kit.app.config.endpoints.executive = ''
-    const page = profit.profitPage(kit.ctx('zero', 'manager'), week)
+    const page = pageOf(kit.ctx('zero', 'manager'), week)
     assert.ok(page.remarks.some((r) => r.key === 'off' && r.level === 'missing'))
     assert.ok(page.result.net_sales > 0)
   })
@@ -630,12 +735,37 @@ describe('the copy of Executive', () => {
     const ctx = kit.ctx('zero', 'manager')
     const all = profit.listRefunds(ctx, week)
     assert.equal(all.total, 30_000 + 15_000 + 89_000)
-    assert.equal(all.total, profit.profitPage(ctx, week).result.refunds)
+    assert.equal(all.total, pageOf(ctx, week).result.refunds)
     assert.deepEqual(all.items.filter((r) => !r.mine).map((r) => r.id), ['txn:r3'])
     const open = profit.listRefunds(ctx, { ...week, kind: 'open' })
     assert.deepEqual([open.items.map((r) => r.id), open.total], [['txn:r2'], 15_000])
     const shared = profit.listRefunds(ctx, { ...week, kind: 'shared' })
     assert.deepEqual([shared.items.map((r) => r.id), shared.total], [['txn:r3'], 7_000])
+  })
+  it('lists both parts of a refund when the brand of one product is not known', async () => {
+    const { kit, sync, world } = await room()
+    world.orders.push(feedOrder('U-1', addDays(TODAY, -2), [{ ...feedLine('zero', 100_000), brand: '' }, feedLine('zero', 300_000)]))
+    world.refunds.push({ id: 'txn:u', order_id: 'U-1', brand: '', day: TODAY, amount: 400_000, label: '' })
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    const list = profit.listRefunds(ctx, week)
+    assert.equal(list.total, 330_000)
+    assert.equal(list.total, pageOf(ctx, week).result.refunds)
+    assert.deepEqual(list.items.filter((r) => r.id === 'txn:u').map((r) => [r.amount, r.mine]), [[100_000, false], [300_000, true]])
+    assert.equal(profit.listRefunds(ctx, { ...week, kind: 'shared' }).total, 100_000)
+  })
+  it('leaves the rest of a charge open only for the brand that paid it', async () => {
+    const { kit, sync, world } = await room()
+    world.spend.push(feedCharge('txn:s', addDays(TODAY, -2), 1_000_000, { allocations: [{ campaign: 'ZFIT-0001', brand: 'zfit', amount: 300_000 }] }))
+    await sync()
+    const zfit = kit.ctx('zfit', 'manager')
+    const theirs = profit.listCosts(zfit, week)
+    assert.deepEqual([theirs.counted, theirs.left, theirs.items[0].mine, theirs.items[0].left], [300_000, 0, 300_000, 0])
+    assert.equal(profit.listCosts(zfit, { ...week, kind: 'open' }).items.length, 0)
+    assert.equal(pageOf(zfit, week).unassigned.spend.amount, 0)
+    const zero = kit.ctx('zero', 'manager')
+    assert.deepEqual(profit.listCosts(zero, { ...week, kind: 'open' }).items.map((c) => [c.id, c.left]), [['txn:1', 10_000], ['txn:s', 700_000]])
+    assert.equal(pageOf(zero, week).unassigned.spend.amount, 710_000)
   })
   it('two people who refresh at once share one run', async () => {
     const { sync, fake } = await room()
@@ -691,7 +821,7 @@ describe('who sees what', () => {
     await sync()
     for (const actor of [kit.ctx('zero', 'creator').actor, kit.ctx('zero', 'approver').actor, agent(['read', 'campaigns.write'], true), agent(['read', 'profit.read'], false)]) {
       const ctx = ctxOf(kit, actor, 'zero')
-      const page = profit.profitPage(ctx, week)
+      const page = pageOf(ctx, week)
       assert.equal(page.sees, false)
       assert.equal(page.result.sold, 636_000)
       assert.equal(page.result.roas, 606_000 / 50_000)
@@ -706,23 +836,23 @@ describe('who sees what', () => {
   it('shows them to an agent only when both its person and the connection may see profit', async () => {
     const { kit, sync } = await room()
     await sync()
-    const page = profit.profitPage(ctxOf(kit, agent(['read', 'profit.read'], true), 'zero'), week)
+    const page = pageOf(ctxOf(kit, agent(['read', 'profit.read'], true), 'zero'), week)
     assert.equal(page.sees, true)
     assert.equal(typeof page.result.contribution, 'number')
   })
   it('keeps the parts of the shared overhead for the owner', async () => {
     const { kit, sync } = await room()
     await sync(true)
-    const [mine] = profit.profitPage(kit.ctx('zero', 'manager'), week).company!
+    const [mine] = pageOf(kit.ctx('zero', 'manager'), week).company!
     assert.equal(mine.shared, 255)
     assert.equal(mine.net_profit, 235)
     assert.equal('parts' in mine, false)
-    assert.deepEqual(profit.profitPage(kit.ctx('zero', 'owner'), week).company![0].parts, { payroll: 200, operations: 50, fees: 5 })
+    assert.deepEqual(pageOf(kit.ctx('zero', 'owner'), week).company![0].parts, { payroll: 200, operations: 50, fees: 5 })
   })
   it('hides brands that somebody does not have, and shows only the amount of the other brand in a shared order', async () => {
     const { kit, sync } = await room()
     await sync()
-    assert.throws(() => profit.profitPage(ctxOf(kit, kit.ctx('zero', 'creator').actor, 'jenang-gemi'), week), problem(404))
+    assert.throws(() => pageOf(ctxOf(kit, kit.ctx('zero', 'creator').actor, 'jenang-gemi'), week), problem(404))
     assert.throws(() => profit.getOrder(kit.ctx('zero', 'manager'), 'J-1'), problem(404))
     const row = profit.getOrder(kit.ctx('zero', 'manager'), 'Z-2')
     assert.deepEqual(row.others, [{ brand: 'zfit', net: 118_000 }])
@@ -768,6 +898,25 @@ describe('giving an order to a campaign', () => {
     assert.throws(() => profit.assignOrder(kit.ctx('zfit', 'manager'), 'M-1', { campaignId: 'ca_zfit_serat', note: 'Punya kami' }), problem(409))
     assert.throws(() => profit.releaseOrder(kit.ctx('zfit', 'manager'), 'M-1'), problem(409))
   })
+  it('lets each brand decide for its own products of a shared order', async () => {
+    const { kit, sync, world } = await room()
+    world.orders.push(feedOrder('M-1', TODAY, [feedLine('zero', 68_000), feedLine('zfit', 139_000)]))
+    await sync()
+    const zero = kit.ctx('zero', 'manager')
+    const zfit = kit.ctx('zfit', 'manager')
+    const open = (ctx: Ctx) => profit.listOrders(ctx, { ...week, kind: 'open' }).items.some((o) => o.id === 'M-1')
+    profit.assignOrder(zero, 'M-1', { campaignId: null, note: 'Pesanan kantor yang rutin' })
+    assert.deepEqual([open(zero), open(zfit)], [false, true])
+    assert.equal(pageOf(zfit, week).unassigned.orders.count, 1)
+    // The other brand can still explain it, and taking that back leaves the first decision alone.
+    profit.assignOrder(zfit, 'M-1', { campaignId: 'ca_zfit_serat', note: 'Datang dari live' })
+    await sync()
+    assert.equal(moneyByCampaign(zfit, week).get('ca_zfit_serat')!.values.net_sales, 139_000)
+    profit.releaseOrder(zfit, 'M-1')
+    assert.deepEqual([open(zero), open(zfit)], [false, true])
+    assert.equal(profit.getOrder(zero, 'M-1').decision?.note, 'Pesanan kantor yang rutin')
+    assert.equal(profit.getOrder(zfit, 'M-1').decision, null)
+  })
   it('is not for people who may only look, nor for agents without that scope', async () => {
     const { kit, sync } = await room()
     await sync()
@@ -784,7 +933,7 @@ describe('what the other parts get', () => {
     world.spend.push(feedCharge('txn:p', TODAY, 15_000, { state: 'pending', counted: false }))
     await sync()
     const ctx = kit.ctx('zero', 'manager')
-    const page = profit.profitPage(ctx, week)
+    const page = pageOf(ctx, week)
     const brand = moneyOfBrand(ctx, week)
     assert.equal(brand.values.contribution, page.result.contribution)
     assert.equal(brand.values.net_sales, 606_000)
@@ -820,6 +969,25 @@ describe('what the other parts get', () => {
     assert.equal(done.credit, 'person')
     assert.equal(kit.app.db.get("SELECT user_id FROM audit_log WHERE action='order.credit'")!.user_id, 'us_sari')
   })
+  it('writes a file of the campaigns in which every column adds up, and no zero for a fee that nobody knows', async () => {
+    const { kit, sync, world } = await room()
+    world.spend.push(feedCharge('txn:c', addDays(TODAY, -2), 385_000, { kind: 'campaign_cost', channel: 'other' }))
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    const cells = (kind: string) => profit.exportCsv(ctx, kind, week).text.slice(1).split('\r\n').map((line) => line.split(';'))
+    const [head, ...rows] = cells('campaigns')
+    const end = rows.findIndex((r) => r[1] === 'ZERO, all channels')
+    const at = (name: string) => head.indexOf(name)
+    for (const name of ['Sold', 'Refunds', 'Net sales', 'Product cost', 'Packing', 'Ad spend', 'Other campaign costs', 'Contribution', 'Website orders', 'New customers'])
+      assert.equal(sum(rows.slice(0, end).map((r) => Number(r[at(name)]))), Number(rows[end][at(name)]), name)
+    assert.deepEqual(rows.slice(0, end).map((r) => r[1]), ['Kopi susu tanpa gula', 'Website, without a campaign', 'Shopee', 'Costs without a campaign'])
+    assert.deepEqual([rows[end][at('Ad spend')], rows[end][at('Other campaign costs')]], ['50000', '385000'])
+    // None of the four orders has a payment fee yet. Shopee has none on purpose.
+    assert.deepEqual([rows[end][at('Other costs per order')], rows[end][at('Orders without a known payment fee')], rows[2][at('Other costs per order')]], ['', '4', '0'])
+    const [top, ...days] = cells('days')
+    assert.equal(days.find((r) => r[0] === addDays(TODAY, -3))![top.indexOf('Other costs per order')], '')
+    assert.ok(rows.some((r) => /^The payment fee of 4 orders is not known yet/.test(r[0])))
+  })
   it('writes files that open well and run nothing', () => {
     const text = profit.csv(['A', 'B'], [['=1+1', 1234.5], ['a;b "c"', null], ['-5', -5]])
     assert.equal(text, '\uFEFFA;B\r\n\'=1+1;1234,5\r\n"a;b ""c""";\r\n\'-5;-5\r\n')
@@ -849,7 +1017,7 @@ describe('the demo world', () => {
       assert.deepEqual([month.net_sales, month.product_cost, month.packing, month.ad_spend, month.campaign_costs], [m.revenue, m.product_cost, m.packing, m.ads, m.other_marketing], m.month)
     }
     // What each brand kept, and what belongs to no brand, is the profit of the company before the shared overhead.
-    const brands = BRAND_IDS.map((b) => profit.profitPage(other.ctx(b, 'owner'), span).result)
+    const brands = BRAND_IDS.map((b) => pageOf(other.ctx(b, 'owner'), span).result)
     const nobody = add(entries.filter((e) => e.brand === ''))
     assert.equal(sum(brands.map((b) => b.net_sales)) + nobody.net_sales, total.net_sales)
     const shared = sum(world.months.map((m) => m.payroll + m.operations + m.fees))
@@ -873,10 +1041,10 @@ describe('the break-even calculator', () => {
     await sync()
     const ctx = kit.ctx('zero', 'manager')
     // Four orders: 100.000 + 89.000 + 68.000 + 79.000, of which the last has no product cost.
-    assert.deepEqual(averageOrder(profit.profitPage(ctx, week)), { price: 84_000, cost: 26_700, spend: 40_000 })
+    assert.deepEqual(averageOrder(pageOf(ctx, week)), { price: 84_000, cost: 26_700, spend: 40_000 })
     world.orders = world.orders.filter((o: any) => o.order_id === 'Z-4')
     await sync()
-    assert.equal(averageOrder(profit.profitPage(ctx, { from: TODAY, to: TODAY })).price, null)
+    assert.equal(averageOrder(pageOf(ctx, { from: TODAY, to: TODAY })).price, null)
   })
 })
 

@@ -6,19 +6,20 @@ import { Alert, Empty, Ready, Table } from '../../ui/data.tsx'
 import { Button, Segmented, cx } from '../../ui/controls.tsx'
 import { Sheet } from '../../ui/overlay.tsx'
 import { periodLabel } from '../../ui/dates.tsx'
-import type { CostRow, ProductRow, RefundRow, Span } from '../../../shared/profit.ts'
+import type { CostRow, ProductRow, RefundRow, Remark, Span } from '../../../shared/profit.ts'
 import { WEBSITE } from '../../../shared/profit.ts'
 import { MISSING, idr, num } from '../../../shared/money.ts'
 import { monthOf } from '../../../shared/time.ts'
 import type { Open } from './page.tsx'
-import { Left, channelName, dayWords, fromExecutive, monthLabel, spendName } from './words.tsx'
+import { Left, Unknown, channelName, dayWords, fromExecutive, monthLabel, spendName } from './words.tsx'
 
 type Props = { span: Span; kind: string; campaign: string | null; open: Open; close: () => void }
 const back = (campaign: string | null, close: () => void) => (campaign ? <Button small onClick={close}>{t('Back to the campaign')}</Button> : undefined)
 
 /* ---- Costs ---- */
 
-type Costs = { items: CostRow[]; counted: number; left: number; shared: number; committed: { id: string; label: string; amount: number; due: string }[]; executive: string | null }
+type Known = { known: Span | null; remarks: Remark[] }
+type Costs = Known & { items: CostRow[]; committed: { id: string; label: string; amount: number; due: string }[]; executive: string | null }
 
 /** What the lists show. '' is everything, also what does not count, with the reason. */
 const SHOWS: Record<string, (c: CostRow) => boolean> = {
@@ -73,9 +74,10 @@ export function CostsSheet({ span, kind, campaign, open, close }: Props) {
         {show === 'open' && <p className="soft">{t('These costs already lower the result of {brand}. Choose their campaign in Executive, where they were booked. It shows here after the next refresh.', { brand: brand.name })}</p>}
         {show === 'shared' && <p className="soft">{t('These were paid for several brands or without naming one, so they are in no brand’s result. In Executive you can divide them over the campaigns that used them.')}</p>}
         {show === 'out' && <p className="soft">{t('These are in no result. Each one says why.')}</p>}
+        {costs.data && <Unknown remarks={costs.data.remarks} />}
         <Ready of={costs}>
           {(found) =>
-            items.length ? (
+            !found.known ? null : items.length ? (
               <>
                 {show !== 'out' && (
                   <p className="soft">
@@ -174,7 +176,7 @@ function Cost({ cost: c, show, campaign }: { cost: CostRow; show: string; campai
 export function RefundsSheet({ span, kind, campaign, open, close }: Props) {
   const at = useAt()
   const show = kind === 'open' || kind === 'shared' ? kind : ''
-  const refunds = useApi<{ items: RefundRow[]; total: number }>(at(`/profit/refunds?${new URLSearchParams({ from: span.from, to: span.to, ...(show ? { kind: show } : {}), ...(campaign ? { campaign } : {}) })}`), { keep: true })
+  const refunds = useApi<Known & { items: RefundRow[]; total: number }>(at(`/profit/refunds?${new URLSearchParams({ from: span.from, to: span.to, ...(show ? { kind: show } : {}), ...(campaign ? { campaign } : {}) })}`), { keep: true })
   return (
     <Sheet title={t('Refunds')} note={periodLabel(span)} close={close} tall actions={back(campaign, close)}>
       <div className="stack">
@@ -197,14 +199,15 @@ export function RefundsSheet({ span, kind, campaign, open, close }: Props) {
               ? t('Executive does not know the brand of these refunds, so they are in no brand’s result.')
               : t('A refund counts on the day when the money went back, and it lowers the campaign that got the sale.')}
         </p>
+        {refunds.data && <Unknown remarks={refunds.data.remarks} />}
         <Ready of={refunds}>
           {(found) =>
-            found.items.length ? (
+            !found.known ? null : found.items.length ? (
               <>
                 <p className="soft">{t('Total {amount}', { amount: idr(found.total) })}</p>
                 <ul className="pf-costs">
                   {found.items.map((r) => (
-                    <li key={r.id} className={r.mine || show === 'shared' ? undefined : 'is-out'}>
+                    <li key={`${r.id} ${r.mine}`} className={r.mine || show === 'shared' ? undefined : 'is-out'}>
                       <span className="grow">
                         <strong>{r.order ? <span className="mono">{r.order}</span> : t('No order number')}</strong>
                         <small>
@@ -236,7 +239,7 @@ export function RefundsSheet({ span, kind, campaign, open, close }: Props) {
 
 export function ProductsSheet({ span, campaign, close }: Pick<Props, 'span' | 'campaign' | 'close'>) {
   const at = useAt()
-  const products = useApi<{ items: ProductRow[]; sees: boolean }>(at(`/profit/products?${new URLSearchParams({ from: span.from, to: span.to, ...(campaign ? { campaign } : {}) })}`), { keep: true })
+  const products = useApi<Known & { items: ProductRow[]; sees: boolean }>(at(`/profit/products?${new URLSearchParams({ from: span.from, to: span.to, ...(campaign ? { campaign } : {}) })}`), { keep: true })
   const list = products.data?.items ?? []
   const missing = list.filter((p) => p.missing)
   const sees = products.data?.sees
@@ -249,8 +252,9 @@ export function ProductsSheet({ span, campaign, close }: Pick<Props, 'span' | 'c
             {t('Their sales are counted, but their cost is not, so the result looks too good. Add the cost to the product in Executive.')}
           </Alert>
         )}
+        {products.data && <Unknown remarks={products.data.remarks} />}
         <Ready of={products}>
-          {(found) => (
+          {(found) => found.known && (
             <Table
               caption={t('What was sold')}
               rows={[...found.items].sort((a, b) => Number(!!b.missing) - Number(!!a.missing) || b.net - a.net)}

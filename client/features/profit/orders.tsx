@@ -9,12 +9,12 @@ import { Dialog, Sheet } from '../../ui/overlay.tsx'
 import { periodLabel } from '../../ui/dates.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { BRANDS } from '../../../shared/brands.ts'
-import type { OrderRow, Span } from '../../../shared/profit.ts'
+import type { OrderRow, Remark, Span } from '../../../shared/profit.ts'
 import { idr, num } from '../../../shared/money.ts'
 import type { Open } from './page.tsx'
-import { Left, dayWords } from './words.tsx'
+import { Left, Unknown, dayWords } from './words.tsx'
 
-type Answer = { items: OrderRow[]; total: number; sold: number; sees: boolean }
+type Answer = { items: OrderRow[]; total: number; sold: number; sees: boolean; known: Span | null; remarks: Remark[] }
 type Choice = { id: string; code: string; name: string; status: string }
 
 /** Waits until somebody stops typing. */
@@ -64,9 +64,10 @@ export function OrdersSheet({ span, kind, campaign, open, close }: { span: Span;
           <Search value={text} onChange={(next) => (setText(next), setLimit(50))} placeholder={t('Order number or product')} small className="grow" />
         </div>
         {kind === 'unknown' && <Alert title={t('Executive does not know which brand these products belong to.')}>{t('Their sales are in no brand’s result. Give the product a brand in Executive, then they appear in the right place by themselves.')}</Alert>}
+        {orders.data && <Unknown remarks={orders.data.remarks} />}
         <Ready of={orders}>
           {(found) =>
-            found.items.length ? (
+            !found.known ? null : found.items.length ? (
               <>
                 <p className="soft">
                   {tn(found.total, 'One order', '{n} orders', { n: num(found.total) })}
