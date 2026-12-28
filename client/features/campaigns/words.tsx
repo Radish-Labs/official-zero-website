@@ -8,7 +8,8 @@ import { MISSING, num } from '../../../shared/money.ts'
 import { dayLabel, daysBetween } from '../../../shared/time.ts'
 import { PLATFORMS, isPlatform } from '../../../shared/platforms.ts'
 import { phaseOf, type CampaignCard, type CampaignPageData, type Goal, type Note, type Phase, type Placement } from '../../../shared/campaigns.ts'
-import type { MetricKey } from '../../../shared/metrics.ts'
+import type { MetricKey, Values } from '../../../shared/metrics.ts'
+import { judge } from '../../../shared/overview.ts'
 import { cut } from '../../../shared/text.ts'
 
 export const goalName = (goal: Goal): string =>
@@ -91,6 +92,12 @@ export function Missing({ why }: { why: string }) {
   )
 }
 export const Value = ({ of, format = num, why }: { of: number | null | undefined; format?: (value: number) => string; why: string }): ReactNode => (of == null ? <Missing why={why} /> : format(of))
+
+/** A ROAS that loses money is red and one below the goal amber, by the same rule as on the overview. */
+export function roasTone(values: Values | undefined, goal: number | null): 'red' | 'amber' | undefined {
+  const verdict = values && judge(values, false, goal).verdict
+  return verdict === 'loses' ? 'red' : verdict === 'below' ? 'amber' : undefined
+}
 
 /** Whether this person may change campaigns. The server decides again. */
 export const useWrite = () => useCan()('create')

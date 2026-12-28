@@ -22,8 +22,9 @@ export type Judgement = {
 }
 
 /**
- * Needs the campaign's own numbers from Executive. With the profit permission the answer is its contribution. Without it, only the
- * comparison with the ROAS that the team set as its goal, because a margin must not leak through a sentence.
+ * Needs the campaign's own numbers from Executive. With the profit permission the answer is its contribution. Without it, only what
+ * its sales and its ads say for themselves, and the ROAS that the team set as its goal, because a margin must not leak through a
+ * sentence.
  */
 export function judge(values: Values, complete: boolean, targetRoas: number | null): Judgement {
   const { net_sales = null, contribution = null, orders = null } = values
@@ -41,6 +42,8 @@ export function judge(values: Values, complete: boolean, targetRoas: number | nu
     if (contribution < 0) return { ...base, verdict: 'loses' }
     return { ...base, verdict: complete ? 'earns' : 'unknown' }
   }
+  // Sales that do not even pay for their ads are a loss with every margin.
+  if (roas != null && roas < 1) return { ...base, verdict: 'loses' }
   if (roas != null && targetRoas) return { ...base, verdict: roas < targetRoas ? 'below' : 'earns' }
   return { ...base, verdict: 'unknown' }
 }

@@ -2,7 +2,7 @@ import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
 import type { Attention } from '../../../shared/types.ts'
 import { deliveryWords } from '../../../shared/publish.ts'
-import { DAY, HOUR, MINUTE, dayLabel } from '../../../shared/time.ts'
+import { DAY, HOUR, MINUTE } from '../../../shared/time.ts'
 import { connectionRows, expiryOf } from './connections.ts'
 
 const calendar = '/calendar?status='
@@ -31,7 +31,22 @@ export function attention(ctx: Ctx): Attention[] {
   const missed = one(ctx, `status='approved' AND delivery='none' AND scheduled_at < ${Math.floor(now)} AND scheduled_at > ${Math.floor(now - 14 * DAY)}`)
   posts(missed, 'missed', 'amber', 'The time of “{title}” has passed, and it was not scheduled', '{n} approved posts passed their time and were not scheduled', calendar + 'approved', {
     note: 'Give it a new time, publish it now, or mark it as posted.',
-    ...(missed.length === 1 ? { to: `/review/${missed[0].id}` } : {}),
+    ...(missed.length === 1 ? { to: `/review/${missed[0].id}?from=overview` } : {}),
+  })
+
+  // Approving never publishes. Before the time comes, somebody has to schedule the post, or to put it online by hand where Buffer cannot.
+  const soon = `status='approved' AND delivery='none' AND scheduled_at >= ${Math.floor(now)} AND scheduled_at < ${Math.floor(now + 2 * DAY)}`
+  const linked = "EXISTS (SELECT 1 FROM accounts a JOIN connections c ON c.id=a.connection_id AND c.removed_at IS NULL WHERE a.id=posts.account_id AND a.external_id IS NOT NULL)"
+  const ready = one(ctx, `${soon} AND ${linked}`)
+  posts(ready, 'unscheduled', 'amber', '“{title}” is planned for {when}, but nobody scheduled it yet', '{n} approved posts of the next two days are not scheduled yet', calendar + 'approved', {
+    note: 'Approved posts go out only when somebody schedules them.',
+    action: 'Schedule',
+    ...(ready.length === 1 ? { to: `/review/${ready[0].id}?from=overview` } : {}),
+  })
+  const hand = one(ctx, `${soon} AND NOT ${linked}`)
+  posts(hand, 'by-hand', 'amber', 'Post “{title}” by hand {when}', 'Post {n} approved posts by hand in the next two days', calendar + 'approved', {
+    note: hand.length === 1 ? 'Its account is not connected. Mark it as posted afterwards.' : 'Their accounts are not connected. Mark them as posted afterwards.',
+    ...(hand.length === 1 ? { to: `/review/${hand[0].id}?from=overview` } : {}),
   })
 
   posts(one(ctx, `delivery='unsure' AND updated_at < ${Math.floor(now - 10 * MINUTE)}`), 'unsure', 'amber', 'We do not know yet whether Buffer has “{title}”', 'For {n} posts we do not know yet whether Buffer has them', '/connections')
@@ -52,11 +67,10 @@ export function attention(ctx: Ctx): Attention[] {
     }
     const expiry = expiryOf(row)
     if (expiry !== null && expiry - today < 14 * DAY) {
-      const day = dayLabel(new Date(expiry + 7 * HOUR).toISOString().slice(0, 10), 'en')
       out.push(
         expiry <= today
           ? { key: `publish:expiry:${row.id}`, level: 'red', title: 'The Buffer key has expired', note: 'Make a new one in Buffer, so posts keep going out.', at: expiry, ...about }
-          : { key: `publish:expiry:${row.id}`, level: 'amber', title: 'The Buffer key stops working in {days} days', vars: { days: Math.max(1, Math.ceil((expiry - today) / DAY)), day }, note: shared ? 'All brands use this key.' : 'Make a new one in Buffer before that.', at: expiry, ...about },
+          : { key: `publish:expiry:${row.id}`, level: 'amber', title: 'The Buffer key stops working in {days} days', vars: { days: Math.max(1, Math.ceil((expiry - today) / DAY)) }, note: shared ? 'All brands use this key.' : 'Make a new one in Buffer before that.', at: expiry, ...about },
       )
     }
   }

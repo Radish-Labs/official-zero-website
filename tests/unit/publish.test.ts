@@ -149,6 +149,26 @@ describe('from an approval to a published post', () => {
     )
   })
 
+  test('schedules several approved posts at once, and one that cannot go does not hold up the others', async () => {
+    const w = await world()
+    const [first, second, late, moved] = [w.approved(), w.approved({ scheduledAt: NOW + 5 * HOUR }), w.approved({ scheduledAt: NOW + 20 * MINUTE }), w.approved({ scheduledAt: NOW + 6 * HOUR })]
+    const far = w.approved({ scheduledAt: NOW + 5 * DAY })
+    w.pass(30 * MINUTE)
+    // Nothing of this goes out by itself, so it is a to-do for whoever may approve, as long as there is time.
+    const todo = attention(w.ctx('approver')).find((a) => a.key === 'publish:unscheduled')!
+    assert.deepEqual([todo.level, todo.vars, todo.need, todo.at], ['amber', { n: 3 }, 'approve', NOW + 2 * HOUR])
+    const list = [first, second, late, moved, far].map((id) => ({ id, ...version(w, id) }))
+    list[3].version--
+    const { posts: saved, refused } = await publish.schedulePosts(w.ctx('approver'), list)
+    assert.deepEqual(saved.map((post) => [post.id, post.delivery]), [[first, 'scheduled'], [second, 'scheduled'], [far, 'scheduled']])
+    assert.deepEqual(refused.map((one) => one.id), [late, moved])
+    assert.equal(refused[0].error, 'This time has passed. Choose a later one, or publish the post now.')
+    assert.equal(w.fake.state.posts.length, 3)
+    assert.deepEqual(attention(w.ctx('approver')).map((a) => a.key).sort(), [`publish:missed:${late}`, `publish:unscheduled:${moved}`])
+    await assert.rejects(publish.schedulePosts(w.ctx('creator'), []), (e: any) => e.status === 403)
+    await assert.rejects(publish.schedulePosts(w.ctx('claude'), []), (e: any) => e.status === 403)
+  })
+
   test('publishes now', async () => {
     const w = await world()
     const id = w.approved({ scheduledAt: null })
@@ -876,12 +896,13 @@ describe('connections', () => {
     assert.equal(attention(w.ctx('manager')).find((a) => a.key.startsWith('publish:expiry'))?.level, 'red')
   })
 
-  test('approved posts whose time passed are not forgotten', async () => {
+  test('approved posts are not forgotten: before their time somebody has to schedule or post them, and afterwards they are late', async () => {
     const w = await world({ connect: false })
     const id = w.approved()
-    assert.equal(attention(w.ctx('approver')).length, 0)
+    const keys = () => attention(w.ctx('approver')).map((a) => a.key)
+    assert.deepEqual(keys(), [`publish:by-hand:${id}`])
     w.pass(3 * HOUR)
-    assert.ok(attention(w.ctx('approver')).some((a) => a.key === `publish:missed:${id}`))
+    assert.deepEqual(keys(), [`publish:missed:${id}`])
     await assert.rejects(async () => publish.schedulePost(w.ctx('approver'), id, version(w, id)), problem('past'))
     publish.markPosted(w.ctx('approver'), id, version(w, id))
     assert.equal(attention(w.ctx('approver')).length, 0)

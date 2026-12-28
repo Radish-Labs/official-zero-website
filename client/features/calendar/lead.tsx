@@ -10,9 +10,11 @@ import { toast, toastError } from '../../ui/toast.tsx'
 import { nameOf } from '../../ui/data.tsx'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { DAY } from '../../../shared/time.ts'
-import { inOrder, isLate, momentOf } from './plan.ts'
+import type { Unscheduled } from '../review/order.ts'
+import { ScheduleAll } from '../review/schedule.tsx'
+import { isLate, momentOf } from './plan.ts'
 import { Cover, Item } from './item.tsx'
-import { STATUS, momentWords, statusWords, whenWords } from './words.ts'
+import { STATUS, backWords, momentWords, statusWords, waitingWords, whenWords } from './words.ts'
 
 export type Counts = Record<BoardStatus, number>
 export type PostTools = {
@@ -28,40 +30,31 @@ export type PostTools = {
   from: string
 }
 
-/** One true sentence about what waits. */
-export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, approver: boolean): string {
-  if (!todo.length) {
-    const next = posts.filter((post) => (momentOf(post) ?? 0) > now && ['approved', 'scheduled'].includes(post.board)).sort(inOrder)[0]
-    if (next) return t('Next is “{title}”, {when}.', { title: next.title, when: whenWords(momentOf(next)!) })
-    return posts.length ? t('Nothing else is planned yet.') : t('Write the first post, or ask Claude for a plan.')
-  }
-  const late = todo.filter((post) => isLate(post, now)).length
-  if (late) return tn(late, 'The planned time of one of them has passed.', 'The planned time of {n} of them has passed.')
-  const first = todo.find((post) => post.scheduledAt !== null)
-  if (!first) return t('None of them has a date yet.')
-  const soon = todo.filter((post) => post.scheduledAt !== null && post.scheduledAt < now + 2 * DAY).length
-  if (approver && soon > 1) return t('{n} of them are planned within two days, the first {when}.', { n: soon, when: whenWords(first.scheduledAt!) })
-  return approver ? t('The first is planned for {when}.', { when: whenWords(first.scheduledAt!) }) : t('An approver decides about these. The first is planned for {when}.', { when: whenWords(first.scheduledAt!) })
-}
+/** What somebody does first here: a writer changes what was sent back, an approver reviews. */
+export const startWords = ({ back, approver }: { back: PostCard[]; approver: boolean }) => (back.length ? t('See what to change') : approver ? t('Start reviewing') : t('Look through them'))
 
-export function Headline({ todo, posts, tools, onNew, onReview, small }: { todo: PostCard[]; posts: PostCard[]; tools: PostTools; onNew: () => void; onReview: () => void; small?: boolean }) {
+export function Headline({ todo, back, posts, open, tools, onNew, onStart }: { todo: PostCard[]; back: PostCard[]; posts: PostCard[]; open: Unscheduled; tools: PostTools; onNew: () => void; onStart: () => void }) {
   const can = useCan()
   const approver = can('approve')
-  const start = todo[0]
+  const start = back.length > 0 || todo.length > 0
+  // Once everything is decided, the next step is to schedule what was approved.
+  const ready = start ? [] : open.ready
+  const main = back.length > 0 || (approver && start) || ready.length > 0
   return (
-    <div className={cx('pl-head', small && 'is-small')}>
+    <div className="pl-head">
       <div>
-        <h2>{todo.length ? tn(todo.length, '{n} post to review', '{n} posts to review') : t('Nothing to review')}</h2>
-        <p>{waitingWords(todo, posts, tools.now, approver)}</p>
+        <h2>{back.length ? tn(back.length, '1 post was sent back', '{n} posts were sent back') : todo.length ? tn(todo.length, '{n} post to review', '{n} posts to review') : t('Nothing to review')}</h2>
+        <p>{back.length ? backWords(back, tools.now) : waitingWords(todo, posts, tools.now, approver)}</p>
       </div>
       <div className="pl-do">
         {start && (
-          <Button kind={approver ? 'main' : 'ghost'} onClick={onReview}>
-            {approver ? t('Start reviewing') : t('Look through them')}
+          <Button kind={main ? 'main' : 'ghost'} onClick={onStart}>
+            {startWords({ back, approver })}
           </Button>
         )}
+        <ScheduleAll posts={ready} main />
         {can('create') && (
-          <Button kind={start && approver ? 'ghost' : 'main'} icon="plus" onClick={onNew}>
+          <Button kind={main ? 'ghost' : 'main'} icon="plus" onClick={onNew}>
             {t('New post')}
           </Button>
         )}
@@ -117,20 +110,23 @@ export const StatusChips = ({ counts, value, onChange }: { counts: Counts; value
   )
 
 /** One line about what went wrong or needs an answer. It opens the lists. */
-export function Alert({ posts, now, onOpen }: { posts: PostCard[]; now: number; onOpen: () => void }) {
+export function Alert({ posts, open, now, onOpen }: { posts: PostCard[]; open: Unscheduled; now: number; onOpen: () => void }) {
   const failed = posts.filter((post) => post.board === 'failed').length
   const late = posts.filter((post) => post.board === 'approved' && isLate(post, now)).length
+  const soon = (list: PostCard[]) => list.filter((post) => post.scheduledAt! < now + 2 * DAY).length
   const asked = posts.filter((post) => post.proposal && post.delivery !== 'live').length
   const words = [
     failed && tn(failed, '{n} was not sent', '{n} were not sent'),
     late && tn(late, '{n} approved post is late', '{n} approved posts are late'),
+    soon(open.ready) && t('{n} not scheduled yet', { n: soon(open.ready) }),
+    soon(open.hand) && t('{n} to post by hand', { n: soon(open.hand) }),
     asked && tn(asked, '{n} suggested time', '{n} suggested times'),
   ].filter(Boolean)
   if (!words.length) return null
   return (
     <button type="button" className={cx('pl-alert', failed > 0 && 'is-red')} aria-haspopup="dialog" onClick={onOpen}>
       <Icon name="alert" />
-      <span className="clip">{words.join(' · ')}</span>
+      <span>{words.join(' · ')}</span>
       <Icon name="next" />
     </button>
   )
@@ -138,7 +134,7 @@ export function Alert({ posts, now, onOpen }: { posts: PostCard[]; now: number; 
 
 const SHORT = 3
 /** A short list of posts that wait for somebody. */
-function Waiting({ title, posts, tools, tone, line, foot }: { title: string; posts: PostCard[]; tools: PostTools; tone?: 'red' | 'amber'; line: (post: PostCard) => ReactNode; foot?: (post: PostCard) => ReactNode }) {
+function Waiting({ title, posts, tools, tone, line, foot, children }: { title: string; posts: PostCard[]; tools: PostTools; tone?: 'red' | 'amber'; line: (post: PostCard) => ReactNode; foot?: (post: PostCard) => ReactNode; children?: ReactNode }) {
   const [all, setAll] = useState(false)
   if (!posts.length) return null
   const shown = all ? posts : posts.slice(0, posts.length === SHORT + 1 ? SHORT + 1 : SHORT)
@@ -174,6 +170,7 @@ function Waiting({ title, posts, tools, tone, line, foot }: { title: string; pos
           {t('Show all {n}', { n: posts.length })}
         </Button>
       )}
+      {children}
     </section>
   )
 }
@@ -185,8 +182,8 @@ const where = (post: PostCard) => (
   </span>
 )
 
-/** Not sent, too late, sent back, on hold and suggested times: everything that stops until a person does something. */
-export function Todo({ posts, tools }: { posts: PostCard[]; tools: PostTools }) {
+/** Not sent, too late, not scheduled, sent back, on hold and suggested times: everything that stops until a person does something. */
+export function Todo({ posts, open, tools }: { posts: PostCard[]; open: Unscheduled; tools: PostTools }) {
   const failed = posts.filter((post) => post.board === 'failed')
   const late = posts.filter((post) => post.board === 'approved' && isLate(post, tools.now))
   const back = posts.filter((post) => post.board === 'sent_back')
@@ -196,6 +193,10 @@ export function Todo({ posts, tools }: { posts: PostCard[]; tools: PostTools }) 
     <>
       <Waiting title={t('Not sent')} tone="red" posts={failed} tools={tools} line={(post) => t(post.remark || 'Open it to see why, and try again.')} />
       <Waiting title={t('Approved, but the time has passed')} tone="amber" posts={late} tools={tools} line={(post) => where(post)} />
+      <Waiting title={t('Approved, not scheduled yet')} tone="amber" posts={open.ready} tools={tools} line={(post) => where(post)}>
+        <ScheduleAll posts={open.ready} />
+      </Waiting>
+      <Waiting title={t('To post by hand')} posts={open.hand} tools={tools} line={(post) => where(post)} />
       <Waiting title={t('Suggested times')} posts={asked} tools={tools} line={(post) => <>{momentWords(post.scheduledAt)} → <b>{momentWords(post.proposal!.at)}</b></>} foot={(post) => <Answer post={post} />} />
       <Waiting title={t('Sent back')} posts={back} tools={tools} line={(post) => (post.remark ? `“${post.remark}”` : where(post))} />
       <Waiting title={t('On hold')} posts={hold} tools={tools} line={(post) => post.remark || t('No reason given.')} />

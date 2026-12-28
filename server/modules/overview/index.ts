@@ -1,10 +1,11 @@
 import type { App } from '../../core/app.ts'
+import { say, todoVars } from '../../core/tools.ts'
 import { s } from '../../../shared/schema.ts'
-import { contentChecks, overview, together } from './service.ts'
+import { contentChecks, firstSteps, overview, together } from './service.ts'
 
 export function install(app: App) {
   const read = (query: URLSearchParams) => ({ from: query.get('from') ?? undefined, to: query.get('to') ?? undefined })
-  app.attention.push(contentChecks)
+  app.attention.push(contentChecks, firstSteps)
   app.router.get('/api/b/:brand/overview', 'view', ({ ctx, query }) => overview(ctx, read(query)))
   app.router.get('/api/together', 'person', ({ actor, query }) => together(app, actor, read(query)))
 
@@ -18,6 +19,9 @@ export function install(app: App) {
     brand: 'one',
     input: s.object({ from: s.day(), to: s.day() }),
     readOnly: true,
-    run: (ctx, args) => overview(ctx, args),
+    run: (ctx, args) => {
+      const all = overview(ctx, args)
+      return { ...all, todo: all.todo.map((item) => ({ ...item, title: say(item.title, todoVars(item)), note: item.note && say(item.note, todoVars(item)) })) }
+    },
   })
 }

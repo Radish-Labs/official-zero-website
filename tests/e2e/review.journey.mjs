@@ -25,6 +25,14 @@ export async function run({ demo, as, phone, picture }) {
     return found
   }
 
+  // The writer starts with what came back to her, not with posts that somebody else decides about.
+  const putri = await as('putri')
+  await putri.goto('/zero/calendar')
+  await putri.getByRole('heading', { name: '2 posts were sent back' }).waitFor()
+  await putri.getByRole('button', { name: 'See what to change' }).first().click()
+  await putri.waitForURL(/\/zero\/review\/po_/)
+  check((await read(putri.url().split('/review/')[1].split('?')[0])).status === 'sent_back', 'the first one is on the screen', putri.url())
+
   // The calendar says how much waits, and the post is on its day.
   await page.goto('/zero/calendar')
   const { items } = (await page.api('/api/b/zero/posts?board=review&limit=100')).body
@@ -133,12 +141,36 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByText('Buffer has it').first().waitFor({ state: 'attached' })
   await picture(page, '6-scheduled')
 
+  // The others are decided too. Approved is not published, so the end of the review and the calendar say what is still to do.
+  const others = (await page.api('/api/b/zero/posts?board=review&limit=100')).body.items
+  const last = others.find((p) => p.platform === 'instagram' && p.scheduledAt > Date.now() + 86_400_000)
+  for (const p of others.filter((p) => p !== last)) {
+    const { status } = await page.api(`/api/b/zero/posts/${p.id}/approve`, 'POST', { version: p.version, revision: p.revision })
+    check(status === 200, 'the others are approved', p.title)
+  }
+  await page.goto(`/zero/review/${last.id}?board=review&from=calendar`)
+  await decide('Approve').click()
+  await page.getByText('Everything is reviewed').waitFor()
+  await page.getByText('Approved posts go out only when somebody schedules them.').waitFor()
+  await picture(page, '7-finished')
+  await page.getByRole('button', { name: 'Schedule 1 post' }).click()
+  await until('the last one is at Buffer', async () => { await demo.tick(); return (await read(last.id)).delivery === 'scheduled' }, { timeout: 30_000, every: 400 })
+  await page.getByRole('button', { name: 'Back to the calendar' }).click()
+  await page.getByText(/^“.+” is approved for .+, but nobody scheduled it yet\.$/).first().waitFor()
+  await page.locator('.pl-head').getByRole('button', { name: /^Schedule \d+ posts$/ }).waitFor()
+  if (phone) await page.getByRole('button', { name: /\d not scheduled yet/ }).click()
+  await page.getByRole('heading', { name: /^Approved, not scheduled yet/ }).waitFor()
+  await picture(page, '8-not-scheduled')
+  await page.getByRole('button', { name: /^Schedule \d+ posts$/ }).last().click()
+  const open = async () => (await page.api('/api/b/zero/posts?board=approved&limit=100')).body.items.filter((p) => p.scheduledAt > Date.now() + 60_000 && p.delivery === 'none')
+  await until('every approved post with a time is in line', async () => { await demo.tick(); return !(await open()).length }, { timeout: 30_000, every: 400 })
+
   // Its time comes. It is live when the network has it, and it went out exactly once.
   await demo.later(Math.max(0, post.scheduledAt - Date.now()) + 3600_000)
   const live = await until('the post is live', async () => { await demo.tick(); const p = await read(post.id); return p.delivery === 'live' && p }, { timeout: 30_000, every: 400 })
   check(live.liveUrl, 'it has the address on the network', live)
   await page.goto('/zero/calendar')
   await inCalendar(post.id)
-  await picture(page, '7-live')
+  await picture(page, '9-live')
   await claude.leave()
 }

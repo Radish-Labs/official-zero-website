@@ -11,7 +11,7 @@ import {
   hasResults, isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS, SIGNAL_FROM,
   type AutoCheck, type CheckItem, type LiveCard, type LiveEvent, type LiveFull, type LivePlatform, type LivePrivacy, type LiveResults, type LiveState, type ResultKey, type RundownItem, type StreamItem,
 } from '../../../shared/live.ts'
-import { addDays, at, clockOf, DAY, daysBetween, HOUR, isDay, MINUTE } from '../../../shared/time.ts'
+import { addDays, at, DAY, daysBetween, HOUR, isDay, MINUTE } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { cut } from '../../../shared/text.ts'
 import { connectionOf } from './connections.ts'
@@ -547,12 +547,12 @@ export function liveAttention(ctx: Ctx) {
     const live = toFull(ctx, row)
     const phase = phaseOf(live, ctx.now)
     const to = '/live/' + live.id
-    const vars = { title: live.title, platform: live.platformName, time: clockOf(live.startsAt), open: live.ready.all - live.ready.done }
+    const vars = { title: live.title, platform: live.platformName, open: live.ready.all - live.ready.done }
     if (phase === 'live' || phase === 'running') out.push({ key: 'live-now:' + live.id, level: live.problem ? 'red' : 'info', title: '“{title}” is live now on {platform}', vars, to, action: 'Open', at: live.startedAt ?? live.startsAt })
-    else if (live.problem && ['look', 'studio', 'create'].includes(live.problem.fix) && phase !== 'over') out.push({ key: 'live-trouble:' + live.id, level: 'red', title: '“{title}” has a problem at {platform}', vars, note: live.problem.text, to, action: 'Open', at: live.startsAt })
+    else if (live.problem && ['look', 'studio', 'create'].includes(live.problem.fix) && phase !== 'over') out.push({ key: 'live-trouble:' + live.id, level: 'red', title: '“{title}” has a problem at {platform}', vars, note: live.problem.text, to, action: 'Open', at: live.startsAt, need: 'create' })
     else if (phase === 'over') out.push({ key: 'live-over:' + live.id, level: 'amber', title: 'Did “{title}” take place?', vars, to, action: 'Open', at: live.startsAt, need: 'create' })
     else if (live.startsAt > ctx.now && (vars.open > (live.mode === 'api' && !live.signal && live.state !== 'planned' ? 1 : 0) || (live.mode === 'api' && live.state === 'planned')))
-      out.push({ key: 'live-soon:' + live.id, level: live.startsAt - ctx.now < 2 * HOUR ? 'red' : 'amber', title: '“{title}” starts at {time} and is not ready', vars, note: nextStep(live, ctx.now).text, to, action: 'Open', at: live.startsAt })
+      out.push({ key: 'live-soon:' + live.id, level: live.startsAt - ctx.now < 2 * HOUR ? 'red' : 'amber', title: '“{title}” starts {when} and is not ready', vars, note: nextStep(live, ctx.now).text, to, action: 'Open', at: live.startsAt, need: 'create' })
   }
   const ended = ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state='ended' AND s.starts_at > ? ORDER BY s.starts_at DESC LIMIT 20`, ctx.brand, ctx.now - 21 * DAY)
   for (const row of ended.filter((one) => !hasResults(json<LiveResults>(one.results, {}))).slice(0, 5))

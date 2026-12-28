@@ -14,7 +14,9 @@ import type { Role } from '../../shared/access.ts'
 import { BRANDS } from '../../shared/brands.ts'
 import { AgentSettings } from '../features/agents/settings.tsx'
 
-export type SettingsTab = 'look' | 'language' | 'team' | 'agents' | 'account'
+const TABS = ['look', 'language', 'team', 'agents', 'account'] as const
+export type SettingsTab = (typeof TABS)[number]
+export const isTab = (id: string): id is SettingsTab => (TABS as readonly string[]).includes(id)
 
 export function Settings({ start, close }: { start: SettingsTab; close: () => void }) {
   const me = useMe()

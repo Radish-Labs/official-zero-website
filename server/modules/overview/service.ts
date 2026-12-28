@@ -10,7 +10,7 @@ import { METRICS, METRIC_KEYS, type Values } from '../../../shared/metrics.ts'
 import { judge, type CampaignResult, type Overview, type PostResult, type Together } from '../../../shared/overview.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import type { Attention } from '../../../shared/types.ts'
-import { DAY, addDays, at, dayLabel, dayOf, daysBetween, daysFrom, isDay } from '../../../shared/time.ts'
+import { DAY, addDays, at, dayOf, daysBetween, daysFrom, isDay } from '../../../shared/time.ts'
 
 const LEVEL = { red: 0, amber: 1, info: 2 }
 
@@ -169,36 +169,57 @@ export function together(app: App, actor: Actor, input: { from?: string; to?: st
 export function contentChecks(ctx: Ctx): Attention[] {
   const out: Attention[] = []
   const today = dayOf(ctx.now)
-  const review = ctx.db.get<{ n: number; next: number | null; first: string | null }>(
-    `SELECT count(*) AS n, min(scheduled_at) AS next, (SELECT id FROM posts WHERE brand_id=?1 AND deleted_at IS NULL AND status='review' AND delivery<>'live' ORDER BY scheduled_at IS NULL, scheduled_at, id LIMIT 1) AS first
-     FROM posts WHERE brand_id=?1 AND deleted_at IS NULL AND status='review' AND delivery<>'live'`,
-    ctx.brand,
-  )!
-  if (review.n) {
-    const soon = review.next != null && review.next < ctx.now + DAY
+  /** How many posts wait, which one comes first, and when. After two weeks nobody waits for the old time of a post any more. */
+  const waiting = (where: string) =>
+    ctx.db.get<{ n: number; next: number | null; first: string | null }>(
+      `WITH open AS (SELECT id, scheduled_at FROM posts WHERE brand_id=? AND deleted_at IS NULL AND delivery<>'live' AND ${where})
+       SELECT (SELECT count(*) FROM open) AS n, (SELECT min(scheduled_at) FROM open WHERE scheduled_at > ?) AS next, (SELECT id FROM open ORDER BY scheduled_at IS NULL, scheduled_at, id LIMIT 1) AS first`,
+      ctx.brand,
+      ctx.now - 14 * DAY,
+    )!
+  const due = (next: number | null) => next !== null && next < ctx.now + DAY
+
+  const review = waiting("status='review'")
+  if (review.n)
     out.push({
       key: 'posts.review',
-      level: soon ? 'amber' : 'info',
+      level: 'amber',
       title: review.n === 1 ? '1 post to review' : '{n} posts to review',
       vars: { n: review.n },
-      note: soon ? 'At least one is planned for the next 24 hours.' : undefined,
+      note: !due(review.next) ? undefined : review.next! < ctx.now ? 'The planned time of at least one has passed.' : 'At least one is planned for the next 24 hours.',
       to: `/review/${review.first}?from=overview&board=review`,
       action: 'Start reviewing',
       at: review.next ?? undefined,
       need: 'approve',
     })
-  }
-  const back = ctx.db.get<{ n: number; first: string }>("SELECT count(*) AS n, min(id) AS first FROM posts WHERE brand_id=? AND deleted_at IS NULL AND status='sent_back' AND delivery<>'live'", ctx.brand)!
+  const back = waiting("status='sent_back'")
+  // The writer changes these before anything else. Whoever sent them back only has to know that they are still open.
+  const mine = !can(ctx.actor, ctx.brand, 'approve')
   if (back.n)
-    out.push({ key: 'posts.sent_back', level: 'info', title: back.n === 1 ? '1 post was sent back' : '{n} posts were sent back', vars: { n: back.n }, note: 'Read the note and change it, or let Claude or ChatGPT do it.', to: '/calendar?status=sent_back', action: 'Open', need: 'create' })
-  const asked = ctx.db.get<{ n: number; first: string }>('SELECT count(*) AS n, min(id) AS first FROM posts WHERE brand_id=? AND deleted_at IS NULL AND proposed_at IS NOT NULL AND delivery<>\'live\'', ctx.brand)!
-  if (asked.n) out.push({ key: 'posts.proposals', level: 'info', title: asked.n === 1 ? 'Somebody suggests another time for a post' : 'Other times are suggested for {n} posts', vars: { n: asked.n }, to: `/review/${asked.first}`, action: 'Open', need: 'approve' })
+    out.push({
+      key: 'posts.sent_back',
+      level: due(back.next) ? (mine ? 'red' : 'amber') : mine ? 'amber' : 'info',
+      title: back.n === 1 ? '1 post was sent back' : '{n} posts were sent back',
+      vars: { n: back.n },
+      note: back.next === null ? 'Read the note and change it, or let Claude or ChatGPT do it.' : back.n === 1 ? 'It is planned for {when}. Read the note and change it, or let Claude or ChatGPT do it.' : 'The first is planned for {when}. Read the notes and change them, or let Claude or ChatGPT do it.',
+      to: `/review/${back.first}?from=overview&board=sent_back`,
+      action: 'Open',
+      at: back.next ?? undefined,
+      need: 'create',
+    })
+  const asked = waiting('proposed_at IS NOT NULL')
+  if (asked.n) out.push({ key: 'posts.proposals', level: 'amber', title: asked.n === 1 ? 'Somebody suggests another time for a post' : 'Other times are suggested for {n} posts', vars: { n: asked.n }, to: `/review/${asked.first}?from=overview`, action: 'Open', at: asked.next ?? undefined, need: 'approve' })
 
-  // Days of the coming week without anything planned. Today counts only until the evening.
+  // Days of the coming week without a post, a draft or a live. Today counts only until the evening.
+  if (!ctx.db.get('SELECT 1 FROM posts WHERE brand_id=? AND deleted_at IS NULL', ctx.brand)) return out
   const from = dayOf(ctx.now + 6 * 3600_000)
   const days = daysFrom(from, addDays(today, 6))
+  const week = [ctx.brand, at(from), at(addDays(today, 7))]
   const busy = new Set(
-    ctx.db.all("SELECT scheduled_at FROM posts WHERE brand_id=? AND deleted_at IS NULL AND status<>'draft' AND scheduled_at >= ? AND scheduled_at < ?", ctx.brand, at(from), at(addDays(today, 7))).map((r) => dayOf(r.scheduled_at)),
+    [
+      ...ctx.db.all('SELECT scheduled_at AS at FROM posts WHERE brand_id=? AND deleted_at IS NULL AND scheduled_at >= ? AND scheduled_at < ?', ...week),
+      ...ctx.db.all("SELECT starts_at AS at FROM streams WHERE brand_id=? AND state <> 'cancelled' AND starts_at >= ? AND starts_at < ?", ...week),
+    ].map((r) => dayOf(r.at)),
   )
   const empty = days.filter((day) => !busy.has(day))
   if (empty.length && ctx.db.get('SELECT 1 FROM accounts WHERE brand_id=? AND archived_at IS NULL', ctx.brand))
@@ -206,11 +227,27 @@ export function contentChecks(ctx: Ctx): Attention[] {
       key: 'posts.gap',
       level: 'info',
       title: empty.length === days.length ? 'Nothing is planned for the next 7 days' : empty.length === 1 ? 'Nothing is planned on {day}' : 'Nothing is planned on {n} of the next 7 days',
-      vars: { n: empty.length, day: dayLabel(empty[0], 'id', today, true) },
+      vars: { n: empty.length },
+      day: empty[0],
       to: `/calendar?new=${empty[0]}`,
       action: 'Plan a post',
       at: at(empty[0]),
       need: 'create',
     })
   return out
+}
+
+/** The way into a new dashboard, one step after the other. It ends with the first post that is live, or as soon as each step is done. */
+export function firstSteps(ctx: Ctx): Attention[] {
+  const has = (sql: string, ...args: (string | number)[]) => !!ctx.db.get(sql, ...args)
+  if (has("SELECT 1 FROM posts WHERE brand_id=? AND delivery='live'", ctx.brand)) return []
+  const person = isAgent(ctx.actor) ? ctx.actor.userId : ctx.actor.id
+  const steps: (false | Omit<Attention, 'level'>)[] = [
+    !has('SELECT 1 FROM accounts WHERE brand_id=? AND archived_at IS NULL', ctx.brand) && { key: 'start.accounts', title: 'Add the accounts of this brand', note: 'Then everybody can write, plan and review for them.', to: '/connections', action: 'Add an account', need: 'manage' },
+    !has("SELECT 1 FROM connections WHERE brand_id IN (?, '') AND provider='buffer' AND removed_at IS NULL", ctx.brand) && { key: 'start.buffer', title: 'Connect Buffer', note: 'Then approved posts can go out from here. Nothing is published before a person says so.', to: '/connections', action: 'Connect', need: 'manage' },
+    !has('SELECT 1 FROM memberships WHERE brand_id=? AND user_id<>?', ctx.brand, person) && { key: 'start.team', title: 'Invite your team', note: 'Everybody gets a sign-in of their own, and you choose what they may do.', to: '/?settings=team', action: 'Invite', need: 'manage' },
+    !has('SELECT 1 FROM agent_grants WHERE user_id=? AND connected_at IS NOT NULL AND revoked_at IS NULL AND expires_at>? AND ? IN (SELECT value FROM json_each(brands))', person, ctx.now, ctx.brand) && { key: 'start.agents', title: 'Connect Claude or ChatGPT', note: 'They write drafts and plan the calendar with you. A person approves everything.', to: '/?settings=agents', action: 'Connect', need: 'create' },
+    !has('SELECT 1 FROM posts WHERE brand_id=? AND deleted_at IS NULL', ctx.brand) && { key: 'start.post', title: 'Write the first post', note: 'It goes to review first, and nothing is published by itself.', to: '/calendar?new=1', action: 'Write it', need: 'create' },
+  ]
+  return steps.flatMap((step) => (step ? [{ ...step, level: 'info' as const }] : []))
 }

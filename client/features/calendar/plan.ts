@@ -145,5 +145,5 @@ export function widen(window: Window, week: Day, before = 1, after = 6): Window 
 /** Every second month has a slightly lighter ground, so a week that crosses two months reads at a glance. */
 export const isOddMonth = (day: Day) => Number(monthOf(day).slice(5)) % 2 === 1
 
-/** The first post that somebody should look at: what goes out first, and what has no date at the end. */
-export const queue = (posts: PostCard[]) => posts.filter((p) => p.board === 'review').sort(inOrder)
+/** What waits with one status: what goes out first, and what has no date at the end. */
+export const queue = (posts: PostCard[], board: BoardStatus = 'review') => posts.filter((p) => p.board === board).sort(inOrder)

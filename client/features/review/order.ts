@@ -1,4 +1,5 @@
 import type { PostCard, PostFull } from '../../../shared/posts.ts'
+import type { Account } from '../../../shared/types.ts'
 import { MINUTE } from '../../../shared/time.ts'
 
 const timeOf = (post: PostCard) => post.liveAt ?? post.scheduledAt ?? Infinity
@@ -32,6 +33,22 @@ const REPORTS = ['queued', 'scheduled', 'reminded', 'live', 'failed', 'taken_bac
 export function undoable(post: Pick<PostFull, 'events' | 'delivery'>, person: string) {
   const last = post.events.find((event) => !REPORTS.includes(event.kind))
   return last && DECISIONS.includes(last.kind) && last.by.id === person && Date.now() - last.at < 9.5 * MINUTE && post.delivery !== 'live' ? last : null
+}
+
+/**
+ * Approving never publishes. These are the approved posts that nobody scheduled yet: the ones that Buffer can take now, the ones that
+ * somebody has to put online by hand at their time, and the ones without a time ahead of them.
+ */
+export type Unscheduled = { ready: PostCard[]; hand: PostCard[]; timeless: PostCard[] }
+export function unscheduled(posts: PostCard[], accounts: Pick<Account, 'id' | 'linked' | 'connection'>[] | undefined, now: number): Unscheduled {
+  const open = posts.filter((post) => post.board === 'approved').sort(inOrder)
+  const ahead = (post: PostCard) => post.scheduledAt !== null && post.scheduledAt > now + MINUTE
+  const linked = new Map(accounts?.map((account) => [account.id, account.linked && !!account.connection]))
+  return {
+    ready: open.filter((post) => ahead(post) && linked.get(post.accountId) === true),
+    hand: open.filter((post) => ahead(post) && linked.get(post.accountId) === false),
+    timeless: open.filter((post) => !ahead(post)),
+  }
 }
 
 /** Where “close” goes: `from=calendar`, `from=campaigns/ca_1` or a whole address inside this brand. Nothing outside of it. */

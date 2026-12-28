@@ -99,8 +99,8 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<i className="pl-band-wait" />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
-                  <Alert posts={c.inFilter} now={c.now} onOpen={() => setLists(true)} />
+                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+                  <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setLists(true)} />
                   {(undated.length > 0 || tools.held) && (
                     <button type="button" className={cx('chip', 'pl-undated', c.held?.day === '' && c.held.goal?.kind === 'move' && 'is-over')} data-day="" data-calm aria-haspopup="dialog" onClick={(event) => undated.length > 0 && c.setMore({ day: '', anchor: event.currentTarget })}>
                       {t('No date yet')}
@@ -119,9 +119,9 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<LeadBones />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
+                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
                   <States counts={c.counts} changed={c.todo.filter((post) => post.changed).length} value={filters.status} onChange={(status) => setFilters({ status })} />
-                  <Todo posts={c.inFilter} tools={tools} />
+                  <Todo posts={c.inFilter} open={c.unscheduled} tools={tools} />
                   <Tray posts={undated} tools={tools} over={c.held?.day === '' && c.held.goal?.kind === 'move'} />
                 </>
               )}
@@ -167,7 +167,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
       {lists && (
         <Dialog title={t('Needs attention')} close={closeLists}>
           <div className="pl-sheet">
-            <Todo posts={c.inFilter} tools={tools} />
+            <Todo posts={c.inFilter} open={c.unscheduled} tools={tools} />
           </div>
         </Dialog>
       )}

@@ -449,6 +449,9 @@ export const campaigns: Record<string, string> = {
   'Change a tracking link': 'Mengubah link pelacakan',
   'What the networks say themselves. These are not confirmed orders and must not be added to them.': 'Angka dari platform sendiri. Ini bukan pesanan yang pasti dan tidak boleh ditambahkan ke sana.',
 
+  'Loses money': 'Merugi',
+  'Below its goal': 'Di bawah target',
+
   // Reminders on the overview
   '{name} should have ended on {day}': '{name} seharusnya selesai pada {day}',
   '{name} has no tracking link yet': '{name} belum punya link pelacakan',

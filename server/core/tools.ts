@@ -1,6 +1,7 @@
 import type { Schema } from '../../shared/schema.ts'
 import { validate } from '../../shared/schema.ts'
 import type { Need, Scope } from '../../shared/access.ts'
+import type { Attention } from '../../shared/types.ts'
 import { at, clockOf, dayOf, isDay } from '../../shared/time.ts'
 import type { App } from './app.ts'
 import type { Ctx } from './ctx.ts'
@@ -84,3 +85,5 @@ export function fromWib(text: string): number {
 }
 /** A sentence with its changing parts filled in. */
 export const say = (message: string, vars: Record<string, string | number> = {}) => message.replace(/\{(\w+)\}/g, (whole, key) => (vars[key] === undefined ? whole : String(vars[key])))
+/** The parts of a to-do, with its moment and its day written out. */
+export const todoVars = (item: Attention) => ({ ...item.vars, ...(item.at && { when: wib(item.at)! }), ...(item.day && { day: item.day }) })

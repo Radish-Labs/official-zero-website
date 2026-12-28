@@ -10,7 +10,7 @@ import { addDays, addMonths, dayLabel, daysFrom, monthStart, weekStart, weekdayN
 import { useAnchor } from './anchor.ts'
 import { AccountFilter, CampaignFilter } from './desk.tsx'
 import { Item } from './item.tsx'
-import { Alert, Headline, StatusChips, Todo } from './lead.tsx'
+import { Alert, Headline, StatusChips, Todo, startWords } from './lead.tsx'
 import { byDay, daysOfWeek } from './plan.ts'
 import type { Calendar } from './use-calendar.tsx'
 import { StreamItem } from './weeks.tsx'
@@ -49,7 +49,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
     const target = head.current?.querySelector('.pl-do')
     if (target) watcher.observe(target)
     return () => watcher.disconnect()
-  }, [c.board.data === undefined, c.todo.length > 0])
+  }, [c.board.data === undefined, c.work.length > 0])
 
   const anchor = useAnchor({
     area: () => agenda.current,
@@ -131,8 +131,8 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
           {() => (
             <>
               <div className="pl-top" ref={head}>
-                <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
-                <Alert posts={c.inFilter} now={c.now} onOpen={() => setSheet('todo')} />
+                <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+                <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setSheet('todo')} />
               </div>
               <div className="pl-chips" role="group" aria-label={t('Show only')}>
                 <button type="button" className={cx('chip', !count && 'is-round')} aria-pressed={count > 0} aria-haspopup="dialog" aria-label={t('Search and filter')} onClick={() => setSheet('filters')}>
@@ -192,14 +192,14 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
           )
         ) : (
           <div className={cx('pl-float', away && 'is-on')} inert={!away}>
-            {c.todo.length > 0 && (
-              <Button kind={c.approver ? 'main' : 'ghost'} onClick={c.review}>
-                {c.approver ? t('Start reviewing') : t('Look through them')}
-                <b>{c.todo.length}</b>
+            {c.work.length > 0 && (
+              <Button kind={c.approver || c.back.length ? 'main' : 'ghost'} onClick={c.start}>
+                {startWords(c)}
+                <b>{c.work.length}</b>
               </Button>
             )}
             {c.writer &&
-              (c.todo.length ? (
+              (c.work.length ? (
                 <IconButton icon="plus" label={t('New post')} onClick={() => c.onNew(day >= today ? day : undefined)} />
               ) : (
                 <Button kind="main" icon="plus" onClick={() => c.onNew(day >= today ? day : undefined)}>
@@ -212,7 +212,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
       {sheet === 'todo' && (
         <Sheet title={t('Needs attention')} close={closeSheet}>
           <div className="pl-sheet">
-            <Todo posts={c.inFilter} tools={tools} />
+            <Todo posts={c.inFilter} open={c.unscheduled} tools={tools} />
           </div>
         </Sheet>
       )}

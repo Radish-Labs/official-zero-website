@@ -1,5 +1,6 @@
 import type { Ctx } from '../../core/ctx.ts'
 import type { Attention } from '../../../shared/types.ts'
+import { judge } from '../../../shared/overview.ts'
 import { executiveWords, wordVars } from '../../../shared/profit.ts'
 import { addDays, dayOf, monthOf } from '../../../shared/time.ts'
 import { linkOf } from './executive.ts'
@@ -24,10 +25,17 @@ export function profitAttention(ctx: Ctx): Attention[] {
   const book = bookOf(ctx, span)
   const open = unassignedOf(book)
   if (open.spend.amount >= SMALL)
-    out.push({ key: 'spend-open', level: 'amber', title: open.spend.count === 1 ? '{amount} of spend has no campaign yet.' : '{amount} of spend in {n} charges has no campaign yet.', vars: wordVars({ amount: open.spend.amount, n: open.spend.count }), to: '/profit?open=costs-open', action: 'Look' })
-  if (!sees) return out
-  for (const c of campaignResults(ctx, book, null, true))
-    if (c.advice?.tone === 'red' && (c.status === 'active' || c.status === 'paused'))
+    out.push({ key: 'spend-open', level: 'amber', title: open.spend.count === 1 ? '{amount} of spend has no campaign yet.' : '{amount} of spend in {n} charges has no campaign yet.', vars: wordVars({ amount: open.spend.amount, n: open.spend.count }), to: '/profit?open=costs-open', action: 'Look', need: 'profit' })
+  const running = campaignResults(ctx, book, null, sees).filter((c) => c.status === 'active' || c.status === 'paused')
+  if (!sees) {
+    // Without the amount, and only when the ads cost more than they sell, so that nobody can work out a margin from it.
+    for (const c of running)
+      if (c.status === 'active' && judge(c.result, false, null).verdict === 'loses')
+        out.push({ key: `campaign-loss:${c.id}`, level: 'red', title: 'The ads of “{name}” cost more than they sell', vars: { name: c.name }, note: 'Pause them, or change the ad, the page or the offer.', to: `/campaigns/${c.id}`, action: 'Look', need: 'create' })
+    return out
+  }
+  for (const c of running)
+    if (c.advice?.tone === 'red')
       out.push({ key: `campaign-loss:${c.id}`, level: c.status === 'active' ? 'red' : 'amber', title: '“{name}” loses money: {loss} in 4 weeks.', vars: { name: c.name, ...wordVars({ loss: -(c.result.contribution ?? -(c.result.ad_spend + c.result.campaign_costs)) }) }, to: `/profit?campaign=${c.id}`, action: 'Look', need: 'profit' })
   const missing = brandResult(book.mine).no_cost!
   if (missing.units) out.push({ key: 'no-cost', level: 'amber', title: '{units} sold products have no product cost in Executive, so the profit looks too good.', vars: wordVars({ units: missing.units }), to: '/profit?open=products', action: 'Look', need: 'profit' })

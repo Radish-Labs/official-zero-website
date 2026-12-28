@@ -512,6 +512,19 @@ describe('the copy of Executive', () => {
     const late = (hours: number) => kit.at(NOW + hours * HOUR, () => kit.app.attention.flatMap((look) => look(kit.ctx('zero', 'manager'))).some((a) => a.key === 'executive' && a.level === 'red'))
     assert.deepEqual([late(5), late(7)], [false, true])
   })
+  it('tells everybody who can act that the ads of a campaign cost more than they sell, and nobody else a margin', async () => {
+    const { kit, sync, world } = await room()
+    for (let i = 0; i < 4; i++) world.orders.push(feedOrder(`Z-1${i}`, addDays(TODAY, -2), [feedLine('zero', 89_000)], 'k7m2qd'))
+    world.spend.push(feedCharge('txn:big', addDays(TODAY, -1), 900_000, { allocations: [{ campaign: 'ZERO-0002', brand: 'zero', amount: 900_000 }] }))
+    await sync()
+    const id = kit.app.db.get("SELECT id FROM campaigns WHERE code='ZERO-0002'")!.id
+    const of = (who: 'creator' | 'manager') => kit.app.attention.flatMap((look) => look(kit.ctx('zero', who)))
+    const told = of('creator').find((a) => a.key === `campaign-loss:${id}`)!
+    assert.deepEqual([told.title, told.level, told.need, told.to, Object.keys(told.vars!)], ['The ads of “{name}” cost more than they sell', 'red', 'create', `/campaigns/${id}`, ['name']])
+    assert.equal(of('manager').find((a) => a.key === `campaign-loss:${id}`)!.need, 'profit')
+    // Costs without a campaign get theirs in Executive, so only people who work with the money are asked.
+    assert.ok(of('creator').filter((a) => a.key === 'spend-open').every((a) => a.need === 'profit'))
+  })
   it('counts an invoice in the month of Profit and Loss, also when it was paid later', async () => {
     assert.equal(countsOn('2026-07-02', '2026-06'), '2026-06-30')
     assert.equal(countsOn('2026-05-30', '2026-06'), '2026-06-01')

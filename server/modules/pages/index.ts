@@ -1,5 +1,6 @@
 import type { App } from '../../core/app.ts'
 import type { Attention } from '../../../shared/types.ts'
+import { can } from '../../core/actor.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import { pageRoutes } from './routes.ts'
 import { pageTools } from './tools.ts'
@@ -34,7 +35,7 @@ function attention(ctx: Ctx): Attention[] {
   if (back.length) {
     out.push({
       key: 'pages-sent-back',
-      level: 'info',
+      level: can(ctx.actor, ctx.brand, 'approve') ? 'info' : 'amber',
       title: back.length === 1 ? 'The page “{title}” came back with a note.' : '{n} pages came back with a note.',
       vars: { n: back.length, title: back[0].title },
       to: one(back, 'sent_back'),

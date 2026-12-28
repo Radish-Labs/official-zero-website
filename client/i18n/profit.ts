@@ -437,6 +437,8 @@ export const profit: Record<string, string> = {
   '{amount} of spend has no campaign yet.': 'Biaya {amount} belum punya kampanye.',
   '{amount} of spend in {n} charges has no campaign yet.': 'Biaya {amount} dari {n} transaksi belum punya kampanye.',
   '“{name}” loses money: {loss} in 4 weeks.': '“{name}” merugi: {loss} dalam 4 minggu.',
+  'The ads of “{name}” cost more than they sell': 'Biaya iklan “{name}” lebih besar dari penjualannya',
+  'Pause them, or change the ad, the page or the offer.': 'Jeda iklannya, atau ubah iklan, halaman, atau penawarannya.',
   '{units} sold products have no product cost in Executive, so the profit looks too good.': '{units} produk terjual belum punya harga pokok di Executive, jadi profitnya terlihat terlalu bagus.',
   'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.': 'Saldo Shopee bulan {month} belum lengkap di Executive, jadi mungkin ada biaya iklan yang belum masuk.',
   'A wallet of {month} is not complete in Executive, so ad costs can be missing.': 'Satu saldo toko bulan {month} belum lengkap di Executive, jadi mungkin ada biaya iklan yang belum masuk.',

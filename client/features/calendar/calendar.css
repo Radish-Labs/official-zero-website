@@ -352,8 +352,8 @@ html.pl-carrying :is(.so-dock, .toasts) { opacity: 0; pointer-events: none; }
 .is-phone .pl-head p { font-size: 14px; }
 .is-phone .pl-do { flex-wrap: nowrap; gap: 8px; margin-top: 14px; }
 .is-phone .pl-do .btn { flex: 1; min-height: 50px; padding-inline: 12px; font-size: 14.5px; }
-.pl-alert { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; margin-top: 10px; padding: 0 12px 0 14px; border: 1px solid color-mix(in srgb, var(--so-amber) 45%, transparent); border-radius: 16px; background: transparent; color: var(--so-ink); font-size: 13.5px; font-weight: 500; text-align: left; }
-.pl-alert > .clip { flex: 1; }
+.pl-alert { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; margin-top: 10px; padding: 9px 12px 9px 14px; border: 1px solid color-mix(in srgb, var(--so-amber) 45%, transparent); border-radius: 16px; background: transparent; color: var(--so-ink); font-size: 13.5px; font-weight: 500; text-align: left; }
+.pl-alert > span { flex: 1; min-width: 0; }
 .pl-alert svg { width: 16px; height: 16px; color: var(--so-ink3); }
 .pl-alert > svg:first-child { color: var(--so-amber); }
 .pl-alert.is-red { border-color: color-mix(in srgb, var(--so-red) 50%, transparent); }

@@ -22,7 +22,7 @@ import { marketplaceOf } from '../../../shared/links.ts'
 import { About } from './about.tsx'
 import { AddLinks, EditCampaign } from './builder.tsx'
 import { LinkTables, copyAll, isHandoff } from './links.tsx'
-import { Missing, State, Value, countdown, dates, goalName, reason, say, useWrite } from './words.tsx'
+import { Missing, State, Value, countdown, dates, goalName, reason, roasTone, say, useWrite } from './words.tsx'
 
 type Open = 'links' | 'edit' | 'post' | 'end' | 'about' | null
 
@@ -198,7 +198,7 @@ function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) 
           { label: t('Paid orders'), value: <Value of={v.orders} why={reason('orders', about)} />, why: t('Paid website orders that came from a link of this campaign, confirmed by Executive.'), foot: v.cost_per_order ? t('{amount} each in ads', { amount: idrShort(v.cost_per_order) }) : undefined },
           { label: t('Net sales'), value: <Value of={v.net_sales} format={idrShort} why={reason('net_sales', about)} />, why: METRICS.net_sales.about ? t(METRICS.net_sales.about) : undefined, foot: v.aov != null ? t('{amount} per order', { amount: idrShort(v.aov) }) : undefined },
           { label: t('Ad spend'), value: <Value of={v.ad_spend} format={idrShort} why={reason('ad_spend', about)} />, foot: c.budget != null ? t('budget {amount}', { amount: idrShort(c.budget) }) : undefined },
-          { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: reached === null ? undefined : reached ? 'mint' : 'amber' },
+          { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: roasTone(v, c.targetRoas) ?? (reached === null ? undefined : reached ? 'mint' : 'amber') },
           ...(profit ? [{ label: t('Contribution'), value: <Value of={v.contribution} format={idrShort} why={reason('contribution', about)} />, why: t('What is left of net sales after product cost, packing, fees, ad spend and other campaign costs.') }] : []),
         ]}
       />

@@ -13,7 +13,7 @@ import { phaseOf, type CampaignCard, type CampaignPageData, type Phase } from '.
 import { ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { About } from './about.tsx'
 import { Builder } from './builder.tsx'
-import { Missing, State, Value, dates, reason, useWrite } from './words.tsx'
+import { Missing, State, Value, dates, reason, roasTone, useWrite } from './words.tsx'
 
 type Show = 'now' | 'plan' | 'done' | 'all'
 const SHOWS: Record<Show, Phase[]> = { now: ['running', 'over', 'paused'], plan: ['planned', 'draft'], done: ['ended'], all: ['running', 'over', 'paused', 'planned', 'draft', 'ended'] }
@@ -70,14 +70,15 @@ export function List() {
   const sums = total(rows)
   const profit = can('profit')
 
+  const known = (key: MetricKey, format: (value: number) => string, c: CampaignCard) => (
+    <Value of={c.values?.[key]} format={format} why={phaseOf(c, now) === 'draft' || phaseOf(c, now) === 'planned' ? t('This campaign has not started yet.') : reason(key, { links: c.links, fresh: all.data?.fresh, spend: c.values?.ad_spend })} />
+  )
   const number = (key: MetricKey, label: string, format: (value: number) => string, more: Partial<Column<CampaignCard>> = {}): Column<CampaignCard> => ({
     key,
     label,
     num: true,
     sort: (c) => c.values?.[key],
-    render: (c) => (
-      <Value of={c.values?.[key]} format={format} why={phaseOf(c, now) === 'draft' || phaseOf(c, now) === 'planned' ? t('This campaign has not started yet.') : reason(key, { links: c.links, fresh: all.data?.fresh, spend: c.values?.ad_spend })} />
-    ),
+    render: (c) => known(key, format, c),
     ...more,
   })
   const columns: Column<CampaignCard>[] = [
@@ -99,7 +100,18 @@ export function List() {
     number('orders', t('Paid orders'), num),
     number('net_sales', t('Net sales'), idrShort),
     number('ad_spend', t('Ad spend'), idrShort),
-    number('roas', t('ROAS'), times),
+    number('roas', t('ROAS'), times, {
+      render: (c) => {
+        const tone = roasTone(c.values, c.targetRoas)
+        const value = known('roas', times, c)
+        return tone ? (
+          <span className={`t-${tone}`} title={tone === 'red' ? t('Loses money') : t('Below its goal')}>
+            {value}
+            <span className="sr">, {tone === 'red' ? t('Loses money') : t('Below its goal')}</span>
+          </span>
+        ) : value
+      },
+    }),
     ...(profit ? [number('contribution', t('Contribution'), idrShort)] : []),
   ]
   const context = { links: rows.reduce((n, c) => n + c.links, 0), fresh: all.data?.fresh, spend: sums.ad_spend }

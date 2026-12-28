@@ -8,7 +8,13 @@ import { ENOUGH_SPEND, judge } from '../../shared/overview.ts'
 import { addUp, attentionOf, overview, together, withoutProfit } from '../../server/modules/overview/service.ts'
 import { createPosts, getPost, sendBackPost } from '../../server/modules/posts/service.ts'
 import { actorFor } from '../../dev/seed/kit.ts'
-import { addDays, at, dayOf } from '../../shared/time.ts'
+import { HOUR, addDays, at, dayOf } from '../../shared/time.ts'
+import { createApp } from '../../server/core/app.ts'
+import { loadConfig } from '../../server/core/config.ts'
+import { say, todoVars } from '../../server/core/tools.ts'
+import { addAccount } from '../../server/modules/accounts/service.ts'
+import { planLive } from '../../server/modules/live/service.ts'
+import { setUp } from '../../server/modules/people/service.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'zfm-overview-'))
 const NOW = Date.UTC(2026, 11, 28, 3)
@@ -45,6 +51,12 @@ test('without the profit permission only the goal that the team set decides', ()
   assert.equal(judge(values, false, null).verdict, 'unknown')
 })
 
+test('ads that cost more than they sell are a loss for everybody, without an amount', () => {
+  const judged = judge(withoutProfit({ net_sales: 4_700_000, contribution: -3_100_000, ad_spend: 5_600_000, orders: 30 }), false, null)
+  assert.deepEqual([judged.verdict, judged.amount, judged.breakEven], ['loses', null, null])
+  assert.equal(judge({ net_sales: 40_000, ad_spend: 50_000, orders: 1 }, false, null).verdict, 'early')
+})
+
 test('people are never added up, and unknown stays unknown', () => {
   assert.deepEqual(addUp([{ views: 10, reach: 8, likes: null }, { views: 5, reach: 7 }]), { views: 15 })
   assert.deepEqual(addUp([]), {})
@@ -62,8 +74,46 @@ test('the to-do list follows what the person may do', async () => {
   assert.equal(gap?.vars?.n, 6)
   const post = getPost(kit.ctx('zero', 'approver'), ids[0])
   sendBackPost(kit.ctx('zero', 'approver'), ids[0], { version: post.version, note: 'Ganti foto pertama.' } as any)
-  assert.ok(attentionOf(creator).some((x) => x.key === 'posts.sent_back'))
+  // What came back is the first thing that the writer reads, and it is urgent once it is due within a day.
+  const back = attentionOf(creator)[0]
+  assert.deepEqual([back.key, back.level, back.at, back.to], ['posts.sent_back', 'amber', tomorrow, `/review/${ids[0]}?from=overview&board=sent_back`])
+  assert.equal(kit.at(NOW + 12 * HOUR, () => attentionOf(kit.ctx('zero'))[0]).level, 'red')
   assert.equal(attentionOf(kit.ctx('jenang-gemi')).some((x) => x.key === 'posts.sent_back'), false, 'another brand sees nothing of it')
+})
+
+test('a day with a live or a draft is not an empty day, and a day travels as it is', () => {
+  const creator = kit.ctx('zero')
+  const gap = () => attentionOf(creator).find((x) => x.key === 'posts.gap')
+  const day = (n: number) => addDays(dayOf(NOW), n)
+  assert.deepEqual([gap()!.vars, gap()!.day], [{ n: 6 }, day(0)])
+  planLive(creator, { accountId: kit.account('zero', 'tiktok'), title: 'Live malam', startsAt: at(day(2), '20:00'), minutes: 60 })
+  for (const n of [0, 3, 4, 5]) createPosts(creator, { posts: [{ accountId: kit.account('zero', 'instagram'), format: 'feed', title: 'Draf', caption: '', media: [], scheduledAt: at(day(n), '19:00') }], submit: false } as any)
+  assert.deepEqual([gap()!.title, gap()!.day], ['Nothing is planned on {day}', day(6)])
+  // The page and the assistant write the day and the moment themselves, each in the language of its reader.
+  assert.equal(say(gap()!.title, todoVars(gap()!)), `Nothing is planned on ${day(6)}`)
+  const soon = kit.at(at(day(1), '21:00'), () => attentionOf(kit.ctx('zero')).find((x) => x.key.startsWith('live-soon')))!
+  assert.equal(say(soon.title, todoVars(soon)), `“Live malam” starts ${day(2)}T20:00 and is not ready`)
+})
+
+test('a new dashboard starts with the first steps, in order, until each of them is done', async () => {
+  const fresh = mkdtempSync(join(tmpdir(), 'zfm-first-'))
+  const app = createApp(loadConfig({ APP_MODE: 'test', APP_HOME: fresh, SETUP_CODE: 'mulai-dari-nol' }), () => NOW)
+  try {
+    const id = await setUp(app, '127.0.0.1', { code: 'mulai-dari-nol', login: 'pemilik', name: 'Pemilik', password: 'kopi-tanpa-gula-9' })
+    const owner = app.ctx({ type: 'user', id, name: 'Pemilik', owner: true, memberships: {}, sessionId: 'test' }, 'zero')
+    const keys = () => attentionOf(owner).map((x) => x.key)
+    assert.deepEqual(keys(), ['start.accounts', 'start.buffer', 'start.team', 'start.agents', 'start.post'])
+    const account = addAccount(owner, { platform: 'instagram', handle: 'zerofoods' })
+    assert.deepEqual(keys(), ['start.buffer', 'start.team', 'start.agents', 'start.post'])
+    const { ids } = createPosts(owner, { posts: [{ accountId: account.id, format: 'feed', title: 'Halo', caption: 'Halo', media: [] }], submit: false } as any) as any
+    assert.deepEqual(keys().filter((key) => key.startsWith('start.')), ['start.buffer', 'start.team', 'start.agents'])
+    // Whoever only writes sees only what a writer can do, and with the first live post the way in is over.
+    app.db.run("UPDATE posts SET delivery='live', live_at=? WHERE id=?", NOW, ids[0])
+    assert.deepEqual(keys().filter((key) => key.startsWith('start.')), [])
+  } finally {
+    app.db.close?.()
+    rmSync(fresh, { recursive: true, force: true })
+  }
 })
 
 test('one check that breaks does not hide the others', () => {
