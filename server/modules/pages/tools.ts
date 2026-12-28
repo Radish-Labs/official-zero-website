@@ -1,9 +1,9 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
-import { BLOCKS, BUTTON_KINDS, KINDS, MOST_BLOCKS, PAGE_BOARD, SITE_PLACES, TOPICS, hasTopics, piecesOf, productsFor, siteOf, stops, type Block, type BlockField, type PageFull, type PageIssue, type PageKind } from '../../../shared/pages.ts'
+import { BLOCKS, BUTTON_KINDS, KINDS, LIMITS, LONGEST, MOST_BLOCKS, PAGE_BOARD, SITE_PLACES, TOPICS, hasTopics, piecesOf, productsFor, siteOf, stops, withNames, type Block, type BlockField, type PageFull, type PageIssue, type PageKind } from '../../../shared/pages.ts'
 import { EMPTY_TEMPLATE, TEMPLATES } from '../../../shared/page-templates.ts'
-import { cut } from '../../../shared/text.ts'
+import { cut, fill } from '../../../shared/text.ts'
 import { Problem, check, fail } from '../../core/errors.ts'
 import { fits, rowsThatFit, wib } from '../../core/tools.ts'
 import { addressOf } from './content.ts'
@@ -13,31 +13,35 @@ import * as pages from './service.ts'
  * What Claude and ChatGPT can do with pages: read, write and hand in. There is no tool for approving or publishing, and the service
  * would refuse it anyway, because those need a person.
  */
-const picture: Schema = s.object({ assetId: s.id('A picture from the library of this brand'), alt: s.text(300, 'What the picture shows, for people who cannot see it') }, ['assetId'])
+
+/** A text over its limit is saved too, and a check names it. So the limit stands in the words, and only what nobody writes is refused. */
+const words = (max: number, about?: string): Schema => s.text(LONGEST, `${about ? `${about}. ` : ''}Up to ${max} characters`)
+const picture: Schema = s.object({ assetId: s.id('A picture from the library of this brand'), alt: words(LIMITS.alt, 'What the picture shows, for people who cannot see it') }, ['assetId'])
 const button: Schema = s.object(
   {
-    label: s.text(60, 'What the button says'),
+    label: words(LIMITS.label, 'What the button says'),
     kind: s.pick(BUTTON_KINDS, 'product: puts it in the cart. link: a campaign link. marketplace, whatsapp, page, website: see page_guide'),
-    value: s.text(1000, 'A product key, the id of a campaign link, a marketplace address, a phone number, the id of a page, or a path such as /catalog/'),
-    message: s.text(500, 'WhatsApp only: the first message'),
+    value: words(LIMITS.value, 'A product key, the id of a campaign link, a marketplace address, a phone number, the id of a page, or a path such as /catalog/'),
+    message: words(LIMITS.message, 'WhatsApp only: the first message'),
   },
   ['label', 'kind', 'value'],
 )
-const item: Schema = s.object({ title: s.text(200), text: s.text(2000) })
+const item: Schema = s.object({ title: words(LIMITS.itemTitle), text: words(LIMITS.itemText) })
 const FIELD: Record<BlockField['kind'], (f: BlockField) => Schema> = {
-  line: (f) => s.text(f.max),
-  rich: (f) => s.text(f.max),
+  line: () => s.text(LONGEST),
+  rich: () => s.text(LONGEST),
   picture: () => s.orNull(picture),
   pictures: (f) => s.list(picture, f.max),
   buttons: (f) => s.list(button, f.max),
   items: (f) => s.list(item, f.max),
   products: (f) => s.list(s.text(40), f.max),
   side: () => s.pick(['left', 'right']),
-  video: (f) => s.text(f.max),
-  url: (f) => s.text(f.max),
-  columns: (f) => s.list(s.text(80), f.max),
-  rows: (f) => s.list(s.object({ label: s.text(120), cells: s.list(s.text(200), 4) }), f.max),
+  video: () => s.text(LONGEST),
+  url: () => s.text(LONGEST),
+  columns: (f) => s.list(words(LIMITS.column), f.max),
+  rows: (f) => s.list(s.object({ label: words(LIMITS.row), cells: s.list(words(LIMITS.cell), 4) }), f.max),
 }
+const isText = (field: BlockField) => ['line', 'rich', 'url'].includes(field.kind)
 /** One shape for all blocks. Which fields belong to which type is in the guide, and a wrong one is refused with its name. */
 const block: { properties: Record<string, Schema> } & Schema = (() => {
   const fields: Record<string, Schema> = { id: s.text(20, 'Keep the id of a block that you change. Leave it out for a new one'), type: s.pick(BLOCKS.map((b) => b.type)) }
@@ -45,10 +49,10 @@ const block: { properties: Record<string, Schema> } & Schema = (() => {
     for (const field of rule.fields) {
       const schema = FIELD[field.kind](field)
       const known = fields[field.key]
-      if (!known) fields[field.key] = { ...schema, description: `In: ${rule.type}` }
+      const place = `${rule.type}${isText(field) ? ` (up to ${field.max})` : ''}`
+      if (!known) fields[field.key] = { ...schema, description: `In: ${place}` }
       else {
-        known.description += `, ${rule.type}`
-        if (schema.maxLength && known.maxLength) known.maxLength = Math.max(schema.maxLength, known.maxLength)
+        known.description += `, ${place}`
         if (schema.maxItems && known.maxItems) known.maxItems = Math.max(schema.maxItems, known.maxItems)
       }
     }
@@ -58,19 +62,19 @@ const block: { properties: Record<string, Schema> } & Schema = (() => {
 const content = {
   slug: s.text(80, 'The last part of the address, for example kopi-tanpa-gula. Made from the title when you leave it out. Fixed once the page has been online'),
   lang: s.pick(['id', 'en'], 'The language of the page. id is the usual one'),
-  summary: s.text(400, 'One or two sentences. Shown under the title of an article, in lists and by Google'),
+  summary: words(LIMITS.summary, 'One or two sentences. Shown under the title of an article, in lists and by Google'),
   seo: s.object({
-    title: s.text(150, 'For Google, up to 60 characters. The title is used when this is empty'),
-    description: s.text(400, 'For Google, up to 160 characters. The summary is used when this is empty'),
+    title: s.text(LONGEST, `For Google, which shows about 60 characters. The title is used when this is empty. Up to ${LIMITS.seoTitle} characters`),
+    description: s.text(LONGEST, `For Google, which shows about 160 characters. The summary is used when this is empty. Up to ${LIMITS.seoDescription} characters`),
     image: s.text(40, 'The id of a picture for WhatsApp and Google. The first picture is used when this is empty'),
     index: s.bool('Whether Google may show the page. Usual: articles yes, landing pages no'),
   }),
-  topic: s.text(40, `Articles only. zero and zfit: ${TOPICS.map((t) => t.id).join(', ')}. jenang-gemi: a short topic in Indonesian`),
-  author: s.text(80, 'Articles only: the person who stands behind the text'),
+  topic: s.text(LONGEST, `Articles only. zero and zfit: ${TOPICS.map((t) => t.id).join(', ')}. jenang-gemi: a short topic in Indonesian, up to ${LIMITS.topic} characters`),
+  author: words(LIMITS.author, 'Articles only: the person who stands behind the text'),
   blocks: s.list(block, MOST_BLOCKS, 'The whole page from top to bottom'),
 }
 
-const sayIssue = (issue: PageIssue) => ({ ...(issue.level === 'block' ? { must_fix: new Problem(0, issue.message, issue.vars).text } : { check: new Problem(0, issue.message, issue.vars).text }), ...(issue.block ? { block: issue.block } : {}) })
+const sayIssue = (issue: PageIssue) => ({ [issue.level === 'block' ? 'must_fix' : 'check']: fill(issue.message, withNames(issue.vars, fill)), ...(issue.block ? { block: issue.block } : {}) })
 /** The part of a page that helps an agent, without its text and the whole history. */
 const withoutText = (ctx: Ctx, page: PageFull) => ({
   id: page.id,
@@ -146,6 +150,7 @@ const FIELD_NOTE: Partial<Record<BlockField['kind'], string>> = {
   columns: 'list of names, without the column of row names',
   rows: 'list of {label, cells}',
 }
+const upTo = (field: BlockField) => (isText(field) ? `up to ${field.max} characters` : ['picture', 'side', 'video'].includes(field.kind) ? '' : `up to ${field.max} entries`)
 
 function guide(ctx: Ctx) {
   const site = siteOf(ctx.brand)
@@ -154,6 +159,7 @@ function guide(ctx: Ctx) {
     how_it_works: [
       'A page is a list of blocks. The website draws them in its own look, so there is no HTML, no colour and no font to choose.',
       'Write with pages_create or pages_save, read the checks that come back, fix every must_fix, then hand it in with pages_submit.',
+      'A text over its limit is saved as well. must_fix names it and says by how much, and nobody can hand the page in, approve it or publish it before it fits.',
       'A person reviews, approves and publishes. You cannot do that. When a page comes back, its reviewer_note says what to change.',
       'Changing an approved page takes the approval away. The version that is online stays online until a person publishes the new one.',
       'A long page comes in parts, and next_block says where to read on. What you leave out when you save stays as it is, and a block only goes when you name it in remove_blocks.',
@@ -164,7 +170,7 @@ function guide(ctx: Ctx) {
       type: b.type,
       use: b.about,
       only_on: b.kinds.length === 1 ? b.kinds[0] : undefined,
-      fields: Object.fromEntries(b.fields.map((f) => [f.key, [f.needed ? 'needed' : '', FIELD_NOTE[f.kind] ?? 'text', `up to ${f.max}`].filter(Boolean).join(', ')])),
+      fields: Object.fromEntries(b.fields.map((f) => [f.key, [f.needed ? 'needed' : '', FIELD_NOTE[f.kind] ?? 'text', upTo(f)].filter(Boolean).join(', ')])),
     })),
     buttons: {
       product: 'value is a product key. The shop puts the product in the cart.',
@@ -239,7 +245,7 @@ export function pageTools(app: App) {
       scope: 'pages.write',
       need: 'create',
       brand: 'one',
-      input: s.object({ kind: s.pick(KINDS.map((k) => k.id)), title: s.text(150), template: s.pick([...TEMPLATES.map((t) => t.id), EMPTY_TEMPLATE]), copy_of: s.id('The page to copy'), campaign: s.text(40, 'A campaign code such as ZERO-0012'), ...content }, ['kind', 'title']),
+      input: s.object({ kind: s.pick(KINDS.map((k) => k.id)), title: words(LIMITS.title), template: s.pick([...TEMPLATES.map((t) => t.id), EMPTY_TEMPLATE]), copy_of: s.id('The page to copy'), campaign: s.text(40, 'A campaign code such as ZERO-0012'), ...content }, ['kind', 'title']),
       readOnly: false,
       run: (ctx, args) => {
         const { copy_of: from, campaign: campaignId, ...rest } = args
@@ -253,7 +259,7 @@ export function pageTools(app: App) {
       scope: 'pages.write',
       need: 'create',
       brand: 'one',
-      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: s.text(150), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40, 'A campaign code such as ZERO-0012, or null for none')), give_up_approval: s.bool('Only for a page that is approved and not online yet, and only when the person asked for this change'), ...content, blocks: s.list({ ...block, required: [] }, MOST_BLOCKS, 'Every block of the page in its order. With the id of a block, send only the fields that change, or none when it stays. A new one needs its type and no id'), remove_blocks: s.list(s.text(20), MOST_BLOCKS, 'The ids of the blocks that should go') }, ['page_id', 'version']),
+      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: words(LIMITS.title), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40, 'A campaign code such as ZERO-0012, or null for none')), give_up_approval: s.bool('Only for a page that is approved and not online yet, and only when the person asked for this change'), ...content, blocks: s.list({ ...block, required: [] }, MOST_BLOCKS, 'Every block of the page in its order. With the id of a block, send only the fields that change, or none when it stays. A new one needs its type and no id'), remove_blocks: s.list(s.text(20), MOST_BLOCKS, 'The ids of the blocks that should go') }, ['page_id', 'version']),
       readOnly: false,
       destructive: true,
       run: (ctx, args) => {

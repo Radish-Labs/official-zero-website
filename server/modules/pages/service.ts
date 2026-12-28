@@ -3,7 +3,7 @@ import { isAgent, mayDecide, requirePerson, stampOf, type Stamp } from '../../co
 import { Problem, check, missing } from '../../core/errors.ts'
 import { json, type Db, type Row } from '../../core/db.ts'
 import { newId, randomText } from '../../core/ids.ts'
-import { saysMore } from '../../../shared/text.ts'
+import { fill, saysMore } from '../../../shared/text.ts'
 import { DAY, HOUR, addDays, dayOf } from '../../../shared/time.ts'
 import type { BrandId } from '../../../shared/brands.ts'
 import {
@@ -17,6 +17,7 @@ import {
   slugProblem,
   slugify,
   stops,
+  withNames,
   type PageBoard,
   type PageCard,
   type PageChoices,
@@ -83,7 +84,7 @@ export const previewUntil = (token: string) => parseInt(token.split('.')[1] ?? '
 
 function refuse(ctx: Ctx, kind: PageKind, doc: PageDoc) {
   const [first] = stops(issuesFor(ctx, kind, doc))
-  if (first) throw new Problem(422, first.message, first.vars, 'not-ready')
+  if (first) throw new Problem(422, first.message, withNames(first.vars, fill), 'not-ready')
 }
 
 /* ---- Reading ---- */
@@ -333,9 +334,12 @@ export function createPage(ctx: Ctx, input: NewPage): PageFull {
   return getPage(ctx, id)
 }
 
-/** Whether this save starts a new version. It does when somebody has already been asked to look at the current one, or somebody else wrote it. */
-function startsRevision(ctx: Ctx, page: Row): boolean {
-  if (page.revision <= page.seen_revision) return true
+/**
+ * Whether this save starts a new version. It does when somebody has already been asked to look at the current one, or somebody else wrote
+ * it, and `apart` for somebody who chose one of two versions, so that the other one stays in the history.
+ */
+function startsRevision(ctx: Ctx, page: Row, apart = false): boolean {
+  if (apart || page.revision <= page.seen_revision) return true
   const last = ctx.db.get('SELECT actor, created_at FROM page_revisions WHERE page_id=? AND revision=?', page.id, page.revision)
   const by = json<Stamp>(last?.actor, NOBODY)
   const me = stampOf(ctx.actor)
@@ -347,13 +351,14 @@ function startsRevision(ctx: Ctx, page: Row): boolean {
  * Saves what somebody typed. The editor calls this about every second, so it is cheap to repeat: nothing happens when nothing changed,
  * and small saves by one person stay in one version. A change to something approved takes the approval away. What is online stays online.
  */
-export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { campaignId?: string | null; note?: string; submit?: boolean; giveUpApproval?: boolean }): PageFull {
+export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { campaignId?: string | null; note?: string; submit?: boolean; giveUpApproval?: boolean; apart?: boolean }): PageFull {
   guard(ctx, 'create', 'pages.write')
-  const { version, campaignId, note, submit, giveUpApproval, ...content } = input
+  const { version, campaignId, note, submit, giveUpApproval, apart, ...content } = input
   const page = current(ctx, id, version)
   const before = docAt(ctx.db, id, page.revision)
   const doc = mergeDoc(ctx, content, before, page.kind)
-  if (!doc.title) doc.title = before.title
+  // Lists and links go on calling it by its last name while the title is empty. The checks ask for a new one.
+  const title = doc.title || page.title
   if (page.first_live_at) check(doc.slug === before.slug && doc.topic === before.topic, 'This page has been online, so its address stays. Make a copy for another address.', 409, {}, 'address-fixed')
   else if (doc.slug !== before.slug) ownSlug(ctx, page.kind, doc.slug, id)
   const campaign = campaignId === undefined ? page.campaign_id : campaignFor(ctx, campaignId)
@@ -363,7 +368,7 @@ export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { 
   if (submit) refuse(ctx, page.kind, doc)
   if (!material && campaign === page.campaign_id && !reply && !submit) return getPage(ctx, id)
 
-  const next = { id, revision: material && startsRevision(ctx, page) ? page.revision + 1 : page.revision }
+  const next = { id, revision: material && startsRevision(ctx, page, apart) ? page.revision + 1 : page.revision }
   const fresh = next.revision > page.revision
   const lost = material && page.status === 'approved'
   const awaited = lost && isAwaited(ctx.db, page)
@@ -376,7 +381,7 @@ export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { 
   )
   const asks = !!submit && (page.status !== 'approved' || lost)
   ctx.db.tx(() => {
-    const changes: Row = { slug: doc.slug, title: doc.title, digest, revision: next.revision, campaign_id: campaign }
+    const changes: Row = { slug: doc.slug, title, digest, revision: next.revision, campaign_id: campaign }
     if (lost) Object.assign(changes, { status: 'draft', ...unapproved })
     if (asks && page.status !== 'review') changes.status = 'review'
     if (reply || fresh) Object.assign(changes, { reply, reply_by: reply ? JSON.stringify(stampOf(ctx.actor)) : null, reply_at: reply ? ctx.now : null })
@@ -385,11 +390,11 @@ export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { 
     if (lost) event(ctx, next, 'approval_lost', '', awaited ? { awaited: page.approved_revision } : undefined)
     if (fresh) {
       event(ctx, next, 'revised', submit ? '' : reply)
-      audit(ctx, 'page.revised', { type: 'page', id, name: doc.title }, reply, { revision: next.revision })
+      audit(ctx, 'page.revised', { type: 'page', id, name: title }, reply, { revision: next.revision })
     }
     if (asks && (page.status !== 'review' || fresh)) {
       event(ctx, next, 'submitted', reply)
-      audit(ctx, 'page.submitted', { type: 'page', id, name: doc.title }, reply, { revision: next.revision })
+      audit(ctx, 'page.submitted', { type: 'page', id, name: title }, reply, { revision: next.revision })
     }
   })
   return getPage(ctx, id)

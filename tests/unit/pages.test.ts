@@ -10,6 +10,7 @@ import { openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { seed as seedPages } from '../../dev/seed/pages.ts'
 import { serve } from '../../server/core/http.ts'
 import { Problem } from '../../server/core/errors.ts'
+import { accept } from '../../server/core/tools.ts'
 import { placesIn } from '../../server/modules/campaigns/leads.ts'
 import * as pages from '../../server/modules/pages/service.ts'
 import { shows } from '../../server/modules/pages/check.ts'
@@ -18,16 +19,18 @@ import { factsFor, mediaFor } from '../../server/modules/pages/content.ts'
 import { report } from '../../server/modules/metrics/service.ts'
 import { COUNTED, Tally } from '../../server/modules/site/collect.ts'
 import {
-  BLOCKS, articleHead, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, youtubeId,
-  type Block, type PageDoc, type PageFacts, type PageFull, type PageKind, type RenderEnv,
+  BLOCKS, PageProblem, articleHead, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, tooLong, withNames, youtubeId,
+  type Block, type PageDoc, type PageFacts, type PageFull, type PageInput, type PageIssue, type PageKind, type RenderEnv,
 } from '../../shared/pages.ts'
 import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
 import { cleanHref, neat, parseRich, richHtml, writeRich, type Inline } from '../../shared/rich.ts'
+import { fill } from '../../shared/text.ts'
 import { DAY, HOUR, MINUTE, dayOf } from '../../shared/time.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
 import { pages as indonesian } from '../../client/i18n/pages.ts'
 
 const PICTURE = 'as_0123456789abcdef'
+const x = (n: number) => 'x'.repeat(n)
 const env = (kind: PageKind = 'landing', more: Partial<RenderEnv> = {}): RenderEnv => ({
   site: 'zero',
   kind,
@@ -296,6 +299,67 @@ describe('checks', () => {
     assert.equal(link('javascript:alert(1)').length, 1)
     assert.equal(says({ ...good, blocks: [...good.blocks, newBlock('text', { text: '[draf](/p/draft/)' })] }, 'warn').length, 1)
   })
+  // A landing page and an article in which every text is over its limit, or right at it.
+  const long: PageDoc = {
+    ...good, title: x(151), summary: x(401), seo: { ...good.seo, title: x(152), description: x(403) },
+    blocks: [
+      newBlock('hero', { eyebrow: x(61), title: x(122), text: x(677), image: { assetId: PICTURE, alt: x(301) }, buttons: [newButton('product', 'syrup', x(60)), { ...newButton('whatsapp', '0812 3456 7890', x(61)), message: x(502) }] }),
+      newBlock('points', { title: x(120), items: [{ title: x(200), text: x(2000) }, { title: x(201), text: x(2001) }] }),
+      newBlock('steps', { items: [{ title: x(201), text: '' }] }),
+      newBlock('faq', { items: [{ title: x(201), text: x(2001) }] }),
+      newBlock('button', { buttons: [newButton('marketplace', x(1001), 'Beli')] }),
+      newBlock('gallery', { images: [{ assetId: PICTURE, alt: x(300) }, { assetId: PICTURE, alt: x(310) }] }),
+      newBlock('compare', { columns: ['ZERO', x(81)], rows: [{ label: x(121), cells: ['', x(201)] }] }),
+    ],
+  }
+  const article: PageDoc = { ...good, title: x(151), summary: x(401), topic: x(41), author: x(81), blocks: [newBlock('quote', { text: x(601), name: x(81), role: x(121), url: `https://${x(500)}.id` }), newBlock('image', { caption: x(301) })] }
+  const english = (issues: PageIssue[]) => issues.map((one) => fill(one.message, withNames(one.vars, fill)))
+  test('a text that is too long is named as on the screen, with how much is too much', () => {
+    assert.deepEqual(english(tooLong(long, 'landing')), [
+      'Name of the page: 1 character too many. 150 fit.',
+      'Short description: 1 character too many. 400 fit.',
+      'Title for Google: 2 characters too many. 150 fit.',
+      'Description for Google: 3 characters too many. 400 fit.',
+      'Opening, Small line above: 1 character too many. 60 fit.',
+      'Opening, Big title: 2 characters too many. 120 fit.',
+      'Opening, Text: 177 characters too many. 500 fit.',
+      'Opening, Picture description: 1 character too many. 300 fit.',
+      'Opening, Button 2, What it says: 1 character too many. 60 fit.',
+      'Opening, Button 2, Message that is already written: 2 characters too many. 500 fit.',
+      'Points, Point 2, Title: 1 character too many. 200 fit.',
+      'Points, Point 2, Text: 1 character too many. 2000 fit.',
+      'Steps, Step 1, Title: 1 character too many. 200 fit.',
+      'Questions, Question 1, Question: 1 character too many. 200 fit.',
+      'Questions, Question 1, Answer: 1 character too many. 2000 fit.',
+      'Button, Button 1, Address of the product there: 1 character too many. 1000 fit.',
+      'Gallery, Picture 2, Picture description: 10 characters too many. 300 fit.',
+      'Comparison, Column 2: 1 character too many. 80 fit.',
+      'Comparison, Row 1: 1 character too many. 120 fit.',
+      'Comparison, Row 1, Column 2: 1 character too many. 200 fit.',
+    ])
+    assert.deepEqual(english(tooLong(article, 'article')), [
+      'Title: 1 character too many. 150 fit.',
+      'Summary: 1 character too many. 400 fit.',
+      'Topic: 1 character too many. 40 fit.',
+      'Author: 1 character too many. 80 fit.',
+      'Quote, What they said: 1 character too many. 600 fit.',
+      'Quote, Who said it: 1 character too many. 80 fit.',
+      'Quote, Who that is: 1 character too many. 120 fit.',
+      'Quote, Where they said it: 11 characters too many. 500 fit.',
+      'Picture, Picture caption: 1 character too many. 300 fit.',
+    ])
+    assert.ok(tooLong(long, 'landing').every((one) => one.level === 'block' && one.long))
+    assert.deepEqual(says(long).filter((one) => one.includes('too many')).length, 20, 'they are checks like the others, and stop the page')
+    assert.deepEqual(tooLong({ ...good, blocks: [newBlock('hero', { text: '🧋'.repeat(500) })] }, 'landing'), [], 'an emoji counts as one character')
+    const say = (text: string, vars?: Record<string, string | number>) => fill(indonesian[text] ?? assert.fail(`Not in Indonesian: ${text}`), vars)
+    const words = [...tooLong(long, 'landing'), ...tooLong(article, 'article')].map((one) => say(one.message, withNames(one.vars, say)))
+    assert.ok(words.includes('Pembuka, Teks: kelebihan 177 karakter. Maksimal 500.') && words.includes('Poin, Poin 2, Judul: kelebihan 1 karakter. Maksimal 200.'), words.join('\n'))
+  })
+  test('a draft takes such a text, and only refuses what nobody writes by hand', () => {
+    const read = (text: string) => readDoc({ blocks: [{ type: 'hero', text }] } as unknown as PageInput, emptyDoc('landing'), 'landing', 'zero').blocks[0] as { text: string }
+    assert.equal(read(x(20_000)).text.length, 20_000)
+    assert.throws(() => read(x(20_001)), (error: unknown) => error instanceof PageProblem && fill(error.message, withNames(error.vars, fill)) === 'Opening, Text: 19501 characters too many. 500 fit.')
+  })
   test('health words need care, and denials are fine', () => {
     assert.deepEqual(healthClaims('Produk ini menyembuhkan diabetes.'), ['menyembuhkan'])
     assert.equal(healthClaims('Berat badan pasti turun dalam 7 hari!').length, 1)
@@ -399,6 +463,41 @@ describe('writing', () => {
     page = kit.at(kit.now + 2 * HOUR, () => pages.savePage(kit.ctx('zero', 'claude'), page.id, { ...v(page), ...retext(page, 'dua jam kemudian') }))
     assert.equal(page.revision, 4, 'and so does a new sitting')
     assert.equal(pages.getRevision(kit.ctx('zero'), page.id, 1).doc.blocks[1].type, 'text')
+  })
+  test('one text that is too long keeps nothing else from being saved, and never goes online', () => {
+    const ctx = kit.ctx('zero')
+    const boss = kit.ctx('zero', 'approver')
+    const opening = (page: PageFull, text: string) => ({ blocks: page.doc.blocks.map((b) => (b.type === 'hero' ? { ...b, text } : b)) })
+    const stopped = (run: () => unknown) => assert.throws(run, (error: unknown) => error instanceof Problem && error.status === 422 && error.code === 'not-ready' && error.text === 'Opening, Text: 177 characters too many. 500 fit.')
+    let page = online('zero', 'Satu teks terlalu panjang')
+    page = pages.savePage(ctx, page.id, { ...v(page), ...opening(page, x(677)), summary: 'Ringkasan baru.' })
+    assert.deepEqual([page.doc.summary, (page.doc.blocks[0] as { text: string }).text.length, page.status], ['Ringkasan baru.', 677, 'draft'])
+    assert.deepEqual(page.issues.filter((one) => one.level === 'block').map(({ block, field, long }) => [block, field, long]), [[page.doc.blocks[0].id, 'text', true]])
+    stopped(() => pages.submitPage(ctx, page.id, v(page)))
+    stopped(() => pages.approvePage(boss, page.id, vr(page)))
+    // It fits, somebody is asked to look, and then it gets too long again.
+    page = pages.savePage(ctx, page.id, { ...v(page), ...opening(page, 'Cukup dua kalimat.') })
+    page = pages.submitPage(ctx, page.id, v(page))
+    page = pages.savePage(ctx, page.id, { ...v(page), ...opening(page, x(677)) })
+    assert.equal(page.status, 'review')
+    stopped(() => pages.approvePage(boss, page.id, vr(page)))
+    refuses(() => pages.publishPage(boss, page.id, vr(page)), 409, 'not-approved')
+    refuses(() => pages.savePage(ctx, page.id, { ...v(page), ...opening(page, x(20_001)) }), 400, 'invalid')
+  })
+  test('a page without a title is saved too, and lists go on calling it by its last name', () => {
+    let page = pages.createPage(kit.ctx('zero'), landing('zero', 'Judul yang dihapus') as any)
+    page = pages.savePage(kit.ctx('zero'), page.id, { ...v(page), title: '', summary: 'Ringkasan baru.' })
+    assert.deepEqual([page.doc.title, page.doc.summary, page.title], ['', 'Ringkasan baru.', 'Judul yang dihapus'])
+    refuses(() => pages.submitPage(kit.ctx('zero'), page.id, v(page)), 422, 'not-ready')
+  })
+  test('who keeps one of two versions leaves the other one in the history', () => {
+    let page = pages.createPage(kit.ctx('zero'), landing('zero', 'Dari dua perangkat') as any)
+    page = pages.savePage(kit.ctx('zero'), page.id, { ...v(page), ...retext(page, 'dari ponsel') })
+    assert.equal(page.revision, 1)
+    page = pages.savePage(kit.ctx('zero'), page.id, { ...v(page), ...retext(page, 'dari laptop'), apart: true })
+    assert.equal(page.revision, 2)
+    const old = pages.getRevision(kit.ctx('zero'), page.id, 1).doc.blocks[1]
+    assert.equal(old.type === 'text' && old.text, 'dari ponsel')
   })
   test('two people never overwrite each other', () => {
     const page = pages.createPage(kit.ctx('zero'), landing('zero', 'Dua orang') as any)
@@ -950,6 +1049,22 @@ describe('the editor and the demo', () => {
       demo.app.db.close?.()
       rmSync(folder, { recursive: true, force: true })
     }
+  })
+  test('Claude gets told which text is too long, and everything is saved all the same', async () => {
+    const tool = (name: string, args: object = {}) => {
+      const { input, run } = kit.app.tools.find(name)!
+      return run(kit.ctx('zero', 'claude'), accept(input, args)) as any
+    }
+    const fixes = (checks: { must_fix?: string }[]) => checks.flatMap((one) => one.must_fix ?? [])
+    const hero = { type: 'hero', title: 'Terlalu panjang', text: x(677), image: picture('zero'), buttons: [{ label: 'Beli', kind: 'product', value: 'syrup' }] }
+    const made = await tool('pages_create', { kind: 'landing', title: 'Terlalu panjang', summary: 'Ringkas.', blocks: [hero] })
+    assert.deepEqual(fixes(made.checks), ['Opening, Text: 177 characters too many. 500 fit.'])
+    const saved = await tool('pages_save', { page_id: made.id, version: made.version, summary: x(401) })
+    assert.deepEqual([saved.page.summary.length, fixes(saved.checks)], [401, ['Short description: 1 character too many. 400 fit.', 'Opening, Text: 177 characters too many. 500 fit.']])
+    refuses(() => tool('pages_submit', { page_id: made.id, version: saved.version }), 422, 'not-ready')
+    const short = await tool('pages_save', { page_id: made.id, version: saved.version, summary: 'Ringkas.', blocks: [{ id: saved.page.blocks[0].id, text: 'Cukup.' }] })
+    assert.deepEqual(fixes(short.checks), [])
+    assert.equal((await tool('pages_submit', { page_id: made.id, version: short.version })).status, 'review')
   })
   test('Claude can write a page from the guide and hand it in', async () => {
     const tool = (name: string, args: object = {}) => kit.app.tools.find(name)!.run(kit.ctx('jenang-gemi', 'claude'), args) as any

@@ -129,6 +129,12 @@ export const pages: Record<string, string> = {
   'Load their version': 'Muat versi mereka',
   'Keep mine': 'Pakai versi saya',
 
+  // ---- Texts that are too long ----
+  '{field}: {n} characters too many. {max} fit.': '{field}: kelebihan {n} karakter. Maksimal {max}.',
+  '{name}, {field}: {n} characters too many. {max} fit.': '{name}, {field}: kelebihan {n} karakter. Maksimal {max}.',
+  '{name}, {entry}, {field}: {n} characters too many. {max} fit.': '{name}, {entry}, {field}: kelebihan {n} karakter. Maksimal {max}.',
+  'Picture {n}': 'Gambar {n}',
+
   // ---- Blocks ----
   'Title and summary': 'Judul dan ringkasan',
   'Name and description': 'Nama dan deskripsi',
