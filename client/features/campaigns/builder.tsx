@@ -171,7 +171,8 @@ export function Builder({ close }: { close: () => void }) {
 /** The same fields again for a campaign that exists. */
 export function EditCampaign({ campaign: c, close, done }: { campaign: CampaignFull; close: () => void; done: (page: CampaignPageData) => void }) {
   const at = useAt()
-  const [plan, setPlan] = useState<Plan>({ name: c.name, goal: c.goal, startsOn: c.startsOn, endsOn: c.endsOn, budget: c.budget, roas: c.targetRoas == null ? '' : String(c.targetRoas).replace('.', ','), brief: c.brief })
+  const [first] = useState<Plan>({ name: c.name, goal: c.goal, startsOn: c.startsOn, endsOn: c.endsOn, budget: c.budget, roas: c.targetRoas == null ? '' : String(c.targetRoas).replace('.', ','), brief: c.brief })
+  const [plan, setPlan] = useState(first)
   const wa = c.landing?.kind === 'whatsapp' ? readWhatsApp(c.landing.url) : null
   const [place, setPlace] = useState<Place | null>(!c.landing ? null : c.pageId ? { kind: 'page', pageId: c.pageId } : wa ? { kind: 'whatsapp', phone: wa.phone, message: wa.message } : { kind: c.landing.kind, url: c.landing.url })
   const [moved, setMoved] = useState(false)
@@ -180,7 +181,10 @@ export function EditCampaign({ campaign: c, close, done }: { campaign: CampaignF
   const placeOk = checkPlace(place, places.data).ok
   const ok = plan.name.trim().length >= 2 && !wrongDays(plan) && !badRoas(plan.roas) && (!moved || placeOk)
   const [save, busy] = useAction(async () => {
-    done(await send<CampaignPageData>('PATCH', at(`/campaigns/${c.id}`), { version: c.version, ...bodyOf(plan), ...(moved ? { landing: place } : {}) }))
+    // Only what changed since the form was opened is sent, so two people can work on different things.
+    const old: Record<string, unknown> = bodyOf(first)
+    const changed = Object.fromEntries(Object.entries(bodyOf(plan)).filter(([name, value]) => value !== old[name]))
+    done(await send<CampaignPageData>('PATCH', at(`/campaigns/${c.id}`), { version: c.version, ...changed, ...(moved ? { landing: place } : {}) }))
     toast(t('Saved'))
     close()
   }, toastError)
