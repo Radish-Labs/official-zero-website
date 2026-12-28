@@ -1,6 +1,8 @@
 // Builds the server into dist/server.mjs and the page into dist/web. Runs after every install, so a git deploy needs no extra step.
 import { build } from 'esbuild'
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { promisify } from 'node:util'
+import { brotliCompress } from 'node:zlib'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,7 +25,8 @@ export async function buildServer(outfile = join(root, 'dist/server.mjs')) {
   })
 }
 
-export async function buildWeb(outdir = join(root, 'dist/web'), { minify = true } = {}) {
+/** `packed` also writes a small copy of every script and style, for the real dashboard. The demo does without it and starts faster. */
+export async function buildWeb(outdir = join(root, 'dist/web'), { minify = true, packed = false } = {}) {
   rmSync(outdir, { recursive: true, force: true })
   mkdirSync(outdir, { recursive: true })
   const result = await build({
@@ -56,11 +59,16 @@ export async function buildWeb(outdir = join(root, 'dist/web'), { minify = true 
     .replace('<!-- script -->', `<script type="module" src="${name(js)}"></script>`)
   cpSync(join(root, 'client/public'), outdir, { recursive: true })
   writeFileSync(join(outdir, 'index.html'), html)
+  if (packed) {
+    const pack = promisify(brotliCompress)
+    const files = readdirSync(outdir).filter((file) => /\.(js|css|svg|webmanifest)$/.test(file))
+    await Promise.all(files.map(async (file) => writeFileSync(join(outdir, file + '.br'), await pack(readFileSync(join(outdir, file))))))
+  }
   return result
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const started = Date.now()
-  await Promise.all([buildServer(), buildWeb()])
+  await Promise.all([buildServer(), buildWeb(undefined, { packed: true })])
   console.log(`Built version ${version} in ${Date.now() - started} ms`)
 }
