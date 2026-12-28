@@ -406,8 +406,8 @@ describe('the copy of Executive', () => {
     assert.equal(campaign.result.ad_spend, 40_000)
     assert.deepEqual(campaign.others, { sold: 118_000, orders: 1 })
     assert.equal(campaign.committed, 25_000)
-    assert.deepEqual(page.unassigned.spend, { amount: 10_000, count: 1 })
-    assert.deepEqual(page.unassigned.orders, { count: 2, sold: 147_000 })
+    assert.deepEqual(page.unassigned!.spend, { amount: 10_000, count: 1 })
+    assert.deepEqual(page.unassigned!.orders, { count: 2, sold: 147_000 })
     assert.deepEqual(page.deposits, { amount: 1_000_000, count: 1 })
     assert.deepEqual(page.sources.map((s) => [s.key, s.result.net_sales, s.result.contribution]), [
       ['campaigns', 159_000, 159_000 - 75_600 - 2_000 - 40_000],
@@ -417,7 +417,7 @@ describe('the copy of Executive', () => {
     ])
     assert.equal(sum(page.sources.map((s) => s.result.contribution!)), r.contribution)
     const other = pageOf(kit.ctx('zfit', 'manager'), week)
-    assert.deepEqual(other.unassigned.others, { count: 1, sold: 118_000 })
+    assert.deepEqual(other.unassigned!.others, { count: 1, sold: 118_000 })
     assert.equal(other.campaigns.length, 0)
   })
   it('changes nothing when Executive says the same again', async () => {
@@ -485,7 +485,7 @@ describe('the copy of Executive', () => {
     await sync()
     const entries = entriesOf(load(kit.app.db, week, null))
     assert.equal(add(entries.filter((e) => e.source === 'order' && e.brand === '')).sold, 5_000)
-    assert.equal(pageOf(kit.ctx('zero', 'manager'), week).unassigned.nobody.products.sold, 5_000)
+    assert.equal(pageOf(kit.ctx('zero', 'manager'), week).unassigned!.nobody.products.sold, 5_000)
   })
   it('stops when Executive is away, keeps its numbers, and never shows a key', async () => {
     const { kit, fake, sync } = await room()
@@ -539,6 +539,11 @@ describe('the copy of Executive', () => {
         assert.deepEqual([page.result, page.known, page.compared, page.campaigns, page.sources], [null, null, null, [], []])
         assert.deepEqual(saysOf(page), [[`unread:${part}`, undefined]])
         assert.deepEqual([profit.listOrders(ctx, week).total, profit.listCosts(ctx, week).counted, profit.campaignProfit(ctx, 'ca_zero_kopi', week).campaign], [null, null, null])
+        // Unpaid bills come with the costs, so there really is none once those were read. Until then nobody knows, and an assistant hears that too.
+        const bills = part === 'spend' ? null : { amount: 0, count: 0 }
+        assert.deepEqual([page.unassigned, page.deposits, page.committed], [null, null, bills])
+        const told: any = kit.app.tools.find('profit_brand')!.run(ctx, week)
+        assert.deepEqual([told.wallet_top_ups_not_counted, told.not_paid_yet], [null, bills])
         assert.deepEqual([moneyOfBrand(ctx, week).values, moneyByDay(ctx, week).length, moneyByLink(ctx, week).size], [{}, 0, 0])
         for (const [id, money] of moneyByCampaign(ctx, week)) assert.deepEqual([money.values, money.advice, money.complete], [{}, undefined, false], id)
         assert.ok(kit.app.attention.flatMap((look) => look(ctx)).every((a) => !a.key.startsWith('campaign-loss')))
@@ -649,7 +654,7 @@ describe('the copy of Executive', () => {
     await sync()
     const page = pageOf(kit.ctx('zero', 'manager'), week)
     assert.equal(page.result.ad_spend, 50_000)
-    assert.deepEqual(page.unassigned.spend, { amount: 0, count: 0 })
+    assert.deepEqual(page.unassigned!.spend, { amount: 0, count: 0 })
     assert.equal(profit.listCosts(kit.ctx('zero', 'manager'), { ...week, kind: 'open' }).items.length, 0)
     assert.equal(page.sources.find((s) => s.key === 'spend')!.result.ad_spend, 10_000)
   })
@@ -775,10 +780,10 @@ describe('the copy of Executive', () => {
     const theirs = profit.listCosts(zfit, week)
     assert.deepEqual([theirs.counted, theirs.left, theirs.items[0].mine, theirs.items[0].left], [300_000, 0, 300_000, 0])
     assert.equal(profit.listCosts(zfit, { ...week, kind: 'open' }).items.length, 0)
-    assert.equal(pageOf(zfit, week).unassigned.spend.amount, 0)
+    assert.equal(pageOf(zfit, week).unassigned!.spend.amount, 0)
     const zero = kit.ctx('zero', 'manager')
     assert.deepEqual(profit.listCosts(zero, { ...week, kind: 'open' }).items.map((c) => [c.id, c.left]), [['txn:1', 10_000], ['txn:s', 700_000]])
-    assert.equal(pageOf(zero, week).unassigned.spend.amount, 710_000)
+    assert.equal(pageOf(zero, week).unassigned!.spend.amount, 710_000)
   })
   it('two people who refresh at once share one run', async () => {
     const { sync, fake } = await room()
@@ -926,10 +931,10 @@ describe('giving an order to a campaign', () => {
     const zero = kit.ctx('zero', 'manager')
     const zfit = kit.ctx('zfit', 'manager')
     const open = (ctx: Ctx) => profit.listOrders(ctx, { ...week, kind: 'open' }).items.some((o) => o.id === 'M-1')
-    const before = pageOf(zfit, week).unassigned.orders
+    const before = pageOf(zfit, week).unassigned!.orders
     profit.assignOrder(zero, 'M-1', { campaignId: null, note: 'Pesanan keluarga karyawan' })
     assert.deepEqual([open(zero), open(zfit)], [false, true])
-    assert.deepEqual(pageOf(zfit, week).unassigned.orders, before)
+    assert.deepEqual(pageOf(zfit, week).unassigned!.orders, before)
     assert.doesNotMatch(JSON.stringify([profit.getOrder(zfit, 'M-1'), profit.listOrders(zfit, week)]), /keluarga|Sari/)
     // Taking back means the own decision, and ZFIT has none.
     profit.releaseOrder(zfit, 'M-1')

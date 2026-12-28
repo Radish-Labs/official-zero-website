@@ -275,7 +275,7 @@ function kpisOf(page: KnownPage, open: Open): Kpi[] {
 /** From what was sold to what is left. Every line opens the records behind it. */
 export function bridgeOf(r: Result, { page, open }: { page?: ProfitPage; open: (what: string) => void }): BridgeStep[] {
   const minus = (value: number | null | undefined) => (value == null ? null : -value)
-  const open_ = page?.unassigned.spend.amount
+  const open_ = page?.unassigned?.spend.amount
   // The payment provider tells its fee later than the order, so some orders of a period can have one and others not yet.
   const fees = r.unknown_fees ?? 0
   return [
@@ -351,6 +351,7 @@ function Line({ label, note, amount, onClick }: { label: ReactNode; note?: React
 function Unassigned({ page, open }: { page: ProfitPage; open: Open }) {
   const brand = useBrand()
   const { unassigned: u, deposits, committed } = page
+  if (!u) return null
   const nothing = !u.spend.amount && !u.orders.count && !u.refunds.count && !u.others.count
   const shared = [
     u.nobody.spend.count > 0 && <Line key="spend" label={t('Spend')} note={t('shared by brands, or without a brand')} amount={idrShort(u.nobody.spend.amount)} onClick={() => open('costs-shared')} />,
@@ -386,12 +387,12 @@ function Unassigned({ page, open }: { page: ProfitPage; open: Open }) {
           <ul className="pf-lines">{shared}</ul>
         </>
       )}
-      {(deposits.count > 0 || committed.count > 0) && (
+      {(!!deposits?.count || !!committed?.count) && (
         <>
           <h3 className="pf-sub">{t('Not a cost yet')}</h3>
           <ul className="pf-lines">
-            {deposits.count > 0 && <Line label={t('Moved into ad wallets')} note={t('counts when the ads are spent')} amount={idrShort(deposits.amount)} onClick={() => open('costs-out')} />}
-            {committed.count > 0 && <Line label={t('Bills that are not paid yet')} note={tn(committed.count, 'one bill', '{n} bills')} amount={idrShort(committed.amount)} onClick={() => open('costs')} />}
+            {!!deposits?.count && <Line label={t('Moved into ad wallets')} note={t('counts when the ads are spent')} amount={idrShort(deposits.amount)} onClick={() => open('costs-out')} />}
+            {!!committed?.count && <Line label={t('Bills that are not paid yet')} note={tn(committed.count, 'one bill', '{n} bills')} amount={idrShort(committed.amount)} onClick={() => open('costs')} />}
           </ul>
         </>
       )}

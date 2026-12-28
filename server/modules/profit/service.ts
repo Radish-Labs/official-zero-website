@@ -80,9 +80,9 @@ export function profitPage(ctx: Ctx, input: { from?: string | null; to?: string 
     remarks,
     campaigns: campaignResults(ctx, span, book, pair, sees),
     sources: sourceResults(book.mine, sees),
-    unassigned: unassignedOf(book),
-    committed: committedOf(ctx),
-    deposits: totals(book.records.charges.filter((c) => c.kind === 'deposit' && c.brand === ctx.brand && c.state !== 'void').map((c) => c.amount)),
+    unassigned: book.known && unassignedOf(book),
+    committed: coverage(ctx.db).spend ? committedOf(ctx) : null,
+    deposits: book.known && totals(book.records.charges.filter((c) => c.kind === 'deposit' && c.brand === ctx.brand && c.state !== 'void').map((c) => c.amount)),
     company: companyMonths(ctx),
     executive: resolvePage(ctx.app),
   }

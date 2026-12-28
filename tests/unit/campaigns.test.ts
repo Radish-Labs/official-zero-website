@@ -284,7 +284,7 @@ describe('numbers', () => {
     books.spent(ago(4), 90_000, null, 'zero', { state: 'pending' })
     books.spent(ago(50), 80_000)
     assert.equal(page(c.id).costs.unassigned, 161_000)
-    assert.equal(profitPage(kit.ctx('zero', 'manager'), { from: ago(40), to: today }).unassigned.spend.amount, 161_000)
+    assert.equal(profitPage(kit.ctx('zero', 'manager'), { from: ago(40), to: today }).unassigned!.spend.amount, 161_000)
   })
   it('keeps the last numbers when somebody takes the connection away, and says so', () => {
     const c = running('Terputus')
