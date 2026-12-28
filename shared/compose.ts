@@ -388,8 +388,14 @@ export const changesOf = (before: Shot, now: Shot): Change[] => CHANGES.filter((
 /** The date and the campaign are not part of what a reviewer approved. */
 export const isMaterial = (changes: Change[]) => changes.some((part) => part !== 'when' && part !== 'campaignId')
 
-/** Only what changed travels to the server, so nothing that somebody else touched is overwritten. */
-export function patchOf(before: Shot, now: Shot) {
+/** The name that the server gives a new post when nobody chose one. */
+const autoName = (caption: string) => caption.split('\n')[0].slice(0, 80)
+
+/**
+ * Only what changed travels to the server, so nothing that somebody else touched is overwritten. `name` is what the post is called in
+ * the calendar now: a name that came from the first line of the text follows it.
+ */
+export function patchOf(before: Shot, now: Shot, name = '') {
   const body = bodyOf(now)
   const patch: Partial<PostBody> & { campaignId?: string | null; linkId?: string | null } = {}
   for (const part of changesOf(before, now)) {
@@ -401,6 +407,7 @@ export function patchOf(before: Shot, now: Shot) {
   // Another link, or files that came or went, also changes what stands under the caption.
   if (body.caption.trimEnd() !== asRead(before).caption.trimEnd()) patch.caption = body.caption
   if (before.linkId !== now.linkId) patch.linkId = now.linkId
+  if (patch.caption && !PLATFORMS[now.platform].title && name && name === autoName(asRead(before).caption) && autoName(patch.caption) !== name) patch.title = autoName(patch.caption)
   return patch
 }
 

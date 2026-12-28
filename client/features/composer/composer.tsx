@@ -52,7 +52,7 @@ import { PostPreview } from '../previews/preview.tsx'
 import { LibraryPicker } from '../library/picker.tsx'
 import { known, remember } from '../library/tile.tsx'
 import { AccountChips, AccountRow, accountName, sharing } from './accounts.tsx'
-import { Counters, Label, Remarks, names, platformNames } from './bits.tsx'
+import { Counters, Guard, Label, Remarks, names, platformNames } from './bits.tsx'
 import { Campaign, LinkField, LinkPlaces } from './campaign.tsx'
 import { Files, Lost } from './files.tsx'
 import { When } from './when.tsx'
@@ -219,8 +219,8 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const changes = base && mine ? changesOf(base.shot, mine) : []
   const outcome = post ? outcomeOf(post, changes, can('approve')) : null
   const relinked = !!base && !!mine && base.shot.linkId !== mine.linkId
-  // A time that only followed the accounts is nothing that somebody wrote.
-  const written = (one: Draft) => JSON.stringify(touched ? one : { ...one, shared: { ...one.shared, when: null } })
+  // A time that only followed the accounts is nothing that somebody wrote, but another day is.
+  const written = (one: Draft) => JSON.stringify(touched || one.shared.when === null ? one : { ...one, shared: { ...one.shared, when: dayOf(one.shared.when) } })
   const dirty = post ? changes.length > 0 || relinked || !!reply.trim() : !isBlank(draft) && written(draft) !== written(start)
 
   /* ---- Nothing typed is ever lost ---- */
@@ -364,7 +364,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
       const strict = submit || (isMaterial(changes) && ['review', 'approved'].includes(post.status))
       if (held(strict)) return
       setQuestion(null)
-      const { scheduledAt, ...patch } = patchOf(base.shot, mine)
+      const { scheduledAt, ...patch } = patchOf(base.shot, mine, post.title)
       const words = reply.trim() ? { note: reply.trim() } : {}
       if (outcome.suggests) {
         const { version } = Object.keys(patch).length ? await send<PostFull>('PATCH', at(`/posts/${post.id}`), { version: base.version, ...patch }) : base
@@ -782,19 +782,21 @@ function Look({ checked, looking, accounts, onLook, brand }: { checked: Checked[
         />
       </div>
       <div className="cmp-stage" data-scroll ref={stage}>
-        <PostPreview
-          {...{ maxHeight: room }}
-          key={id}
-          brand={brand}
-          platform={version.platform}
-          handle={account.handle}
-          accountName={account.name}
-          content={asRead(version)}
-          device={device}
-          slide={Math.min(slide, Math.max(0, version.media.length - 1))}
-          onSlide={setSlide}
-          when={version.when}
-        />
+        <Guard about={[id, version.format, device, version.caption, ...version.media.map((one) => one.assetId)].join()} instead={<Empty small icon="eye" title={t('There is no preview right now.')} />}>
+          <PostPreview
+            {...{ maxHeight: room }}
+            key={id}
+            brand={brand}
+            platform={version.platform}
+            handle={account.handle}
+            accountName={account.name}
+            content={asRead(version)}
+            device={device}
+            slide={Math.min(slide, Math.max(0, version.media.length - 1))}
+            onSlide={setSlide}
+            when={version.when}
+          />
+        </Guard>
       </div>
     </aside>
   )
