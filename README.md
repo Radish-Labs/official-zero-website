@@ -50,7 +50,7 @@ makes `dist/preview.html`, about 6 MB: the whole dashboard with the invented dat
 
 ## Day to day
 
-1. **Calendar** – Monday to Sunday, with the picture, account, time and state of every post. Drag a post to another day, or use its menu. Press `+` on a day to make one there.
+1. **Calendar** – Monday to Sunday, with the picture, account, time and state of every post. Drag a post to another day, or use its menu. Press `+` on a day to make one there, or drop photos and videos from the computer on it. The small button beside the number to review leaves only the calendar.
 2. **Review** – "Start reviewing" shows one post at a time, as it will look on the platform. Approve, send back with a note, or hold. Claude or ChatGPT can work on what was sent back; it then returns for review, marked *Changed*.
 3. **Approved is not published.** A person schedules an approved post, unless a manager switched on automatic publishing for that account. It is off for every account until then.
 4. **Campaigns** – every placement gets its own link, so a sale can be traced to the exact post, story or bio.

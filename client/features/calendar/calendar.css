@@ -22,7 +22,7 @@
 .pl-account { display: flex; align-items: center; min-width: 0; color: var(--so-ink3); white-space: pre; }
 .pl-account > svg { flex: none; width: 12px; height: 12px; margin-right: 4px; }
 .pl-account > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pl-account > span:not(:last-child) { flex-shrink: 1000; min-width: 1.5em; }
+.pl-account > span:not(:last-child) { flex-shrink: 1000; min-width: 1.25em; }
 .pl-title { overflow: hidden; }
 .pl-foot { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pl-more { position: absolute; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--so-raise); color: var(--so-ink); }
@@ -92,6 +92,12 @@
 .pl-post.is-tall .pl-ask > .clip { white-space: normal; }
 /* The first words of a post without a picture stand at the bottom, away from the menu button. */
 .pl-post.is-tall .pl-words { place-items: end start; }
+@container day (max-width: 115px) {
+  /* Beside the menu button there is no room for it. */
+  .pl-post.is-tall .thumb-mark { top: auto; bottom: 5px; }
+  .pl-post.is-tall .pl-account { padding-right: 0; font-size: 10.5px; letter-spacing: -0.012em; }
+  .pl-post.is-tall .pl-account > svg { width: 11px; height: 11px; margin-right: 3px; }
+}
 @container day (max-width: 93px) {
   .pl-post.is-tall .pl-open { padding: 2px 1px 6px; }
   .pl-post.is-tall :is(.pl-text, .pl-account) { padding: 0; }
