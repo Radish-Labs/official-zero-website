@@ -91,10 +91,10 @@ export async function seed(kit: Seed) {
       newBlock('products', { title: 'Isi paketnya', keys: ['syrup', 'drops', 'mapleTopping'] }),
       newBlock('split', {
         side: 'right',
-        image: zero('zero-maple', 'Botol ZERO Maple Topping dengan latar hitam'),
-        title: 'Akhir pekan juga boleh manis.',
-        text: 'Maple Topping kental di atas pancake, oat, atau roti panggang. Takarannya sama seperti sirup biasa: tuang secukupnya.\n\n- 15,60 kkal per 100 gram\n- Gula tidak terdeteksi menurut uji laboratorium kami',
-        buttons: [newButton('website', '/zero-maple-topping/', 'Kenali Maple Topping')],
+        image: zero('zero-fruit', 'Tiga botol ZERO Syrup di antara stroberi dan mangga'),
+        title: 'Rasa buah untuk sore hari.',
+        text: 'Strawberry, Mango, dan Lychee enak untuk teh, soda, atau yogurt. Takarannya sama seperti sirup biasa: tuang secukupnya.\n\n- 3,48 kkal per 100 gram\n- Gula tidak terdeteksi menurut uji laboratorium kami',
+        buttons: [newButton('website', '/zero-syrup/', 'Lihat semua rasa')],
       }),
       newBlock('steps', {
         title: 'Cara ikut promo',
@@ -159,7 +159,7 @@ export async function seed(kit: Seed) {
           { label: 'Kira-kira', cells: ['4 sendok teh', '10 sendok teh'] },
         ],
       }),
-      newBlock('image', { image: zero('zero-fruit', 'Dua botol ZERO di antara stroberi dan mangga'), caption: '' }),
+      newBlock('image', { image: zero('zero-fruit', 'Tiga botol ZERO Syrup di antara stroberi dan mangga'), caption: '' }),
       zeroNote,
     ],
   })
@@ -181,17 +181,17 @@ export async function seed(kit: Seed) {
         summary: 'Resep empat bahan yang bisa disiapkan pagi hari dan diminum sampai sore.',
         seo: { image: kit.asset('zero', 'zero-fruit') },
         blocks: [
-          newBlock('image', { image: zero('zero-drops', 'Botol ZERO Drops dengan pipet yang terbuka'), caption: 'Lima sampai delapan tetes cukup untuk satu gelas besar.' }),
-          newBlock('text', { text: 'Teh dingin yang enak dimulai dari teh yang tidak terlalu lama diseduh. Tiga menit sudah cukup.\n\n## Bahan untuk satu liter\n\n- 3 kantong teh hitam\n- 1 liter air, setengahnya panas\n- 1 buah lemon, diiris tipis\n- 25 sampai 35 tetes ZERO Drops' }),
+          newBlock('image', { image: zero('zero-fruit', 'Tiga botol ZERO Syrup di antara stroberi dan mangga'), caption: 'Untuk teh lemon, mulai dari rasa Lychee atau Mango.' }),
+          newBlock('text', { text: 'Teh dingin yang enak dimulai dari teh yang tidak terlalu lama diseduh. Tiga menit sudah cukup.\n\n## Bahan untuk satu liter\n\n- 3 kantong teh hitam\n- 1 liter air, setengahnya panas\n- 1 buah lemon, diiris tipis\n- 60 sampai 80 ml ZERO Syrup rasa Lychee' }),
           newBlock('steps', {
             title: 'Cara membuat',
             items: [
               { title: 'Seduh', text: 'Rendam teh dalam 500 ml air panas selama tiga menit, lalu angkat kantongnya.' },
-              { title: 'Dinginkan', text: 'Tambahkan 500 ml air dingin, irisan lemon, dan ZERO Drops.' },
+              { title: 'Dinginkan', text: 'Tambahkan 500 ml air dingin, irisan lemon, dan ZERO Syrup.' },
               { title: 'Simpan', text: 'Masukkan ke kulkas. Paling segar jika habis di hari yang sama.' },
             ],
           }),
-          newBlock('products', { title: 'Produk di artikel ini', keys: ['drops'] }),
+          newBlock('products', { title: 'Produk di artikel ini', keys: ['syrup'] }),
         ],
       }),
       'Resep ringan untuk minggu depan. Semua takaran sudah saya hitung untuk satu liter.',

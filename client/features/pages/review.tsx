@@ -166,7 +166,7 @@ export function ChangeList({ changes, media }: { changes: Change[]; media: PageM
   return (
     <ul className="pg-changes">
       {changes.map((c, i) => {
-        const name = [c.part && t(c.part), c.field && t(c.field)].filter(Boolean).join(' · ')
+        const name = [...new Set([c.part && t(c.part), c.field && t(c.field)].filter(Boolean))].join(' · ')
         const { before, after } = c
         return (
           <li key={i} data-kind={c.kind}>

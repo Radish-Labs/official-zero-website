@@ -240,7 +240,7 @@ function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: st
               <th />
               {columns.map((c, i) => (
                 <th key={i}>
-                  <input value={c} maxLength={80} aria-label={t('Column {n}', { n: i + 1 })} placeholder={t('Column {n}', { n: i + 1 })} onChange={(e) => set(columns.map((x, n) => (n === i ? e.target.value : x)), rows, true)} />
+                  <Cell value={c} max={80} label={t('Column {n}', { n: i + 1 })} hint={t('Column {n}', { n: i + 1 })} onChange={(v) => set(columns.map((x, n) => (n === i ? v : x)), rows, true)} />
                   {columns.length > 1 && <IconButton icon="close" label={t('Delete this column')} bare small onClick={() => set(columns.filter((_, n) => n !== i), rows.map((r) => ({ ...r, cells: r.cells.filter((_, n) => n !== i) })))} />}
                 </th>
               ))}
@@ -250,12 +250,12 @@ function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: st
             {rows.map((row, r) => (
               <tr key={r}>
                 <th>
-                  <input value={row.label} maxLength={120} aria-label={t('Row {n}', { n: r + 1 })} placeholder={t('Row {n}', { n: r + 1 })} onChange={(e) => set(columns, rows.map((x, n) => (n === r ? { ...x, label: e.target.value } : x)), true)} />
+                  <Cell value={row.label} max={120} label={t('Row {n}', { n: r + 1 })} hint={t('Row {n}', { n: r + 1 })} onChange={(v) => set(columns, rows.map((x, n) => (n === r ? { ...x, label: v } : x)), true)} />
                   <IconButton icon="close" label={t('Delete this row')} bare small onClick={() => set(columns, rows.filter((_, n) => n !== r))} />
                 </th>
                 {columns.map((_, c) => (
                   <td key={c}>
-                    <input value={cell(r, c)} maxLength={200} aria-label={`${row.label || t('Row {n}', { n: r + 1 })}, ${columns[c] || t('Column {n}', { n: c + 1 })}`} onChange={(e) => set(columns, rows.map((x, n) => (n === r ? { ...x, cells: columns.map((_, i) => (i === c ? e.target.value : (x.cells[i] ?? ''))) } : x)), true)} />
+                    <Cell value={cell(r, c)} max={200} label={`${row.label || t('Row {n}', { n: r + 1 })}, ${columns[c] || t('Column {n}', { n: c + 1 })}`} onChange={(v) => set(columns, rows.map((x, n) => (n === r ? { ...x, cells: columns.map((_, i) => (i === c ? v : (x.cells[i] ?? ''))) } : x)), true)} />
                   </td>
                 ))}
               </tr>
@@ -267,6 +267,15 @@ function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: st
         {rows.length < maxRows && <Button small icon="plus" onClick={() => set(columns, [...rows, { label: '', cells: columns.map(() => '') }])}>{t('Row')}</Button>}
         {columns.length < maxColumns && <Button small icon="plus" onClick={() => set([...columns, ''], rows.map((r) => ({ ...r, cells: [...r.cells, ''] })))}>{t('Column')}</Button>}
       </div>
+    </div>
+  )
+}
+
+/** One line of text that wraps instead of being cut. A hidden copy of the text gives the height, so this works in every browser. */
+function Cell({ value, max, label, hint, onChange }: { value: string; max: number; label: string; hint?: string; onChange: (value: string) => void }) {
+  return (
+    <div className="pg-square" data-text={value || hint || ''}>
+      <textarea rows={1} value={value} maxLength={max} aria-label={label} placeholder={hint} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))} />
     </div>
   )
 }
