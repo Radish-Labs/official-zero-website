@@ -126,7 +126,7 @@ function AccountList({ filters, set, report }: Props) {
       {all.map((a) => (
         <Check key={a.id} checked={filters.accounts.includes(a.id)} onChange={() => toggle(a.id)}>
           <span className="an-account">
-            <PlatformIcon platform={a.platform} />
+            <PlatformIcon platform={a.platform} named />
             <span className="clip">{a.handle}</span>
             <i className="an-dot" style={{ background: colourOf(a) }} />
           </span>

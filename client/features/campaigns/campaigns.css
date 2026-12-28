@@ -8,12 +8,13 @@
 .cp-label { color: var(--so-ink2); font-size: 12.5px; font-weight: 600; }
 .cp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .cp-name { overflow-wrap: anywhere; }
+.table .cp-name { display: block; min-width: 168px; }
 .cp-filters { align-items: center; }
 .cp-search { flex: 0 1 240px; }
 
 /* Budget in the list */
 .cp-budget { display: flex; flex-direction: column; gap: 6px; min-width: 130px; }
-.cp-budget > span { display: flex; align-items: baseline; gap: 6px; }
+.cp-budget > span { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .cp-budget b { font-size: 12.5px; font-weight: 600; }
 .table td .cp-budget small { display: inline; }
 

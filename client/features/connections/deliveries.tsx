@@ -78,7 +78,7 @@ function One({ d, open }: { d: DeliveryView; open: () => void }) {
       <div className="cn-what">
         <strong className="clip">{d.title}</strong>
         <small>
-          <PlatformIcon platform={d.platform} size={13} />
+          <PlatformIcon platform={d.platform} size={13} named />
           <span className="clip">{d.handle}</span>
         </small>
       </div>

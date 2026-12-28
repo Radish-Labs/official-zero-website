@@ -7,6 +7,7 @@ html[data-device='computer'] .rv { --side-w: 420px; padding: 0 10px; }
 html[data-device='computer'] .rv .rv-title { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 28px 2px 12px; }
 html[data-device='computer'] .rv .rv-title h1 { font-size: 21px; }
 .rv-steps { display: flex; align-items: center; gap: 2px; margin-right: 6px; }
+.rv-steps b { font-weight: inherit; }
 .rv-steps > span { min-width: 72px; color: var(--so-fink); font: 500 12.5px/1 var(--so-mono); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .rv-steps .so-tool:disabled { opacity: 0.35; transform: none; }
 /* These sit on the dark frame, also in the light theme. */
@@ -31,6 +32,8 @@ html[data-device='computer'] .rv-bar { display: grid; grid-column: 1 / -1; grid-
 .rv-end .worm { animation: so-fade 0.4s 0.35s both; }
 @media (max-width: 1160px) { html[data-device='computer'] .rv { --side-w: 370px; } .rv-stage { padding-inline: 18px; } .rv-facts > div { grid-template-columns: 84px minmax(0, 1fr) auto; } }
 @media (max-width: 960px) { html[data-device='computer'] .rv { --side-w: 330px; } .rv-device > button { padding: 0 10px; } .rv-films .seg { display: none; } }
+/* Without a keyboard, or without the room, the letters on the buttons go, so that the last button never runs off the screen. */
+@media (max-width: 960px), (hover: none) { .rv-acts .btn .kbd { display: none; } }
 
 .rv-shown { position: relative; flex: none; margin-block: auto; animation: rv-in 0.3s var(--so-ease) both; }
 @keyframes rv-in { from { opacity: 0.35; transform: translateY(5px); } to { opacity: 1; transform: none; } }
@@ -183,8 +186,9 @@ html[data-device='phone'] .rv .so-work { display: flex; flex-direction: column; 
 html[data-device='phone'] .rv .so-top { flex: none; justify-content: space-between; min-height: 56px; padding: calc(var(--safe-t) + 4px) 8px 4px; }
 html[data-device='phone'] .rv .so-title { flex: none; }
 html[data-device='phone'] .rv .so-tools { flex: 1; justify-content: space-between; margin: 0; }
-html[data-device='phone'] .rv-steps > span { color: var(--so-ink); }
-html[data-device='phone'] .rv-steps { margin: 0 auto; }
+html[data-device='phone'] .rv-steps { min-width: 0; margin: 0 auto; }
+html[data-device='phone'] .rv-steps > span { min-width: 0; color: var(--so-ink); }
+.rv-steps small { display: block; margin-top: 5px; overflow: hidden; color: var(--so-ink2); font: 500 11.5px/1.2 var(--so-font); text-overflow: ellipsis; }
 html[data-device='phone'] .rv-steps .so-tool { width: 44px; background: transparent; }
 html[data-device='phone'] .rv-more .icb { width: 44px; height: 44px; background: transparent; color: var(--so-ink); }
 html[data-device='phone'] .rv-mid { position: relative; flex: 1; min-height: 0; overflow: hidden; }

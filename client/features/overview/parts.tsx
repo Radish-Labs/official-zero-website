@@ -9,6 +9,7 @@ import { Thumb } from '../../ui/media.tsx'
 import { today } from '../../ui/dates.tsx'
 import { decimal, idrShort, numShort, times } from '../../../shared/money.ts'
 import { METRICS } from '../../../shared/metrics.ts'
+import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { CampaignResult, DayPlan, PostResult } from '../../../shared/overview.ts'
 import type { Attention } from '../../../shared/types.ts'
 import type { PostCard } from '../../../shared/posts.ts'
@@ -62,7 +63,7 @@ export function Week({ days, onNew }: { days: DayPlan[]; onNew?: (day: string) =
           </Link>
           <div className="ov-items">
             {posts.slice(0, 5).map((post) => (
-              <Link key={post.id} to={go(`/review/${post.id}?from=overview`)} className="ov-item" aria-label={`${post.title}, ${post.handle}, ${post.scheduledAt ? clockOf(post.scheduledAt) : ''}, ${t(STATE[post.board])}`} title={`${post.scheduledAt ? clockOf(post.scheduledAt) + ' · ' : ''}${post.handle} · ${t(STATE[post.board])}`}>
+              <Link key={post.id} to={go(`/review/${post.id}?from=overview`)} className="ov-item" aria-label={`${post.title}, ${PLATFORMS[post.platform].name} ${post.handle}, ${post.scheduledAt ? clockOf(post.scheduledAt) : ''}, ${t(STATE[post.board])}`} title={`${post.scheduledAt ? clockOf(post.scheduledAt) + ' · ' : ''}${post.handle} · ${t(STATE[post.board])}`}>
                 <Thumb media={post.cover}>
                   <i>
                     <PlatformIcon platform={post.platform} />
@@ -102,7 +103,7 @@ export function BestPosts({ items }: { items: PostResult[] }) {
             <span className="grow">
               <strong className="clip">{post.title}</strong>
               <small className="row tight">
-                <PlatformIcon platform={post.platform} />
+                <PlatformIcon platform={post.platform} named />
                 {tn(value, '{views} view', '{views} views', { views: numShort(value) })}
               </small>
             </span>

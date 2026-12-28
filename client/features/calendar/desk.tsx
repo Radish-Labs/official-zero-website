@@ -99,7 +99,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<i className="pl-band-wait" />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} />
+                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
                   <Alert posts={c.inFilter} now={c.now} onOpen={() => setLists(true)} />
                   {(undated.length > 0 || tools.held) && (
                     <button type="button" className={cx('chip', 'pl-undated', c.held?.day === '' && c.held.goal?.kind === 'move' && 'is-over')} data-day="" data-calm aria-haspopup="dialog" onClick={(event) => undated.length > 0 && c.setMore({ day: '', anchor: event.currentTarget })}>
@@ -119,7 +119,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<LeadBones />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} />
+                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
                   <States counts={c.counts} changed={c.todo.filter((post) => post.changed).length} value={filters.status} onChange={(status) => setFilters({ status })} />
                   <Todo posts={c.inFilter} tools={tools} />
                   <Tray posts={undated} tools={tools} over={c.held?.day === '' && c.held.goal?.kind === 'move'} />

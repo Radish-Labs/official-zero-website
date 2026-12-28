@@ -131,7 +131,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
           {() => (
             <>
               <div className="pl-top" ref={head}>
-                <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} />
+                <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
                 <Alert posts={c.inFilter} now={c.now} onOpen={() => setSheet('todo')} />
               </div>
               <div className="pl-chips" role="group" aria-label={t('Show only')}>
@@ -193,7 +193,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
         ) : (
           <div className={cx('pl-float', away && 'is-on')} inert={!away}>
             {c.todo.length > 0 && (
-              <Button kind={c.approver ? 'main' : 'ghost'} onClick={() => tools.open(c.todo[0])}>
+              <Button kind={c.approver ? 'main' : 'ghost'} onClick={c.review}>
                 {c.approver ? t('Start reviewing') : t('Look through them')}
                 <b>{c.todo.length}</b>
               </Button>

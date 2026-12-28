@@ -29,6 +29,24 @@ export const nav = (): (NavItem | null)[] => [
 ]
 
 const NARROW = 'zfm-side'
+/** What somebody chose counts. Without a choice, tablets and small windows get the narrow sidebar, because the page needs the room. */
+function useNarrow() {
+  const small = () => innerWidth < 1100
+  const [chosen, setChosen] = useState(() => localStorage.getItem(NARROW))
+  const [tight, setTight] = useState(small)
+  useEffect(() => {
+    const look = () => setTight(small())
+    addEventListener('resize', look)
+    return () => removeEventListener('resize', look)
+  }, [])
+  const narrow = chosen ? chosen === 'narrow' : tight
+  const toggle = () => {
+    const next = narrow ? 'wide' : 'narrow'
+    localStorage.setItem(NARROW, next)
+    setChosen(next)
+  }
+  return [narrow, toggle] as const
+}
 const ShellContext = createContext<{ openSettings: (tab?: SettingsTab) => void }>({ openSettings: () => {} })
 export const useShell = () => useContext(ShellContext)
 
@@ -95,7 +113,9 @@ function Side({ open, close, active, narrow, toggle, counts, onSettings, onBrand
             <PanelIcon />
           </button>
           {me.brands.length > 1 ? (
-            <button type="button" className="so-brand" tabIndex={narrow ? -1 : 0} aria-haspopup="menu" onClick={(e) => onBrand(e.currentTarget)} aria-label={t('Change brand. Now: {brand}', { brand: brand.name })}>
+            <button type="button" className="so-brand" aria-haspopup="menu" title={narrow ? brand.name : undefined} onClick={(e) => onBrand(e.currentTarget)} aria-label={t('Change brand. Now: {brand}', { brand: brand.name })}>
+              {/* Beside the icons there is only room for the letters. */}
+              <i aria-hidden="true">{brand.mark}</i>
               <span>
                 <strong>{brand.name}</strong>
                 <small>{t('Marketing')}</small>
@@ -226,7 +246,7 @@ export function Shell({ active, children }: { active: string; children: ReactNod
   const brand = useBrandId()
   const me = useMe()
   const address = useAddress()
-  const [narrow, setNarrow] = useState(() => localStorage.getItem(NARROW) === 'narrow')
+  const [narrow, toggle] = useNarrow()
   const [menuOpen, setMenuOpen] = useState(false)
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [brandAnchor, setBrandAnchor] = useState<HTMLElement | null>(null)
@@ -235,10 +255,6 @@ export function Shell({ active, children }: { active: string; children: ReactNod
   const counts = { review: data?.review ?? 0 }
   useEffect(() => setMenuOpen(false), [address, phone])
   const openSettings = useCallback((tab: SettingsTab = 'look') => setSettings(tab), [])
-  const toggle = () => {
-    localStorage.setItem(NARROW, narrow ? 'wide' : 'narrow')
-    setNarrow(!narrow)
-  }
   const brands: MenuItem[] = [
     ...me.brands.map((b) => ({ label: b.name, note: b.id === brand ? t('You are here') : undefined, icon: (b.id === brand ? 'check' : 'next') as IconName, to: `/${b.id}` })),
     'line',
@@ -290,6 +306,12 @@ export function Page({ title, note, name, back, stats, actions, flush, children 
     <>
       <header className="so-top">
         <div className={cx('so-title', !note && 'is-plain')}>
+          {phone && me.brands.length > 1 && (back ? <small className="so-where">{brand.name}</small> : (
+            <button type="button" className="so-where" onClick={(e) => setAnchor(e.currentTarget)} aria-haspopup="menu" aria-label={t('Change brand. Now: {brand}', { brand: brand.name })}>
+              {brand.name}
+              <Icon name="down" />
+            </button>
+          ))}
           <h1>
             {back ? (
               <Link to={back} className="so-back" style={{ textDecoration: 'none' }}>
@@ -322,12 +344,6 @@ export function Page({ title, note, name, back, stats, actions, flush, children 
         <div className="so-tools">
           {actions}
           <ThemeButton />
-          {phone && !back && !actions && me.brands.length > 1 && (
-            <button type="button" className="so-switch" onClick={(e) => setAnchor(e.currentTarget)} aria-haspopup="menu">
-              {brand.name}
-              <Icon name="down" />
-            </button>
-          )}
         </div>
       </header>
       <div className={cx('so-body', flush && 'is-flush')} ref={body} data-scroll>
@@ -352,14 +368,14 @@ export function Tool({ icon, label, main, onClick, to, only }: { icon: IconName;
   const inside = (
     <>
       <Icon name={icon} />
-      {!bare && label}
+      {!bare && <span>{label}</span>}
     </>
   )
   const classes = cx('so-tool', main && 'is-main', bare && 'is-icon')
   return to ? (
-    <Link to={to} className={classes} aria-label={label} title={bare ? label : undefined}>{inside}</Link>
+    <Link to={to} className={classes} aria-label={label} title={main ? undefined : label}>{inside}</Link>
   ) : (
-    <button type="button" className={classes} onClick={onClick} aria-label={label} title={bare ? label : undefined}>
+    <button type="button" className={classes} onClick={onClick} aria-label={label} title={main ? undefined : label}>
       {inside}
     </button>
   )

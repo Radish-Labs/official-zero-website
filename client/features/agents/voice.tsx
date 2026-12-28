@@ -13,9 +13,9 @@ const LIMIT = 4000
 
 /** How the brand writes. Its manager explains it once, and every app reads it before it writes. */
 export function VoiceEditor() {
-  const at = useAt()
-  const voice = useApi<Voice>(at('/voice'))
-  return <Ready of={voice}>{(data) => <Editor key={data.at ?? 0} voice={data} saved={(next) => voice.set(next)} />}</Ready>
+  const address = useAt()('/voice')
+  const voice = useApi<Voice>(address)
+  return <Ready of={voice}>{(data) => <Editor key={`${address} ${data.at}`} voice={data} saved={(next) => voice.set(next)} />}</Ready>
 }
 
 function Editor({ voice, saved }: { voice: Voice; saved: (next: Voice) => void }) {

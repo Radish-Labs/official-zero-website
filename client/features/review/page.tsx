@@ -444,6 +444,7 @@ export default function Place({ rest }: PlaceProps) {
   const scope = filter.board === 'review' ? 'review' : 'all'
   const setScope = (value: 'review' | 'all') => navigate(address(value === 'review' && post?.board !== 'review' ? null : (id ?? null), { board: value === 'review' ? 'review' : null }), { replace: true })
   const position = place >= 0 && queue.ready ? t('{n} of {count}', { n: place + 1, count: items.length }) : ''
+  const about = [me.brands.length > 1 && brand.name, queue.ready && left(waiting.length)].filter(Boolean).join(' · ')
 
   const preview = post && shown && platform && room > 0 && (
     <div className="rv-shown" style={{ viewTransitionName: 'post-media' }}>
@@ -569,7 +570,7 @@ export default function Place({ rest }: PlaceProps) {
             </button>
             <div className={phone ? 'rv-unseen' : undefined}>
               <h1>{t('Review')}</h1>
-              {queue.ready && <p>{left(waiting.length)}</p>}
+              {about && <p>{about}</p>}
             </div>
           </div>
           <div className="so-tools">
@@ -578,7 +579,11 @@ export default function Place({ rest }: PlaceProps) {
                 <button type="button" className="so-tool is-icon" onClick={() => step(-1)} disabled={place <= 0 || !!doing} aria-label={t('Previous post')} title={t('Previous post')}>
                   <Icon name="back" />
                 </button>
-                <span aria-live="polite">{position}</span>
+                <span>
+                  <b aria-live="polite">{position}</b>
+                  {/* On phones there is no title beside it. */}
+                  {phone && <small aria-hidden="true">{about}</small>}
+                </span>
                 <button type="button" className="so-tool is-icon" onClick={() => step(1)} disabled={place >= items.length - 1 || !!doing} aria-label={t('Next post')} title={t('Next post')}>
                   <Icon name="next" />
                 </button>

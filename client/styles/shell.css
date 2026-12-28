@@ -90,8 +90,15 @@ html[data-device='computer'] .so-foot .so-item { margin-top: 2px; }
 .so-foot .so-item svg { transition: transform 0.8s var(--so-ease); }
 html[data-device='computer'] .so-foot .so-item:hover svg { transform: rotate(60deg); }
 .so-build { margin: 6px 0 0; padding: 0 12px; overflow: hidden; color: var(--so-fink2); font: 400 10.5px/1.4 var(--so-mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; transition: opacity 0.3s; }
-html[data-device='computer'] .is-narrow :is(.so-brand, .so-item > span, .so-count, .so-profile > span:last-of-type, .so-build) { opacity: 0; pointer-events: none; }
-html[data-device='computer'] .is-narrow :is(.so-brand, .so-item > span, .so-profile > span:last-of-type) { transform: translateX(-6px); }
+html[data-device='computer'] .is-narrow :is(.so-item > span, .so-count, .so-profile > span:last-of-type, .so-build) { opacity: 0; pointer-events: none; }
+html[data-device='computer'] .is-narrow :is(.so-item > span, .so-profile > span:last-of-type) { transform: translateX(-6px); }
+/* The letters of the brand stay under the button, so that everybody with more than one still sees which one it is. */
+.so-brand > i { display: none; font: 650 13px/1 var(--so-font); }
+html[data-device='computer'] .is-narrow .so-head { grid-template-columns: 40px; gap: 6px; }
+html[data-device='computer'] .is-narrow div.so-brand { display: none; }
+html[data-device='computer'] .is-narrow button.so-brand { grid-template-columns: 1fr; place-items: center; width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--so-fline); animation: so-fade 0.4s both; }
+.is-narrow .so-brand > i { display: block; }
+.is-narrow .so-brand > :is(span, svg) { display: none; }
 
 /* The panel */
 html[data-device='computer'] .so-work { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; height: calc(100svh - 20px); margin: 10px 0; border-radius: 26px 0 26px 26px; background: var(--so-panel); color: var(--so-ink); }
@@ -111,7 +118,8 @@ html[data-device='computer'] .so-title::after { content: ''; position: absolute;
 .so-stat.is-hot strong { color: #ff6b81; }
 button.so-stat { transition: transform 0.35s var(--so-ease); }
 button.so-stat:hover { transform: translateY(-1px); }
-.so-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; align-self: center; gap: 6px; min-width: 0; margin: 0 6px 8px 14px; }
+/* The buttons keep their room, and a long title ends in dots before it runs under them. */
+.so-tools { display: flex; flex: 1 0 auto; align-items: center; justify-content: flex-end; align-self: center; gap: 6px; min-width: 0; margin: 0 6px 8px 14px; }
 html[data-device='computer'] .so-tools > .icb { width: 42px; height: 42px; border-color: transparent; background: var(--so-fitem); color: var(--so-fink); }
 html[data-device='computer'] .so-tools > .icb:hover { background: var(--so-fon); }
 .so-theme { position: relative; display: grid; place-items: center; flex: none; width: 42px; height: 42px; padding: 0; overflow: hidden; border: 0; border-radius: 50%; background: var(--so-fitem); color: var(--so-fink); transition: transform 0.35s var(--so-ease); }
@@ -136,6 +144,11 @@ html[data-device='computer'] .so-body { position: relative; min-width: 0; min-he
 html[data-device='computer'] .so-body.is-flush { padding: 0; }
 @container (max-width: 980px) { .so-stats .is-extra { display: none; } }
 @container (max-width: 720px) { .so-stats { display: none; } }
+/* In a narrow panel only the main button keeps its words, so that the title keeps its room. */
+@container (max-width: 640px) {
+  .so-tools > .range > i, .so-tools .so-tool:not(.is-main) > span { display: none; }
+  .so-tools .so-tool:not(.is-main) { width: 42px; padding: 0; }
+}
 
 /* Phones: no frame. A title row on top, a floating dock below, and the sidebar becomes the Menu page. */
 html[data-device='phone'] .so-app { padding-bottom: calc(98px + var(--safe-b)); }
@@ -150,8 +163,9 @@ html[data-device='phone'] .so-tool.is-icon { width: 44px; }
 html[data-device='phone'] .so-tool.is-main { background: var(--so-ink); color: var(--so-panel); }
 html[data-device='phone'] .so-body { padding: 6px 12px 12px; }
 html[data-device='phone'] .so-body.is-flush { padding: 0; }
-.so-switch { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px 0 14px; border: 1px solid var(--so-line2); border-radius: 999px; background: transparent; color: var(--so-ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
-.so-switch svg { width: 14px; height: 14px; color: var(--so-ink3); }
+.so-where { position: relative; display: flex; align-items: center; gap: 3px; width: fit-content; height: 16px; padding: 0; border: 0; background: transparent; color: var(--so-ink2); font: 600 12.5px/16px var(--so-font); white-space: nowrap; }
+button.so-where::after { content: ''; position: absolute; inset: -14px -16px; }
+.so-where svg { width: 13px; height: 13px; color: var(--so-ink3); }
 
 html[data-device='phone'] .so-dock { position: fixed; left: 14px; right: 14px; bottom: calc(14px + var(--safe-b)); z-index: 60; display: flex; max-width: 420px; height: 64px; margin: 0 auto; padding: 6px; border: 1px solid var(--so-fline); border-radius: 24px; background: var(--so-frame); box-shadow: var(--so-sh2); animation: so-rise 0.6s var(--so-ease) both; }
 .so-dock > * { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; height: 50px; padding: 0; border: 0; border-radius: 18px; background: transparent; color: var(--so-fink2); font-size: 10.5px; font-weight: 500; letter-spacing: -0.005em; text-decoration: none; white-space: nowrap; transition: color 0.3s; }

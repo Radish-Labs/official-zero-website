@@ -13,7 +13,7 @@
 .pg-state { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .pg-state .is-second { color: var(--so-ink3); font-size: 11.5px; }
 .pg-foot { font-size: 12.5px; }
-.table .pg-cell { max-width: 520px; }
+.table .pg-cell { max-width: min(520px, 40vw); }
 html[data-device='phone'] .pg-filters { flex-flow: column nowrap; align-items: stretch; }
 html[data-device='phone'] .pg-states { flex-wrap: nowrap; margin-inline: -12px; padding-inline: 12px; overflow-x: auto; scrollbar-width: none; }
 html[data-device='phone'] .pg-search { width: 100%; }

@@ -1,5 +1,5 @@
 import type { SVGProps } from 'react'
-import type { Platform } from '../../shared/platforms.ts'
+import { PLATFORMS, type Platform } from '../../shared/platforms.ts'
 
 /**
  * The line icons of Store Ops, plus more in the same hand: 24 × 24, 2px strokes, round ends, few details.
@@ -141,9 +141,10 @@ const glyphs: Record<Platform, React.ReactNode> = {
     </g>
   ),
 }
-export function PlatformIcon({ platform, size = 15 }: { platform: Platform; size?: number }) {
+/** The mark of a network. `named` is for places where no word beside it says which one it is: a screen reader then hears its name. */
+export function PlatformIcon({ platform, size = 15, named }: { platform: Platform; size?: number; named?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" style={{ flex: 'none' }}>
+    <svg viewBox="0 0 24 24" width={size} height={size} style={{ flex: 'none' }} {...(named ? { role: 'img', 'aria-label': PLATFORMS[platform].name } : { 'aria-hidden': true })}>
       {glyphs[platform]}
     </svg>
   )

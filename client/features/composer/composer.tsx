@@ -73,6 +73,11 @@ export type ComposerProps = {
   accountId?: string
   onSaved?: (postIds: string[]) => void
 }
+/** For which brand this is, when somebody has more than one: a post in the wrong brand is the most expensive slip. */
+const useWhere = () => {
+  const { name } = useBrand()
+  return useMe().brands.length > 1 ? name : undefined
+}
 /** Writes one piece of content for one or more accounts, or changes an existing post. Opens over any page. */
 export function Composer(props: ComposerProps) {
   const can = useCan()
@@ -94,6 +99,7 @@ function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSave
   const at = useAt()
   const me = useMe()
   const brand = useBrandId()
+  const where = useWhere()
   const accounts = useApi<Account[]>(at('/accounts'))
   const [files, setFiles] = useState<Asset[] | null>(() => {
     const here = (assetIds ?? []).map(known)
@@ -124,7 +130,7 @@ function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSave
   }, [accounts.data && true, files, copy])
   if (!start)
     return (
-      <Dialog title={t('New post')} close={close} size="huge" className="cmp">
+      <Dialog title={t('New post')} note={where} close={close} size="huge" className="cmp">
         <Ready of={accounts} wait={<Waiting />}>{() => <Waiting />}</Ready>
       </Dialog>
     )
@@ -189,6 +195,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const me = useMe()
   const can = useCan()
   const brand = useBrand()
+  const where = useWhere()
   const phone = usePhone()
   const now = useNow()
   const [draft, setDraft] = useState(start)
@@ -406,7 +413,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   return (
     <Dialog
       title={post ? t('Change post') : t('New post')}
-      note={post && !phone ? `${accountOf(draft.accountIds[0])?.platformName ?? ''} · ${accountOf(draft.accountIds[0])?.handle ?? post.handle}` : undefined}
+      note={post && !phone ? `${accountOf(draft.accountIds[0])?.platformName ?? ''} · ${accountOf(draft.accountIds[0])?.handle ?? post.handle}` : where}
       close={leave}
       size="huge"
       className={cx('cmp', phone && view === 'look' && 'is-looking')}

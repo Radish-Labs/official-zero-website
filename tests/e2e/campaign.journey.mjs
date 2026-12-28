@@ -9,8 +9,15 @@ export const name = 'campaign, links for every place, visits'
 export async function run({ demo, as, phone, picture }) {
   const page = await as('putri')
   await page.goto('/zero/campaigns')
-  await page.getByRole('button', { name: 'New campaign' }).first().click()
+  const add = page.getByRole('button', { name: 'New campaign' }).first()
   const sheet = page.getByRole('dialog', { name: 'New campaign' })
+  // Closing it again gives the focus back to the button, for everybody who works with the keyboard.
+  await add.focus()
+  await page.keyboard.press('Enter')
+  await sheet.waitFor()
+  await page.keyboard.press('Escape')
+  await until('the button has the focus again', () => add.evaluate((el) => el === document.activeElement))
+  await add.click()
   const main = (label) => sheet.getByRole('button', { name: label }).last()
 
   // The plan. Only the name is needed.

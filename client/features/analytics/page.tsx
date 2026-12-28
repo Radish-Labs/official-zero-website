@@ -68,9 +68,9 @@ function Results() {
       actions={
         <>
           {!empty && data && (
-            <button type="button" className={cx('so-tool', phone && 'is-icon')} aria-haspopup="menu" aria-label={t('Export')} title={phone ? t('Export') : undefined} onClick={(e) => setExporting(e.currentTarget)}>
+            <button type="button" className={cx('so-tool', phone && 'is-icon')} aria-haspopup="menu" aria-label={t('Export')} title={t('Export')} onClick={(e) => setExporting(e.currentTarget)}>
               <Icon name="download" />
-              {!phone && t('Export')}
+              {!phone && <span>{t('Export')}</span>}
             </button>
           )}
           {can('create') && <Tool main icon="plus" label={t('Add numbers')} onClick={() => open('sources')} />}

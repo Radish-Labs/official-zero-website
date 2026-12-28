@@ -69,6 +69,13 @@
   .pl-post.is-cell .pl-when > b { flex-basis: 100%; }
   .pl-post.is-cell .pl-title { display: none; }
 }
+/* A tablet with the sidebar open: the picture on top, and everything else below it. */
+@container day (max-width: 80px) {
+  .pl-post.is-cell .pl-open { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .pl-post.is-cell .thumb { grid-row: auto; width: 100%; height: auto; aspect-ratio: 1; }
+  .pl-post.is-cell .pl-foot { padding-right: 0; }
+  .pl-post.is-cell .pl-more { display: none; }
+}
 @container day (min-width: 158px) {
   .pl-post.is-cell .pl-code, .pl-post.is-cell .pl-handle { display: block; }
   .pl-post.is-cell .pl-state { flex: 1; }
@@ -115,9 +122,12 @@ html[data-device='computer'] .pl-open:hover, html[data-device='computer'] .pl-po
 html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { top: 6px; left: 6px; width: 20px; height: 20px; background: rgba(0, 0, 0, 0.68); color: #fff; opacity: 0; transition: opacity 0.15s; }
 html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; left: 9px; width: 26px; height: 26px; }
 html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-more[aria-expanded='true'] { opacity: 1; }
-/* Tablets have no pointer that hovers, so the button is always there and has room for a finger. */
+/* Tablets have no pointer that hovers, so the button is always there and has room for a finger. In a small day it stands beside the
+   status, where it covers nothing. */
 @media (hover: none) {
   html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { opacity: 1; }
+  html[data-device='computer'] .pl-post.is-cell .pl-more { inset: auto 0 2px auto; width: 22px; background: transparent; color: var(--so-ink3); }
+  .pl-post.is-cell .pl-foot { padding-right: 24px; }
   html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more::after { content: ''; position: absolute; inset: -8px; }
 }
 
