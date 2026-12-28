@@ -172,7 +172,7 @@ export const commerceRequest = async (action, { method = 'GET', body, query = {}
             },
             credentials: 'omit',
             cache: 'no-store',
-            signal: AbortSignal.timeout(seconds * 1000),
+            signal: AbortSignal.timeout?.(seconds * 1000), // Phones from before 2022 do not have it. They wait longer.
             body: body ? JSON.stringify(body) : undefined,
         });
         status = response.status;

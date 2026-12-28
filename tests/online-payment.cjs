@@ -445,12 +445,15 @@ const steps = {
         await close();
     },
 
-    async 'a server from before these states'() {
-        const { page, close } = await visit({ customer: shop.savedCustomer });
+    async 'a server from before these states, and a phone from before 2022'() {
+        const { page, context, close } = await visit({ customer: shop.savedCustomer });
         shop.switches.isOldServer = true;
         await openCheckout(page);
         await waitForTotal(page, 'Rp50.500');
         assert.equal(await page.locator('#zero-online-receiver').isVisible(), false);
+        // iPhones with iOS 15 have no AbortSignal.timeout. The catalogue still needs it, so it is taken away only here.
+        await page.evaluate(() => { delete AbortSignal.timeout; });
+        await context.addInitScript(() => { if (window.location.pathname.startsWith('/payment-status')) delete AbortSignal.timeout; });
         await payButton(page).click();
         await page.locator('#later').click();
         await heading(page, 'Waiting for your payment');
