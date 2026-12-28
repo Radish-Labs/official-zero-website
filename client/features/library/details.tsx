@@ -168,7 +168,7 @@ export function Details({ id, first, tags, close, before, after, onChange, onArc
                   <span>
                     <strong className="clip">{post.title}</strong>
                     <small>
-                      {t(STATUS[post.board].label)}
+                      {post.handle} · {t(STATUS[post.board].label)}
                       {post.when ? ` · ${momentLabel(post.when, lang(), today())}` : ''}
                     </small>
                   </span>
