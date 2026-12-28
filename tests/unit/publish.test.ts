@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createApp, type App } from '../../server/core/app.ts'
 import { loadConfig } from '../../server/core/config.ts'
+import { copyTo } from '../../server/core/db.ts'
 import type { Ctx } from '../../server/core/ctx.ts'
 import { Problem } from '../../server/core/errors.ts'
 import { changeAccount } from '../../server/modules/accounts/service.ts'
@@ -308,6 +309,32 @@ describe('never twice', () => {
     assert.equal(w.post(id).delivery, 'scheduled')
     assert.equal(w.fake.state.posts.length, 1)
     assert.equal(w.asked('createPost'), 1)
+  })
+
+  test('a copy of the database is put back: what went out since then is found at Buffer and not sent again', async () => {
+    const w = await world()
+    const [planned, sent, open] = [w.approved({ title: 'A', caption: 'Kopi pagi ini' }), w.approved({ title: 'B', caption: 'Kopi siang ini', scheduledAt: w.app.now() + 3 * HOUR }), w.approved({ title: 'C', caption: 'Kopi malam ini', scheduledAt: w.app.now() + 9 * HOUR })]
+    const home = w.app.config.home
+    copyTo(w.app.db, join(home, 'restore.sqlite'))
+    await publish.schedulePosts(w.ctx('approver'), [planned, sent].map((id) => ({ id, ...version(w, id) })))
+    await w.live(4 * HOUR, 5 * MINUTE)
+    assert.deepEqual([planned, sent].map((id) => w.post(id).delivery), ['live', 'live'])
+
+    w.app.db.close()
+    w.restart()
+    assert.deepEqual([planned, sent, open].map((id) => w.post(id).delivery), ['none', 'none', 'none'], 'the copy knows nothing about it')
+    await assert.rejects(publish.schedulePost(w.ctx('approver'), planned, version(w, planned)), problem('past'))
+    // The person thinks that they never went out.
+    for (const id of [planned, sent]) await publish.publishNow(w.ctx('approver'), id, version(w, id))
+    await publish.schedulePost(w.ctx('approver'), open, version(w, open))
+    await w.live(2 * MINUTE)
+    assert.deepEqual([planned, sent, open].map((id) => w.post(id).delivery), ['live', 'live', 'scheduled'])
+    assert.equal(w.fake.state.posts.length, 3, 'nothing went out twice')
+    // Whatever is approved from now on needs no such question.
+    const fresh = w.approved({ title: 'D', caption: 'Kopi besok', scheduledAt: w.app.now() + 30 * HOUR })
+    const looks = w.asked('posts')
+    await publish.schedulePost(w.ctx('approver'), fresh, version(w, fresh))
+    assert.deepEqual([w.post(fresh).delivery, w.asked('posts')], ['scheduled', looks])
   })
 
   test('the process dies while a post is on its way: the next one finishes it, and nobody has to press anything', async () => {

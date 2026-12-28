@@ -127,8 +127,11 @@ export function toCard(row: Row): PostCard {
 /** Which posts somebody wants to see. `account` is one account or a whole network, `campaign` an id or a code. */
 export type Narrow = { board?: BoardStatus; account?: string; campaign?: string; q?: string }
 
-const WORDS = "lower(p.title || ' ' || p.caption || ' ' || p.id || ' ' || a.handle || ' ' || a.platform || ' ' || coalesce(k.code || ' ' || k.name, ''))"
-/** The one rule for what a filter lets through. The calendar, its numbers, the review and the apps all search with it. Every word has to be there. */
+const WORDS = "lower(p.title || ' ' || p.caption || ' ' || a.handle || ' ' || a.platform || ' ' || coalesce(k.code || ' ' || k.name, ''))"
+/**
+ * The one rule for what a filter lets through. The calendar, its numbers, the review and the apps all search with it. Every word has to be
+ * there. The id of a post counts only as a whole: each one starts with “po_”, and PO is what shops call an order in advance.
+ */
 function narrow({ board, account, campaign, q }: Narrow): { sql: string; values: string[] } {
   const where: string[] = []
   const values: string[] = []
@@ -143,7 +146,7 @@ function narrow({ board, account, campaign, q }: Narrow): { sql: string; values:
   else if (board) add("p.status = ? AND p.delivery <> 'live'", board)
   if (account) add('(p.account_id = ? OR a.platform = ?)', account, account)
   if (campaign) add('(p.campaign_id = ? OR k.code = ?)', campaign, campaign)
-  for (const word of (q ?? '').slice(0, 200).normalize('NFC').split(/\s+/).filter(Boolean)) add(`instr(${WORDS}, lower(?)) > 0`, word)
+  for (const word of (q ?? '').slice(0, 200).normalize('NFC').split(/\s+/).filter(Boolean)) add(`(instr(${WORDS}, lower(?)) > 0 OR p.id = ?)`, word, word)
   return { sql: where.join(''), values }
 }
 
@@ -201,7 +204,8 @@ export function counts(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, filter: Narrow = 
   return out
 }
 
-export type PostFilter = Narrow & { from?: string; to?: string; before?: number; limit?: number; order?: 'time' | 'new' }
+/** `near` starts with the posts closest to now, so that a list which has to end somewhere leaves out what is long over. */
+export type PostFilter = Narrow & { from?: string; to?: string; before?: number; limit?: number; order?: 'time' | 'new' | 'near' }
 
 export function listPosts(ctx: Ctx, input: PostFilter = {}) {
   guard(ctx, 'view', 'read')
@@ -216,8 +220,10 @@ export function listPosts(ctx: Ctx, input: PostFilter = {}) {
   if (input.from) add('coalesce(p.live_at, p.scheduled_at) >= ?', at(input.from))
   if (input.to) add('coalesce(p.live_at, p.scheduled_at) < ?', at(addDays(input.to, 1)))
   if (input.before) add('p.created_at < ?', input.before)
-  const order = input.order === 'new' ? 'p.created_at DESC, p.id' : 'p.scheduled_at IS NULL, coalesce(p.live_at, p.scheduled_at), p.id'
-  const rows = ctx.db.all(`${CARD}${sql}${where.join('')} ORDER BY ${order} LIMIT ?`, ctx.brand, ...values, ...when, limit + 1)
+  const near = input.order === 'near'
+  const time = 'coalesce(p.live_at, p.scheduled_at)'
+  const order = input.order === 'new' ? 'p.created_at DESC, p.id' : near ? `${time} IS NULL, abs(${time} - ?), p.id` : `p.scheduled_at IS NULL, ${time}, p.id`
+  const rows = ctx.db.all(`${CARD}${sql}${where.join('')} ORDER BY ${order} LIMIT ?`, ctx.brand, ...values, ...when, ...(near ? [ctx.now] : []), limit + 1)
   return { items: rows.slice(0, limit).map(toCard), more: rows.length > limit }
 }
 

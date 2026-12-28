@@ -15,6 +15,9 @@ const BEAT = 5000
 const LONGEST_WAIT = 60_000
 /** How long a process that has to end waits for its running job. */
 const PATIENCE = 5000
+/** When the data itself cannot be read or written, for example on a full disk, the first break is this long. Each further one is twice as long. */
+const BREAK = 30_000
+const LONGEST_BREAK = 10 * 60_000
 /**
  * A free job is due at its time. One that a process took is due when nothing is heard of that process any more. Each further time
  * takes a minute longer, because the job itself may be what brings the process down.
@@ -32,6 +35,9 @@ export class Jobs {
   stopping = false
   /** The job that this process works on, and until when it has said so. */
   private taken: { key: string; until: number } | null = null
+  /** How often in a row nothing worked at all, and until when the timer leaves it alone. A person or the cron job still gets a try. */
+  private falls = 0
+  private pausedUntil = 0
   constructor(app: App) {
     this.app = app
   }
@@ -86,7 +92,7 @@ export class Jobs {
     const next = this.app.db.get<{ at: number | null }>(`SELECT min(${DUE}) AS at FROM jobs`)?.at
     if (next == null) return
     const now = this.app.now()
-    const wait = Math.min(LONGEST_WAIT, Math.max(0, next - now))
+    const wait = Math.min(LONGEST_WAIT, Math.max(0, next - now, this.pausedUntil - now))
     if (this.timer) {
       // Work that is due sooner does not wait for a timer that was set for something later.
       if (now + wait >= this.timerAt) return
@@ -95,6 +101,7 @@ export class Jobs {
     this.timerAt = now + wait
     this.timer = setTimeout(() => {
       this.timer = null
+      if (this.pausedUntil > this.app.now()) return this.schedule()
       this.run().catch((error) => this.app.log('error', 'The background work stopped, and starts again soon', error))
     }, wait)
     this.timer.unref?.()
@@ -102,11 +109,19 @@ export class Jobs {
 
   /** Runs everything that is due. Two callers share one run. */
   run(): Promise<void> {
-    this.running ??= this.drain().finally(() => {
-      this.running = null
-      // Also after a run that a click started: whatever it left for later needs a timer.
-      if (this.started) this.schedule()
-    })
+    this.running ??= this.drain()
+      .then(
+        () => void (this.falls = this.pausedUntil = 0),
+        (error) => {
+          this.pausedUntil = this.app.now() + Math.min(LONGEST_BREAK, BREAK * 2 ** this.falls++)
+          throw error
+        },
+      )
+      .finally(() => {
+        this.running = null
+        // Also after a run that a click started: whatever it left for later needs a timer.
+        if (this.started) this.schedule()
+      })
     return this.running
   }
 

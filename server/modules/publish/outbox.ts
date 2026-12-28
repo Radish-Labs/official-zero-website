@@ -330,9 +330,10 @@ async function send(app: App, line: buffer.Line, row: Row, end: number) {
     throw error
   }
 
-  if (d.since) {
+  const since = d.since ?? forgotten(app, d)
+  if (since !== null) {
     // An earlier attempt had no clear answer. Look before sending, also when a person asked to try again.
-    const { posts } = await buffer.look(line, { organizationId: pack.channel.organizationId, channelIds: [pack.channel.id], created: d.since - 2 * MINUTE })
+    const { posts } = await buffer.look(line, { organizationId: pack.channel.organizationId, channelIds: [pack.channel.id], created: since - 2 * MINUTE })
     const { same } = match(app, d, pack, posts)
     if (same) return adopt(app, d, same)
   }
@@ -400,6 +401,16 @@ async function send(app: App, line: buffer.Line, row: Row, end: number) {
         return giveUp(app, d, error.why === 'bug' ? 'bug' : 'post', error.message, { since: null })
     }
   }
+}
+
+/**
+ * The database was put back from a copy (see putBack), so what happened after that copy is unknown here. A post that was approved before
+ * may be at Buffer or online by now. From when on to look for it, or nothing.
+ */
+function forgotten(app: App, d: Row): number | null {
+  const back = app.db.get("SELECT json_extract(value, '$.from') AS from_at, updated_at AS at FROM settings WHERE brand_id='' AND name='put-back'")
+  const approved = back && app.db.get('SELECT approved_at AS at FROM posts WHERE id=?', d.post_id)?.at
+  return back && approved < back.at ? back.from_at : null
 }
 
 /** Uploads what Buffer does not have yet, and waits until it can use the files. False: come back later. */

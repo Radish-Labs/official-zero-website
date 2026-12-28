@@ -14,7 +14,7 @@ import { fill } from '../../../shared/text.ts'
 import { addDays, dayOf, daysFrom, monthOf, type Day } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { add, advise, adviseWithoutProfit, blindSpend, chargeParts, counts, entriesOf, group, inSpan, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
-import { load, ordersById } from './records.ts'
+import { load, ordersById, soldForOthers } from './records.ts'
 import { STALE, TOGETHER, comparable, coverage, creditOrders, freshnessOf, knownDays, syncExecutive, PART_IDS } from './sync.ts'
 import { linkOf, resolvePage } from './executive.ts'
 
@@ -97,17 +97,7 @@ export function campaignResults(ctx: Ctx, span: Span, book: Book, pair: Pair | n
   const both = pair && { now: by(pair.now), before: by(pair.before) }
   const until = missingAfter(ctx, span, book.known)
   const promised = committedByCampaign(ctx)
-  // What people bought from other brands after a click on one of our campaigns.
-  const crossed = new Map<string, { sold: number; orders: Set<string> }>()
-  for (const order of book.records.orders) {
-    if (order.campaign?.brand !== ctx.brand) continue
-    const sold = order.lines.filter((l) => l.brand !== ctx.brand).reduce((sum, l) => sum + l.net, 0)
-    if (!sold) continue
-    const one = crossed.get(order.campaign.id) ?? { sold: 0, orders: new Set<string>() }
-    one.sold += sold
-    one.orders.add(order.id)
-    crossed.set(order.campaign.id, one)
-  }
+  const crossed = soldForOthers(ctx.db, book.known, ctx.brand)
   const rows = ctx.db.all('SELECT id, code, name, status, target_roas, archived_at FROM campaigns WHERE brand_id=?', ctx.brand)
   return rows
     .filter((c) => now.has(c.id) || both?.before.has(c.id) || crossed.has(c.id) || promised.has(c.code))
@@ -115,8 +105,8 @@ export function campaignResults(ctx: Ctx, span: Span, book: Book, pair: Pair | n
       const status = c.archived_at ? 'ended' : c.status
       const entries = now.get(c.id) ?? []
       const result = add(entries)
-      const cross = crossed.get(c.id)
-      const about = { status, blind: blindSpend(entries), until }
+      const others = crossed.get(c.id) ?? { sold: 0, orders: 0 }
+      const about = { status, blind: blindSpend(entries), until, others: others.sold }
       return {
         id: c.id,
         code: c.code,
@@ -124,7 +114,7 @@ export function campaignResults(ctx: Ctx, span: Span, book: Book, pair: Pair | n
         status,
         result: cut(result, sees),
         compared: both && { now: cut(add(both.now.get(c.id) ?? []), sees), before: cut(add(both.before.get(c.id) ?? []), sees) },
-        others: { sold: cross?.sold ?? 0, orders: cross?.orders.size ?? 0 },
+        others,
         committed: promised.get(c.code) ?? 0,
         advice: sees ? advise(result, about) : adviseWithoutProfit(result, about, c.target_roas),
       }

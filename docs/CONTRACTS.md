@@ -79,7 +79,8 @@ What the websites send, both in the same way:
 
 - **Every visitor counts**, with or without a campaign link. A `visit`, a `product` and a `cart` count once per browser tab and brand. Another campaign link
   in the same tab starts a new visit.
-- `page` of a `visit` is the page where it starts. `page` of everything after it is the landing page or article that was opened last in the same tab.
+- `page` of a `visit` is the page where it starts. `page` of everything after it is the landing page or article that was opened last in the same tab. It is empty in
+  the second report of something that belongs to both brands:
 - Somebody who comes for ZERO and then opens or buys something of ZFIT is a visit of both brands. So every brand with an order also has its visit.
   The page itself counts such a visit or order once: only the first of the two reports names it.
 - A page from Marketing carries the address to report to. The other pages are plain files and learn it from their own website: `/mk/site.json` answers

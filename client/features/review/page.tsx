@@ -190,7 +190,8 @@ export default function Place({ rest }: PlaceProps) {
   const settle = (saved: PostFull, decided?: boolean) => {
     if (saved.id === id) loaded.set(saved)
     queue.put(saved, decided)
-    for (const part of ['/board', '/counts', '/overview', '/posts?', '/campaigns']) refresh(at(part))
+    // The copies on other accounts show the state of this one, and the next of them may be loaded already.
+    for (const part of ['/board', '/counts', '/overview', '/posts?', '/campaigns', ...saved.siblings.map((one) => `/posts/${one.id}`)]) refresh(at(part))
   }
 
   const [takeBack] = useAction(async (work: () => Promise<void>) => work(), (error) => failed(error))
