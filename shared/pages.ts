@@ -560,9 +560,11 @@ function buttonHtml(button: PageButton, env: RenderEnv): string {
   return `<a class="mk-button" href="${escapeAttr(target.href)}"${target.handoff ? ` data-mk-handoff="${escapeAttr(target.handoff)}"` : ''}${away}>${label}</a>`
 }
 
+/** Stands where a picture is still missing. It is a real picture, so the page is already laid out as it will be. */
+const BLANK = '<img data-blank alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">'
 function pictureHtml(image: Picture | null, env: RenderEnv, first = false): string {
   const found = image && env.picture(image.assetId)
-  if (!image || !found) return env.preview ? '<figure><span data-blank></span></figure>' : ''
+  if (!image || !found) return env.preview ? `<figure>${BLANK}</figure>` : ''
   const size = found.width && found.height ? ` width="${found.width}" height="${found.height}"` : ''
   return `<figure><img src="${escapeAttr(found.src)}" alt="${escapeAttr(image.alt)}"${size}${first ? '' : ' loading="lazy"'} decoding="async"></figure>`
 }
@@ -644,7 +646,7 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
       return `<aside class="mk-note">${rich('text')}</aside>`
     case 'video': {
       const caption = words('title')
-      if (!block.youtube) return env.preview ? `<figure class="mk-video"><span data-blank></span>${tag('figcaption', caption)}</figure>` : ''
+      if (!block.youtube) return env.preview ? `<figure class="mk-video">${BLANK}${tag('figcaption', caption)}</figure>` : ''
       const frame = env.preview
         ? '<span data-video></span>'
         : `<iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(block.youtube)}" title="${escapeAttr(block.title || 'Video')}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
@@ -814,6 +816,7 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
       if (!field.needed || filled(field)) continue
       if (block.type === 'quote' && field.key === 'name') add('block', 'Write who said this. A quote needs a real name.', { ...at, field: field.key })
       else if (field.kind === 'products') add('block', 'Choose at least one product.', { ...at, field: field.key })
+      else if (field.kind === 'items') add('block', '“{name}” only has a heading so far. Fill in the first one.', { ...at, field: field.key, vars: { name: rule.name } })
       else add('block', '“{field}” is missing in the block “{name}”.', { ...at, field: field.key, vars: { field: field.label, name: rule.name } })
     }
     for (const image of picturesIn(block)) {

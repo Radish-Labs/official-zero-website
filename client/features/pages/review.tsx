@@ -7,7 +7,6 @@ import { Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { comparePages, diffWords, stops, type Change, type PageDoc, type PageFull, type PageMedia } from '../../../shared/pages.ts'
-import { wordsOfRich } from './rich.tsx'
 
 type Act = { page: PageFull; busy: boolean; close: () => void }
 
@@ -168,8 +167,7 @@ export function ChangeList({ changes, media }: { changes: Change[]; media: PageM
     <ul className="pg-changes">
       {changes.map((c, i) => {
         const name = [c.part && t(c.part), c.field && t(c.field)].filter(Boolean).join(' · ')
-        const before = wordsOfRich(c.before)
-        const after = wordsOfRich(c.after)
+        const { before, after } = c
         return (
           <li key={i} data-kind={c.kind}>
             <header>

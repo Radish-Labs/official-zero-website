@@ -130,7 +130,7 @@ export function PageState({ page, plain }: { page: PageCard; plain?: boolean }) 
           {page.changed && <span className="tag">{t('Changed')}</span>}
         </span>
       )}
-      {live && (page.online || page.board === 'draft' || page.check === 'still') && (
+      {live && (
         <span className={cx('state', page.board !== 'live' && 'is-second')} title={plain ? undefined : live.note}>
           <Dot tone={live.tone} ring={live.ring} />
           {page.online ? (page.check === 'ok' ? t('Live') : `${t('Published')} · ${live.label.charAt(0).toLowerCase()}${live.label.slice(1)}`) : live.label}

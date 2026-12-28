@@ -8,7 +8,7 @@ import { Button, IconButton, Segmented, cx } from '../../ui/controls.tsx'
 import { Alert, Empty, Worm } from '../../ui/data.tsx'
 import { Confirm, MoreMenu, Sheet, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import { toast, toastError } from '../../ui/toast.tsx'
+import { clearToasts, toast, toastError } from '../../ui/toast.tsx'
 import { blockRule, stops, type PageChoices, type PageFull, type PageIssue, type PageMedia } from '../../../shared/pages.ts'
 import { BlockForm, BlockList, DETAILS } from './blocks.tsx'
 import { DeskContext } from './desk.ts'
@@ -141,6 +141,8 @@ function Desk({ first }: { first: PageFull }) {
       const next = await send<PageFull>('POST', at(`/pages/${id}/${name}`), { version, ...(exact ? { revision } : {}), ...body })
       work.adopt(next)
       setAsked(null)
+      // “Approved” is old news once the page is published.
+      clearToasts()
       refresh(at('/pages'))
       refresh(at('/counts'))
       done(next)
@@ -153,7 +155,7 @@ function Desk({ first }: { first: PageFull }) {
     },
   )
   const submit = (note: string) => act('submit', { note }, () => toast(t('Submitted for review.')))
-  const approve = () => (blocked ? showChecks() : void act('approve', {}, () => (setUnlocked(false), setOpen(null), toast(t('Approved.'), { note: t('It is not on the website yet.'), action: { label: t('Publish…'), run: () => setAsked('publish') } }))))
+  const approve = () => (blocked ? showChecks() : void act('approve', {}, () => (setUnlocked(false), setOpen(null), toast(t('Approved.'), { note: t('It is not on the website yet.') }))))
   const sendBack = (note: string) => act('send-back', { note }, () => toast(t('Sent back.')))
   const seeIt = { label: t('Open'), run: () => window.open(page.url, '_blank', 'noopener') }
   const publish = () => act('publish', {}, () => toast(t('Published.'), { note: t('The website shows it within about a minute.'), action: seeIt }))
@@ -272,7 +274,10 @@ function Desk({ first }: { first: PageFull }) {
         <div className="pg-notice">
           <p>
             <strong>{page.board === 'live' ? t('This version is published.') : t('This version is approved.')}</strong>
-            <small>{page.online ? t('Editing starts a new version. What is online stays until you publish again.') : t('Editing starts a new version, and that needs an approval again.')}</small>
+            <small>
+              {page.online && page.liveRevision !== page.revision && `${t('Visitors still see version {n}.', { n: page.liveRevision ?? 0 })} `}
+              {page.online ? t('Editing starts a new version. What is online stays until you publish again.') : t('Editing starts a new version, and that needs an approval again.')}
+            </small>
           </p>
           <Button small icon="edit" onClick={() => setAsked('edit')}>{t('Edit')}</Button>
         </div>
@@ -291,7 +296,7 @@ function Desk({ first }: { first: PageFull }) {
       )}
     </>
   )
-  const list = <BlockList doc={doc} open={open} onOpen={(id) => openBlock(id, 'list')} change={work.change} may={may} readOnly={readOnly} folded={phone} details={details} />
+  const list = <BlockList doc={doc} open={open} onOpen={(id) => openBlock(id, 'list')} change={work.change} show={(id) => setPicked({ id, scroll: true })} may={may} readOnly={readOnly} folded={phone} details={details} />
   const settings = <SettingsPanel page={page} doc={doc} change={work.change} setCampaign={(id) => void setCampaign(id)} setPage={work.adopt} readOnly={readOnly || locked} />
   const checks = <ChecksPanel issues={page.issues} go={goTo} />
   const past = <HistoryPanel page={page} looking={looking?.revision ?? null} look={(n) => void look(n)} compare={compare} back={(n) => setAsked({ back: n })} reuse={(n) => void reuse(n)} readOnly={readOnly} />

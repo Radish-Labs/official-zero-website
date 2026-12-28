@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEven
 import { t } from '../../app/i18n.ts'
 import { Button, IconButton, TextField, cx } from '../../ui/controls.tsx'
 import { Popover } from '../../ui/overlay.tsx'
-import { cleanHref, neat, parseRich, richHtml, tidy, writeRich, type Inline, type Para } from '../../../shared/rich.ts'
+import { cleanHref, neat, richHtml, tidy, writeRich, type Inline, type Para } from '../../../shared/rich.ts'
 
 /* ---- From what the browser holds to our own small tree. Everything that is not on the list turns into plain words ---- */
 
@@ -258,10 +258,3 @@ const draw = (d: string) => (
 const Bullets = () => draw('M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01')
 const Numbers = () => draw('M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 14.5c.3-1.7 2.8-1.6 2.8.1 0 1-2.8 2.2-2.8 3.4h3')
 const Chain = () => draw('M10 14l4-4M8.5 11.5 7 13a3 3 0 0 0 4.2 4.2l1.5-1.5M15.5 12.5 17 11a3 3 0 0 0-4.2-4.2l-1.5 1.5')
-
-/** For compare and history: the words without any format. */
-export const wordsOfRich = (value: string) =>
-  parseRich(value)
-    .map((para) => ('items' in para ? para.items.map(flat).join(' · ') : flat(para.c)))
-    .join('\n')
-const flat = (parts: Inline[]): string => parts.map((p) => (p.t === 'text' ? p.v : p.t === 'br' ? ' ' : flat(p.c))).join('')
