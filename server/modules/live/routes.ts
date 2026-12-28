@@ -2,6 +2,7 @@ import type { App } from '../../core/app.ts'
 import { accept } from '../../core/tools.ts'
 import { fail } from '../../core/errors.ts'
 import { Reply } from '../../core/http.ts'
+import { maybeActor } from '../../core/sessions.ts'
 import { s } from '../../../shared/schema.ts'
 import { RESULT_KEYS } from '../../../shared/live.ts'
 import * as connections from './connections.ts'
@@ -49,12 +50,15 @@ export function liveRoutes(app: App) {
   r.post('/api/b/:brand/live/connections/:id/check', 'manage', ({ ctx, params }) => connections.checkNow(ctx, params.id))
   r.delete('/api/b/:brand/live/connections/:id', 'manage', ({ ctx, params }) => connections.disconnect(ctx, params.id))
   // Google and Facebook send people back to one address for all brands. The state that travels along says which visit this was.
-  r.get('/api/live/callback/:provider', 'person', async ({ actor, params, query }) => {
+  // It is open, so that somebody whose sign-in has run out lands on our sign-in page and not on an error. Without the same person and
+  // the same session as before nothing is connected.
+  r.get('/api/live/callback/:provider', 'public', async ({ req, params, query }) => {
+    const actor = maybeActor(app, req)
     const provider = connections.isProvider(params.provider) ? params.provider : fail(404, 'There is nothing at this address.')
     const to = await connections.finishConnect(app, actor, provider, query)
     const connected = new URL(to, 'http://x').searchParams.get('id')
     const row = connected ? app.db.get('SELECT brand_id, info FROM connections WHERE id=?', connected) : null
-    if (row) control.wakeLives(app.ctx(actor, row.brand_id), JSON.parse(row.info).accountId ?? '')
+    if (row && actor) control.wakeLives(app.ctx(actor, row.brand_id), JSON.parse(row.info).accountId ?? '')
     return new Reply(null, { Location: to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }, 303)
   })
 

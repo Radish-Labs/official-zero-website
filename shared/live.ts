@@ -219,6 +219,9 @@ export type ResultKey = (typeof RESULT_KEYS)[number]
 export type LiveResult = { value: number; source: string; at: number; by?: Stamp }
 export type LiveResults = Partial<Record<ResultKey, LiveResult>>
 
+/** The length alone is no result: the clock writes that down by itself. */
+export const hasResults = (results: LiveResults) => Object.keys(results).some((key) => key !== 'live_minutes')
+
 /** One check that the dashboard makes by itself. ok null: nobody can know yet. */
 export type AutoCheck = {
   key: 'connected' | 'allowed' | 'title' | 'cover' | 'time' | 'created' | 'signal'
@@ -344,7 +347,7 @@ export function nextStep(live: LiveFull, now: number): NextStep {
     case 'failed':
       return step('again', 'This live cannot go on. Make it again, or cancel it.')
     case 'ended':
-      return Object.keys(live.results).length ? step('none', 'The live is over, and the results are in.') : step('results', 'Write down the results while they are fresh.')
+      return hasResults(live.results) ? step('none', 'The live is over, and the results are in.') : step('results', 'Write down the results while they are fresh.')
     case 'live':
       return step('end', 'You are live on {platform}.')
     case 'ending':

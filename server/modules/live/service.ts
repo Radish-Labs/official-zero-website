@@ -8,7 +8,7 @@ import { assetRow } from '../media/service.ts'
 import { shortUrl } from '../campaigns/links.ts'
 import { isPlatform, PLATFORMS } from '../../../shared/platforms.ts'
 import {
-  isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS,
+  hasResults, isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS,
   type AutoCheck, type CheckItem, type LiveCard, type LiveEvent, type LiveFull, type LivePlatform, type LivePrivacy, type LiveResults, type LiveState, type ResultKey, type RundownItem, type StreamItem,
 } from '../../../shared/live.ts'
 import { addDays, at, clockOf, DAY, daysBetween, HOUR, isDay, MINUTE } from '../../../shared/time.ts'
@@ -543,7 +543,8 @@ export function liveAttention(ctx: Ctx) {
     else if (live.startsAt > ctx.now && (vars.open > (live.mode === 'api' && !live.signal && live.state !== 'planned' ? 1 : 0) || (live.mode === 'api' && live.state === 'planned')))
       out.push({ key: 'live-soon:' + live.id, level: live.startsAt - ctx.now < 2 * HOUR ? 'red' : 'amber', title: '“{title}” starts at {time} and is not ready', vars, note: nextStep(live, ctx.now).text, to, action: 'Open', at: live.startsAt })
   }
-  for (const row of ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state='ended' AND s.starts_at > ? AND s.results='{}' ORDER BY s.starts_at DESC LIMIT 5`, ctx.brand, ctx.now - 21 * DAY))
+  const ended = ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state='ended' AND s.starts_at > ? ORDER BY s.starts_at DESC LIMIT 20`, ctx.brand, ctx.now - 21 * DAY)
+  for (const row of ended.filter((one) => !hasResults(json<LiveResults>(one.results, {}))).slice(0, 5))
     out.push({ key: 'live-results:' + row.id, level: 'info', title: 'Write down the results of “{title}”', vars: { title: row.title }, to: '/live/' + row.id, action: 'Open', at: row.starts_at, need: 'create' })
   for (const row of ctx.db.all("SELECT * FROM connections WHERE brand_id=? AND removed_at IS NULL AND state='trouble' AND json_extract(info, '$.use')='live'", ctx.brand)) {
     const account = json<{ accountId?: string }>(row.info, {}).accountId
