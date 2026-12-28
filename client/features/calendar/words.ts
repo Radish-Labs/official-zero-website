@@ -79,7 +79,7 @@ export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, a
   }
   if (!approver) return `${t('An approver decides about these.')} ${dueWords(todo, now)}`
   const soon = todo.filter((post) => post.scheduledAt !== null && post.scheduledAt < now + 2 * DAY)
-  if (soon.length > 1 && !todo.some((post) => isLate(post, now))) return t('{n} of them are planned within two days, the first {when}.', { n: soon.length, when: whenWords(soon[0].scheduledAt!) })
+  if (soon.length > 1 && !todo.some((post) => isLate(post, now))) return t(soon.length === todo.length ? 'All of them are planned within two days, the first {when}.' : '{n} of them are planned within two days, the first {when}.', { n: soon.length, when: whenWords(soon[0].scheduledAt!) })
   return dueWords(todo, now)
 }
 /** What a writer reads first: the posts that came back, and how soon they are due. */

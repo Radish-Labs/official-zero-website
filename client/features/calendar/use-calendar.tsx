@@ -101,7 +101,8 @@ export function useCalendar() {
     const near = new Set(posts.map((post) => post.id))
     return [...shown, ...(search.data?.items ?? []).filter((post) => !near.has(post.id) && matches(post, filters, ids))].sort(inOrder)
   }, [filtered, posts, shown, search.data, filters, ids])
-  const days = useMemo(() => byDay(shown), [shown])
+  // With a filter also the days of weeks that are not loaded, for the pictures in the week strip of a phone.
+  const days = useMemo(() => byDay(filtered ? found : shown), [filtered, found, shown])
 
   // The numbers stay as they are until the new ones are there.
   const numbers = useRef<Counts>(undefined)

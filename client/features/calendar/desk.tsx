@@ -200,7 +200,9 @@ export function AccountFilter({ calendar: { accounts, found, filters, setFilters
   // The overview leads to the posts of an account that somebody removed. It is in no list any more, but its posts know its name.
   const removed = accounts.length > 0 && !accounts.some((account) => account.id === filters.account) && found.find((post) => post.accountId === filters.account)
   if (removed) options.push({ value: removed.accountId, label: t('{handle} is removed', { handle: `${PLATFORMS[removed.platform].name} · ${removed.handle}` }) })
-  return <Select small={small} label={label} aria-label={label ? undefined : t('Account')} value={filters.account} onChange={(account) => setFilters({ account })} options={options} empty={t('All accounts')} className={cx(filters.account && 'is-set')} />
+  // A link to a whole network also fits when the network has only one account.
+  const [only, another] = accounts.filter((account) => account.platform === filters.account)
+  return <Select small={small} label={label} aria-label={label ? undefined : t('Account')} value={only && !another ? only.id : filters.account} onChange={(account) => setFilters({ account })} options={options} empty={t('All accounts')} className={cx(filters.account && 'is-set')} />
 }
 export function CampaignFilter({ calendar: { campaigns, filters, setFilters }, small = true, label }: { calendar: Calendar; small?: boolean; label?: string }) {
   const chosen = campaigns.find((campaign) => campaign.id === filters.campaign || campaign.code === filters.campaign)
