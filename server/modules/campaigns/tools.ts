@@ -2,6 +2,7 @@ import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import { wib } from '../../core/tools.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
+import { ADS } from '../../../shared/ads.ts'
 import { GOALS, PLACEMENTS, type CampaignCard, type CampaignPageData, type Note, type TrackLink } from '../../../shared/campaigns.ts'
 import { PLATFORM_IDS } from '../../../shared/platforms.ts'
 import * as campaigns from './service.ts'
@@ -82,7 +83,13 @@ const whole = (data: CampaignPageData) => ({
   ...(data.others ? { also_sold_for_other_brands: data.others } : {}),
   notes: said(data.notes),
   from_visit_to_order: data.way,
-  platform_estimates: { from_ad_accounts: data.estimates.ads, from_posts: data.estimates.posts, ...(data.estimates.typed.length ? { typed_by_hand: data.estimates.typed } : {}), note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.' },
+  platform_estimates: {
+    from_ad_accounts: data.estimates.ads,
+    ...(data.estimates.networks.length ? { ads_on: data.estimates.networks.map((network) => ADS[network].name), days_of_the_ads: data.estimates.days } : {}),
+    from_posts: data.estimates.posts,
+    ...(data.estimates.typed.length ? { typed_by_hand: data.estimates.typed } : {}),
+    note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.',
+  },
   costs: data.costs,
   attribution:
     'The last campaign link that somebody opened in the 30 days before a paid website order gets the credit. The links can add up to fewer orders than the campaign: some came with its code alone, or a person assigned them. handoffs are clicks to a marketplace or WhatsApp: no sale is known for them.',

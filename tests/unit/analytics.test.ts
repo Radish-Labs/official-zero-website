@@ -1121,6 +1121,8 @@ describe('results of ads', () => {
     const { ads, networks, days } = claims(id)
     assert.deepEqual([ads.impressions, ads.clicks, ads.est_orders, ads.est_sales], [22_000, 220, 10.5, 975_000])
     assert.deepEqual([networks, days], [['meta', 'tiktok', 'google', 'shopee'], { from: '2026-12-03', to: '2026-12-13' }])
+    const told = kit.app.tools.find('campaigns_get')!.run(ctx(), { campaign: 'ZERO-0002', from: span.from, to: span.to }) as { platform_estimates: Record<string, unknown> }
+    assert.deepEqual([told.platform_estimates.ads_on, told.platform_estimates.days_of_the_ads], [['Meta Ads', 'TikTok Ads', 'Google Ads', 'Shopee Ads'], days])
   })
   it('knows a campaign by exactly its name, asks a person for the rest, and counts what stays out', () => {
     const [kopi, one, other] = [campaign('Kopi susu', 'ZERO-0002'), campaign('Harbolnas', 'ZERO-0004'), campaign('Harbolnas', 'ZERO-0005')]
