@@ -198,6 +198,7 @@ html[data-device='phone'] .an-form.is-three { grid-template-columns: minmax(0, 1
 .an-columns.is-campaigns small.t-amber { color: var(--so-amber); }
 .an-columns.is-campaigns > li > .field { flex: 0 0 300px; }
 .an-look td .clip { display: block; max-width: 280px; }
+.an-said { overflow-wrap: anywhere; }
 .an-look tr.is-off { opacity: 0.6; }
 .an-files { display: flex; flex-direction: column; }
 .an-files > li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--so-line); }

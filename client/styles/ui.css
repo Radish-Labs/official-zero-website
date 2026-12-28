@@ -290,7 +290,7 @@ html[data-device='phone'] .no-dock ~ .toasts { bottom: calc(14px + var(--safe-b)
 html:has(body > .scrim) .toasts { top: calc(14px + var(--safe-t)); bottom: auto !important; }
 .alert { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px 12px 16px; border: 1px solid var(--so-line2); border-radius: 16px; font-size: 13px; }
 .alert > svg { width: 17px; height: 17px; margin-top: 1px; color: var(--so-ink2); }
-.alert > div { flex: 1; min-width: 0; }
+.alert > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .alert strong { display: block; font-weight: 600; }
 .alert p { color: var(--so-ink2); }
 .alert.is-red { border-color: color-mix(in srgb, var(--so-red) 60%, transparent); }

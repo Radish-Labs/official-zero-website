@@ -277,7 +277,7 @@ function Mapping({ look, accounts, only, change }: { look: ImportPreview; accoun
           </TableWrap>
         </div>
       )}
-      <div className="stack tight">
+      <div className="stack tight an-said">
         {!ads && replaces && <p className="soft">{replaces}</p>}
         {c.same > 0 && <p className="faint">{tn(c.same, '{n} number is already here with the same value.', '{n} numbers are already here with the same value.', { n: num(c.same) })}</p>}
         {c.twice > 0 && <p className="t-amber">{tn(c.twice, '{n} row is in the file twice. The last one counts.', '{n} rows are in the file twice. The last ones count.', { n: num(c.twice) })}</p>}
