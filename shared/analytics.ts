@@ -117,6 +117,8 @@ export type Report = {
   posts: number
   /** Numbers of whole accounts, or only of the chosen posts. */
   basis: 'accounts' | 'posts'
+  /** What the filters leave over, however old it is. null when nothing limits it. */
+  chosen: { posts: number | null; links: number | null }
   notes: Note[]
   strip: string[]
   readAt: number | null

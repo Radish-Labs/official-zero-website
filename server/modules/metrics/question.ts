@@ -74,7 +74,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
         const without = isMetric(key) && !belongsToBrand(key) ? list.filter((a) => !cell.from.includes(a.id)).map((a) => name(a.id)) : []
         return [key, {
           value: cell.value,
-          ...(cell.best ? { about: cell.how === 'period' ? `People that ${name(cell.best.account)} counted for the whole period. Other networks may have reached the same people.` : `At least this many: the best single day, ${cell.best.day} on ${name(cell.best.account)}.` } : cell.posts && !['format', 'campaign'].includes(by) && !scope.posts ? { about: 'Added up from the posts, because the network gives no number for the whole account.' } : {}),
+          ...(cell.best ? { about: cell.how === 'period' ? `People that ${name(cell.best.account)} counted for the whole period. Other networks may have reached the same people.` : `At least this many: the best single day, ${cell.best.day} on ${name(cell.best.account)}.` } : cell.posts && !['format', 'campaign'].includes(by) && !scope.choice ? { about: 'Added up from the posts, because the network gives no number for the whole account.' } : {}),
           before: cell.before,
           change: cell.fair && cell.fair.before ? (cell.fair.now - cell.fair.before) / Math.abs(cell.fair.before) : null,
           days: cell.days,
@@ -83,15 +83,15 @@ export function ask(ctx: Ctx, question: Question): Answer {
         }]
       }),
     )
-  const withPosts = (part: Scope) => part.accounts.filter((a) => part.owners!.has(a.id))
+  const withPosts = (part: Scope) => part.accounts.filter((a) => part.choice!.owners.has(a.id))
   const plain = (values: Values): Record<string, AnswerCell> => Object.fromEntries(keys.map((key) => [key, { value: values[key as MetricKey] ?? null }]))
   const accountOnly = keys.filter((k) => !isMetric(k) || belongsToBrand(k))
   let rows: Answer['rows'] = []
 
-  if (by === 'none') rows = [{ key: 'all', label: 'Everything together', values: tell(totalsFor(ctx, scope).totals, scope.owners ? withPosts(scope) : scope.accounts) }]
+  if (by === 'none') rows = [{ key: 'all', label: 'Everything together', values: tell(totalsFor(ctx, scope).totals, scope.choice ? withPosts(scope) : scope.accounts) }]
   else if (by === 'account' || by === 'platform') {
-    const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
-    const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
+    const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
+    const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
     const groups = by === 'account' ? scope.accounts.map((a) => ({ key: a.id, label: name(a.id), list: [a] })) : [...new Set(scope.accounts.map((a) => a.platform))].map((p) => ({ key: p, label: nameOf(p), list: scope.accounts.filter((a) => a.platform === p) }))
     rows = groups.map((g) => ({ key: g.key, label: g.label, values: tell(Object.fromEntries(keys.filter((k) => !accountOnly.includes(k)).map((k) => [k, cellOf(k as MetricKey, now, old, g.list)])), g.list) }))
     if (accountOnly.length) warnings.push({ text: 'Visits, orders and money belong to links and campaigns, not to an account. Ask by campaign for those.' })
@@ -119,7 +119,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     rows = optionsOf(ctx).formats.filter((f) => !scope.formats.length || scope.formats.includes(f)).map((format) => {
       const part = readScope(ctx, { ...question, formats: [format] }, scope.cache)
       const platform = ctx.db.get<{ platform: string }>('SELECT a.platform FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.brand_id=? AND p.format=? LIMIT 1', ctx.brand, format)?.platform ?? 'instagram'
-      return { key: format, label: formatName(platform, format), posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
+      return { key: format, label: formatName(platform, format), posts: part.choice!.ids.size, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
     })
     if (accountOnly.length) warnings.push({ text: 'Visits, orders and money cannot be split by format.' })
   } else if (by === 'campaign') {
@@ -127,7 +127,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     rows = list
       .map((c) => {
         const part = readScope(ctx, { ...question, campaign: c.id }, scope.cache)
-        return { key: c.id, label: `${c.code} ${c.name}`, posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
+        return { key: c.id, label: `${c.code} ${c.name}`, posts: part.choice!.ids.size, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
       })
       .filter((r) => r.posts > 0 || Object.values(r.values).some((v) => v.value))
   } else {
@@ -157,7 +157,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
   const limit = question.limit ?? (by === 'day' ? 400 : 50)
   const coverage = coverageOf(ctx, scope.period, scope.accounts)
   const size = scope.accounts.length ? Math.max(1, Math.round((Date.parse(scope.period.to) - Date.parse(scope.period.from)) / 86_400_000) + 1) : 0
-  if (scope.posts && !['post', 'weekday', 'hour'].includes(by)) warnings.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
+  if (scope.choice && !['post', 'weekday', 'hour'].includes(by)) warnings.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
   if (scope.accounts.length > 1 && keys.some((k) => isMetric(k) && METRICS[k].sum === 'never')) warnings.push({ text: 'The same person can follow you on several networks. That is why reach is never added up: you see the highest single number.' })
   if (keys.some((k) => isMetric(k) && METRICS[k].estimate)) warnings.push({ text: 'Orders and sales that a platform claims are its own estimate and not confirmed money.' })
   const brandKeys = keys.filter((k) => isMetric(k) && belongsToBrand(k))

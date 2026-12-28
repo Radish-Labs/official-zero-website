@@ -1,0 +1,110 @@
+import type { Ctx } from '../../core/ctx.ts'
+import type { Row } from '../../core/db.ts'
+import { METRICS, ratio, type MetricKey } from '../../../shared/metrics.ts'
+import { ENOUGH, median } from '../../../shared/analytics.ts'
+import { dayOf, daysBetween, type Day } from '../../../shared/time.ts'
+import { basics, reports } from './grid.ts'
+
+/**
+ * A post from yesterday has fewer views than one from last month, so posts are only compared at the same age. This keeps the running
+ * totals of every post of the brand and answers "how many after n days?".
+ */
+export class History {
+  /** Per number and post: the days as whole numbers, and what was read on them. Rising, so a day is found quickly. */
+  tracks = new Map<MetricKey, Map<string, { days: number[]; values: number[] }>>()
+  posts: { id: string; account: string; platform: string; format: string; bornAt: number; born: Day; start: number; duration: number | null }[]
+  ctx: Pick<Ctx, 'db' | 'brand' | 'now'>
+  /** Only posts of this account, when one post is the question. */
+  account: string
+  constructor(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, account = '') {
+    this.ctx = ctx
+    this.account = account
+    this.posts = ctx.db
+      .all<Row>(
+        `SELECT p.id, p.account_id, p.format, p.live_at, a.platform,
+           (SELECT max(v.duration_ms) FROM post_media m JOIN assets v ON v.id=m.asset_id WHERE m.post_id=p.id AND v.kind='video') AS duration
+         FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.brand_id=? AND p.delivery='live' AND p.live_at IS NOT NULL AND p.deleted_at IS NULL AND ? IN ('', p.account_id) ORDER BY p.live_at`,
+        ctx.brand, account,
+      )
+      .map((p) => ({ id: p.id, account: p.account_id, platform: p.platform, format: p.format, bornAt: p.live_at, born: dayOf(p.live_at), start: number(dayOf(p.live_at)), duration: p.duration }))
+  }
+  private of(key: MetricKey) {
+    let found = this.tracks.get(key)
+    if (found) return found
+    found = new Map()
+    for (const row of this.ctx.db.all<{ subject_id: string; day: Day; value: number }>("SELECT subject_id, day, value FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND kind='total' AND ? IN ('', account_id) ORDER BY subject_id, day", this.ctx.brand, key, this.account)) {
+      let track = found.get(row.subject_id)
+      if (!track) found.set(row.subject_id, (track = { days: [], values: [] }))
+      track.days.push(number(row.day))
+      track.values.push(row.value)
+    }
+    this.tracks.set(key, found)
+    return found
+  }
+  has = (post: { id: string }, key: MetricKey): boolean => this.of(key).has(post.id) || (key === 'interactions' && this.of('likes').has(post.id))
+  /** Numbers that follow from others: rates, and interactions when the network only gives likes, comments, shares and saves. */
+  private derived(post: { id: string }, key: MetricKey, read: (key: MetricKey) => number | null): number | null | undefined {
+    if (METRICS[key].parts) return ratio(key, Object.fromEntries(basics(key).map((k) => [k, read(k)])))
+    if (key !== 'interactions' || this.of(key).has(post.id)) return undefined
+    const parts = (['likes', 'comments', 'shares', 'saves'] as MetricKey[]).filter((k) => this.of(k).has(post.id)).map(read)
+    return parts.length < 2 || !this.of('likes').has(post.id) || parts.includes(null) ? null : parts.reduce<number>((s, v) => s + v!, 0)
+  }
+  /** The value n days after the day of posting. Between two readings it is estimated; after the newest one it is unknown. */
+  at(post: { id: string; start: number }, key: MetricKey, age: number): number | null {
+    const derived = this.derived(post, key, (k) => this.at(post, k, age))
+    if (derived !== undefined) return derived
+    const track = this.of(key).get(post.id)
+    const day = post.start + age
+    if (!track || track.days.at(-1)! < day) return null
+    let [low, high] = [0, track.days.length - 1]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (track.days[middle] < day) low = middle + 1
+      else high = middle
+    }
+    if (track.days[low] === day) return track.values[low]
+    if (METRICS[key].sum === 'never') return null
+    const [before, value] = low ? [track.days[low - 1], track.values[low - 1]] : [post.start - 1, 0]
+    const gap = track.days[low] - before
+    // Two readings a month apart say nothing about a single day between them.
+    return gap > 8 ? null : value + ((track.values[low] - value) * (day - before)) / gap
+  }
+  newest(post: { id: string }, key: MetricKey): number | null {
+    const derived = this.derived(post, key, (k) => this.newest(post, k))
+    return derived !== undefined ? derived : (this.of(key).get(post.id)?.values.at(-1) ?? null)
+  }
+}
+/** Days as whole numbers, because comparing thousands of dates as texts is slow. */
+const seenDays = new Map<Day, number>()
+function number(day: Day): number {
+  let n = seenDays.get(day)
+  if (n === undefined) {
+    if (seenDays.size > 5000) seenDays.clear()
+    seenDays.set(day, (n = Date.parse(day) / 86_400_000))
+  }
+  return n
+}
+
+/** The number that says how far a post went on its network. */
+export const mainKey = (platform: string): MetricKey => (reports(platform, 'views') ? 'views' : 'impressions')
+const OLDEST = 28
+
+/** How a post does against the usual post of the same account and format, both at the same age. */
+export function usualOf(history: History, id: string, key: MetricKey): { times: number; median: number; n: number; age: number; value: number } | null {
+  const post = history.posts.find((p) => p.id === id)
+  if (!post) return null
+  // Today is not over, so the last full day counts.
+  const age = Math.min(daysBetween(post.born, dayOf(history.ctx.now)) - 1, OLDEST)
+  if (age < 1) return null
+  for (let a = age; a >= Math.max(1, age - 3); a--) {
+    const value = history.at(post, key, a)
+    if (value === null) continue
+    const peers = history.posts
+      .filter((p) => p.id !== id && p.account === post.account && p.format === post.format && Math.abs(p.bornAt - post.bornAt) < 180 * 86_400_000)
+      .map((p) => history.at(p, key, a))
+      .filter((v): v is number => v !== null)
+    const middle = median(peers)
+    return peers.length >= ENOUGH.usual && middle ? { times: value / middle, median: middle, n: peers.length, age: a, value } : null
+  }
+  return null
+}

@@ -6,9 +6,9 @@ import { clockOf, dayOf, daysFrom, type Lang } from '../../../shared/time.ts'
 import { BRANDS } from '../../../shared/brands.ts'
 import { ADDING } from './question.ts'
 import { content, formatName, lives } from './content.ts'
-import { loadGrid } from './grid.ts'
-import { linksOf, moneyDays, readScope, seesProfit, siteByDay, type Ask } from './scope.ts'
-import { basics, nameOf, report } from './service.ts'
+import { basics, loadGrid } from './grid.ts'
+import { moneyDays, readScope, seesProfit, siteOf, type Ask } from './scope.ts'
+import { nameOf, report } from './service.ts'
 import { word } from './words.ts'
 
 export const EXPORTS = ['overview', 'days', 'posts', 'lives'] as const
@@ -68,7 +68,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     table.push([], [w('Account'), w('Network'), w('Posts'), ...keys.map(head)])
     for (const a of shown.accounts) if (Object.keys(a.cells).length) table.push([a.handle, nameOf(a.platform), a.posts, ...keys.map((k) => val(k, a.cells[k]?.value))])
   } else if (what === 'days') {
-    const grid = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts)
+    const grid = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice)
     const keys = ACCOUNT_KEYS.filter((k) => scope.accounts.some((a) => grid.lines.get(a.id)?.get(k)?.values.some((v) => v !== null)))
     keys.forEach((k) => used.add(k))
     table.push([w('Day'), w('Account'), w('Network'), w('Complete'), ...keys.map(head)])
@@ -80,8 +80,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
         table.push([day, a.handle, nameOf(a.platform), row.every((v) => v === null) ? w('no numbers') : w(open ? 'no' : 'yes'), ...row])
       }
     })
-    const links = linksOf(ctx, scope)
-    const site = scope.formats.length ? {} : siteByDay(ctx, scope.period, links && new Set(links.map((l) => l.code)), scope.cache)
+    const site = siteOf(ctx, scope.period, scope)
     const money = moneyDays(ctx, scope.period, scope) ?? {}
     const brand = [...SITE_KEYS, ...MONEY_KEYS].filter((k) => (site[k] ?? money[k])?.some((v) => v !== null) && (seesProfit(ctx) || !isProfitKey(k)))
     if (brand.length) {

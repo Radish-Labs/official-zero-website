@@ -54,10 +54,10 @@ function chance(...parts: (string | number)[]): number {
 const luck = (width: number, ...parts: (string | number)[]) => Math.exp(width * (chance(...parts, 'a') + chance(...parts, 'b') + chance(...parts, 'c') - 1.5) * 1.6)
 
 /**
- * What went live before the five weeks that the calendar of the demo shows. Without a past there is no "usual post" to compare with,
+ * What went live before the five weeks that the calendar of the demo shows, and the posts of a campaign that has ended. Without a past there is no "usual post" to compare with,
  * and nobody could say which format or time works. Days count back from today.
  */
-type Old = [day: number, title: string, caption: string, files: string[], on: [Platform, Format, string][]]
+type Old = [day: number, title: string, caption: string, files: string[], on: [Platform, Format, string][], campaign?: string]
 const PAST: Partial<Record<BrandId, Old[]>> = {
   zero: [
     [88, 'Halo, kami ZERO', 'Sirup dengan rasa yang Anda kenal, tanpa gula. Geser untuk kenalan.', ['zero-slide-3', 'zero-slide-1', 'zero-slide-2'], [['instagram', 'carousel', '19:00']]],
@@ -86,6 +86,9 @@ const PAST: Partial<Record<BrandId, Old[]>> = {
     [39, 'Bikin es kopi bareng', 'Tiga orang, tiga rasa, satu dapur sempit.', ['zero-reel'], [['instagram', 'reel', '19:00'], ['tiktok', 'video', '20:00'], ['youtube', 'short', '17:00']]],
     [37, 'Rasa favorit bulan ini', 'Hasil hitungan komentar Anda: karamel menang tipis.', ['zero-group', 'zero-fruit'], [['instagram', 'carousel', '19:00']]],
     [36, 'Terima kasih, sudah habis dua kali', 'Rasa karamel masuk lagi ke gudang hari ini.', ['zero-coffee'], [['facebook', 'feed', '10:00']]],
+    [20, 'Paket tiga untuk 12.12', 'Tiga rasa, satu paket. Geser untuk melihat pasangan yang kami suka.', ['zero-group', 'zero-slide-1', 'zero-slide-2'], [['instagram', 'carousel', '19:00']], 'ca_zero_harbolnas'],
+    [17, 'Besok 12.12', 'Keranjangnya boleh diisi dari malam ini.', ['zero-reel-2'], [['instagram', 'reel', '20:00'], ['tiktok', 'video', '20:00']], 'ca_zero_harbolnas'],
+    [16, '12.12 hari ini', 'Sampai tengah malam. Rasa karamel biasanya habis duluan.', ['zero-group'], [['instagram', 'feed', '08:00'], ['facebook', 'feed', '10:00']], 'ca_zero_harbolnas'],
   ],
   'jenang-gemi': [
     [87, 'Bubur hangat untuk pagi hujan', 'Air panas, satu sachet, dan jendela yang basah.', ['jg-bowl'], [['instagram', 'feed', '06:30'], ['facebook', 'feed', '07:00']]],
@@ -120,12 +123,13 @@ function addPast(kit: Seed) {
   const { db } = kit.app
   const today = dayOf(kit.now)
   for (const [brand, list] of Object.entries(PAST) as [BrandId, Old[]][])
-    for (const [i, [back, title, caption, files, on]] of list.entries()) {
+    for (const [i, [back, title, caption, files, on, campaign]] of list.entries()) {
       const slots = on.map(([, , clock]) => at(addDays(today, -back), clock))
       const begun = Math.min(...slots) - 3 * DAY - (i % 5) * HOUR
       const { ids } = kit.at(begun, () =>
         createPosts(kit.ctx(brand, 'creator'), {
           submit: true,
+          ...(campaign && db.get('SELECT 1 FROM campaigns WHERE id=? AND brand_id=?', campaign, brand) ? { campaignId: campaign } : {}),
           posts: on.map(([platform, format], n) => ({ accountId: kit.account(brand, platform), format, title, caption, media: files.map((name) => ({ assetId: kit.asset(brand, name), alt: title })), scheduledAt: slots[n] })),
         }),
       )

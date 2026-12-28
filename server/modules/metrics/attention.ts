@@ -5,7 +5,7 @@ import type { Attention } from '../../../shared/types.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { DAY, addDays, dayOf, daysBetween, type Day } from '../../../shared/time.ts'
 import { decimal } from '../../../shared/money.ts'
-import { History, mainKey, usualOf } from './content.ts'
+import { History, mainKey, usualOf } from './usual.ts'
 import { loadGrid } from './grid.ts'
 import { NEWEST } from './collect/run.ts'
 

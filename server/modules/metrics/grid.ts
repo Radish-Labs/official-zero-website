@@ -83,7 +83,15 @@ export function growthOf(readings: Reading[], before: Reading | null, period: Pe
   return { values, covered, sum }
 }
 
+/** The numbers that a rate is worked out from, or the number itself. */
+export const basics = (key: MetricKey): MetricKey[] => (METRICS[key].parts ? [...METRICS[key].parts!.top, METRICS[key].parts!.bottom] : [key])
+
 export type AccountRef = { id: string; platform: string }
+/**
+ * Only some posts count, because a format or a campaign was chosen. `owners` are the accounts that have such posts: from `since` until
+ * the day before `first` there was none, so nothing could be counted and zero is the truth.
+ */
+export type Choice = { ids: Set<string>; owners: Map<string, { since: Day; first: Day }> }
 const blank = (size: number): Line => ({ values: Array(size).fill(null), covered: Array(size).fill(false), open: Array(size).fill(false), sum: null, last: null, posts: false })
 const PARTS: MetricKey[] = ['likes', 'comments', 'shares', 'saves']
 
@@ -96,10 +104,10 @@ export const reports = (platform: string, key: MetricKey) => {
 }
 
 /**
- * Loads the numbers of these accounts. With `posts`, only those posts count: a format or a campaign was chosen, and the numbers of
- * a whole account cannot be split that way.
+ * Loads the numbers of these accounts. With a choice, only those posts count, because the numbers of a whole account cannot be split
+ * by format or campaign.
  */
-export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys: MetricKey[], posts: string[] | null = null, cache: Cache = new Map()): Grid {
+export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys: MetricKey[], choice: Choice | null = null, cache: Cache = new Map()): Grid {
   const days = daysFrom(period.from, period.to)
   const size = days.length
   const today = dayOf(ctx.now)
@@ -115,7 +123,7 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
 
   const daily = new Map<string, Map<MetricKey, (number | null)[]>>()
   const totals = new Map<string, Map<MetricKey, Reading[]>>()
-  if (!posts) {
+  if (!choice) {
     for (const key of wanted) {
       if (METRICS[key].sum === 'ratio') continue
       for (const row of ctx.db.all<{ subject_id: string; kind: string; day: Day; value: number }>(
@@ -168,11 +176,10 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
       values.forEach((v, i) => v !== null && (top < 0 || v > values[top]!) && (top = i))
       if (top >= 0) grid.best.get(id)!.set(key, { value: values[top]!, day: days[top] })
     }
-    for (const key of add) if (!lines.has(key) && (posts || (reports(platform, key) && !everOwn(ctx, id, key)))) put2(needPosts, key).add(id)
+    for (const key of add) if (!lines.has(key) && (choice || (reports(platform, key) && !everOwn(ctx, id, key)))) put2(needPosts, key).add(id)
   }
-  if (posts) fillFromPosts(ctx, grid, open, today, needPosts, new Set(posts), wanted, cache)
-  else if (needPosts.size) fillFromPosts(ctx, grid, open, today, needPosts, null, new Set(), cache)
-  if (!posts && wanted.has('reach')) loadPeople(ctx, grid, ids, size)
+  if (choice || needPosts.size) fillFromPosts(ctx, grid, accounts, open, today, needPosts, choice, wanted, cache)
+  if (!choice && wanted.has('reach')) loadPeople(ctx, grid, ids, size)
   return grid
 }
 
@@ -216,34 +223,43 @@ function openDays(ctx: Base, period: Period, days: Day[], today: Day): Map<strin
   return out
 }
 
+/** What was read for one post, and which numbers it was added up from. */
+type Track = { account: string; kinds: MetricKey[]; list: Reading[] }
+
 /** Adds up what the posts of an account collected on each day. */
-function fillFromPosts(ctx: Base, grid: Grid, open: Map<string, boolean[]>, today: Day, need: Map<MetricKey, Set<string>>, only: Set<string> | null, wanted: Set<MetricKey>, cache: Cache) {
+function fillFromPosts(ctx: Base, grid: Grid, all: AccountRef[], open: Map<string, boolean[]>, today: Day, need: Map<MetricKey, Set<string>>, choice: Choice | null, wanted: Set<MetricKey>, cache: Cache) {
   const { period, days } = grid
   const size = days.length
+  const only = choice?.ids
   const live = once(cache, 'live', () => new Map(ctx.db.all<{ id: string; live_at: number }>("SELECT id, live_at FROM posts WHERE brand_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL", ctx.brand).map((p) => [p.id, dayOf(p.live_at)])))
-  for (const [key, accounts] of need) {
-    const readings = once(cache, `${key} ${period.from} ${period.to}`, () => {
-      const found = new Map<string, { account: string; list: Reading[] }>()
+  const read = (key: MetricKey): Map<string, Track> =>
+    once(cache, `${key} ${period.from} ${period.to}`, () => {
+      const found = new Map<string, Track>()
       for (const row of ctx.db.all<{ subject_id: string; account_id: string | null; day: Day; value: number }>(
         "SELECT subject_id, account_id, day, value FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND day>=? AND day<=? AND kind='total' ORDER BY day",
         ctx.brand, key, period.from, period.to,
       )) {
         if (!row.account_id || !live.has(row.subject_id)) continue
         let entry = found.get(row.subject_id)
-        if (!entry) found.set(row.subject_id, (entry = { account: row.account_id, list: [] }))
+        if (!entry) found.set(row.subject_id, (entry = { account: row.account_id, kinds: [key], list: [] }))
         entry.list.push({ day: row.day, value: row.value })
       }
+      if (key === 'interactions') for (const [post, track] of partsOf(read)) if (!found.has(post)) found.set(post, track)
       return found
     })
-    for (const [post, { account, list }] of readings) {
+  /** The newest reading before the period. For a sum of several numbers, the newest day on which all of them were read. */
+  const earlier = (post: string, kinds: MetricKey[]) =>
+    once(cache, `${kinds.join('+')} ${post} ${period.from}`, () =>
+      ctx.db.get<Reading>(
+        `SELECT day, sum(value) AS value FROM metric_points WHERE subject='post' AND subject_id=? AND kind='total' AND metric IN (${kinds.map(() => '?').join(',')}) AND day<? GROUP BY day HAVING count(*)=? ORDER BY day DESC LIMIT 1`,
+        post, ...kinds, period.from, kinds.length,
+      ) ?? null)
+  for (const [key, accounts] of need) {
+    for (const [post, { account, kinds, list }] of read(key)) {
       if (!accounts.has(account) || (only && !only.has(post))) continue
       const born = live.get(post)!
       // A post starts from nothing on the day it goes live. An older one needs a reading from before the period.
-      const start =
-        born >= period.from
-          ? { day: addDays(born, -1), value: 0 }
-          : once(cache, `${key} ${post} ${period.from}`, () => ctx.db.get<Reading>("SELECT day, value FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND day<? ORDER BY day DESC LIMIT 1", post, key, period.from) ?? null)
-      const grown = growthOf(list, start, period, true)
+      const grown = growthOf(list, born >= period.from ? { day: addDays(born, -1), value: 0 } : earlier(post, kinds), period, true)
       const lines = grid.lines.get(account)!
       let line = lines.get(key)
       if (!line) lines.set(key, (line = { ...blank(size), open: open.get(account) ?? days.map((d) => d >= today), posts: true }))
@@ -257,7 +273,23 @@ function fillFromPosts(ctx: Base, grid: Grid, open: Map<string, boolean[]>, toda
       if (line?.posts) line.values = line.values.map((v, i) => (line.covered[i] ? v : null))
     }
   }
-  if (!only || !wanted.has('reach')) return
+  if (!choice || !only) return
+  for (const { id, platform } of all) {
+    const own = choice.owners.get(id)
+    if (!own || own.first <= period.from) continue
+    const [from, until] = [Math.max(0, own.since ? daysBetween(period.from, own.since) : 0), Math.min(size, daysBetween(period.from, own.first))]
+    if (from >= until) continue
+    for (const [key, accounts] of need) {
+      if (!accounts.has(id)) continue
+      const lines = grid.lines.get(id)!
+      if (own.first > period.to && reports(platform, key)) lines.set(key, { ...blank(size), sum: 0, posts: true })
+      const line = lines.get(key)
+      // Posts that went live and were never read stay unknown, also before they went live.
+      if (line?.sum == null) continue
+      for (let i = from; i < until; i++) (line.values[i] = 0), (line.covered[i] = true)
+    }
+  }
+  if (!wanted.has('reach')) return
   // One post counts its people once. Two posts share people, so the best post is what can be said.
   for (const row of ctx.db.all<{ subject_id: string; account_id: string | null; value: number; day: Day }>(
     "SELECT subject_id, account_id, value, max(day) AS day FROM metric_points WHERE brand_id=? AND subject='post' AND metric='reach' AND kind='total' AND day<=? GROUP BY subject_id",
@@ -268,6 +300,19 @@ function fillFromPosts(ctx: Base, grid: Grid, open: Map<string, boolean[]>, toda
     const best = grid.best.get(row.account_id)
     if (best && (best.get('reach')?.value ?? -1) < row.value) best.set('reach', { value: row.value, day: born, post: row.subject_id })
   }
+}
+
+/** Likes, comments, shares and saves of each post together, for posts whose network gives no number for all of them. Likes alone are not enough. */
+function partsOf(read: (key: MetricKey) => Map<string, Track>): Map<string, Track> {
+  const out = new Map<string, Track>()
+  const [likes, ...others] = PARTS.map((key) => ({ key, of: read(key) }))
+  for (const [post, { account, list }] of likes.of) {
+    const more = others.filter((o) => o.of.has(post)).map((o) => ({ key: o.key, on: new Map(o.of.get(post)!.list.map((r) => [r.day, r.value])) }))
+    // A day on which one of them is missing would look like a drop.
+    const whole = list.filter((r) => more.every((m) => m.on.has(r.day)))
+    if (more.length && whole.length) out.set(post, { account, kinds: ['likes', ...more.map((m) => m.key)], list: whole.map((r) => ({ day: r.day, value: more.reduce((sum, m) => sum + m.on.get(r.day)!, r.value) })) })
+  }
+  return out
 }
 
 /** Networks give the people of 7 and of 28 days as one number. It is stored as reach:7 and reach:28 on the last day of the period. */

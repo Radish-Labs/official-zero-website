@@ -18,7 +18,7 @@ import { METRICS, METRIC_KEYS, ratio, type MetricKey } from '../../shared/metric
 import { FormulaError, formulaNotes, parseFormula, runFormula } from '../../shared/formula.ts'
 import { dateOrder, decimalMark, decodeText, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../shared/csv.ts'
 import type { ImportSettings } from '../../shared/imports.ts'
-import { accountValues, postValues, saveCoverage, savePoints, siteValues } from '../../server/modules/metrics/facade.ts'
+import { accountValues, againstUsual, postValues, saveCoverage, savePoints, siteValues } from '../../server/modules/metrics/facade.ts'
 import { growthOf } from '../../server/modules/metrics/grid.ts'
 import { report, saveStrip, series } from '../../server/modules/metrics/service.ts'
 import { content, postReport, works } from '../../server/modules/metrics/content.ts'
@@ -316,6 +316,8 @@ describe('posts', () => {
     const row = content(ctx(), { from: '2026-12-20', to: '2026-12-28' }).rows[0]
     // The middle of 40, 80, 120, 160 and 200 after one day.
     assert.deepEqual(row.usual, { times: 3, n: 5, age: 1 })
+    assert.deepEqual(againstUsual(ctx(), [young]).get(young), { times: 3, n: 5, age: 1, metric: 'views', value: 360, median: 120 })
+    assert.equal(againstUsual(ctx('zfit'), [young]).size, 0)
     db().run("DELETE FROM posts WHERE id=(SELECT id FROM posts WHERE title<>'Baru' LIMIT 1)")
     assert.equal(content(ctx(), { from: '2026-12-20', to: '2026-12-28' }).rows[0].usual, null)
   })
@@ -360,6 +362,55 @@ describe('posts', () => {
     assert.equal(found.post.values.views, 240)
     refuses(() => postReport(ctx('jenang-gemi'), id), 404)
   })
+  it('counts a campaign as zero before its first post, and a format as unknown before our first post of the account', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const period = { from: '2026-12-01', to: '2026-12-20' }
+    const [insta, tiktok] = [post({ campaign: launch, live: at('2026-12-05', '10:00') }), post({ campaign: launch, account: ZERO.tt, format: 'video', live: at('2026-12-15', '10:00') })]
+    const daily = (from: number, to: number, step: number) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [i, (i + 1) * step]))
+    for (const metric of ['views', 'likes', 'comments']) collected(insta, metric, daily(5, 20, metric === 'views' ? 100 : 5)), collected(tiktok, metric, daily(15, 20, metric === 'views' ? 200 : 10))
+    const found = report(ctx(), { ...period, campaign: launch })
+    // 16 days of 100 and 6 days of 200. Both accounts are known for all 20 days.
+    assert.deepEqual([found.totals.views.value, found.totals.views.days, found.totals.views.of], [2800, 40, 40])
+    // Nobody saw a post in November, because there was none.
+    assert.equal(found.totals.views.before, 0)
+    const line = series(ctx(), { ...period, campaign: launch }, 'views')
+    assert.deepEqual([line.together!.values[0], line.together!.values[4], line.together!.values[14]], [0, 100, 300])
+    assert.deepEqual([line.missing, line.before], [{}, null])
+    // 0 interactions out of 0 views is no rate, but nothing is missing either.
+    const rate = series(ctx(), { ...period, campaign: launch }, 'engagement')
+    assert.deepEqual([rate.together!.values[0], rate.together!.values[4], rate.missing], [null, 0.1, {}])
+    // Reels from before we used this app are unknown. This one is our first post on Instagram, so the days before it are a gap.
+    const reel = report(ctx(), { ...period, formats: ['reel'] })
+    assert.deepEqual([reel.totals.views.days, reel.totals.views.of], [16, 20])
+    // With an older post of another format it is certain that there was no reel.
+    post({ format: 'feed', live: at('2026-12-02', '10:00') })
+    assert.equal(report(ctx(), { ...period, formats: ['reel'] }).totals.views.days, 19)
+  })
+  it('keeps a campaign unknown when its posts were never read', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    post({ campaign: launch, live: at('2026-12-10', '10:00') })
+    const found = report(ctx(), { from: '2026-12-01', to: '2026-12-20', campaign: launch })
+    assert.deepEqual([found.totals.views.value, found.totals.views.days, found.totals.views.of], [null, 0, 20])
+  })
+  it('adds the interactions of each post from its parts when the network gives no number for all of them', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const [a, b, old] = [post({ campaign: launch, live: at('2026-12-10', '10:00') }), post({ campaign: launch, account: ZERO.tt, format: 'video', live: at('2026-12-10', '10:00') }), post({ campaign: launch, account: ZERO.tt, format: 'video', live: at('2026-11-28', '10:00') })]
+    collected(a, 'interactions', { 0: 10, 1: 30 })
+    collected(b, 'likes', { 0: 100, 1: 150 })
+    collected(b, 'shares', { 0: 5, 1: 20 })
+    // On the second day the comments are missing, so this day is not used.
+    collected(old, 'likes', { 0: 40, 1: 50, 4: 80 })
+    collected(old, 'comments', { 0: 4, 4: 8 })
+    const span = { from: '2026-12-01', to: '2026-12-11' }
+    const found = report(ctx(), { ...span, campaign: launch })
+    // 30, then 150 + 20, and of the older one two of the four days between 28 November (44) and 2 December (88).
+    const share = ((88 - 44) / 4) * 2
+    assert.equal(found.totals.interactions.value, 30 + 170 + share)
+    assert.deepEqual(found.totals.interactions.from.sort(), [ZERO.ig, ZERO.tt].sort())
+    // The account itself gives none either, so its posts are added up there too.
+    const whole = report(ctx(), span).totals.interactions
+    assert.deepEqual([whole.value, whole.posts], [30 + 170 + share, true])
+  })
   it('gives only the posts of a format or a campaign, and no numbers that cannot be split', () => {
     const launch = campaign('Peluncuran', 'ZERO-0001')
     const [mine, other] = [post({ campaign: launch, live: at('2026-12-10', '10:00') }), post({ format: 'feed', live: at('2026-12-10', '10:00') })]
@@ -376,6 +427,8 @@ describe('posts', () => {
     const byFormat = report(ctx(), { ...span, formats: ['feed'] })
     assert.equal(byFormat.totals.views.value, 70)
     assert.equal(byFormat.totals.visits?.value ?? null, null)
+    // Only Instagram has such a post. The other accounts have nothing to report, which is not a gap.
+    assert.deepEqual([byFormat.totals.views.of, byFormat.totals.views.silent], [28, []])
     assert.equal(report(ctx(), span).totals.views.value, 10_000)
     const table = ask(ctx(), { ...span, by: 'campaign', measures: ['views'] })
     assert.deepEqual(table.rows.map((r) => [r.label, r.values.views.value]), [['ZERO-0001 Peluncuran', 300]])
@@ -1117,7 +1170,15 @@ describe('website and money', () => {
     assert.equal(report(ctx(), span).totals.visits.value, 55)
     assert.equal(report(ctx(), { ...span, campaign: launch }).totals.visits.value, 15)
     assert.equal(report(ctx(), { ...span, accounts: [ZERO.ig] }).totals.visits.value, 15)
-    assert.equal(report(ctx(), { ...span, accounts: [ZERO.tt] }).totals.visits.value, 0)
+    // TikTok has no link of its own, so nobody knows how many came from there. A campaign with a link and no visits has a real zero.
+    const alone = report(ctx(), { ...span, accounts: [ZERO.tt] })
+    assert.equal(alone.totals.visits.value, null)
+    assert.deepEqual(alone.chosen, { posts: null, links: 0 })
+    const quiet = campaign('Sepi', 'ZERO-0002')
+    assert.equal(report(ctx(), { ...span, campaign: quiet }).totals.visits.value, null)
+    link(quiet, 'xyz99', null)
+    assert.equal(report(ctx(), { ...span, campaign: quiet }).totals.visits.value, 0)
+    assert.deepEqual(report(ctx(), { ...span, campaign: quiet }).chosen, { posts: 0, links: 1 })
     assert.equal(siteValues(ctx(), span).byLink.get('abc12')!.checkouts, 2)
     // Before the website counted anything the number is unknown.
     assert.equal(report(ctx(), { from: '2026-11-01', to: '2026-11-30', compare: 'none' }).totals.visits.value, null)

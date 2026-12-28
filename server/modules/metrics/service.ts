@@ -6,8 +6,8 @@ import { ACCOUNT_KEYS, COUNTING_CHANGES, DEFAULT_STRIP, STRIP_MAX, lengthOf, typ
 import { daysFrom, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { freshness } from '../profit/facade.ts'
-import { cellOf, loadGrid, type Grid } from './grid.ts'
-import { accountsOf, belongsToBrand, brandCells, linksOf, moneyDays, rateOf, readScope, seesProfit, siteByDay, websiteDays, type AccountRow, type Ask, type Scope } from './scope.ts'
+import { basics, cellOf, loadGrid, type Grid } from './grid.ts'
+import { accountsOf, belongsToBrand, brandCells, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type Scope } from './scope.ts'
 import { customCell, listCustom, mixesChannels, ownPart, valuesOf } from './custom.ts'
 import { countedSince } from './facade.ts'
 
@@ -16,10 +16,12 @@ export const nameOf = (platform: string) => PLATFORMS[platform as Platform]?.nam
 
 /** Every number for one part of the brand and one period. */
 export function totalsFor(ctx: Ctx, scope: Scope) {
-  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
-  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts, scope.cache)
+  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
+  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
   const totals: Record<string, Cell> = {}
-  for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, scope.accounts)
+  // With a format or a campaign, accounts without such a post have nothing to report. That is not a gap.
+  const talk = scope.choice ? scope.accounts.filter((a) => scope.choice!.owners.has(a.id)) : scope.accounts
+  for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, talk)
   const brand = brandCells(ctx, scope)
   Object.assign(totals, brand.cells)
   const custom = listCustom(ctx)
@@ -68,7 +70,8 @@ export function report(ctx: Ctx, ask: Ask): Report {
     totals,
     custom,
     posts: [...counts.values()].reduce((s, n) => s + n, 0),
-    basis: scope.posts ? 'posts' : 'accounts',
+    basis: scope.choice ? 'posts' : 'accounts',
+    chosen: { posts: scope.choice?.ids.size ?? null, links: linksOf(ctx, scope)?.length ?? null },
     notes: notesFor(scope, totals, accounts),
     strip: stripOf(ctx),
     readAt: Math.max(0, ...accounts.filter((a) => scope.accounts.some((c) => c.id === a.id)).map((a) => a.readAt ?? 0)) || null,
@@ -106,7 +109,7 @@ export function coverageOf(ctx: Pick<Ctx, 'db' | 'brand'>, period: Period, accou
 }
 
 function postCounts(ctx: Ctx, scope: Scope): Map<string, number> {
-  const only = scope.posts && new Set(scope.posts)
+  const only = scope.choice?.ids
   const out = new Map<string, number>()
   const [from, end] = [Date.parse(scope.period.from + 'T00:00:00+07:00'), Date.parse(scope.period.to + 'T00:00:00+07:00') + 86_400_000]
   for (const row of ctx.db.all<{ id: string; account_id: string }>("SELECT id, account_id FROM posts WHERE brand_id=? AND delivery='live' AND deleted_at IS NULL AND live_at>=? AND live_at<?", ctx.brand, from, end))
@@ -121,7 +124,7 @@ function notesFor(scope: Scope, totals: Record<string, Cell>, accounts: ReportAc
   const talking = inUse.filter((a) => a.known > 0)
   const quiet = inUse.filter((a) => !a.known && !a.archived)
   if (quiet.length && talking.length) notes.push({ level: 'amber', text: quiet.length === 1 ? '{names} has no numbers for this period, so it is missing in every total.' : '{names} have no numbers for this period, so they are missing in every total.', vars: { names: quiet.map((a) => `${nameOf(a.platform)} ${a.handle}`).join(', ') } })
-  if (scope.posts) notes.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
+  if (scope.choice) notes.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
   if (talking.length > 1) {
     notes.push({ text: 'The same person can follow you on several networks. That is why reach is never added up: you see the highest single number.' })
     if (totals.views?.from.length > 1) notes.push({ text: 'Each network counts views in its own way. The sum is good for seeing a trend, not for comparing networks.' })
@@ -180,7 +183,7 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
     return out
   }
   const key = metric as MetricKey
-  const now = loadGrid(ctx, period, scope.accounts, basics(key), scope.posts)
+  const now = loadGrid(ctx, period, scope.accounts, basics(key), scope.choice)
   for (const a of scope.accounts) {
     const values = dayValues(now, [a], key)
     if (!values.some((v) => v !== null)) continue
@@ -194,16 +197,16 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
     out.missing = joined.missing
   }
   if (before) {
-    const old = loadGrid(ctx, before, scope.accounts, basics(key), scope.posts)
+    const old = loadGrid(ctx, before, scope.accounts, basics(key), scope.choice)
     const alone = out.accounts.length === 1 ? scope.accounts.filter((a) => a.id === out.accounts[0].account) : null
     if (METRICS[key].sum !== 'never') out.before = { days: old.days, values: joinDays(old, scope.accounts.filter((a) => out.accounts.some((o) => o.account === a.id)), key).values }
     else if (alone) out.before = { days: old.days, values: dayValues(old, alone, key) }
-    if (out.before && !out.before.values.some((v) => v !== null)) out.before = null
+    // A line that never leaves zero tells nothing and only covers the axis.
+    if (out.before && !out.before.values.some(Boolean)) out.before = null
   }
   out.marks = COUNTING_CHANGES.filter((c) => c.metrics.includes(key) && c.day >= period.from && c.day <= period.to && scope.accounts.some((a) => a.platform === c.platform)).map((c) => ({ day: c.day, platform: c.platform, text: c.text }))
   return out
 }
-export const basics = (key: MetricKey): MetricKey[] => (METRICS[key].parts ? [...METRICS[key].parts!.top, METRICS[key].parts!.bottom] : [key])
 
 const openOf = (grid: Grid, a: AccountRow, key: MetricKey): boolean[] => grid.lines.get(a.id)?.get(basics(key).at(-1)!)?.open ?? grid.days.map(() => false)
 
@@ -231,20 +234,21 @@ function dayValues(grid: Grid, accounts: { id: string }[], key: MetricKey): (num
  */
 export function joinDays(grid: Grid, accounts: AccountRow[], key: MetricKey): { values: (number | null)[]; openFrom: number | null; missing: Record<Day, string[]>; left: string[] } {
   const size = grid.days.length
+  // A rate of 0 out of 0 has no value although everything is known, so days are judged by the numbers behind the rate.
   const lines = accounts
-    .map((a) => ({ a, values: dayValues(grid, [a], key), open: openOf(grid, a, key) }))
-    .filter((l) => l.values.some((v) => v !== null))
-  const enough = lines.filter((l) => l.values.filter((v) => v !== null).length * 2 >= Math.min(size, 28))
+    .map((a) => ({ a, known: grid.days.map((_, i) => basics(key).every((k) => grid.lines.get(a.id)?.get(k)?.values[i] != null)), values: dayValues(grid, [a], key), open: openOf(grid, a, key) }))
+    .filter((l) => l.known.some(Boolean))
+  const enough = lines.filter((l) => l.known.filter(Boolean).length * 2 >= Math.min(size, 28))
   const used = enough.length ? enough : lines
   const left = lines.filter((l) => !used.includes(l)).map((l) => nameOf(l.a.platform))
   const missing: Record<Day, string[]> = {}
   if (!used.length) return { values: Array(size).fill(null), openFrom: null, missing, left }
   let closed = -1
-  for (let i = 0; i < size; i++) if (used.every((l) => l.values[i] !== null && !l.open[i])) closed = i
+  for (let i = 0; i < size; i++) if (used.every((l) => l.known[i] && !l.open[i])) closed = i
   const parts = METRICS[key].parts
   const values = grid.days.map((day, i) => {
-    const here = used.filter((l) => l.values[i] !== null)
-    if (here.length < used.length || left.length) missing[day] = [...used.filter((l) => l.values[i] === null).map((l) => nameOf(l.a.platform)), ...left]
+    const here = used.filter((l) => l.known[i])
+    if (here.length < used.length || left.length) missing[day] = [...used.filter((l) => !l.known[i]).map((l) => nameOf(l.a.platform)), ...left]
     if (!missing[day]?.length) delete missing[day]
     if (!here.length || (here.length < used.length && i <= closed)) return null
     return parts ? dayValues(grid, here.map((l) => l.a), key)[i] : here.reduce((s, l) => s + l.values[i]!, 0)
@@ -256,14 +260,13 @@ export function joinDays(grid: Grid, accounts: AccountRow[], key: MetricKey): { 
 /** Numbers of the website, of Executive and own formulas, day by day. */
 function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, formula?: string): (number | null)[] {
   const days = daysFrom(period.from, period.to)
-  const links = linksOf(ctx, scope)
-  const site = scope.formats.length ? {} : siteByDay(ctx, period, links && new Set(links.map((l) => l.code)), scope.cache)
+  const site = siteOf(ctx, period, scope)
   const money = moneyDays(ctx, period, scope) ?? {}
   const brandAt = (i: number): Values => Object.fromEntries([...Object.entries(site), ...Object.entries(money)].map(([k, list]) => [k, list[i]]))
   if (formula) {
     const names = valuesOf(formula)
     const website = mixesChannels(names.brand) && !scope.campaign && !scope.filtered && !scope.formats.length ? websiteDays(ctx, period, scope) : null
-    const grid = names.platform.length ? loadGrid(ctx, period, scope.accounts, names.platform, scope.posts) : null
+    const grid = names.platform.length ? loadGrid(ctx, period, scope.accounts, names.platform, scope.choice) : null
     const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k))) : []
     return days.map((_, i) => {
       const values = ownPart(names.brand, brandAt(i), website?.[i] ?? undefined)

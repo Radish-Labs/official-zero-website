@@ -3,6 +3,7 @@ import { METRICS, METRIC_KEYS, withRatios, type MetricKey, type Values } from '.
 import { ACCOUNT_KEYS, POST_KEYS, SITE_KEYS } from '../../../shared/analytics.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
 import { loadGrid } from './grid.ts'
+import { History, mainKey, usualOf } from './usual.ts'
 
 /** What the rest of the app may ask about results. A number that nobody reported is null or absent, never zero. */
 export type Span = { from: Day; to: Day }
@@ -17,6 +18,22 @@ export function postValues(ctx: Ctx, postIds: string[]): Map<string, Values> {
       if (row) values[key] = row.value
     }
     if (Object.keys(values).length) out.set(id, completed(values))
+  }
+  return out
+}
+
+/**
+ * How far posts went against the usual post of the same account and format, at the same age: 1.5 is half as much again. A post
+ * that is younger than a full day, or has fewer than five others to compare with, is not in the map.
+ */
+export function againstUsual(ctx: Ctx, postIds: string[]): Map<string, { times: number; n: number; age: number; metric: MetricKey; value: number; median: number }> {
+  const out = new Map<string, { times: number; n: number; age: number; metric: MetricKey; value: number; median: number }>()
+  if (!postIds.length) return out
+  const history = new History(ctx)
+  for (const id of new Set(postIds)) {
+    const post = history.posts.find((p) => p.id === id)
+    const usual = post && usualOf(history, id, mainKey(post.platform))
+    if (usual) out.set(id, { ...usual, metric: mainKey(post.platform) })
   }
   return out
 }

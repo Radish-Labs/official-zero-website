@@ -10,7 +10,7 @@ import { REST } from '../../charts/scale.ts'
 import { GROUPS, isProfitKey, type Report, type SeriesReport } from '../../../shared/analytics.ts'
 import { METRICS, isMetric } from '../../../shared/metrics.ts'
 import { MISSING } from '../../../shared/money.ts'
-import { cannotSplit, askText, beforeLabel, colourOf, isBrandWide, plainDay, shortName, signed, wordOf, type Filters } from './bits.tsx'
+import { askText, beforeLabel, colourOf, isBrandWide, plainDay, shortName, signed, whyNone, wordOf, type Filters } from './bits.tsx'
 import { useCan } from '../../app/session.tsx'
 
 /** One number over time. All accounts as one line, or one line for each account; never two units in one picture. */
@@ -78,7 +78,7 @@ export function Trend({ report, filters, metric, onMetric, split, onSplit }: { r
                 />
                 {!apart && gapsOf(data).map((g) => (
                   <p key={g.from} className="an-mark">
-                    <b className="mono">{g.from === g.to ? plainDay(g.from) : `${plainDay(g.from)} – ${plainDay(g.to)}`}</b> {t('No total, because {names} has no numbers.', { names: g.names })}
+                    <b className="mono">{g.from === g.to ? plainDay(g.from) : `${plainDay(g.from)} – ${plainDay(g.to)}`}</b> {t('No total. Missing: {names}.', { names: g.names })}
                   </p>
                 ))}
                 {data.marks.map((m) => (
@@ -88,7 +88,7 @@ export function Trend({ report, filters, metric, onMetric, split, onSplit }: { r
                 ))}
               </>
             ) : (
-              <Empty small icon="analytics" title={t('No numbers for this')} note={cannotSplit(metric, filters)?.long ?? (wide ? t('Nothing was counted in this period.') : t('None of the chosen accounts reported this in the period.'))} />
+              <Empty small icon="analytics" title={t('No numbers for this')} note={whyNone(metric, filters, report)?.long ?? (wide ? t('Nothing was counted in this period.') : t('None of the chosen accounts reported this in the period.'))} />
             )}
           </Figure>
         )
