@@ -7,7 +7,7 @@ import { Problem } from '../../core/errors.ts'
 import { s } from '../../../shared/schema.ts'
 import { MINUTE } from '../../../shared/time.ts'
 import { activity } from './activity.ts'
-import { register, REGISTRATIONS } from './clients.ts'
+import { register } from './clients.ts'
 import { OAuthError } from './errors.ts'
 import { endConnection, endGrants, getConnection, listCalls, listConnections, liveAgent, reduceConnection, resourceOf } from './grants.ts'
 import { handle, originAllowed, unauthorized } from './mcp.ts'
@@ -32,9 +32,7 @@ export function agentRoutes(app: App) {
 
   r.post('/oauth/register', 'public', (call) =>
     oauth(async () => {
-      limit(app.db, app.now(), 'agent-register', call.ip, REGISTRATIONS.one, REGISTRATIONS.window)
-      limit(app.db, app.now(), 'agent-register-all', '', REGISTRATIONS.all, REGISTRATIONS.window)
-      return new Reply(JSON.stringify(register(app, await jsonOf(call))), PRIVATE, 201)
+      return new Reply(JSON.stringify(register(app, await jsonOf(call), call.ip)), PRIVATE, 201)
     }),
   )
 

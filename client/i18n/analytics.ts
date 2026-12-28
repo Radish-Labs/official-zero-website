@@ -435,6 +435,8 @@ export const analytics: Record<string, string> = {
   'Orders and money': 'Pesanan dan uang',
   'Reported by {names}.': 'Dilaporkan oleh {names}.',
   'Counted on our own website.': 'Dihitung di website kita sendiri.',
+  'Not counted: {n} visits and clicks on our website, because too many came from one address or on one day.':
+    'Tidak dihitung: {n} kunjungan dan klik di website kita, karena terlalu banyak datang dari satu alamat atau dalam satu hari.',
   'From Executive.': 'Dari Executive.',
   'The platform’s own claim.': 'Klaim platform sendiri.',
   'Unknown is not zero': 'Tidak diketahui bukan berarti nol',

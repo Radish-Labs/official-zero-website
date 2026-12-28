@@ -3,7 +3,7 @@ import type { Row } from '../../core/db.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
 import { leadsOf, siteOf } from '../../../shared/pages.ts'
 import { DAY } from '../../../shared/time.ts'
-import { docOf, pageAt } from '../pages/content.ts'
+import { docAt, docOf, pageAt } from '../pages/content.ts'
 import { linkOf } from './facade.ts'
 
 type Reader = Pick<Ctx, 'app' | 'db' | 'brand' | 'now'>
@@ -13,13 +13,20 @@ export type Place = { link: string | null; page: string | null; name: string; de
 /** A post or page that somebody approved, or that is online already, and a place that it sends people to. */
 export type Lead = Place & { kind: 'post' | 'page'; brand: BrandId; id: string; title: string; online: boolean; at: number | null }
 
-const placeOfPage = (page: Row): Place => ({ link: null, page: page.id, name: page.title, dead: page.archived_at ? 'gone' : page.live_revision == null ? 'offline' : '' })
+/** Of the other brand on the same website people here know what visitors saw: no draft, and no title that somebody is working on. */
+function placeOfPage(ctx: Reader, page: Row): Place | null {
+  const mine = page.brand_id === ctx.brand
+  if (!mine && page.first_live_at === null) return null
+  const dead = page.archived_at ? 'gone' : page.live_revision === null ? 'offline' : ''
+  return { link: null, page: page.id, name: mine ? page.title : dead ? page.slug : docAt(ctx.db, page.id, page.live_revision).title, dead }
+}
 function placeOfLink(ctx: Reader, id: string): Place | null {
   const link = ctx.db.get('SELECT * FROM links WHERE id=? AND brand_id=?', id, ctx.brand)
   if (!link) return null
   const page = link.dest_kind === 'page' ? ctx.db.get('SELECT * FROM pages WHERE id=?', link.page_id) : undefined
   if (link.status !== 'active' || !page) return { link: id, page: page?.id ?? null, name: link.label, dead: link.status === 'active' ? '' : 'off' }
-  return { ...placeOfPage(page), link: id }
+  const place = placeOfPage(ctx, page)
+  return place && { ...place, link: id }
 }
 /** Our link or page behind an address or a path of the website. null for every other place. */
 function placeAt(ctx: Reader, address: string): Place | null {
@@ -29,7 +36,7 @@ function placeAt(ctx: Reader, address: string): Place | null {
   const link = linkOf(ctx, url.href)
   if (link) return placeOfLink(ctx, link)
   const page = pageAt(ctx.db, ctx.brand, url.pathname)
-  return page ? placeOfPage(page) : null
+  return page ? placeOfPage(ctx, page) : null
 }
 
 const each = (places: (Place | null)[]) => [...new Map(places.filter((one) => one !== null).map((one) => [one.link ?? one.page, one])).values()]
@@ -54,9 +61,9 @@ export function leads(ctx: Reader): Lead[] {
       if (to.path !== undefined) return placeAt(reader, to.path)
       if (to.link) return placeOfLink(reader, to.link)
       const target = to.page ? ctx.db.get('SELECT * FROM pages WHERE id=?', to.page) : undefined
-      return target ? placeOfPage(target) : null
+      return target ? placeOfPage(reader, target) : null
     })
-    add({ kind: 'page', brand: page.brand_id, id: page.id, title: page.title, online: !!page.online, at: null }, each(places))
+    add({ kind: 'page', brand: page.brand_id, id: page.id, title: page.brand_id === ctx.brand ? page.title : docOf(page).title, online: !!page.online, at: null }, each(places))
   }
   return [...out.values()]
 }

@@ -70,6 +70,7 @@ CREATE TABLE uploads (
   name TEXT NOT NULL,
   bytes INTEGER NOT NULL,
   received INTEGER NOT NULL DEFAULT 0,
+  begun_at INTEGER,                                -- the first byte came. Until then it is a promise that takes no room
   token TEXT,                                      -- digest, for the one-time link that an agent gets
   meta TEXT NOT NULL DEFAULT '{}',
   asset_id TEXT,

@@ -9,6 +9,7 @@ import { membershipsOf } from '../../core/sessions.ts'
 import { allows, isScope, SCOPES, type Memberships, type Role, type Scope } from '../../../shared/access.ts'
 import { BRAND_IDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import { DAY } from '../../../shared/time.ts'
+import { UNUSED } from './clients.ts'
 
 /**
  * A connection is one row in agent_grants: this app, for this person, in these brands, with these scopes, until this day. What it may
@@ -38,6 +39,12 @@ export function liveAgent(app: App, token: string): Live | null {
   )
   if (!row || row.token_resource !== resourceOf(app)) return null
   return liveOf(app, row)
+}
+
+/** The app behind a connection with what it may do at this moment, or null when the connection has ended. */
+export function agentOf(app: App, grantId: string): Agent | null {
+  const row = app.db.get('SELECT g.*, u.name AS user_name, u.is_owner FROM agent_grants g JOIN users u ON u.id = g.user_id WHERE g.id=? AND g.revoked_at IS NULL AND g.expires_at > ? AND u.disabled_at IS NULL', grantId, app.now())
+  return row ? liveOf(app, row).agent : null
 }
 
 export function liveOf(app: App, row: Row): Live {
@@ -199,7 +206,7 @@ export function sweepAgents(app: App) {
     // A used refresh token stays until it would have ended, because meeting it again means that somebody copied it.
     app.db.run('DELETE FROM agent_tokens WHERE expires_at < ?', now)
     app.db.run('DELETE FROM agent_grants WHERE connected_at IS NULL AND created_at < ?', now - DAY)
-    app.db.run('DELETE FROM oauth_clients WHERE used_at IS NULL AND created_at < ? AND id NOT IN (SELECT client_id FROM agent_grants)', now - DAY)
+    app.db.run(`DELETE FROM oauth_clients WHERE ${UNUSED} AND created_at < ?`, now - DAY)
     app.db.run('DELETE FROM agent_calls WHERE at < ?', now - 400 * DAY)
   })
 }

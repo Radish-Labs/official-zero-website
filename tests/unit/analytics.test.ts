@@ -665,14 +665,16 @@ describe('reading a file', () => {
 })
 
 /** A small but real workbook, so that the reader is tested on what Excel writes. */
-function workbook(sheets: Record<string, (string | number)[][]>): Buffer {
+/** A sheet is a list of rows, or the text that Excel would write for them. */
+function workbook(sheets: Record<string, (string | number)[][] | string>, texts: string[] = []): Buffer {
   const names = Object.keys(sheets)
   const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const letter = (i: number) => String.fromCharCode(65 + i)
   const parts: [string, string][] = [
     ['xl/workbook.xml', `<workbook xmlns:r="r"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', `<Relationships>${names.map((_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`],
-    ...names.map((n, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, `<worksheet><sheetData>${sheets[n].map((row, y) => `<row r="${y + 1}">${row.map((v, x) => (typeof v === 'number' ? `<c r="${letter(x)}${y + 1}"><v>${v}</v></c>` : `<c r="${letter(x)}${y + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`)).join('')}</row>`).join('')}</sheetData></worksheet>`]),
+    ['xl/sharedStrings.xml', `<sst>${texts.map((text) => `<si><t>${esc(text)}</t></si>`).join('')}</sst>`],
+    ...names.map((n, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, typeof sheets[n] === 'string' ? sheets[n] : `<worksheet><sheetData>${sheets[n].map((row, y) => `<row r="${y + 1}">${row.map((v, x) => (typeof v === 'number' ? `<c r="${letter(x)}${y + 1}"><v>${v}</v></c>` : `<c r="${letter(x)}${y + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`)).join('')}</row>`).join('')}</sheetData></worksheet>`]),
   ]
   const locals: Buffer[] = []
   const heads: Buffer[] = []
@@ -822,6 +824,46 @@ describe('importing', () => {
     assert.deepEqual(series(ctx(), span, 'views').accounts[0].values, [5000, 900, 1100, 6000, null])
     db().run("DELETE FROM metric_points WHERE source='file'")
     assert.deepEqual(series(ctx(), span, 'views').accounts[0].values, [5000, null, null, 6000, null])
+  })
+  it('is done with a hostile file before anybody notices', () => {
+    // Everybody waits while a file is read. Each of these takes a few kilobytes and used to take from seconds to minutes.
+    const quick = (bytes: Buffer, name: string, answer: RegExp | null = null) => {
+      const start = performance.now()
+      if (answer) refuses(() => previewImport(ctx(), bytes, name, { accountId: ZERO.ig }), answer)
+      else previewImport(ctx(), bytes, name, { accountId: ZERO.ig })
+      const took = Math.round(performance.now() - start)
+      assert.ok(took < 3000, `${name} took ${took} ms`)
+    }
+    const heads = '<row><c t="inlineStr"><is><t>Date</t></is></c><c t="inlineStr"><is><t>Views</t></is></c></row>'
+    // All sheets of a file share one limit, and what is empty counts too.
+    const empty = heads + '<row/>'.repeat(400_000)
+    quick(workbook({ A: empty, B: empty, C: empty, D: empty }), 'empty rows.xlsx', /too large/)
+    quick(workbook({ A: heads + `<row>${'<c s="1"/>'.repeat(200)}</row>`.repeat(8000) }), 'empty cells.xlsx', /too large/)
+    // One long text, to which thousands of rows point.
+    const rows = (n: number) => Array.from({ length: n }, () => '<row><c><v>46357</v></c><c t="s"><v>0</v></c></row>').join('')
+    quick(workbook({ A: '<row><c t="inlineStr"><is><t>Date</t></is></c><c t="inlineStr"><is><t>Watch time</t></is></c></row>' + rows(5000) }, ['1'.repeat(100_000) + 'x']), 'one text.xlsx')
+    quick(file(`${'('.repeat(100_000)},Views`, '1,2'), 'one name.csv')
+    quick(file('Date,Views', `x${'"'.repeat(300_000)},2`), 'quotes.csv')
+    // The limits themselves: 20.000 rows are read, one more is refused, also when Excel wrote them.
+    const days = (n: number) => Array.from({ length: n }, (_, i) => `2026-12-01,${i}`)
+    assert.equal(previewImport(ctx(), file('Date,Views', ...days(19_999)), 'x.csv', { accountId: ZERO.ig }).file.rows, 19_999)
+    refuses(() => previewImport(ctx(), file('Date,Views', ...days(20_000)), 'x.csv', { accountId: ZERO.ig }), /too large/)
+    refuses(() => previewImport(ctx(), workbook({ A: heads + rows(20_000) }, ['5']), 'x.xlsx', { accountId: ZERO.ig }), /too large/)
+    // Such a sheet does no harm next to the one with the numbers.
+    assert.equal(previewImport(ctx(), workbook({ Mentah: heads.replace('Views', 'Lain') + rows(20_000), Data: [['Date', 'Views', 'Likes'], [46357, 5, 1]] }, ['5']), 'x.xlsx', { accountId: ZERO.ig }).settings.sheet, 'Data')
+  })
+  it('asks for the stored numbers once, and not for every cell of a file', () => {
+    let asked = 0
+    const db = ctx().db
+    const counting = { ...ctx(), db: { ...db, get: (...a: Parameters<typeof db.get>) => (asked++, db.get(...a)), all: (...a: Parameters<typeof db.all>) => (asked++, db.all(...a)) } } as ReturnType<typeof ctx>
+    const look = previewImport(counting, file('Date,Views,Likes,Followers', ...Array.from({ length: 400 }, (_, i) => `${addDays('2025-11-01', i)},${i},1,${i}`)), 'x.csv', { accountId: ZERO.tt })
+    assert.equal(look.counts.values, 1200)
+    assert.ok(asked < 40, `${asked} questions to the database`)
+    // A year of posts and a long list of titles.
+    const posts = Array.from({ length: 2000 }, (_, i) => ({ id: `p${i}`, url: '', externalId: '', bornAt: i * 3_600_000, title: `Judul nomor ${i} tentang sirup`, caption: 'Teks yang panjang. '.repeat(50) + i }))
+    const start = performance.now()
+    assert.equal(assign(posts, posts.map((p) => ({ text: p.title }))).filter((f, i) => f.post === posts[i]).length, 2000)
+    assert.ok(performance.now() - start < 3000)
   })
   it('keeps numbers that a person types, and marks who gave them', () => {
     assert.equal(addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 500, followers: 9000 } }).saved, 2)

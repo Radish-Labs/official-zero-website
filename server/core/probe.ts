@@ -8,7 +8,7 @@ export type Probe = {
   width: number | null
   height: number | null
   durationMs: number | null
-  /** 'avc1', 'hvc1', 'vp09', … */
+  /** 'avc1', 'hvc1', 'vp09', … A film without one has no picture that anybody could play. */
   codec: string | null
   audio: boolean | null
 }
@@ -20,7 +20,8 @@ export function probe(file: string): Probe | null {
     const head = read(fd, 0, Math.min(size, 65_536))
     if (head.length < 12) return null
     const type = head.toString('latin1', 0, 12)
-    if (type.startsWith('\x89PNG\r\n\x1a\n')) return image('image/png', 'png', head.readUInt32BE(16), head.readUInt32BE(20))
+    // A file that was cut off before its size has none, and then it is damaged.
+    if (type.startsWith('\x89PNG\r\n\x1a\n')) return head.length < 24 ? image('image/png', 'png', null, null) : image('image/png', 'png', head.readUInt32BE(16), head.readUInt32BE(20))
     if (head[0] === 0xff && head[1] === 0xd8) {
       const box = jpegSize(fd, size)
       return image('image/jpeg', 'jpg', box?.[0] ?? null, box?.[1] ?? null)
@@ -62,6 +63,7 @@ function jpegSize(fd: number, size: number): [number, number] | null {
 }
 
 function webpSize(head: Buffer): [number, number] | null {
+  if (head.length < 30) return null
   const form = head.toString('latin1', 12, 16)
   if (form === 'VP8X') return [1 + head.readUIntLE(24, 3), 1 + head.readUIntLE(27, 3)]
   if (form === 'VP8 ') return [head.readUInt16LE(26) & 0x3fff, head.readUInt16LE(28) & 0x3fff]
@@ -111,8 +113,8 @@ function* boxes(data: Buffer): Generator<[string, Buffer]> {
 
 function moov(data: Buffer, out: Probe) {
   for (const [type, body] of boxes(data)) {
-    if (type === 'mvhd' && body.length >= 20) {
-      const long = body[0] === 1
+    const long = body[0] === 1
+    if (type === 'mvhd' && body.length >= (long ? 32 : 20)) {
       const scale = body.readUInt32BE(long ? 20 : 12)
       const length = long ? Number(body.readBigUInt64BE(24)) : body.readUInt32BE(16)
       if (scale) out.durationMs = Math.round((length / scale) * 1000)
@@ -139,11 +141,8 @@ function moov(data: Buffer, out: Probe) {
               if (k === 'stbl') for (const [k2, v2] of boxes(v)) if (k2 === 'stsd' && v2.length >= 16) codec = v2.toString('latin1', 12, 16)
         }
     }
-    if (handler === 'vide' && box?.[0]) {
-      out.width = box[0]
-      out.height = box[1]
-      out.codec = codec || null
-    }
+    if (handler === 'vide') out.codec = codec || null
+    if (handler === 'vide' && box?.[0]) [out.width, out.height] = box
     if (handler === 'soun') out.audio = true
   }
 }

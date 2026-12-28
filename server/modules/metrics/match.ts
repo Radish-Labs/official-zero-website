@@ -8,9 +8,9 @@ const nameIn = (address: string): string =>
 
 /** The part of an address that names a post, whatever is around it. Facebook has several addresses for the same post. */
 export function postKey(text: string): string {
-  const value = text.trim()
-  const facebook = value.match(/facebook\.com\/.*?(?:posts|videos|reel|permalink)\/(?:[\w.-]*\/)?(?:pfbid)?(\w{8,})/i) ?? value.match(/[?&](?:story_fbid|fbid|v)=(\w{8,})/i)
-  return nameIn(value) || facebook?.[1] || (/^https?:/i.test(value) ? value.replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase() : value)
+  const value = text.trim().slice(0, 400)
+  const facebook = value.match(/^(?:https?:\/\/)?(?:[\w-]+\.)?facebook\.com\/.*?(?:posts|videos|reel|permalink)\/(?:[\w.-]*\/)?(?:pfbid)?(\w{8,})/i) ?? value.match(/[?&](?:story_fbid|fbid|v)=(\w{8,})/i)
+  return nameIn(value) || facebook?.[1] || (/^https?:/i.test(value) ? value.replace(/[?#].*$/, '').replace(/(?<!\/)\/+$/, '').toLowerCase() : value)
 }
 /** Facebook writes page_post; only the second part is the post. */
 const tail = (value: string) => value.split('_').at(-1)!
@@ -31,18 +31,27 @@ const SURE = 3
 export function finder<T extends Known>(posts: T[]) {
   const byKey = new Map<string, T>()
   for (const p of posts) for (const value of [p.url, p.externalId]) if (value) byKey.set(postKey(value), p).set(tail(value), p)
+  // Prepared once, because a file asks for thousands of rows.
+  const byWords = new Map<string, T[]>()
+  for (const p of posts)
+    for (const words of new Set([start(p.title), start(p.caption)])) {
+      const same = byWords.get(words)
+      if (same) same.push(p)
+      else byWords.set(words, [p])
+    }
   return (clue: Clue): { post: T; sure: number } | null => {
     for (const value of [clue.url, clue.id]) {
       const found = value ? (byKey.get(postKey(value)) ?? byKey.get(tail(value))) : undefined
       if (found) return { post: found, sure: SURE }
     }
-    const could = nameIn(clue.url ?? '') ? posts.filter((p) => !nameIn(p.url)) : posts
+    const named = !!nameIn(clue.url ?? '')
+    const could = (p: T) => !named || !nameIn(p.url)
     if (clue.at) {
-      const near = could.filter((p) => Math.abs(p.bornAt - clue.at!) <= 5 * 60_000)
+      const near = posts.filter((p) => Math.abs(p.bornAt - clue.at!) <= 5 * 60_000 && could(p))
       if (near.length === 1) return { post: near[0], sure: 2 }
     }
     if (clue.text && clue.text.trim().length >= 12) {
-      const same = could.filter((p) => start(p.title) === start(clue.text!) || start(p.caption) === start(clue.text!))
+      const same = (byWords.get(start(clue.text)) ?? []).filter(could)
       if (same.length === 1) return { post: same[0], sure: 1 }
     }
     return null

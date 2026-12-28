@@ -4,12 +4,12 @@ import { check, fail } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, POST_KEYS } from '../../../shared/analytics.ts'
-import { dateOrder, dayIn, decimalMark, decodeText, isBlank, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../../shared/csv.ts'
+import { MOST, dateOrder, dayIn, decimalMark, decodeText, isBlank, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../../shared/csv.ts'
 import type { ImportPreview, ImportResult, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
 import { addDays, clockOf, dayOf, daysFrom, isDay, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { isReported, savePoints, saveCoverage, type Point } from './facade.ts'
+import { savePoints, saveCoverage, storedNumbers, type Point } from './facade.ts'
 import { reports } from './grid.ts'
 import { assign, type Known } from './match.ts'
 import { accountsOf, type AccountRow } from './scope.ts'
@@ -21,9 +21,9 @@ import { word } from './words.ts'
  * number stays unknown, and importing the same file twice changes nothing.
  */
 export const LARGEST = 8 * 1024 * 1024
-const MOST_ROWS = 20_000
 
-const simple = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[^a-z0-9%]+/g, ' ').trim()
+/** No name of a column is longer than this, so a long text costs nothing. */
+const simple = (text: string) => text.slice(0, 120).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[^a-z0-9%]+/g, ' ').trim()
 
 /** Names of columns in the exports of the networks and in our own template, in English and Indonesian. */
 const NAMES: [Role, RegExp][] = [
@@ -70,7 +70,7 @@ const guessUnit = (name: string): TimeUnit => (/hour|jam|\bh\b/i.test(name) ? 'h
  */
 export function unstack(rows: string[][]): string[][] {
   const heads = rows.map((r, i) => (i > 0 && guessRole(r[0] ?? '', '') === 'day' && r.filter(Boolean).length === 2 && rows[i - 1].filter(Boolean).length === 1 ? i : -1)).filter((i) => i > 0)
-  if (!heads.length) return rows
+  if (!heads.length || heads.length > MOST.columns) return rows
   const names = heads.map((i) => (guessRole(rows[i][1] ?? '', '') === 'skip' ? rows[i - 1].find(Boolean)! : rows[i][1]))
   const byDay = new Map<string, string[]>()
   heads.forEach((head, n) => {
@@ -85,17 +85,21 @@ export function unstack(rows: string[][]): string[][] {
 }
 
 function tableOf(bytes: Buffer, sheet: string): { sheets: string[]; sheet: string; rows: string[][] } {
+  const tidy = (rows: string[][]) => {
+    check(rows.length <= MOST.rows, 'This file is too large. Export a shorter period.', 413)
+    return unstack(rows)
+  }
   check(bytes.length > 0, 'This file is empty.')
   check(bytes.length <= LARGEST, 'This file is too large. Export a shorter period.', 413)
   if (isZip(bytes)) {
     const book = readXlsx(bytes)
     const name = book.sheets.includes(sheet) ? sheet : bestSheet(book)
-    return { sheets: book.sheets, sheet: name, rows: unstack(book.read(name)) }
+    return { sheets: book.sheets, sheet: name, rows: tidy(book.read(name)) }
   }
   const starts = (...marks: number[]) => marks.every((m, i) => bytes[i] === m)
   check(!starts(0xd0, 0xcf, 0x11, 0xe0), 'This is an old Excel file. Save it as .xlsx or as CSV first.')
   check(!starts(0x25, 0x50, 0x44, 0x46), 'This is a PDF. Export the numbers as CSV or Excel.')
-  return { sheets: [], sheet: '', rows: unstack(readCsv(decodeText(bytes))) }
+  return { sheets: [], sheet: '', rows: tidy(readCsv(decodeText(bytes))) }
 }
 
 /** Workbooks often start with a page of notes. The sheet with the most columns that we know wins, then the longest one. */
@@ -138,7 +142,6 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
   const today = dayOf(ctx.now)
   const table = tableOf(bytes, wish.sheet ?? '')
   check(table.rows.length > 1, 'There are no rows in this file.')
-  check(table.rows.length <= MOST_ROWS, 'This file is too large. Export a shorter period.', 413)
   const unsure: ImportPreview['unsure'] = []
 
   let account = accounts.find((a) => a.id === wish.accountId)
@@ -218,6 +221,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
   if (!metrics.length || (kind === 'days' ? column('day') < 0 : ['link', 'id', 'title', 'posted'].every((r) => column(r as Role) < 0))) unsure.push('columns')
 
   const theirs = account && kind === 'posts' ? postsOf(account, body) : []
+  const stored = storedNumbers(ctx)
   const points = new Map<string, Point>()
   const days = new Set<Day>()
   const seen = new Set<string>()
@@ -265,7 +269,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
       if (out.problem || !subjectId) continue
       const level = kind === 'posts' || METRICS[metric].sum === 'last'
       const point: Point = { subject: kind === 'days' ? 'account' : 'post', subjectId, accountId: settings.accountId, metric, kind: level ? 'total' : 'day', day: out.day!, value }
-      if (isReported(ctx, point)) problem('{column}: {platform} reported this itself, so its number stays.', { column: heads[index] ?? '', platform: PLATFORMS[account!.platform as Platform]?.name ?? account!.platform })
+      if (stored.isReported(point)) problem('{column}: {platform} reported this itself, so its number stays.', { column: heads[index] ?? '', platform: PLATFORMS[account!.platform as Platform]?.name ?? account!.platform })
       else points.set(`${subjectId} ${metric} ${out.day}`, point)
     }
     if (!out.problem && !values) out.problem = problem('There is no number in this row.')
@@ -280,7 +284,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
   })
   const old: Row[] = []
   const news = [...points.values()].filter((p) => {
-    const row = placeOf(ctx, p)
+    const row = stored.placeOf(p)
     if (!row) return true
     if (Math.abs(row.value - p.value) < 1e-6) return counts.same++, false
     counts.replaced++
@@ -314,7 +318,8 @@ function asSeen(text: string, role: Role): string {
 
 const plainHandle = (a: AccountRow) => a.handle.replace(/^@/, '').toLowerCase()
 function guessPlatform(name: string, rows: string[][], accounts: AccountRow[]): string {
-  const text = (name + ' ' + rows.slice(0, 12).flat().join(' ')).toLowerCase()
+  // The names of the columns and the starts of a few rows say it, not what stands in long texts.
+  const text = (name + ' ' + rows.slice(0, 12).flat().map((cell) => cell.slice(0, 60)).join(' ')).slice(0, 20_000).toLowerCase()
   const marks: [string, RegExp][] = [['youtube', /youtu|table data|chart data|subscribers|average view duration/], ['tiktok', /tiktok|video views|total play time/], ['instagram', /instagram|permalink.*saves|ig reel/], ['facebook', /facebook|fb\.com|page name/], ['shopee', /shopee/], ['threads', /threads/], ['linkedin', /linkedin/]]
   return marks.find(([platform, pattern]) => pattern.test(text) && accounts.some((a) => a.platform === platform))?.[0] ?? ''
 }
@@ -341,10 +346,6 @@ export function saveImport(ctx: Ctx, bytes: Buffer, name: string, settings: Impo
 }
 
 /* ---- What came by hand: files and typed numbers ---- */
-
-/** The number that already stands where this one wants to go. */
-export const placeOf = (ctx: Ctx, p: Point): Row | undefined =>
-  ctx.db.get<Row>('SELECT subject, subject_id, account_id, metric, kind, day, value, source, run, read_at FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND day=? AND brand_id=?', p.subject, p.subjectId, p.metric, p.kind, p.day, ctx.brand)
 
 /** A file, or the numbers that somebody typed at once, stay together with who gave them and what they replaced, so they can be taken back as one. */
 export function bringIn(ctx: Ctx, kind: 'file' | 'typed', set: { accountId: string; name: string; part?: boolean; about: object; points: Point[]; old: Row[]; days: Day[] }): number {

@@ -60,7 +60,7 @@ CREATE TABLE site_counts (
   brand_id TEXT NOT NULL,
   day TEXT NOT NULL,
   link_code TEXT NOT NULL DEFAULT '',              -- '' when nobody clicked one of our links in the last 30 days
-  event TEXT NOT NULL,                             -- visit, product, cart, checkout, order, handoff
+  event TEXT NOT NULL,                             -- visit, product, cart, checkout, handoff; refused: more than people send, so not counted
   page_id TEXT NOT NULL DEFAULT '',                -- the landing page or article, when it was one of ours
   n INTEGER NOT NULL,
   PRIMARY KEY (brand_id, day, link_code, event, page_id)
