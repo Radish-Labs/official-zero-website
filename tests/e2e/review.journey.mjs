@@ -7,6 +7,7 @@ import { app, check, until } from './kit.mjs'
  */
 export const name = 'calendar, review, send back, revision by Claude, approve, delivery'
 
+const HOUR = 3600_000
 const NOTE = 'Sebutkan botol 250 ml di baris pertama.'
 const CAPTION = 'Botol 250 ml, cukup untuk seminggu lembur ☕\n\nBikin ini dulu, lima menit saja.\n\n#Lembur #KopiSusu'
 
@@ -20,10 +21,19 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByRole('heading', { name: `${items.length} posts to review` }).waitFor()
   const post = items.find((p) => p.title === 'Kopi susu untuk yang lembur')
   check(post, 'the demo has the post for this journey')
-  const inCalendar = page.locator(`[data-day] [data-post="${post.id}"] .pl-open`).first()
-  await inCalendar.scrollIntoViewIfNeeded()
+  /** Finds it on its day. A full day folds its last posts, so the day opens first when it has to. */
+  const onItsDay = async () => {
+    const day = `[data-day="${new Date((await read(post.id)).scheduledAt + 7 * HOUR).toISOString().slice(0, 10)}"]`
+    const rest = page.locator(`${day} .pl-rest`)
+    await page.locator(`${day} [data-post="${post.id}"]`).or(rest).first().waitFor()
+    if (!(await page.locator(`${day} [data-post="${post.id}"]`).count())) await rest.click()
+    const found = page.locator(`[data-post="${post.id}"]`).last()
+    await found.scrollIntoViewIfNeeded()
+    return found
+  }
+  const inCalendar = await onItsDay()
   await picture(page, '1-calendar')
-  await inCalendar.click()
+  await inCalendar.locator('.pl-open').click()
 
   // Review: what people will see, where and when it goes, and the decision.
   await page.waitForURL(new RegExp(`/zero/review/${post.id}`))
@@ -64,8 +74,7 @@ export async function run({ demo, as, phone, picture }) {
   const stale = await page.api(`/api/b/zero/posts/${post.id}/approve`, 'POST', { version: old.version, revision: old.revision })
   check(stale.status === 409, 'an approval of the older version is refused', stale)
   await page.goto('/zero/calendar')
-  const changed = page.locator(`[data-day] [data-post="${post.id}"]`).first()
-  await changed.scrollIntoViewIfNeeded()
+  const changed = await onItsDay()
   await changed.getByText('Changed').waitFor()
   await picture(page, '4-changed')
   await changed.locator('.pl-open').click()
@@ -76,6 +85,15 @@ export async function run({ demo, as, phone, picture }) {
   if (phone) await page.locator('.rv-grip, .rv-sheet').first().click({ trial: false }).catch(() => {})
   await page.getByText('Botol 250 ml sekarang di baris pertama.').first().waitFor({ state: 'attached' })
   await picture(page, '5-what-changed')
+  // The time is a part of what is approved. When it moves while somebody reads, they see it first.
+  await page.waitForTimeout(1600)
+  const later = new Date((await read(post.id)).scheduledAt + 8 * HOUR).toISOString().slice(0, 16)
+  await claude.call('posts_revise', { post_id: post.id, version: (await read(post.id)).version, scheduled_for: later, note: 'Satu jam lebih lambat.' })
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await decide('I have seen the changes').waitFor()
+  check(!(await decide('Approve').count()), 'nobody approves a time that they have not seen')
+  await picture(page, '5b-another-time')
+  await decide('I have seen the changes').click()
   await decide('Approve').click()
   const approved = await until('the post is approved', async () => { const p = await read(post.id); return p.status === 'approved' && p })
   check(approved.delivery === 'none', 'approved is not published', approved.delivery)
@@ -94,11 +112,11 @@ export async function run({ demo, as, phone, picture }) {
   await picture(page, '6-scheduled')
 
   // Its time comes. It is live when the network has it, and it went out exactly once.
-  await demo.later(6 * 3600_000)
+  await demo.later((await read(post.id)).scheduledAt - Date.now() + HOUR)
   const live = await until('the post is live', async () => { await demo.tick(); const p = await read(post.id); return p.delivery === 'live' && p }, { timeout: 30_000, every: 400 })
   check(live.liveUrl, 'it has the address on the network', live)
   await page.goto('/zero/calendar')
-  await page.locator(`[data-day] [data-post="${post.id}"]`).first().scrollIntoViewIfNeeded()
+  await onItsDay()
   await picture(page, '7-live')
   await claude.leave()
 }

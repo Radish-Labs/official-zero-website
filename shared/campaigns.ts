@@ -65,7 +65,11 @@ export type TrackLink = {
   handle: string
   creative: { id: string; title: string; kind: 'image' | 'video' | 'document'; thumb: boolean } | null
   page: { id: string; title: string; kind: 'landing' | 'article'; online: boolean } | null
-  /** Somebody opened it, ordered through it, or a post or live uses it. Then it can be switched off, but not deleted. */
+  /** Somebody came or ordered through it. From then on an approver decides where it leads. */
+  opened: boolean
+  /** A page, post or live with it is out, approved or waits for approval. Then an approver also decides whether it works. */
+  approved: boolean
+  /** Opened, or some page, post or live has it. Then it can be switched off, but not deleted. */
   used: boolean
 }
 

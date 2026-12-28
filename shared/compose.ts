@@ -1,6 +1,6 @@
 import { tidyOptions, type PublishOptions } from './publish.ts'
-import { PLATFORMS, formatRule, type Format, type FormatRule, type Platform } from './platforms.ts'
-import { hashtagsIn, issuesOf, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
+import { PLATFORMS, formatRule, showsTitle, type Format, type FormatRule, type Platform } from './platforms.ts'
+import { hashtagsIn, isApproved, issuesOf, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
 import { DAY, MINUTE, addDays, at, dayOf, type Day } from './time.ts'
 import type { TrackLink } from './campaigns.ts'
 import type { Asset } from './types.ts'
@@ -16,7 +16,7 @@ export type Parts = {
   media: MediaItem[]
   caption: string
   firstComment: string
-  /** Only YouTube shows it. */
+  /** Only YouTube shows it, and LinkedIn as the name of a PDF. */
   title: string
   link: string
   /** The tracking link that `link` came from. */
@@ -167,7 +167,7 @@ export function versionOf(draft: Draft, target: Target, now: number): Version {
     format,
     media,
     caption: own.caption ?? draft.shared.caption,
-    title: PLATFORMS[target.platform].title ? (own.title ?? draft.shared.title) : '',
+    title: showsTitle(target.platform, media) ? (own.title ?? draft.shared.title) : '',
     firstComment: takesComment(target.platform, format) ? (own.firstComment ?? draft.shared.firstComment) : '',
     link: link.link,
     linkId: link.linkId,
@@ -242,7 +242,7 @@ const SPOTS: Record<string, Spot> = {
   'The caption is {n} characters too long for {platform}.': 'caption',
   'Write a caption.': 'caption',
   'There is no caption yet.': 'caption',
-  'Add a title. YouTube shows it in public.': 'title',
+  'Add a title. {platform} shows it in public.': 'title',
   'The title is {n} characters too long for {platform}.': 'title',
   '{platform} allows {max} hashtags. This has {n}.': 'caption',
   '{platform} has no first comment, so it is left out.': 'firstComment',
@@ -258,7 +258,7 @@ export const spotOf = (issue: Issue): Spot => SPOTS[issue.message] ?? 'media'
 export const isHard = (issue: Issue) => issue.message === PAST || issue.message === BAD_LINK
 
 /** Nothing is wrong yet, something is only not there yet. The composer stays quiet about it until somebody wants to send the post. */
-const NOT_YET = new Set(['Add a photo or video.', 'Add at least {n} photos.', 'Write a caption.', 'There is no caption yet.', 'Add a title. YouTube shows it in public.', BAD_LINK])
+const NOT_YET = new Set(['Add a photo or video.', 'Add at least {n} photos.', 'Write a caption.', 'There is no caption yet.', 'Add a title. {platform} shows it in public.', BAD_LINK])
 export const isMissing = (issue: Issue, version: Version) => NOT_YET.has(issue.message) && !(issue.message === 'Add at least {n} photos.' && version.media.length > 0)
 
 export type Checked = { target: Target; version: Version; issues: Issue[] }
@@ -328,7 +328,7 @@ export function countOf(version: Version) {
   return { length: [...caption].length, max: rule.caption, tags: hashtagsIn(caption + ' ' + firstComment).length, maxTags: rule.hashtags ?? null }
 }
 
-/** A title for YouTube out of the first line, without hashtags and never cut in the middle of a word. */
+/** A title that everybody sees, out of the first line, without hashtags and never cut in the middle of a word. */
 export function titleFrom(caption: string, max = PLATFORMS.youtube.title!): string {
   const line = (caption.split('\n').find((l) => l.replace(/#[\p{L}\p{N}_]+/gu, '').trim()) ?? '').replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim()
   const letters = [...line]
@@ -445,7 +445,7 @@ export function patchOf(before: Shot, now: Shot, name = '') {
   }
   // Another link, or files that came or went, also changes what stands under the caption.
   if (body.caption.trimEnd() !== asRead(before).caption.trimEnd()) patch.caption = body.caption
-  if (patch.caption && !PLATFORMS[now.platform].title && name && name === autoName(asRead(before).caption) && autoName(patch.caption) !== name) patch.title = autoName(patch.caption)
+  if (patch.caption && !showsTitle(now.platform, now.media) && name && name === autoName(asRead(before).caption) && autoName(patch.caption) !== name) patch.title = autoName(patch.caption)
   return patch
 }
 
@@ -461,7 +461,7 @@ export type Outcome = {
 }
 const AT_PROVIDER = ['waiting', 'sending', 'unsure', 'scheduled']
 /** What saving would do to the post, so the composer can say it before it happens. */
-export function outcomeOf(post: Pick<PostFull, 'status' | 'delivery' | 'approved'>, changes: Change[], mayApprove: boolean): Outcome {
+export function outcomeOf(post: Pick<PostFull, 'status' | 'holdFrom' | 'delivery' | 'approved'>, changes: Change[], mayApprove: boolean): Outcome {
   const material = isMaterial(changes)
   const moved = changes.includes('when')
   const there = AT_PROVIDER.includes(post.delivery)
@@ -469,7 +469,7 @@ export function outcomeOf(post: Pick<PostFull, 'status' | 'delivery' | 'approved
     losesApproval: material && !!post.approved && (post.status === 'approved' || post.status === 'hold'),
     takesBack: material && there,
     movesThere: !material && moved && there && mayApprove,
-    suggests: !material && moved && post.status === 'approved' && !mayApprove,
+    suggests: !material && moved && isApproved(post) && !mayApprove,
   }
 }
 

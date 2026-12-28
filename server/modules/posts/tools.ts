@@ -2,7 +2,7 @@ import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import { check } from '../../core/errors.ts'
 import { fromWib, say, wib } from '../../core/tools.ts'
-import { PLATFORMS, type Format } from '../../../shared/platforms.ts'
+import { PLATFORMS, showsTitle, type Format } from '../../../shared/platforms.ts'
 import { blocks, BOARD, type BoardStatus, type Issue, type MediaItem, type PostCard, type PostFull } from '../../../shared/posts.ts'
 import { CATEGORIES, optionWords, type PublishOptions } from '../../../shared/publish.ts'
 import { s } from '../../../shared/schema.ts'
@@ -166,7 +166,7 @@ const toOptions = (o: Options): PublishOptions =>
 const optionList = (o: PublishOptions) => optionWords(o).map(([text, vars]) => text.replace(/\{(\w+)\}/g, (_, name) => vars?.[name] ?? ''))
 const time = s.moment('Jakarta date and time, such as 2026-12-30T19:00')
 const campaign = s.text(40, 'The code of a campaign, such as ZERO-0012')
-const title = s.text(200, 'A short working title. On YouTube this is the public title.')
+const title = s.text(200, 'A short working title. On YouTube, and for a PDF on LinkedIn, everybody sees it.')
 
 /** Hold is a decision of a reviewer, so an app cannot end it. */
 const notHeld = (post: PostFull) => check(post.board !== 'hold', 'A reviewer put this post on hold. Only a person can take it off hold, in the dashboard.', 409)
@@ -351,7 +351,7 @@ export function postTools(app: App) {
       ) {
         const now = posts.getPost(ctx, args.post_id)
         if (args.submit) notHeld(now)
-        const publicTitle = args.title !== undefined && !!PLATFORMS[now.platform].title
+        const publicTitle = args.title !== undefined && showsTitle(now.platform, now.media)
         const material = publicTitle || [args.caption, args.first_comment, args.link, args.files, args.format, args.options, args.account_id].some((one) => one !== undefined)
         check(
           !(now.version === args.version && now.approved && material && !args.give_up_approval),

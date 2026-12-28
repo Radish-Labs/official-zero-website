@@ -1,4 +1,4 @@
-import { PLATFORMS, formatRule, type Format, type Platform } from './platforms.ts'
+import { PLATFORMS, formatRule, showsTitle, type Format, type Platform } from './platforms.ts'
 import type { PublishOptions } from './publish.ts'
 import type { Stamp } from './types.ts'
 
@@ -34,6 +34,9 @@ export function boardStatus(post: { status: PostStatus; delivery: Delivery }): B
 export const isChanged = (post: { revision: number; seenRevision: number; status: PostStatus }) =>
   post.seenRevision > 0 && post.revision > post.seenRevision && post.status !== 'approved'
 
+/** An approval stands, also while the post rests on hold. When it goes out and whether it goes at all is up to the approvers then. */
+export const isApproved = (post: { status: PostStatus; holdFrom?: PostStatus | null }) => post.status === 'approved' || post.holdFrom === 'approved'
+
 export type Media = { assetId: string; alt: string }
 
 /** Everything that the public sees. An approval is for exactly this. The time is not part of it. */
@@ -62,6 +65,8 @@ export type PostCard = {
   scheduledAt: number | null
   liveAt: number | null
   status: PostStatus
+  /** What a post on hold was before. */
+  holdFrom: PostStatus | null
   delivery: Delivery
   deliveryCode: string
   board: BoardStatus
@@ -158,10 +163,10 @@ export function issuesOf(
   if (length > rule.caption) block('The caption is {n} characters too long for {platform}.', { n: length - rule.caption, platform: rule.name })
   if (!count && !content.caption.trim()) block('Write a caption.')
   if (count && !content.caption.trim() && content.format !== 'story') warn('There is no caption yet.')
-  if (rule.title) {
+  if (showsTitle(platform, content.media)) {
     const size = [...content.title.trim()].length
-    if (!size) block('Add a title. YouTube shows it in public.')
-    if (size > rule.title) block('The title is {n} characters too long for {platform}.', { n: size - rule.title, platform: rule.name })
+    if (!size) block('Add a title. {platform} shows it in public.', { platform: rule.name })
+    if (rule.title && size > rule.title) block('The title is {n} characters too long for {platform}.', { n: size - rule.title, platform: rule.name })
   }
   const tags = hashtagsIn(content.caption + ' ' + content.firstComment).length
   if (rule.hashtags && tags > rule.hashtags) block('{platform} allows {max} hashtags. This has {n}.', { platform: rule.name, max: rule.hashtags, n: tags })

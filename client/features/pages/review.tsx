@@ -161,6 +161,27 @@ export function CompareDialog({ page, now, from: first, to: second, versions, cl
   )
 }
 
+/** What somebody else changed since this person read the page. A decision waits until they have looked at it. */
+export function ChangedDialog({ read, page, close, seen }: { read: PageFull; page: PageFull; close: () => void; seen: () => void }) {
+  return (
+    <Dialog
+      title={t('What changed just now')}
+      note={t('{name} saved a new version {when}.', { name: nameOf(page.updatedBy), when: ago(page.updatedAt) })}
+      size="wide"
+      close={close}
+      className="pg-diff"
+      footer={
+        <>
+          <Button onClick={close}>{t('Close')}</Button>
+          <Button kind="main" onClick={seen} data-autofocus>{t('I have seen it')}</Button>
+        </>
+      }
+    >
+      <ChangeList changes={comparePages(read.doc, page.doc)} media={{ ...read.media, ...page.media }} />
+    </Dialog>
+  )
+}
+
 const KIND = { added: 'New', removed: 'Taken out', changed: 'Changed', moved: 'Moved' } as const
 export function ChangeList({ changes, media }: { changes: Change[]; media: PageMedia }) {
   return (

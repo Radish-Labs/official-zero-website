@@ -459,6 +459,7 @@ export const live: Record<string, string> = {
   'Link that counts visits and orders': 'Link yang menghitung kunjungan dan pesanan',
   'No link': 'Tanpa link',
   'Who can watch': 'Siapa yang bisa menonton',
+  'This live changed while you were looking at it.': 'Live ini berubah saat Anda melihatnya.',
   Everybody: 'Semua orang',
   'With the link': 'Yang punya link',
   'Only invited': 'Hanya undangan',

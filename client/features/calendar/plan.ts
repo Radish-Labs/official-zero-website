@@ -1,5 +1,5 @@
 import { SOON, slotOn } from '../../../shared/compose.ts'
-import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
+import { isApproved, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
 import { HOUR, addDays, at, clockOf, dayOf, monthOf, weekStart, type Day } from '../../../shared/time.ts'
 
 /**
@@ -70,7 +70,7 @@ export type Aim = {
 export function aim(post: PostCard, day: Day | '', upon: string, { posts, now, approver, slots, own }: Aim): Goal {
   const fixed = whyFixed(post)
   if (fixed) return { kind: 'no', why: fixed }
-  const suggests = post.status === 'approved' && !approver
+  const suggests = isApproved(post) && !approver
   const here = dayOfPost(post)
   if (!day) {
     if (post.scheduledAt === null) return { kind: 'stay' }
@@ -81,7 +81,7 @@ export function aim(post: PostCard, day: Day | '', upon: string, { posts, now, a
     if (!other) return { kind: 'stay' }
     if (isSettled(other)) return { kind: 'no', why: whyFixed(other)! }
     if (other.scheduledAt === post.scheduledAt) return { kind: 'no', why: 'Both go out at the same time already.' }
-    if (!approver && (suggests || other.status === 'approved')) return { kind: 'no', why: 'Only an approver can trade the times of approved posts.' }
+    if (!approver && (suggests || isApproved(other))) return { kind: 'no', why: 'Only an approver can trade the times of approved posts.' }
     if (post.scheduledAt! < now || other.scheduledAt! < now) return { kind: 'no', why: 'This time has passed.' }
     return { kind: 'trade', other }
   }

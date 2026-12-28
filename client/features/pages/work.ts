@@ -145,11 +145,11 @@ export function useWork(first: PageFull) {
     ours: async () => {
       const next = await load()
       now.current = { ...now.current, page: next, saved: next.doc }
-      setPage(next)
       setState('waiting')
       return save()
     },
-    markStale: () => setState('stale'),
+    /** The server knows a newer version. Whoever is writing chooses, everybody else gets to see it. */
+    catchUp: async () => (dirty() ? setState('stale') : adopt(await load())),
   }
 }
 export type Work = ReturnType<typeof useWork>
