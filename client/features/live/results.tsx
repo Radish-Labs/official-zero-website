@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { send, useAction } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
-import { t } from '../../app/i18n.ts'
+import { t, tn } from '../../app/i18n.ts'
 import { Button, MoneyField, TextArea, TextField, cx } from '../../ui/controls.tsx'
 import { ago, nameOf } from '../../ui/data.tsx'
 import { Dialog, Why } from '../../ui/overlay.tsx'
@@ -10,6 +10,7 @@ import { Figure } from '../../charts/figure.tsx'
 import { LineChart } from '../../charts/plot.tsx'
 import { METRICS } from '../../../shared/metrics.ts'
 import { LIVE_RULES, RESULT_KEYS, type LiveFull, type LiveResult, type ResultKey } from '../../../shared/live.ts'
+import { readPaste } from '../../../shared/live-paste.ts'
 import { MISSING, idr, num, numShort } from '../../../shared/money.ts'
 import { MINUTE, clockOf } from '../../../shared/time.ts'
 import { lengthLabel, readCount } from './parts.tsx'
@@ -100,6 +101,18 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
   const [sales, setSales] = useState<number | null>(live.results.est_sales?.value ?? null)
   const [notes, setNotes] = useState(live.notes)
   const [wrong, setWrong] = useState(false)
+  // Only TikTok, Instagram and Shopee: the other platforms send their numbers by themselves.
+  const byHand = LIVE_RULES[live.platform].mode === 'app'
+  const [paste, setPaste] = useState<string | null>(null)
+  const [filled, setFilled] = useState(0)
+  const takeOver = (text: string) => {
+    setPaste(text)
+    const values = readPaste(text)
+    const known = keys.filter((key) => values[key] !== undefined)
+    setFilled(known.length)
+    setTexts((old) => ({ ...old, ...Object.fromEntries(known.filter((key) => key !== 'est_sales').map((key) => [key, key === 'live_minutes' ? String(Math.max(1, Math.round(values[key]! / MINUTE))) : num(values[key]!)])) }))
+    if (values.est_sales !== undefined) setSales(values.est_sales)
+  }
   const [save, busy] = useAction(async () => {
     const values: Partial<Record<ResultKey, number | null>> = {}
     for (const key of keys) {
@@ -131,6 +144,20 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
         </>
       }
     >
+      {byHand && (
+        <div className="lv-paste">
+          {paste === null ? (
+            <Button small icon="copy" onClick={() => setPaste('')}>{t('Paste the numbers')}</Button>
+          ) : (
+            <>
+              <TextArea label={t('Numbers from {platform}', { platform: live.platformName })} value={paste} onChange={takeOver} rows={3} maxLength={20_000} placeholder={t('For example: Viewers 1.240, one number in each line')} data-autofocus />
+              <p className={cx('lv-hint', filled > 0 && 'is-good')} role="status">
+                {!paste.trim() ? t('Copy them from the report of the live. You check everything before it is saved.') : filled ? tn(filled, '1 number is filled in. Check it before you save.', '{n} numbers are filled in. Check them before you save.') : t('Nothing was recognised. Type the numbers in below.')}
+              </p>
+            </>
+          )}
+        </div>
+      )}
       <div className="lv-form is-numbers">
         {keys.map((key) => {
           const platform = live.results[key]?.source !== 'person' ? live.results[key] : undefined

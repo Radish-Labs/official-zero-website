@@ -22,6 +22,7 @@ import * as control from '../../server/modules/live/control.ts'
 import * as connections from '../../server/modules/live/connections.ts'
 import { splitAddress } from '../../server/modules/live/adapters/facebook.ts'
 import { placeOf, Refused } from '../../server/modules/live/net.ts'
+import { readPaste } from '../../shared/live-paste.ts'
 
 type Who = Parameters<typeof actorFor>[1]
 const NOW = at('2027-01-14', '10:00')
@@ -650,6 +651,27 @@ describe('a live in an app', () => {
     const done = lives.tickCheck(ctx('zero', 'creator'), live.id, { item: live.checks[0].id, done: true })
     assert.equal(done.checks[0].done!.by.name, 'Putri')
     assert.equal(done.version, live.version)
+  })
+})
+
+describe('numbers that somebody pasted', () => {
+  it('reads them in English and Indonesian, whichever comes first', () => {
+    assert.deepEqual(readPaste('Analisis LIVE\nPenonton\n1.240\nPuncak penonton\n96\nKomentar\n85\nSuka\n3,4 rb\nPesanan\n12\nPenjualan\nRp 1.932.000\nDurasi\n1 jam 2 menit'), {
+      live_viewers: 1240, live_peak: 96, comments: 85, likes: 3400, est_orders: 12, est_sales: 1_932_000, live_minutes: 62 * MINUTE,
+    })
+    assert.deepEqual(readPaste('LIVE analytics\n1,234\nViewers\n56\nComments\n3.4K\nLikes'), { live_viewers: 1234, comments: 56, likes: 3400 })
+    assert.deepEqual(readPaste('Viewers: 1.240\n23 orders\nGMV: Rp 1,9 jt'), { live_viewers: 1240, est_orders: 23, est_sales: 1_900_000 })
+    assert.deepEqual(readPaste('Title,Viewers,Comments\n"Promo, tengah bulan","1,890",268'), { live_viewers: 1890, comments: 268 })
+    assert.deepEqual(readPaste('Viewers\t1.240\tComments\t85'), { live_viewers: 1240, comments: 85 })
+  })
+  it('leaves out everything that could mean two things', () => {
+    // No currency, another currency, a "M" that is a thousand million here, minutes or hours, and a number that is no count.
+    assert.deepEqual(readPaste('GMV 1932\nSales: $120\nPenjualan Rp1,2 M\nDuration 1:23\nViewers 1.2'), {})
+    // Two orders, two lives in one table, one name between two numbers.
+    assert.deepEqual(readPaste('Orders 40\nPaid orders 23\nComments 5'), { comments: 5 })
+    assert.deepEqual(readPaste('Title\tViewers\tComments\nA\t10\t2\nB\t20\t3'), {})
+    assert.deepEqual(readPaste('12\nViewers\n340'), {})
+    assert.deepEqual(readPaste('28 Dec 2026\nhttps://example.com/live/123\n' + 'x '.repeat(9000)), {})
   })
 })
 
