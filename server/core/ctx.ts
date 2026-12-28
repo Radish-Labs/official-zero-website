@@ -3,6 +3,7 @@ import type { Need, Scope } from '../../shared/access.ts'
 import type { App } from './app.ts'
 import type { Db } from './db.ts'
 import { requireBrand, requireScope, stampOf, type Actor } from './actor.ts'
+import { noted } from './trace.ts'
 
 /** What a service function works with. `brand` is the only brand it may touch. */
 export type Ctx = {
@@ -38,7 +39,7 @@ export function audit(
   action: string,
   target: { type: string; id: string; name?: string },
   note = '',
-  detail?: unknown,
+  detail?: object,
 ) {
   const stamp = stampOf(ctx.actor)
   ctx.db.run(
@@ -57,4 +58,5 @@ export function audit(
     note,
     detail === undefined ? null : JSON.stringify(detail),
   )
+  noted(ctx.db, action, target.id, detail)
 }

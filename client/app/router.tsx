@@ -1,8 +1,12 @@
 import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { turned } from '../ui/press.ts'
 
 const listeners = new Set<() => void>()
-const tell = () => listeners.forEach((listener) => listener())
+const tell = () => {
+  turned()
+  listeners.forEach((listener) => listener())
+}
 addEventListener('popstate', () => {
   blocker = null
   tell()

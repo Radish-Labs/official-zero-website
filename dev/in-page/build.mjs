@@ -14,7 +14,7 @@ if (!existsSync(join(here, 'node_modules'))) execFileSync('npm', ['ci', '--ignor
 
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 const node = (name) => join(here, 'node', name)
-const parts = { fs: 'fs', 'fs/promises': 'fs-promises', path: 'path', url: 'url', crypto: 'crypto', http: 'http', https: 'https', net: 'net', dns: 'dns', zlib: 'zlib', stream: 'stream', 'stream/promises': 'stream-promises', sqlite: 'sqlite' }
+const parts = { fs: 'fs', 'fs/promises': 'fs-promises', path: 'path', url: 'url', crypto: 'crypto', http: 'http', https: 'https', net: 'net', dns: 'dns', zlib: 'zlib', stream: 'stream', 'stream/promises': 'stream-promises', sqlite: 'sqlite', async_hooks: 'async-hooks' }
 
 const result = await build({
   absWorkingDir: root,

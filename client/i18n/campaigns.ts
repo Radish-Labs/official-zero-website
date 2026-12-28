@@ -298,7 +298,7 @@ export const campaigns: Record<string, string> = {
   'Copy the code': 'Salin kode',
   'Copy the code {code}': 'Salin kode {code}',
   'Whole campaign': 'Seluruh kampanye',
-  'each cost {amount}': 'biaya {amount} per pesanan',
+  'each cost {amount}': 'biaya @{amount}',
   '{amount} per order': '{amount} per pesanan',
   'budget {amount}': 'anggaran {amount}',
   'target {value}': 'target {value}',

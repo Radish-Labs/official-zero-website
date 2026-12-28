@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Button, IconButton, cx } from './controls.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { Net } from './net.tsx'
+import { turned } from './press.ts'
 import { Link } from '../app/router.tsx'
 import { t } from '../app/i18n.ts'
 
@@ -30,6 +31,7 @@ export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, 
   useEffect(() => {
     if (!active) return
     stack.push(box)
+    turned()
     const inside = box.current?.contains(document.activeElement)
     const before = inside ? opener.current : (document.activeElement as HTMLElement | null)
     // Only what Tab itself would stop at: of the days in a month and the tabs of the settings that is one.
@@ -54,6 +56,7 @@ export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, 
     return () => {
       document.removeEventListener('keydown', keys, true)
       stack.splice(stack.lastIndexOf(box), 1)
+      turned()
       if (before?.isConnected) before.focus({ preventScroll: true })
     }
   }, [active, box])

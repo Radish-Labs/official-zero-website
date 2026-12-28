@@ -73,7 +73,7 @@ export function postRoutes(app: App) {
     posts.submitPost(call.ctx, call.params.id, accept(s.object({ version, note: s.text(2000) }, ['version']), await call.body())),
   )
   r.post('/api/b/:brand/posts/:id/move', 'create', async (call) =>
-    posts.movePost(call.ctx, call.params.id, accept(s.object({ version, scheduledAt: time }, ['version', 'scheduledAt']), await call.body())),
+    posts.movePost(call.ctx, call.params.id, accept(s.object({ version, scheduledAt: time, undo: s.bool() }, ['version', 'scheduledAt']), await call.body())),
   )
   r.post('/api/b/:brand/posts/swap', 'create', async (call) => {
     const one = s.object({ id: s.id(), version }, ['id', 'version'])

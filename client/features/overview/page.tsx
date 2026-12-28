@@ -18,7 +18,7 @@ import type { Cell } from '../../../shared/analytics.ts'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
 import { MISSING, idr, idrShort } from '../../../shared/money.ts'
 import { FEW_ORDERS, LITTLE_SPEND } from '../../../shared/profit.ts'
-import { dayLabel } from '../../../shared/time.ts'
+import { axisDay, dayLabel } from '../../../shared/time.ts'
 import type { Overview } from '../../../shared/overview.ts'
 import { BestPosts, CampaignLines, Todo, Week } from './parts.tsx'
 import './overview.css'
@@ -225,7 +225,7 @@ function Money({ o }: { o: Overview }) {
   const l = lang()
   const known = o.days.filter((d) => d.values.net_sales != null).length
   if (!known) return null
-  const steps = o.days.map((d) => ({ key: d.day, label: dayLabel(d.day, l, today()).replace(/ \d{4}$/, ''), full: dayLabel(d.day, l, today(), true) }))
+  const steps = o.days.map((d) => ({ key: d.day, label: axisDay(d.day, l), full: dayLabel(d.day, l, today(), true) }))
   const sales = o.days.map((d) => d.values.net_sales ?? null)
   const spend = o.days.map((d) => d.values.ad_spend ?? null)
   const total = (values: (number | null)[]) => values.reduce<number>((sum, v) => sum + (v ?? 0), 0)

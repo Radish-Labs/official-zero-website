@@ -15,6 +15,17 @@ export async function run({ demo, as, phone, picture }) {
   const page = await as('dimas')
   const read = async (id) => (await page.api(`/api/b/zero/posts/${id}`)).body
 
+  /** Two presses in a row at one place, as somebody does who is in a hurry. What lies there may change in between. */
+  const twice = async (button) => {
+    // This only waits until it stands still and nothing lies over it.
+    await button.click({ trial: true })
+    const { x, y, width, height } = await button.boundingBox()
+    const press = () => (phone ? page.touchscreen : page.mouse)[phone ? 'tap' : 'click'](x + width / 2, y + height / 2)
+    await press()
+    await page.waitForTimeout(90)
+    await press()
+  }
+
   /** The post on its day in the calendar. What does not fit on a full day is behind “+1 more”, here as for everybody. */
   const inCalendar = async (id) => {
     const day = `[data-day="${new Date((await read(id)).scheduledAt + 7 * 3600_000).toISOString().slice(0, 10)}"]`
@@ -47,6 +58,8 @@ export async function run({ demo, as, phone, picture }) {
   await bar.getByRole('button', { name: 'Send for review' }).click()
   await bar.getByText('Nothing has changed since it came back. Send it anyway?').waitFor()
   check((await read(hers.id)).status === 'sent_back', 'this only asks')
+  // The question takes no answer in its first moment, because that would be the second half of a double press.
+  await putri.waitForTimeout(500)
   await bar.getByRole('button', { name: 'Yes, send it' }).click()
   await until('it waits for a review again', async () => (await read(hers.id)).status === 'review')
   // Whoever decides sees that it is the same post, before reading it again.
@@ -125,6 +138,16 @@ export async function run({ demo, as, phone, picture }) {
     await until('one tap closes them again', async () => !(await page.locator('.rv-pull.is-open').count()), { timeout: 2000 })
   }
 
+  // “Cancel” lies where “Approve” was. Whoever presses it twice has decided nothing.
+  await decide('Send back').click()
+  const cancel = page.locator('.rv-note, [role=dialog]').getByRole('button', { name: 'Cancel' })
+  await cancel.waitFor()
+  await settled(page)
+  await page.waitForTimeout(500)
+  await twice(cancel)
+  await page.waitForTimeout(700)
+  check((await read(post.id)).status === 'review' && page.url().includes(post.id), 'Cancel pressed twice approves nothing', await read(post.id))
+
   // Send back needs a note.
   await decide('Send back').click()
   const send = page.locator('.rv-note, [role=dialog]').getByRole('button', { name: 'Send back' })
@@ -180,9 +203,9 @@ export async function run({ demo, as, phone, picture }) {
 
   // A person schedules it. Buffer confirms it once, also when the button is pressed twice.
   await page.goto(`/zero/review/${post.id}?from=calendar`)
-  const twice = await Promise.all([1, 2].map(() => page.api(`/api/b/zero/posts/${post.id}/schedule`, 'POST', { version: approved.version })))
+  const both = await Promise.all([1, 2].map(() => page.api(`/api/b/zero/posts/${post.id}/schedule`, 'POST', { version: approved.version })))
   page.expect(/^4\d\d POST .*schedule/)
-  check(twice.some((r) => r.status === 200), 'it can be scheduled', twice)
+  check(both.some((r) => r.status === 200), 'it can be scheduled', both)
   await demo.tick()
   // Buffer takes its time with a video before it accepts the post.
   await until('Buffer has it', async () => { await demo.tick(); return (await read(post.id)).delivery === 'scheduled' }, { timeout: 30_000, every: 400 })
@@ -199,12 +222,24 @@ export async function run({ demo, as, phone, picture }) {
     await also('TikTok').click()
     await page.waitForURL(new RegExp(`/zero/review/${other.id}`))
     await also('Instagram').getByText('To review').waitFor()
+    // It stands where “TikTok” just was. Pressed within the same moment, it would be the second half of a double press.
+    await page.waitForTimeout(500)
     await also('Instagram').click()
     await page.waitForURL(new RegExp(`/zero/review/${one.id}`))
     await decide('Approve').click()
     await page.waitForURL(new RegExp(`/zero/review/${other.id}`))
     await also('Instagram').getByText('Approved').waitFor({ timeout: 2500 })
   }
+
+  // A post on hold waits for something. Approve pressed twice asks whether that is solved, and does not answer it as well.
+  const held = (await page.api('/api/b/zero/posts?board=hold')).body.items[0]
+  await page.goto(`/zero/review/${held.id}`)
+  await decide('Approve').waitFor()
+  await settled(page)
+  await twice(decide('Approve'))
+  await page.getByRole('alertdialog').getByText('Is that solved?').waitFor()
+  await page.waitForTimeout(600)
+  check((await read(held.id)).status === 'hold', 'it still is on hold')
 
   // The others are decided too. Approved is not published, so the end of the review and the calendar say what is still to do.
   const others = (await page.api('/api/b/zero/posts?board=review&limit=100')).body.items
@@ -241,8 +276,10 @@ export async function run({ demo, as, phone, picture }) {
   await ready.waitFor()
   await picture(page, '8-not-scheduled')
   numbers.push(await amount(ready.getByRole('heading')), await amount(ready.getByRole('button', button)))
-  await ready.getByRole('button', button).click()
+  // The second half of a double press does not close the question again.
+  await twice(ready.getByRole('button', button))
   await question.waitFor()
+  await settled(page)
   await picture(page, '8b-what-will-be-scheduled')
   numbers.push(await question.locator('li').count())
   check(numbers[0] > 1 && numbers.every((n) => n === numbers[0]), 'the same number everywhere', numbers)

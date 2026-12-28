@@ -265,6 +265,12 @@ export default function Place({ rest }: PlaceProps) {
       navigate(next ? address(next.id) : address(null, { board: 'review' }), { replace: true })
     })
   }
+  /** The questions stand where the button was. The second half of a double press answers none of them, in either direction. */
+  const ask = (next: Asking) => {
+    if (Date.now() < quiet.current) return
+    if ([asking, next].some((one) => one === 'sure' || one === 'same')) quiet.current = Date.now() + 450
+    setAsking(next)
+  }
   const release = () => (post?.status === 'hold' ? decide('release') : setAsking('hold'))
 
   const publish = (name: Step, body: object = {}) =>
@@ -387,7 +393,7 @@ export default function Place({ rest }: PlaceProps) {
     else if (!can.approve || (post.status === 'draft' && ['a', 's', 'h'].includes(key))) return
     else if (replaced && ['a', 's', 'h'].includes(key)) does(seen)
     else if (key === 'a' && post.status !== 'approved') {
-      if (!post.issues.some((one) => one.level === 'block')) does(() => (asking === 'sure' ? decide('approve') : post.status === 'hold' ? setAsking('sure') : decide('approve')))
+      if (!post.issues.some((one) => one.level === 'block')) does(() => (asking === 'sure' ? decide('approve') : post.status === 'hold' ? ask('sure') : decide('approve')))
     } else if (key === 's') does(() => setAsking('send-back'))
     else if (key === 'h') does(release)
   }
@@ -544,7 +550,7 @@ export default function Place({ rest }: PlaceProps) {
       old={looking !== null}
       onNow={() => setLooking(null)}
       asking={asking}
-      onAsk={(next) => Date.now() >= quiet.current && setAsking(next)}
+      onAsk={ask}
       onDecide={decide}
       onEdit={() => edit()}
       onward={onward}

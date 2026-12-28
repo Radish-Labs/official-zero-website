@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { BOARD } from '../../shared/posts.ts'
 import { STATUS } from '../../client/ui/status.ts'
+import { labelled } from '../../client/charts/scale.ts'
 
 /** The names and values of one block of the design tokens, with what stands behind a var(). */
 const css = readFileSync(new URL('../../client/styles/tokens.css', import.meta.url), 'utf8')
@@ -39,4 +40,24 @@ test('small words can be read on every ground, in both themes: at least 4.5 to 1
 test('every status has its own mark', () => {
   const marks = BOARD.map((board) => `${STATUS[board].tone ?? ''} ${STATUS[board].ring ? 'ring' : 'full'}`)
   assert.equal(new Set(marks).size, BOARD.length, marks.join(', '))
+})
+
+test('the words under a chart never touch each other, and the last one is always there', () => {
+  for (const ends of [true, false])
+    for (const long of [2, 5, 6, 11])
+      for (const width of [220, 300, 390, 520, 900, 1300])
+        for (let count = 1; count <= 130; count++) {
+          const slot = ends ? width / Math.max(1, count - 1) : width / count
+          const shown = [...labelled(count, slot, long, ends)].sort((a, b) => a - b)
+          const what = JSON.stringify({ ends, long, width, count, shown })
+          assert.ok(shown.includes(count - 1), what)
+          // A line begins and ends at the edge, so its first and its last word stand inside of it.
+          const wide = long * 6.7
+          const boxes = shown.map((i) => {
+            const at = ends ? i * slot : (i + 0.5) * slot
+            const left = !ends || (i > 0 && i < count - 1) ? at - wide / 2 : i ? at - wide : at
+            return { left, right: left + wide }
+          })
+          for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].left > boxes[i - 1].right + 3, what)
+        }
 })
