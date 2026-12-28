@@ -1,4 +1,4 @@
-/** The look of the blocks on jenanggemi.com. The rules for mk-… are the ones in marketing.css of that website, without the product cards. */
+/** The look of the blocks on jenanggemi.com. The rules for mk-… are the ones in marketing.css of that website, without the product cards. Made by scripts/site-looks.mjs. */
 export const jenangGemiLook = String.raw`:root { --green: #63bf47; --green-dark: #4da436; --green-light: rgba(99,191,71,.12); --text-dark: #1D1D1F; --text-main: #333336; --border: rgba(0,0,0,.08); --trans: all .3s ease; }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
 html { font-size: 16px; }

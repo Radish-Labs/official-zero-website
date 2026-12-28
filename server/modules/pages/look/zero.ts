@@ -1,4 +1,4 @@
-/** The look of the blocks on zerofoods.id. The rules for mk-… are the ones in landing.css of that website, without the product cards. */
+/** The look of the blocks on zerofoods.id. The rules for mk-… are the ones in landing.css of that website, without the product cards. Made by scripts/site-looks.mjs. */
 export const zeroLook = String.raw`:root { --bg: #f6f8f7; --border: rgba(17,24,39,.1); --border-strong: rgba(17,24,39,.16); --text: #111827; --text-mid: #5f6b7a; --accent: #1dbfd3; --shadow: 0 24px 80px rgba(15,23,42,.08); --shadow-soft: 0 12px 32px rgba(15,23,42,.06); --radius-xl: 32px; --radius-lg: 24px; --radius-md: 18px; --transition: 220ms ease; }
 * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Manrope', sans-serif; -webkit-font-smoothing: antialiased; }
 html { font-size: 16px; }
