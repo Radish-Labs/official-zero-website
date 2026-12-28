@@ -46,7 +46,7 @@ export function stateWords(d: DeliveryView): { label: string; tone: Tone; note: 
   const words = d.said && ['post', 'network', 'file', 'limit'].includes(d.code) ? noteWords(d.said, d.code, d.platform) : t(deliveryWords(d.code))
   switch (d.state) {
     case 'sent':
-      return { label: t('Published'), tone: d.code ? 'amber' : 'mint', note: words }
+      return { label: t('Published'), tone: d.code ? 'amber' : undefined, note: words }
     case 'failed':
       return { label: t('Not published'), tone: 'red', note: words }
     case 'unsure':

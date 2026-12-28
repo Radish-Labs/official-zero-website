@@ -101,13 +101,14 @@ html[data-device='phone'] .seg > :is(button, a)::after { content: ''; position: 
 html[data-device='phone'] .chip { min-height: 44px; padding: 0 15px; font-size: 13.5px; }
 
 /* ---- Small marks ---- */
-.dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--so-ink3); }
-.dot.is-red { background: var(--so-red); }
-.dot.is-amber { background: var(--so-amber); }
-.dot.is-mint { background: var(--so-mint); }
-.dot.is-cyan { background: var(--so-cyan); }
-.dot.is-orange { background: var(--so-orange); }
-.dot.is-ring { background: transparent; box-shadow: inset 0 0 0 1.5px var(--so-ink3); }
+.dot { --dot: var(--so-ink3); flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dot); }
+.dot.is-ink { --dot: var(--so-ink); }
+.dot.is-red { --dot: var(--so-red); }
+.dot.is-amber { --dot: var(--so-amber); }
+.dot.is-mint { --dot: var(--so-mint); }
+.dot.is-cyan { --dot: var(--so-cyan); }
+.dot.is-orange { --dot: var(--so-orange); }
+.dot.is-ring { background: transparent; box-shadow: inset 0 0 0 1.5px var(--dot); }
 .dot.is-beat { animation: so-breathe 2.4s ease-in-out infinite; }
 .state { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--so-ink2); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .pill { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 22px; padding: 0 9px; border: 1px solid var(--so-line2); border-radius: 999px; color: var(--so-ink2); font: 500 11.5px/1 var(--so-mono); white-space: nowrap; }

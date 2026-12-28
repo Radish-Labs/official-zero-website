@@ -25,7 +25,7 @@ function split(body: any) {
 }
 
 const filterOf = (query: URLSearchParams): posts.Narrow => ({
-  board: BOARD.find((b) => b.id === query.get('board'))?.id,
+  board: BOARD.find((one) => one === query.get('board')),
   account: query.get('account') ?? undefined,
   campaign: query.get('campaign') ?? undefined,
   q: query.get('q') ?? undefined,

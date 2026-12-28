@@ -3,9 +3,10 @@ import { lang, t, tn } from '../../app/i18n.ts'
 import { Page } from '../../app/shell.tsx'
 import { Button, IconButton, Search, cx } from '../../ui/controls.tsx'
 import { Sheet } from '../../ui/overlay.tsx'
-import { Empty, Ready, Worm } from '../../ui/data.tsx'
+import { Dot, Empty, Ready, Worm } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
+import { STATUS } from '../../ui/status.ts'
 import type { PostCard } from '../../../shared/posts.ts'
 import { addDays, addMonths, clockOf, dayLabel, daysFrom, monthStart, weekStart, weekdayName, weekdayNames, type Day } from '../../../shared/time.ts'
 import { useAnchor } from './anchor.ts'
@@ -16,7 +17,7 @@ import { Alert, Headline, StatusChips, Todo, startWords } from './lead.tsx'
 import { daysOfWeek, momentOf, weeksBetween } from './plan.ts'
 import type { Calendar } from './use-calendar.tsx'
 import { StreamItem } from './weeks.tsx'
-import { STATUS, foundWords, fullDay, monthsWords } from './words.ts'
+import { foundWords, fullDay, monthsWords } from './words.ts'
 
 /** How many posts a day shows in the list. The rest is one tap away. */
 const FIT = 4
@@ -293,7 +294,7 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
         {!!moment && <small>{clockOf(moment)}</small>}
         <span className="pl-marks">
           {posts.slice(0, 4).map((post) => (
-            <i key={post.id} className={`pl-dot is-${STATUS[post.board].tone}`} />
+            <Dot key={post.id} {...STATUS[post.board]} />
           ))}
         </span>
       </button>

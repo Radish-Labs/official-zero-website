@@ -65,15 +65,16 @@
   --so-fon: #3a3a3a;
   --so-facc: #d2adff;
   --so-fline: rgba(255, 255, 255, 0.12);
-  --so-red: #d42a48;
+  /* These five are a little darker than in Store Ops: here small texts carry them too, on every ground of the light theme. */
+  --so-red: #cf2946;
   --so-reds: rgba(212, 42, 72, 0.1);
-  --so-amber: #a86400;
+  --so-amber: #9e5e00;
   --so-ambers: rgba(214, 140, 20, 0.13);
-  --so-mint: #0e8f5b;
+  --so-mint: #0b7c4f;
   --so-mints: rgba(14, 143, 91, 0.1);
-  --so-cyan: #08819a;
+  --so-cyan: #08778f;
   --so-cyans: rgba(8, 129, 154, 0.1);
-  --so-orange: #b4541a;
+  --so-orange: #b0521a;
   --so-sh1: 0 1px 2px rgba(24, 20, 34, 0.06), 0 8px 20px -12px rgba(24, 20, 34, 0.25);
   --so-sh2: 0 30px 60px -28px rgba(24, 20, 34, 0.45), 0 2px 8px rgba(24, 20, 34, 0.08);
   --so-scrim: rgba(0, 0, 0, 0.42);
@@ -87,6 +88,16 @@
   --c8: #ec4647;
   --c-rest: #9a9a9a;
   --c-grid: rgba(0, 0, 0, 0.08);
+}
+/* The frame is dark in the light theme too, so a status on it keeps the colours of the dark theme. */
+:root[data-admin-theme='light'] .on-frame {
+  --so-ink: var(--so-fink);
+  --so-ink3: var(--so-fink2);
+  --so-red: #ff6b81;
+  --so-amber: #ffb547;
+  --so-mint: #5ee0a6;
+  --so-cyan: #4fd8f0;
+  --so-orange: #e8925a;
 }
 
 :root {

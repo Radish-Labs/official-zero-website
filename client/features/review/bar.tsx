@@ -6,9 +6,10 @@ import { Dot, ago, nameOf } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { Dialog, useLayer } from '../../ui/overlay.tsx'
+import { STATUS } from '../../ui/status.ts'
 import { blocks, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
 import { calm } from '../previews/parts.tsx'
-import { STATUS, brief, dayShort, eventWords, momentWords, names } from './words.ts'
+import { brief, dayShort, eventWords, momentWords, names } from './words.ts'
 
 /** The posts of this list as small pictures, in the order they go out. */
 export function Strip({ items, id, onOpen }: { items: PostCard[]; id?: string; onOpen: (id: string) => void }) {
@@ -26,13 +27,12 @@ export function Strip({ items, id, onOpen }: { items: PostCard[]; id?: string; o
   return (
     <div className="rv-strip" ref={box} role="group" aria-label={t('Posts in this list')}>
       {items.map((post) => {
-        const { label, tone, ring } = STATUS[post.board]
-        const words = `${post.title}, ${t(label)}, ${momentWords(post.liveAt ?? post.scheduledAt)}`
+        const words = `${post.title}, ${t(STATUS[post.board].label)}, ${momentWords(post.liveAt ?? post.scheduledAt)}`
         return (
           <button key={post.id} type="button" className={cx('rv-frame', post.id === id && 'is-on', !['review', 'sent_back', 'hold', 'failed'].includes(post.board) && 'is-done')} aria-current={post.id === id || undefined} aria-label={words} title={words} onClick={() => onOpen(post.id)}>
             <Thumb media={post.cover} />
             <small>
-              <Dot tone={tone} ring={ring} />
+              <Dot {...STATUS[post.board]} />
               {dayShort(post.liveAt ?? post.scheduledAt)}
             </small>
           </button>

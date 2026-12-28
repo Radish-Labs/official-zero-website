@@ -41,7 +41,7 @@ export default function Pages(_: PlaceProps) {
   const words = text.trim().toLowerCase()
   const shown = ofKind.filter((p) => fits(p, state) && (!words || `${p.title} ${p.path}`.toLowerCase().includes(words)))
   const states: { id: State; label: string }[] = [
-    { id: 'review', label: t('In review') },
+    { id: 'review', label: t('To review') },
     { id: 'sent_back', label: t('Sent back') },
     { id: 'approved', label: t('Approved') },
     { id: 'draft', label: t('Drafts') },
@@ -57,7 +57,7 @@ export default function Pages(_: PlaceProps) {
       stats={
         data?.pages.length
           ? [
-              { label: t('In review'), value: num(data.counts.review), hot: data.counts.review > 0, onClick: () => setQuery({ status: 'review' }) },
+              { label: t('To review'), value: num(data.counts.review), hot: data.counts.review > 0, onClick: () => setQuery({ status: 'review' }) },
               { label: t('Published'), value: num(data.pages.filter((p) => p.online).length), onClick: () => setQuery({ status: 'online' }) },
               ...(visits === null ? [] : [{ label: t('Visits, 30 days'), value: num(visits), extra: true }]),
             ]
@@ -127,7 +127,7 @@ export function PageState({ page, plain }: { page: PageCard; plain?: boolean }) 
     <span className="pg-state">
       {page.board !== 'live' && (
         <span className="state">
-          <Dot tone={board.tone} ring={board.ring} />
+          <Dot {...board} />
           {t(board.label)}
           {page.changed && <span className="tag">{t('Changed')}</span>}
         </span>

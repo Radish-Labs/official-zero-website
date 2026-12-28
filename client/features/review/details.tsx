@@ -7,17 +7,18 @@ import { Alert, Dot, Timeline, ago, nameOf } from '../../ui/data.tsx'
 import { useNow } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Why } from '../../ui/overlay.tsx'
+import { STATUS } from '../../ui/status.ts'
 import { stands, type PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { optionTexts } from '../previews/options.ts'
 import { rich } from '../previews/parts.tsx'
 import { Changes, type Before } from './changes.tsx'
 import { Publishing, type Step } from './publishing.tsx'
-import { STATUS, away, eventWords, formatWords, momentIn, momentOn, momentWords, networkName } from './words.ts'
+import { away, eventWords, formatWords, momentIn, momentOn, momentWords, networkName } from './words.ts'
 
 export const State = ({ board }: { board: PostFull['board'] }) => (
   <span className="rv-state">
-    <Dot tone={STATUS[board].tone} ring={STATUS[board].ring} />
+    <Dot {...STATUS[board]} />
     <b>{t(STATUS[board].label)}</b>
   </span>
 )

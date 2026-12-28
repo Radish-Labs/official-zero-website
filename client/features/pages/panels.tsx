@@ -252,8 +252,8 @@ export function HistoryPanel({ page, looking, look, compare, back, reuse, readOn
                   <strong>{nameOf(r.by)}</strong>
                   <small>{ago(r.at)}</small>
                 </span>
-                {r.live && <span className="pill is-mint">{t('Online')}</span>}
-                {!r.live && r.approved && <span className="pill">{t('Approved')}</span>}
+                {r.live && <span className="pill">{t('Online')}</span>}
+                {!r.live && r.approved && <span className="pill is-mint">{t('Approved')}</span>}
                 {r.revision === last && !r.live && !r.approved && <span className="pill">{t('Newest')}</span>}
               </button>
               <MoreMenu

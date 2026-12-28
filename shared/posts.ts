@@ -9,18 +9,9 @@ import type { Stamp } from './types.ts'
 export type PostStatus = 'draft' | 'review' | 'sent_back' | 'hold' | 'approved'
 export type Delivery = 'none' | 'waiting' | 'sending' | 'unsure' | 'scheduled' | 'live' | 'failed'
 
-/** The one word that the calendar and the filters show. */
-export type BoardStatus = 'draft' | 'review' | 'sent_back' | 'hold' | 'approved' | 'scheduled' | 'live' | 'failed'
-export const BOARD: { id: BoardStatus; label: string }[] = [
-  { id: 'review', label: 'To review' },
-  { id: 'sent_back', label: 'Sent back' },
-  { id: 'hold', label: 'On hold' },
-  { id: 'approved', label: 'Approved' },
-  { id: 'scheduled', label: 'Scheduled' },
-  { id: 'live', label: 'Live' },
-  { id: 'draft', label: 'Drafts' },
-  { id: 'failed', label: 'Not sent' },
-]
+/** The one status that every list shows. Its words and colours are in client/ui/status.ts. */
+export const BOARD = ['review', 'sent_back', 'hold', 'approved', 'scheduled', 'live', 'draft', 'failed'] as const
+export type BoardStatus = (typeof BOARD)[number]
 
 export function boardStatus(post: { status: PostStatus; delivery: Delivery }): BoardStatus {
   if (post.delivery === 'live') return 'live'

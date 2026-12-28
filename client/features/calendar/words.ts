@@ -1,22 +1,10 @@
-import type { IconName } from '../../ui/icons.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
+import { STATUS } from '../../ui/status.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { formatRule } from '../../../shared/platforms.ts'
 import { inOrder, isLate, momentOf, type Filters } from './plan.ts'
 import { DAY, clockOf, dayLabel, dayOf, monthName, weekdayName, type Day } from '../../../shared/time.ts'
-
-/** What a status is called and what its mark looks like. */
-export const STATUS: Record<BoardStatus, { label: string; tone: string; icon: IconName }> = {
-  review: { label: 'To review', tone: 'open', icon: 'eye' },
-  sent_back: { label: 'Sent back', tone: 'orange', icon: 'undo' },
-  hold: { label: 'On hold', tone: 'amber', icon: 'hold' },
-  draft: { label: 'Draft', tone: 'draft', icon: 'edit' },
-  approved: { label: 'Approved', tone: 'mint', icon: 'check' },
-  scheduled: { label: 'Scheduled', tone: 'cyan', icon: 'clock' },
-  live: { label: 'Live', tone: 'ink', icon: 'globe' },
-  failed: { label: 'Not sent', tone: 'red', icon: 'alert' },
-}
 
 /**
  * The word for a status: in a list of many posts ('list'), in the narrow days of the calendar ('cell') or anywhere else.

@@ -7,7 +7,8 @@ import { Button, cx } from '../../ui/controls.tsx'
 import { Why } from '../../ui/overlay.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
-import { nameOf } from '../../ui/data.tsx'
+import { Dot, nameOf } from '../../ui/data.tsx'
+import { STATUS } from '../../ui/status.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { DAY } from '../../../shared/time.ts'
 import { noteWords } from '../connections/words.ts'
@@ -15,7 +16,7 @@ import type { Unscheduled } from '../review/order.ts'
 import { ScheduleAll } from '../review/schedule.tsx'
 import { isLate, momentOf } from './plan.ts'
 import { Cover, Item } from './item.tsx'
-import { STATUS, backWords, momentWords, statusWords, waitingWords, whenWords } from './words.ts'
+import { backWords, momentWords, statusWords, waitingWords, whenWords } from './words.ts'
 
 export type Counts = Record<BoardStatus, number>
 export type PostTools = {
@@ -83,7 +84,7 @@ export function States({ counts, changed, value, onChange }: { counts: Counts; c
             if (board === 'failed' && !n) return null
             return (
               <button key={board} type="button" aria-pressed={value === board} disabled={!n && value !== board} onClick={() => onChange(value === board ? '' : board)}>
-                <i className={`pl-dot is-${STATUS[board].tone}`} />
+                <Dot {...STATUS[board]} />
                 <span>{statusWords(board, 'list')}</span>
                 {board === 'review' && n > 0 && changed > 0 && <em>{t('{n} changed', { n: changed })}</em>}
                 {board === 'approved' && n > 0 && <em>{t('not scheduled yet')}</em>}
@@ -103,7 +104,7 @@ export const StatusChips = ({ counts, value, onChange }: { counts: Counts; value
     (board) =>
       (counts[board] > 0 || value === board) && (
         <button key={board} type="button" className="chip" aria-pressed={value === board} onClick={() => onChange(value === board ? '' : board)}>
-          <i className={`pl-dot is-${STATUS[board].tone}`} />
+          <Dot {...STATUS[board]} />
           {statusWords(board, 'list')}
           <b>{counts[board]}</b>
         </button>

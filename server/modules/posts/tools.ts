@@ -187,7 +187,7 @@ export function postTools(app: App) {
       brand: 'one',
       readOnly: true,
       input: s.object({
-        status: s.pick(BOARD.map((b) => b.id), 'draft, review (waits for a reviewer), sent_back (a change is wanted), hold, approved, scheduled, live, failed (did not go out)'),
+        status: s.pick(BOARD, 'draft, review (waits for a reviewer), sent_back (a change is wanted), hold, approved, scheduled, live, failed (did not go out)'),
         account_id: s.text(40, 'Only this account, from accounts_list'),
         campaign,
         search: s.text(100, 'Words in the title or caption'),

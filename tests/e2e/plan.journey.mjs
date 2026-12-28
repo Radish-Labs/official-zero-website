@@ -1,8 +1,9 @@
 import { check, until } from './kit.mjs'
 
 /**
- * The plan at a glance: real pictures inside the days, also on a phone, nothing that jumps while a slow line loads, and posts that
- * move to another day. What the page says about a move is true, also when the line is slow or gone.
+ * The plan at a glance: real pictures inside the days, also on a phone, nothing that jumps while a slow line loads, a status that
+ * looks the same in every part, and posts that move to another day. What the page says about a move is true, also when the line is
+ * slow or gone.
  */
 export const name = 'the plan, pictures in the days, posts that move'
 
@@ -31,11 +32,25 @@ export async function run({ as, phone, picture }) {
   await page.unroute('**/api/b/zero/board?*')
   await page.unroute('**/api/b/zero/streams?*')
 
+  // One status, one mark: on the Overview, for a page and in the calendar.
+  const marks = async (path, items) => {
+    await page.goto(path)
+    await page.locator(items).first().waitFor()
+    return page.locator(items).evaluateAll((all, path) => all.map((one) => {
+      const { backgroundColor, boxShadow } = getComputedStyle(one.querySelector('.dot'))
+      const ring = boxShadow.split(/,(?![^(]*\))/).find((part) => part.includes('inset'))
+      return { path, word: one.ariaLabel?.split(', ').pop() ?? one.innerText.split('\n')[0].trim(), mark: ring ? `ring ${ring.match(/rgba?\([^)]*\)/)[0]}` : backgroundColor }
+    }), path)
+  }
+  const looks = Map.groupBy([...(await marks('/zero', '.ov-item')), ...(await marks('/zero/pages', '.pg-state > .state')), ...(await marks('/zero/calendar', '[data-day] .pl-state'))], ({ word }) => word)
+  for (const [word, all] of looks) check(new Set(all.map(({ mark }) => mark)).size === 1, `“${word}” looks the same everywhere`, all)
+  check(['To review', 'Sent back', 'Approved', 'Draft'].every((word) => new Set(looks.get(word)?.map(({ path }) => path)).size === 3), 'each of them was seen in all three parts', [...looks.keys()])
+
   const posts = (await page.api('/api/b/zero/posts?limit=200')).body.items
   if (phone) {
     // The week, and the whole month one tap away, from Monday to Sunday. Every day with a post shows its picture, its time and its status.
     const cells = (part) => page.locator(`${part} [data-day]`).evaluateAll((all) => all.map((cell) => ({
-      day: cell.dataset.day, picture: !!cell.querySelector('.thumb'), loaded: (cell.querySelector('img')?.naturalWidth ?? 0) > 0, time: cell.querySelector('small')?.innerText ?? '', marks: cell.querySelectorAll('.pl-dot').length, label: cell.getAttribute('aria-label'),
+      day: cell.dataset.day, picture: !!cell.querySelector('.thumb'), loaded: (cell.querySelector('img')?.naturalWidth ?? 0) > 0, time: cell.querySelector('small')?.innerText ?? '', marks: cell.querySelectorAll('.pl-marks .dot').length, label: cell.getAttribute('aria-label'),
     })))
     await picture(page, '1-week')
     await page.locator('.pl-month').click()

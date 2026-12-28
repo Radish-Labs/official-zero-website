@@ -4,6 +4,7 @@ import { Button, cx } from './controls.tsx'
 import { Why } from './overlay.tsx'
 import { lang, t } from '../app/i18n.ts'
 import { today } from './dates.tsx'
+import type { Mark } from './status.ts'
 import { MISSING, numShort, percent } from '../../shared/money.ts'
 import { DAY, HOUR, MINUTE, clockOf, dayLabel, dayOf } from '../../shared/time.ts'
 import type { ApiError } from '../app/api.ts'
@@ -269,7 +270,7 @@ export function Meter({ value, max, tone, label }: { value: number; max: number;
   )
 }
 
-export const Dot = ({ tone, ring, beat }: { tone?: 'red' | 'amber' | 'mint' | 'cyan' | 'orange'; ring?: boolean; beat?: boolean }) => <span className={cx('dot', tone && `is-${tone}`, ring && 'is-ring', beat && 'is-beat')} aria-hidden="true" />
+export const Dot = ({ tone, ring, beat }: Mark & { beat?: boolean }) => <span className={cx('dot', tone && `is-${tone}`, ring && 'is-ring', beat && 'is-beat')} aria-hidden="true" />
 
 export const initials = (name: string) => (name.trim()[0] ?? '?').toUpperCase()
 export const Face = ({ by }: { by: Stamp }) => <span className="face">{by.type === 'agent' ? <Icon name="bot" /> : by.type === 'system' ? <Icon name="settings" /> : initials(by.name)}</span>

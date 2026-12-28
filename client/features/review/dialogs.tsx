@@ -8,10 +8,11 @@ import { MomentField } from '../../ui/dates.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
+import { STATUS } from '../../ui/status.ts'
 import type { PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { MINUTE } from '../../../shared/time.ts'
-import { STATUS, away, momentIn } from './words.ts'
+import { away, momentIn } from './words.ts'
 
 /** Another day or time. Somebody without approval rights can only suggest one for a post that is already approved. */
 export function DateDialog({ post, slots, suggest, close, onSaved, onFailed }: { post: PostFull; slots: string[]; suggest: boolean; close: () => void; onSaved: (post: PostFull) => void; onFailed: () => void }) {

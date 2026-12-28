@@ -42,7 +42,7 @@ npm run preview      # the demo as one file, dist/preview.html
 
 ## Rules for the page
 
-- It looks like Store Ops 2.00.02: Geist, near-black frame, one rounded panel, thin lines, light ink buttons, lavender only for the active place in the navigation. Tokens `--so-*`, no hard-coded colours. Status colours only as text, dot or thin border, always with a word.
+- It looks like Store Ops 2.00.02: Geist, near-black frame, one rounded panel, thin lines, light ink buttons, lavender only for the active place in the navigation. Tokens `--so-*`, no hard-coded colours. Status colours only as text, dot or thin border, always with a word. The word and the mark of a status are the same in every part (`STATUS` in `client/ui/status.ts`); what stands on the dark frame gets `on-frame`.
 - `Page` gives title, note, `stats`, `actions` (use `Tool`). `Card`: `<section className="card">` with `card-head`. Lists: `Table`, numbers: `Kpis`, `Delta`, `Meter`, charts: `client/charts/` (`Figure`, `LineChart`, `ColumnChart`, `Bars`, `Funnel`, `Bridge`, `Spark`). Overlays: `Dialog`, `Sheet`, `Confirm`, `Menu`, `MoreMenu`, `Popover`, `Why`. Fields: `TextField`, `TextArea`, `Select`, `MoneyField`, `DayField`, `MomentField`, `PeriodPicker`, `Segmented`, `Chip`, `Switch`, `Check`, `Search`, `DropZone`. States: `Ready`, `Empty`, `Alert`, `Worm`.
 - Data: `useApi(at('/posts'))` with `at = useAt()`, changes with `send('POST', …)` inside `useAction`, then `refresh(at('/posts'))`; messages with `toast(...)` / `toastError(...)`. `useCan()('approve')` hides what somebody may not do; the server decides.
 - Every text goes through `t('…')`. Short, plain words for a busy person: what it is, what to do. One main button per screen. Secondary options in the `MoreMenu`.

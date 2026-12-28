@@ -31,7 +31,8 @@
 .ov-item .thumb > .thumb-mark { display: none; }
 .ov-item .thumb > i { position: absolute; bottom: 3px; left: 3px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 5px; background: rgba(0, 0, 0, 0.62); color: #fff; }
 .ov-item .thumb > i svg { width: 10px; height: 10px; }
-.ov-item > .dot { position: absolute; top: -2px; right: -2px; box-shadow: 0 0 0 2px var(--so-card); }
+.ov-item > .dot { position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--so-card); }
+.ov-item > .dot.is-ring { background: var(--so-card); box-shadow: inset 0 0 0 1.5px var(--dot), 0 0 0 2px var(--so-card); }
 .ov-more, .ov-live { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--so-line2); border-radius: 999px; color: var(--so-ink2); font: 500 11.5px/1 var(--so-mono); text-decoration: none; }
 .ov-live svg { width: 13px; height: 13px; }
 .ov-plus { display: grid; flex: none; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--so-ink3); transition: background-color 0.2s, color 0.2s; }

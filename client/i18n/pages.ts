@@ -35,7 +35,6 @@ export const pages: Record<string, string> = {
   Draft: 'Draf',
   Drafts: 'Draf',
   'To review': 'Perlu ditinjau',
-  'In review': 'Sedang ditinjau',
   'Sent back': 'Dikembalikan',
   Approved: 'Disetujui',
   Published: 'Sudah tayang',

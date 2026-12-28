@@ -7,13 +7,13 @@ import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { cx } from '../../ui/controls.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { today } from '../../ui/dates.tsx'
+import { STATUS } from '../../ui/status.ts'
 import { decimal, idrShort, numShort, times } from '../../../shared/money.ts'
 import type { Period } from '../../../shared/analytics.ts'
 import { METRICS } from '../../../shared/metrics.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { CampaignResult, DayPlan, PostResult } from '../../../shared/overview.ts'
 import type { Attention } from '../../../shared/types.ts'
-import type { PostCard } from '../../../shared/posts.ts'
 import { addDays, clockOf, dayLabel, weekdayName } from '../../../shared/time.ts'
 import { dateWords, whenWords } from '../calendar/words.ts'
 
@@ -50,9 +50,6 @@ export function Todo({ items, empty, base }: { items: Attention[]; empty?: React
   )
 }
 
-const mark = (post: PostCard) => (post.board === 'live' ? 'mint' : post.board === 'scheduled' ? 'cyan' : post.board === 'failed' ? 'red' : post.board === 'approved' ? undefined : 'amber')
-const STATE = { draft: 'Draft', review: 'To review', sent_back: 'Sent back', hold: 'On hold', approved: 'Approved', scheduled: 'Scheduled', live: 'Live', failed: 'Not sent' } as const
-
 /** The coming seven days. An empty day is an invitation, not a hole. */
 export function Week({ days, onNew }: { days: DayPlan[]; onNew?: (day: string) => void }) {
   const go = useGo()
@@ -68,13 +65,13 @@ export function Week({ days, onNew }: { days: DayPlan[]; onNew?: (day: string) =
           </Link>
           <div className="ov-items">
             {posts.slice(0, 5).map((post) => (
-              <Link key={post.id} to={go(`/review/${post.id}?from=overview`)} className="ov-item" aria-label={`${post.title}, ${PLATFORMS[post.platform].name} ${post.handle}, ${post.scheduledAt ? clockOf(post.scheduledAt) : ''}, ${t(STATE[post.board])}`} title={`${post.scheduledAt ? clockOf(post.scheduledAt) + ' · ' : ''}${post.handle} · ${t(STATE[post.board])}`}>
+              <Link key={post.id} to={go(`/review/${post.id}?from=overview`)} className="ov-item" aria-label={`${post.title}, ${PLATFORMS[post.platform].name} ${post.handle}, ${post.scheduledAt ? clockOf(post.scheduledAt) : ''}, ${t(STATUS[post.board].label)}`} title={`${post.scheduledAt ? clockOf(post.scheduledAt) + ' · ' : ''}${post.handle} · ${t(STATUS[post.board].label)}`}>
                 <Thumb media={post.cover}>
                   <i>
                     <PlatformIcon platform={post.platform} />
                   </i>
                 </Thumb>
-                <Dot tone={mark(post)} ring={post.board === 'approved'} />
+                <Dot {...STATUS[post.board]} />
               </Link>
             ))}
             {posts.length > 5 && <Link to={go(`/calendar?day=${day}`)} className="ov-more tap">+{posts.length - 5}</Link>}

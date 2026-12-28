@@ -341,7 +341,7 @@ export function Page({ title, note, name, back, stats, actions, flush, children 
           {note && <p>{note}</p>}
         </div>
         {!!stats?.length && (
-          <div className="so-stats">
+          <div className="so-stats on-frame">
             {stats.map((s) =>
               s.onClick ? (
                 <button key={s.label} type="button" className={cx('so-stat', s.hot && 'is-hot', s.extra && 'is-extra')} onClick={s.onClick}>

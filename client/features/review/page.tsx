@@ -12,6 +12,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { fileUrl } from '../../ui/media.tsx'
 import { Confirm, MoreMenu, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { clearToasts, lastUndo, toast, toastError } from '../../ui/toast.tsx'
+import { STATUS } from '../../ui/status.ts'
 import { BOARD, stands, type BoardStatus, type PostContent, type PostFull } from '../../../shared/posts.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { NEEDS_PERSON } from '../../../shared/publish.ts'
@@ -27,7 +28,7 @@ import { canSchedule, type Step } from './publishing.tsx'
 import { nextToReview, undoable, unscheduled, wayBack, type Unscheduled } from './order.ts'
 import { ScheduleAll } from './schedule.tsx'
 import { useQueue } from './queue.ts'
-import { STATUS, away, momentIn, momentOn, momentWords, networkName } from './words.ts'
+import { away, momentIn, momentOn, momentWords, networkName } from './words.ts'
 import './review.css'
 
 type Device = 'phone' | 'computer'
@@ -57,7 +58,7 @@ export default function Place({ rest }: PlaceProps) {
   const [query] = useQuery()
   usePulse(brand.id)
   const can = { create: allowed('create'), approve: allowed('approve') }
-  const filter = { board: BOARD.find((one) => one.id === query.get('board'))?.id ?? ('' as const), campaign: query.get('campaign') ?? '', account: query.get('account') ?? '', q: query.get('q') ?? '' }
+  const filter = { board: BOARD.find((one) => one === query.get('board')) ?? ('' as const), campaign: query.get('campaign') ?? '', account: query.get('account') ?? '', q: query.get('q') ?? '' }
   const back = wayBack(brand.id, query.get('from'))
 
   const loaded = useApi<PostFull>(id ? at(`/posts/${id}`) : null)

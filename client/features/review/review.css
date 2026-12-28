@@ -96,10 +96,6 @@ html[data-device='computer'] .rv-bar { display: grid; grid-column: 1 / -1; grid-
 .rv-words { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rv-words.mono { font-size: 12px; }
 .rv-words em { color: var(--so-ink2); font-style: normal; }
-.rv-words del, .rv-arrow del { color: var(--so-red); text-decoration-thickness: 1px; }
-.rv-words del { border-radius: 4px; background: var(--so-reds); }
-.rv-words ins { border-radius: 4px; background: var(--so-mints); box-shadow: 0 1px 0 var(--so-mint); text-decoration: none; }
-.rv-words del + ins { margin-left: 3px; }
 .rv-by { display: flex; gap: 10px; }
 .rv-by > div { min-width: 0; padding-top: 1px; }
 .rv-by strong { font-weight: 600; }
@@ -154,7 +150,7 @@ html[data-device='computer'] .rv-strip { padding-inline: 20px; -webkit-mask-imag
 .rv-acts > div { display: flex; gap: 8px; }
 .rv-acts .btn { gap: 8px; padding-inline: 16px; }
 .rv-acts .btn.is-main { flex: 1; }
-.rv-acts .btn .kbd { min-width: 18px; height: 18px; border-color: currentColor; color: inherit; opacity: 0.45; }
+.rv-acts .btn .kbd { min-width: 18px; height: 18px; border-color: currentColor; color: inherit; opacity: 0.65; }
 .rv-why { color: var(--so-ink2); font-size: 12.5px; line-height: 1.4; }
 .rv-note { position: absolute; right: 16px; bottom: calc(100% + 10px); z-index: 30; display: flex; flex-direction: column; gap: 12px; width: calc(var(--side-w) - 8px); padding: 18px; border: 1px solid var(--so-line2); border-radius: 24px; background: var(--so-panel); box-shadow: var(--so-sh2); animation: so-rise 0.35s var(--so-ease) both; }
 .rv-note h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }

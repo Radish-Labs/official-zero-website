@@ -2,23 +2,10 @@ import { lang, t, tn } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
 import type { IconName } from '../../ui/icons.tsx'
 import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
-import type { BoardStatus, PostContent, PostEvent } from '../../../shared/posts.ts'
+import type { PostContent, PostEvent } from '../../../shared/posts.ts'
 import { deliveryWords } from '../../../shared/publish.ts'
 import { HOUR, MINUTE, addDays, clockOf, dayLabel, dayOf, daysBetween } from '../../../shared/time.ts'
 import { exactWords } from '../connections/words.ts'
-
-type Tone = 'amber' | 'orange' | 'mint' | 'cyan' | 'red'
-/** The first four say what people decided, the others what happened to the post afterwards. */
-export const STATUS: Record<BoardStatus, { label: string; tone?: Tone; ring?: boolean }> = {
-  review: { label: 'To review', ring: true },
-  sent_back: { label: 'Sent back', tone: 'orange' },
-  hold: { label: 'On hold', tone: 'amber' },
-  draft: { label: 'Draft' },
-  approved: { label: 'Approved', tone: 'mint' },
-  scheduled: { label: 'Scheduled', tone: 'cyan' },
-  live: { label: 'Live' },
-  failed: { label: 'Not sent', tone: 'red' },
-}
 
 /** 'Today, 19:00' or 'Wed, 30 Dec, 19:00', in Jakarta. */
 export function momentWords(moment: number | null, now = Date.now()): string {

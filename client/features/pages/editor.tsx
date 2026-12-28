@@ -340,7 +340,7 @@ function Desk({ first }: { first: PageFull }) {
   return (
     <DeskContext.Provider value={desk}>
       <div className={cx('so-full pg-editor', phone && 'is-phone', 'no-dock')}>
-        <header className="pg-bar">
+        <header className="pg-bar on-frame">
           <IconButton icon="back" label={t('To all pages')} bare onClick={() => void leave()} />
           <div className="pg-name">
             <strong className="clip">{doc.title || t('Untitled')}</strong>

@@ -67,8 +67,8 @@ html[data-device='phone'] .pg-address .combo > input { flex-basis: 60%; height: 
 .pg-name .pg-state { flex-direction: row; gap: 12px; min-width: 0; }
 .pg-name .state, .pg-name .state.is-second { color: var(--so-fink2); font-size: 12px; }
 .pg-name .tag { background: var(--so-fink); color: #161616; }
-.pg-saved { flex: none; color: var(--so-fink2); font-size: 12px; opacity: 0.75; }
-.pg-saved.t-amber { color: #ffb547; opacity: 1; }
+.pg-saved { flex: none; color: var(--so-fink2); font-size: 12px; opacity: 0.85; }
+.pg-saved.t-amber { color: var(--so-amber); opacity: 1; }
 .pg-steps { display: flex; gap: 2px; }
 .icb.is-redo svg { transform: scaleX(-1); }
 .pg-device { border-color: var(--so-fline) !important; background: transparent !important; }
@@ -282,9 +282,6 @@ html[data-device='phone'] .pg-compare .icb { width: 30px; height: 38px; }
 .pg-changes header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 22px; }
 .pg-changes strong { font-size: 13px; font-weight: 600; }
 .pg-changes p { margin-top: 5px; font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pg-changes del { border-radius: 4px; background: var(--so-reds); color: var(--so-red); text-decoration-thickness: 1px; }
-.pg-changes del + ins { margin-left: 4px; }
-.pg-changes ins { border-radius: 4px; background: var(--so-mints); color: var(--so-mint); text-decoration: none; }
 .pg-shots { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
 .pg-shots img { width: 76px; height: 76px; border-radius: 14px; object-fit: cover; }
 .pg-shots img.is-gone { opacity: 0.45; }

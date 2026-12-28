@@ -2,19 +2,21 @@ import type { MouseEvent, ReactNode } from 'react'
 import { Link } from '../../app/router.tsx'
 import { t } from '../../app/i18n.ts'
 import { cx } from '../../ui/controls.tsx'
+import { Dot } from '../../ui/data.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
+import { STATUS } from '../../ui/status.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { clockOf } from '../../../shared/time.ts'
 import { noteWords } from '../connections/words.ts'
 import { isHanded, isLate, isSettled, momentOf } from './plan.ts'
-import { STATUS, formatWords, momentWords, shortMoment, statusWords, whenWords } from './words.ts'
+import { formatWords, momentWords, shortMoment, statusWords, whenWords } from './words.ts'
 
 /** A dot and a word. The word is always there, so nobody has to know the colours. */
 export const Status = ({ board, small, children }: { board: BoardStatus; small?: boolean; children?: ReactNode }) => (
   <span className="pl-state">
-    <i className={`pl-dot is-${STATUS[board].tone}`} />
+    <Dot {...STATUS[board]} />
     <span className="clip">{statusWords(board, small ? 'cell' : undefined)}</span>
     {children}
   </span>

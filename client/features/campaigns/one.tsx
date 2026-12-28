@@ -11,6 +11,7 @@ import { Confirm, Menu, Why, usePhone } from '../../ui/overlay.tsx'
 import { Icon, PlatformIcon, type IconName } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
+import { STATUS } from '../../ui/status.ts'
 import { Funnel } from '../../charts/bars.tsx'
 import { Composer } from '../composer/composer.tsx'
 import { say as sayMoney } from '../profit/words.tsx'
@@ -18,7 +19,6 @@ import { idr, idrShort, num, times } from '../../../shared/money.ts'
 import { dayLabel, dayOf } from '../../../shared/time.ts'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
 import { LONGEST, phaseOf, type CampaignEvent, type CampaignPageData, type CampaignStatus } from '../../../shared/campaigns.ts'
-import { BOARD } from '../../../shared/posts.ts'
 import { marketplaceOf } from '../../../shared/links.ts'
 import { About } from './about.tsx'
 import { AddLinks, EditCampaign } from './builder.tsx'
@@ -347,7 +347,7 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
                 <small>
                   <PlatformIcon platform={post.platform} size={13} named />
                   <span className="clip">
-                    {post.board === 'draft' ? t('Draft') : t(BOARD.find((b) => b.id === post.board)!.label)}
+                    {t(STATUS[post.board].label)}
                     {day(post) ? ` · ${dayLabel(dayOf(day(post)!), l, today())}` : ''}
                   </span>
                 </small>

@@ -26,8 +26,7 @@ type Memory = { window: Window; week: Day; anchor: Anchor | null; lead: number; 
 const memories = new Map<string, Memory>()
 
 const NONE: Filters = { status: '', account: '', campaign: '', q: '' }
-const STATUSES = BOARD.map((b) => b.id)
-const NOTHING = Object.fromEntries(STATUSES.map((id) => [id, 0])) as Counts
+const NOTHING = Object.fromEntries(BOARD.map((id) => [id, 0])) as Counts
 /** What the server finds for a filter: the posts, how many there are of each status, and for words also which of all the posts hold them. */
 type Answer = { items: PostCard[]; counts: Counts; ids?: string[] }
 /** The part for live streams may not be there. One “not found” is enough to know. */
@@ -65,7 +64,7 @@ export function useCalendar() {
   const [query, change] = useQuery()
   const status = query.get('status') ?? ''
   const filters: Filters = useMemo(
-    () => ({ status: STATUSES.find((id) => id === status) ?? '', account: query.get('account') ?? '', campaign: query.get('campaign') ?? '', q: query.get('q') ?? '' }),
+    () => ({ status: BOARD.find((id) => id === status) ?? '', account: query.get('account') ?? '', campaign: query.get('campaign') ?? '', q: query.get('q') ?? '' }),
     [status, query.get('account'), query.get('campaign'), query.get('q')],
   )
   const setFilters = useCallback((changes: Partial<Filters>) => change({ ...changes, day: null }), [])
@@ -109,7 +108,7 @@ export function useCalendar() {
   numbers.current = (filtered ? answer : board.data)?.counts ?? numbers.current ?? board.data?.counts
   const counts = numbers.current ?? NOTHING
   /** How many the filter finds. The list itself ends at 200. Nothing while nobody knows yet. */
-  const total = answer ? (filters.status ? answer.counts[filters.status] : STATUSES.reduce((sum, id) => sum + answer.counts[id], 0)) : found.length || null
+  const total = answer ? (filters.status ? answer.counts[filters.status] : BOARD.reduce((sum, id) => sum + answer.counts[id], 0)) : found.length || null
   const campaigns = useMemo(() => {
     const out = new Map<string, NonNullable<PostCard['campaign']>>()
     for (const { campaign } of board.data?.groups ?? []) if (campaign) out.set(campaign.id, campaign)

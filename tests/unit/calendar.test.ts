@@ -140,7 +140,7 @@ describe('the answer for the calendar', () => {
       const words = JSON.stringify(filter)
       const { counts, ids } = posts.findPosts(ctx, { ...filter, limit: 1 })
       const fits: string[] = []
-      for (const { id: board } of BOARD) {
+      for (const board of BOARD) {
         const list = posts.listPosts(ctx, { ...filter, board, limit: 200 }).items
         assert.equal(counts[board], list.length, `${words} ${board}`)
         assert.ok(list.every((p) => p.board === board))

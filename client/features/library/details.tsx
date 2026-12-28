@@ -10,9 +10,10 @@ import { fileUrl } from '../../ui/media.tsx'
 import { MoreMenu, Sheet, usePhone } from '../../ui/overlay.tsx'
 import { toastError } from '../../ui/toast.tsx'
 import { today } from '../../ui/dates.tsx'
+import { STATUS } from '../../ui/status.ts'
 import { bytes, duration } from '../../../shared/money.ts'
 import { momentLabel } from '../../../shared/time.ts'
-import { BOARD, type BoardStatus } from '../../../shared/posts.ts'
+import type { BoardStatus } from '../../../shared/posts.ts'
 import type { Platform } from '../../../shared/platforms.ts'
 import type { Asset } from '../../../shared/types.ts'
 import { Label } from '../composer/bits.tsx'
@@ -167,7 +168,7 @@ export function Details({ id, first, tags, close, before, after, onChange, onArc
                   <span>
                     <strong className="clip">{post.title}</strong>
                     <small>
-                      {t(BOARD.find((one) => one.id === post.board)!.label)}
+                      {t(STATUS[post.board].label)}
                       {post.when ? ` · ${momentLabel(post.when, lang(), today())}` : ''}
                     </small>
                   </span>

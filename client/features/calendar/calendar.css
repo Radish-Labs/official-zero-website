@@ -1,15 +1,7 @@
 /* The calendar. Weeks run from Monday to Sunday straight through the months; thin lines, no boxes. */
 
 /* ---- Marks ---- */
-.pl-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--so-ink3); }
-.pl-dot.is-open { background: transparent; box-shadow: inset 0 0 0 2px var(--so-ink); }
-.pl-dot.is-draft { background: transparent; box-shadow: inset 0 0 0 1.5px var(--so-ink3); }
-.pl-dot.is-orange { background: var(--so-orange); }
-.pl-dot.is-amber { background: var(--so-amber); }
-.pl-dot.is-mint { background: var(--so-mint); }
-.pl-dot.is-cyan { background: var(--so-cyan); }
-.pl-dot.is-red { background: var(--so-red); }
-.pl-dot.is-ink { background: var(--so-ink2); }
+:is(.pl-state, .pl-states, .pl-chips) .dot { width: 7px; height: 7px; }
 .pl-state { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--so-ink2); white-space: nowrap; }
 .pl-code { flex: none; color: var(--so-ink3); font: 500 10.5px/1.3 var(--so-mono); }
 /* A post without a picture still has its place, in the light theme too. */
@@ -50,7 +42,7 @@
 .pl-post.is-cell .pl-foot { min-height: 15px; font-size: 10.5px; letter-spacing: -0.012em; }
 .pl-post.is-cell .pl-foot .tag { height: 15px; padding: 0 5px; border-radius: 5px; font-size: 9.5px; }
 .pl-post.is-cell .pl-state { gap: 4px; }
-.pl-post.is-cell .pl-state .pl-dot { width: 6px; height: 6px; }
+.pl-post.is-cell .pl-state .dot { width: 6px; height: 6px; }
 .pl-post.is-cell .pl-code, .pl-post.is-cell .pl-handle { display: none; }
 .pl-post.is-cell .pl-ask { grid-column: 1 / -1; margin-top: 3px; font-size: 10.5px; line-height: 1.3; }
 .pl-post.is-cell .pl-ask svg { width: 11px; height: 11px; }
@@ -162,7 +154,7 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-states button:not(.why):hover:enabled { background: var(--so-card); }
 .pl-states button[aria-pressed='true'] { background: var(--so-card2); font-weight: 600; }
 .pl-states button:disabled { color: var(--so-ink3); cursor: default; }
-.pl-states button:disabled .pl-dot { opacity: 0.45; }
+.pl-states button:disabled .dot { opacity: 0.45; }
 .pl-states em { color: var(--so-ink3); font-size: 11.5px; font-style: normal; font-weight: 400; }
 .pl-states button > b { margin-left: auto; font: 600 12.5px/1 var(--so-mono); font-variant-numeric: tabular-nums; }
 .pl-states button:disabled > b { font-weight: 400; }
@@ -264,9 +256,9 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-day.is-today .pl-date b { background: var(--so-ink); color: var(--so-panel); font-weight: 700; }
 .pl-day.is-today:not(.is-over, .is-no) { box-shadow: inset 0 2px 0 var(--so-ink); }
 .pl-day.is-past .pl-date { color: var(--so-ink3); }
-.pl-day.is-past .thumb { opacity: 0.58; transition: opacity 0.25s; }
+.pl-day.is-past .thumb > :not(.thumb-mark) { opacity: 0.58; transition: opacity 0.25s; }
 .pl-day.is-past :is(.pl-when b, .pl-title, .pl-state) { color: var(--so-ink3); }
-.pl-day.is-past .pl-post:is(:hover, :focus-within) .thumb { opacity: 1; }
+.pl-day.is-past .pl-post:is(:hover, :focus-within) .thumb > * { opacity: 1; }
 .pl-plus { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--so-ink3); opacity: 0.55; transition: opacity 0.2s, background-color 0.2s, color 0.2s; }
 .pl-plus svg { width: 14px; height: 14px; }
 .pl-day:hover .pl-plus { opacity: 1; }
@@ -391,8 +383,8 @@ html.pl-carrying :is(.so-dock, .toasts) { opacity: 0; pointer-events: none; }
 .pl-strip button.is-over { background: var(--so-card2); box-shadow: inset 0 0 0 1.5px var(--so-ink2); }
 .pl-strip button.is-no { background: var(--so-reds); }
 .pl-marks { display: flex; justify-content: center; gap: 3px; height: 6px; }
-.pl-marks .pl-dot { width: 5px; height: 5px; }
-.pl-marks .pl-dot.is-open { box-shadow: none; background: var(--so-ink); }
+.pl-marks .dot { width: 5px; height: 5px; }
+.pl-marks .dot.is-ink { box-shadow: none; background: var(--dot); }
 .pl-strip button.is-past .pl-marks { opacity: 0.6; }
 /* The whole month opens over the days, so nothing below jumps. */
 .pl-strip-month { position: absolute; top: calc(var(--safe-t) + 64px); left: 0; right: 0; max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 156px); padding: 0 10px 12px; overflow: hidden auto; overscroll-behavior: contain; border-bottom: 1px solid var(--so-line2); border-radius: 0 0 24px 24px; background: var(--so-panel); box-shadow: 0 24px 30px -18px rgba(0, 0, 0, 0.6); animation: so-fade 0.25s both; }
@@ -409,7 +401,7 @@ html.pl-carrying :is(.so-dock, .toasts) { opacity: 0; pointer-events: none; }
 .pl-date-row.is-empty header strong { color: var(--so-ink2); font-weight: 500; }
 .pl-date-row.is-empty header span { color: var(--so-ink3); }
 .pl-date-row.is-today header strong::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--so-ink); }
-.pl-date-row.is-past .thumb { opacity: 0.62; }
+.pl-date-row.is-past .thumb > :not(.thumb-mark) { opacity: 0.62; }
 .pl-date-row.is-past :is(header strong, .pl-title, .pl-when b) { color: var(--so-ink2); }
 .is-phone .pl-post.is-row .pl-open { padding: 8px 46px 8px 8px; }
 .is-phone .pl-post.is-row .pl-open:active { background: var(--so-card); }
