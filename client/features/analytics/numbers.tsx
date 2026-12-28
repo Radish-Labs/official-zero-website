@@ -429,14 +429,6 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
                   </div>
                 )
               })}
-              <div className="setting an-source">
-                <Icon name="campaigns" size={18} />
-                <div>
-                  <strong>{t('Results of ads')}</strong>
-                  <small>{t('From a file of the ads manager, or typed. They stay with the campaign.')}</small>
-                </div>
-                {can('create') && <Button small onClick={() => onImport('ads')}>{t('Import')}</Button>}
-              </div>
               {connected && can('create') && (
                 <div className="row">
                   <Button small kind="plain" icon="refresh" busy={busy} onClick={() => void read()}>{t('Read now')}</Button>
@@ -445,6 +437,14 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
             </div>
           )}
         </Ready>
+        <div className="setting an-ads">
+          <Icon name="campaigns" size={18} />
+          <div>
+            <strong>{t('Results of ads')}</strong>
+            <small>{t('From a file of the ads manager, or typed. They stay with the campaign.')}</small>
+          </div>
+          {can('create') && <Button small onClick={() => onImport('ads')}>{t('Import')}</Button>}
+        </div>
         <div className="stack tight">
           <span className="an-label">{t('Files and typed numbers')}</span>
           {files.data?.length ? (

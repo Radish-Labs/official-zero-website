@@ -202,7 +202,7 @@ html[data-device='phone'] .an-form.is-three { grid-template-columns: minmax(0, 1
 .an-files > li:last-child { border-bottom: 0; }
 .an-files > li > svg { flex: none; width: 16px; height: 16px; color: var(--so-ink3); }
 .an-files strong { display: block; font-size: 13px; font-weight: 600; }
-.an-source > svg { flex: none; }
+.an-source > svg, .an-ads > svg { flex: none; }
 html[data-device='phone'] .an-columns > li { flex-wrap: wrap; }
 html[data-device='phone'] .an-columns > li > div:first-child { flex: 1 1 100%; }
 html[data-device='phone'] .an-columns > li > .field { flex: 1 1 60%; }
