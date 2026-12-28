@@ -3,17 +3,18 @@ import { Confirm, Dialog, usePhone } from '../../ui/overlay.tsx'
 import { Alert, Bone, Empty, Ready, ago, nameOf } from '../../ui/data.tsx'
 import { Button, Segmented, TextField, cx } from '../../ui/controls.tsx'
 import { PublicArea } from '../../ui/public.tsx'
-import { DropZone, useUploads } from '../../ui/media.tsx'
+import { DropZone, uploadFile, useUploads } from '../../ui/media.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
-import { toast, toastError } from '../../ui/toast.tsx'
+import { dropToast, toast, toastError } from '../../ui/toast.tsx'
 import { today, useNow } from '../../ui/dates.tsx'
-import { api, make, refresh, send, useAction, useApi } from '../../app/api.ts'
-import { useAt, useBrand, useBrandId, useCan, useMe } from '../../app/session.tsx'
+import { api, make, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
+import { navigate } from '../../app/router.tsx'
+import { useAt, useBrand, useBrandId, useCan, useGo, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { PLATFORMS, showsTitle, takesComment } from '../../../shared/platforms.ts'
 import { blocks, isUntouched, type PostFull } from '../../../shared/posts.ts'
 import { dayOf, momentLabel, weekdayName, dayLabel } from '../../../shared/time.ts'
-import type { Account, Asset } from '../../../shared/types.ts'
+import type { Account, Asset, Stamp } from '../../../shared/types.ts'
 import { cut } from '../../../shared/text.ts'
 import {
   adapt,
@@ -57,7 +58,7 @@ import { Counters, Guard, Label, Remarks, names, platformNames } from './bits.ts
 import { Campaign, LinkField, LinkPlaces } from './campaign.tsx'
 import { Files, Lost } from './files.tsx'
 import { When } from './when.tsx'
-import { dropKept, keep, kept, lastAccounts, rememberAccounts, type Kept } from './keep.ts'
+import { dropKept, keep, kept, lastAccounts, rememberAccounts, rememberSent, sentAs, type Kept } from './keep.ts'
 import './composer.css'
 
 export type ComposerProps = {
@@ -195,6 +196,7 @@ type WindowProps = {
 
 function Window({ start, accounts: list, timed, files, post, reload, close, onSaved, openPost, copy }: WindowProps) {
   const at = useAt()
+  const go = useGo()
   const me = useMe()
   const can = useCan()
   const brand = useBrand()
@@ -212,6 +214,8 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   const [question, setQuestion] = useState<'close' | 'change' | 'same' | null>(null)
   const [more, setMore] = useState({ comment: !!start.shared.firstComment, link: !!start.shared.link && !start.shared.linkId })
   const [news, setNews] = useState<News | null>(null)
+  /** What was sent from here before and stays as it is, because somebody has done something with it. */
+  const [first, setFirst] = useState('')
   const accounts = useMemo(() => byLastUse(list, lastAccounts(me.id, brand.id).order), [list, me.id, brand.id])
   const form = useRef<HTMLDivElement>(null)
 
@@ -235,7 +239,9 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   const dirty = post ? changes.length > 0 || relinked || !!reply.trim() : !isBlank(draft) && written(draft) !== written(start)
 
   /* ---- Nothing typed is ever lost ---- */
-  const [keepId, setKeepId] = useState(() => post?.id ?? crypto.randomUUID())
+  // The id also travels to the server, which knows by it what the same draft made before. Every open form has its own, so that it never
+  // writes over an older draft that still waits for an answer, or over what stands in another window.
+  const [keepId, setKeepId] = useState<string>(() => crypto.randomUUID())
   const finished = useRef(false)
   const latest = useRef<Kept & { dirty: boolean }>(null!)
   latest.current = { id: keepId, at: Date.now(), draft, reply, dirty, ...(post && base ? { postId: post.id, base: base.shot } : {}) }
@@ -256,35 +262,63 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
       store()
     }
   }, [])
-  const [unsent, setUnsent] = useState<Kept | null>(() => kept(me.id, brand.id).find((one) => (post ? one.postId === post.id : !one.postId)) ?? null)
+  const forget = (id: string) => dropKept(me.id, brand.id, id)
+  const isMe = (by: Stamp | null | undefined) => by?.type === 'user' && by.id === me.id
+  /** Whether the post does not have all of this yet. A suggested time and the words for the reviewer stand beside its content. */
+  const lacks = (from: PostFull, one: Shot, words: string) =>
+    changesOf(shot(from), one).some((part) => part !== 'when' || !isMe(from.proposal?.by) || from.proposal!.at !== one.when) ||
+    (!!words.trim() && !(isMe(from.reply?.by) && from.reply!.text === words.trim()))
+  /** A kept draft of this post, together with what happened to the post since. */
+  const together = (post: PostFull, one: Kept) =>
+    mergeTheirs(one.base ?? shot(post), { ...versionOf(one.draft, accountOf(one.draft.accountIds[0]) ?? targets[0], 0), campaignId: one.draft.campaignId }, shot(post))
+  const [unsent, setUnsent] = useState<Kept | null>(
+    // What was saved after all and only never got its answer is not offered again.
+    () => kept(me.id, brand.id).find((one) => (post ? one.postId === post.id && (lacks(post, together(post, one).merged, one.reply ?? '') || forget(one.id)) : !one.postId)) ?? null,
+  )
   const goOn = (one: Kept) => {
-    if (post && one.base) {
-      const before = one.base
-      const theirs = shot(post)
-      const wrote: Shot = { ...versionOf(one.draft, accountOf(one.draft.accountIds[0]) ?? targets[0], 0), campaignId: one.draft.campaignId }
-      const merged = mergeTheirs(before, wrote, theirs)
-      setDraft(draftFrom(merged.merged))
+    if (post) {
+      const { merged, taken, clashes } = together(post, one)
+      setDraft(draftFrom(merged))
       setReply(one.reply ?? '')
-      if (merged.clashes.length) setNews({ by: '', taken: merged.taken, clashes: merged.clashes, theirs })
+      if (clashes.length) setNews({ by: '', taken, clashes, theirs: shot(post) })
     } else {
       setDraft({ ...one.draft, accountIds: one.draft.accountIds.filter((id) => list.some((a) => a.id === id)) })
-      setKeepId(one.id)
       setTouched(true)
+      void shelve((files ?? []).splice(0))
     }
+    setKeepId(one.id)
     setMore((old) => ({ comment: old.comment || !!one.draft.shared.firstComment, link: old.link || (!!one.draft.shared.link && !one.draft.shared.linkId) }))
     setUnsent(null)
   }
-  const forget = (id: string) => dropKept(me.id, brand.id, id)
 
-  /* Somebody else saved this post in the meantime: keep what I typed, take over what only they touched. */
+  /**
+   * What this form sent to the post, and what to say once it is there. When the answer got lost, it comes back with the next version, and
+   * nobody should read there that they changed their own post.
+   */
+  const sent = useRef<{ shot: Shot; said: string }[]>([])
+  /** What the last press on a button failed with. It is not true any more once everything is there after all. */
+  const failed = useRef('')
+  const fail = (problem: ApiError) => ((failed.current = problem.message), toastError(problem))
+  /* The post was saved in the meantime: keep what I typed, take over what only somebody else touched. */
   useEffect(() => {
     if (!post || !base || post.version === base.version || finished.current) return
     const theirs = shot(post)
     if (mine) {
-      const { merged, taken, clashes } = mergeTheirs(base.shot, mine, theirs)
-      setDraft(draftFrom(merged))
+      const { merged, taken, clashes } = mergeTheirs(base.shot, mine, theirs, sent.current.map((one) => one.shot))
       const by = post.events[0]?.by
-      if (dirty || taken.length) setNews({ by: by ? nameOf(by) : '', taken, clashes, theirs })
+      const left = lacks(post, merged, reply)
+      setDraft(draftFrom(left ? merged : theirs))
+      if (taken.length || clashes.length || (left && !isMe(by))) setNews({ by: by && !isMe(by) ? nameOf(by) : '', taken, clashes, theirs })
+      if (!left) {
+        setReply('')
+        forget(keepId)
+        const last = sent.current.at(-1)
+        if (last && !lacks(post, last.shot, '')) {
+          sent.current = []
+          dropToast(failed.current)
+          if (!saving) toast(last.said)
+        }
+      }
     }
     setBase({ shot: theirs, version: post.version })
   }, [post?.version])
@@ -302,12 +336,32 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   const addFiles = (files: File[]) => {
     if (files.length) void uploads.add(files)
   }
-  // What somebody wrote about this post earlier and did not save would be replaced by a new file, so that question comes first. Taken out of
+  // An older draft still waits for its answer, so what somebody brought along waits as well: the files are for the new post, and not for that
+  // draft. Whoever adds files right here, or writes, has begun the new post, and then the older draft stays for the next time. Taken out of
   // the list, the files do not go into another post that is opened from here as well. What is live takes none, but its copy does.
-  const undecided = !!post && !!unsent && !dirty
+  const undecided = !!unsent && !dirty && (!!post || !uploads.items.length)
   useEffect(() => {
     if (!undecided && post?.delivery !== 'live') addFiles((files ?? []).splice(0))
   }, [undecided])
+  /** Files for the new post, when somebody goes on with an older draft instead. They wait in the library, also when this form is closed before they are there. */
+  const shelve = async (list: File[]) => {
+    if (!list.length) return
+    const going = tn(list.length, 'Your file goes into the library', 'Your {n} files go into the library')
+    toast(going, { tone: 'info', for: 60_000 })
+    const stay = (event: BeforeUnloadEvent) => event.preventDefault()
+    addEventListener('beforeunload', stay)
+    const there: Asset[] = []
+    for (const file of list)
+      await uploadFile(brand.id, file).then(
+        (asset) => there.push(asset),
+        (problem: ApiError) => toast(t('“{name}” did not arrive', { name: file.name }), { note: problem.message, tone: 'error' }),
+      )
+    removeEventListener('beforeunload', stay)
+    dropToast(going)
+    remember(there)
+    refresh(at('/assets'))
+    if (there.length) toast(tn(there.length, '“{title}” is in the library', '{n} files are in the library', { title: there[0].title }))
+  }
   const pick = () => (form.current?.closest('.cmp-zone')?.querySelector('input[type=file]') as HTMLInputElement | null)?.click()
   const paste = useRef(addFiles)
   paste.current = addFiles
@@ -363,41 +417,69 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   }
   const done = (ids: string[]) => {
     finished.current = true
+    dropToast(failed.current)
     forget(keepId)
     rememberAccounts(me.id, brand.id, checked.map(({ target }) => target.id))
     for (const part of ['posts', 'board', 'counts', 'assets', 'campaigns', 'overview']) refresh(at(`/${part}`))
     onSaved?.(ids)
     close()
   }
-  const [create, creating] = useAction(async (submit: boolean) => {
-    if (held(submit)) return
-    const { ids } = await make<{ ids: string[] }>(at('/posts'), { posts: checked.map(({ version }) => bodyOf(version)), campaignId: draft.campaignId, submit }, keepId)
-    toast(submit ? tn(ids.length, 'Sent for review', '{n} posts sent for review') : tn(ids.length, 'Draft saved', '{n} drafts saved'), { note: spread(checked.map(({ version }) => version.when)) })
-    done(ids)
-  }, toastError)
+  /** The draft is used up, and its post stays as it is. What is written here stays too, under an id of its own, so the next press makes another post. */
+  const stays = (postId: string) => {
+    const { dirty: _, ...one } = latest.current
+    const id = crypto.randomUUID()
+    keep(me.id, brand.id, { ...one, id })
+    forget(keepId)
+    setKeepId(id)
+    dropToast(failed.current)
+    setFirst(postId)
+    show('first')
+  }
+  const [create, creating] = useAction(
+    async (submit: boolean) => {
+      if (held(submit)) return
+      const already = sentAs(me.id, brand.id, keepId)
+      if (already) return stays(already)
+      const { ids } = await make<{ ids: string[] }>(at('/posts'), { posts: checked.map(({ version }) => bodyOf(version)), campaignId: draft.campaignId, submit, draft: keepId }, keepId)
+      rememberSent(me.id, brand.id, keepId, ids[0])
+      toast(submit ? tn(ids.length, 'Sent for review', '{n} posts sent for review') : tn(ids.length, 'Draft saved', '{n} drafts saved'), { note: spread(checked.map(({ version }) => version.when)) })
+      done(ids)
+    },
+    (problem) => (problem.code === 'arrived' ? stays(String(problem.vars.post)) : fail(problem)),
+  )
   const [save, saving] = useAction(
     async (submit: boolean) => {
       if (!post || !base || !mine || !outcome) return
       const strict = submit || (isMaterial(changes) && ['review', 'approved'].includes(post.status))
       if (held(strict)) return
       setQuestion(null)
-      const { scheduledAt, ...patch } = patchOf(base.shot, mine, post.title)
       const words = reply.trim() ? { note: reply.trim() } : {}
-      if (outcome.suggests) {
-        const { version } = Object.keys(patch).length ? await send<PostFull>('PATCH', at(`/posts/${post.id}`), { version: base.version, ...patch }) : base
-        await send('POST', at(`/posts/${post.id}/propose`), { version, scheduledAt, ...words })
-        toast(t('New time suggested'), { note: t('Somebody who approves posts decides about it.') })
-      } else {
-        await send('PATCH', at(`/posts/${post.id}`), { version: base.version, ...patch, ...(scheduledAt === undefined ? {} : { scheduledAt }), ...words, ...(submit ? { submit } : {}) })
-        toast(submit || outcome.losesApproval ? t('Sent for review') : t('Saved'))
+      const put = async (from: PostFull, old: Shot) => {
+        const { suggests, losesApproval } = outcomeOf(from, changesOf(old, mine), can('approve'))
+        const { scheduledAt, ...patch } = patchOf(old, mine, from.title)
+        const said = suggests ? t('New time suggested') : submit || losesApproval ? t('Sent for review') : t('Saved')
+        sent.current.push({ shot: mine, said })
+        if (suggests) {
+          const { version } = Object.keys(patch).length ? await send<PostFull>('PATCH', at(`/posts/${post.id}`), { version: from.version, ...patch }) : from
+          await send('POST', at(`/posts/${post.id}/propose`), { version, scheduledAt, ...words })
+        } else await send('PATCH', at(`/posts/${post.id}`), { version: from.version, ...patch, ...(scheduledAt === undefined ? {} : { scheduledAt }), ...words, ...(submit ? { submit } : {}) })
+        toast(said, suggests ? { note: t('Somebody who approves posts decides about it.') } : {})
       }
+      await put({ ...post, version: base.version }, base.shot).catch(async (problem: ApiError) => {
+        // What she pressed before did arrive, only its answer got lost. When nobody else did anything since, the rest follows at once.
+        const known = new Set(post.events.map((one) => one.id))
+        const now = problem.code === 'stale' && sent.current.length > 1 ? await api<PostFull>(at(`/posts/${post.id}`)) : null
+        const others = now && mergeTheirs(base.shot, mine, shot(now), sent.current.map((one) => one.shot))
+        if (!now || !others || others.taken.length || others.clashes.length || now.events.some((one) => !known.has(one.id) && !isMe(one.by))) throw problem
+        await put(now, shot(now))
+      })
       done([post.id])
     },
     (problem) => {
       setQuestion(null)
       // The newest version comes in, and the effect above puts both together. Everything typed stays on screen.
       if (problem.status === 409) void reload?.()
-      if (problem.code !== 'stale') toastError(problem)
+      if (problem.code !== 'stale') fail(problem)
     },
   )
   const ask = (submit: boolean) => {
@@ -407,6 +489,7 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
     if (submit && post?.status === 'sent_back' && !dirty && isUntouched(post) && !held(true)) return setQuestion('same')
     void save(submit)
   }
+  const openFirst = () => (store(), (finished.current = true), close(), navigate(go(`/review/${first}`)))
   const leave = () => (dirty && !finished.current ? setQuestion('close') : coming ? setQuestion('close') : (finished.current = true, close()))
 
   if (post?.delivery === 'live')
@@ -422,6 +505,13 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   const asking = outcome?.suggests ? t('Why this time?') : t('What did you change?')
   const busy = creating || saving
   const others = post ? accounts.filter((one) => one.id !== draft.accountIds[0] && !one.archived) : []
+  const brought = files?.length ?? 0
+  const waiting = !brought ? '' : post ? tn(brought, 'Your file is added once you choose.', 'Your {n} files are added once you choose.') : tn(brought, 'Your file waits for the new post.', 'Your {n} files wait for the new post.')
+  const throwAway = (one: Kept) => {
+    forget(one.id)
+    setUnsent(null)
+    toast(t('Deleted'), { action: { label: t('Undo'), run: () => (keep(me.id, brand.id, one), setUnsent(one)) } })
+  }
   return (
     <Dialog
       title={post ? t('Change post') : t('New post')}
@@ -460,18 +550,25 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
       )}
       <DropZone anywhere className="cmp-zone cmp-main" onFiles={addFiles}>
         <div className="cmp-form" ref={form} data-scroll hidden={phone && view === 'look'}>
-          {unsent && !dirty && (
+          {first && (
+            <div data-spot="first" role="alert">
+              <Alert tone="amber" title={t('The first version arrived after all')} action={<Button small onClick={openFirst}>{t('Open it')}</Button>}>
+                {t('It stays as it is, and what you wrote is still here. Send it again when you want another post.')}
+              </Alert>
+            </div>
+          )}
+          {undecided && (
             <Alert
               icon="history"
               title={post ? t('You changed this post earlier and did not save it.') : t('You did not finish this one')}
               action={
                 <div className="cmp-alert-actions">
-                  <Button small onClick={() => (forget(unsent.id), setUnsent(null))}>{t('Delete')}</Button>
-                  <Button small kind="main" onClick={() => goOn(unsent)}>{t('Continue')}</Button>
+                  <Button small onClick={() => throwAway(unsent!)}>{t('Delete')}</Button>
+                  <Button small kind="main" onClick={() => goOn(unsent!)}>{t('Continue')}</Button>
                 </div>
               }
             >
-              {[post ? '' : excerpt(unsent.draft), ago(unsent.at), post && files?.length ? tn(files.length, 'Your file is added once you choose.', 'Your {n} files are added once you choose.') : ''].filter(Boolean).join(' · ')}
+              {[post ? '' : excerpt(unsent!.draft), ago(unsent!.at), waiting].filter(Boolean).join(' · ')}
             </Alert>
           )}
           {post && <Story post={post} />}
@@ -574,7 +671,7 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
                 {post.siblings.map((one) => (
                   <button key={one.id} type="button" className="chip" onClick={() => openPost(one.id)}>
                     <PlatformIcon platform={one.platform} />
-                    {PLATFORMS[one.platform].name}
+                    {accountName({ ...one, platformName: PLATFORMS[one.platform].name }, [post, ...post.siblings])}
                   </button>
                 ))}
               </div>
@@ -718,8 +815,8 @@ function NewsAlert({ news, take, close }: { news: News; take: (part: Change) => 
     <Alert tone="amber" title={title} action={<Button small onClick={close}>{news.clashes.length ? t('Keep mine') : t('OK')}</Button>}>
       {[
         t('Everything you typed is still here.'),
-        news.taken.length > 0 && t('Their change is in too: {parts}.', { parts: names(news.taken.map((part) => t(CHANGE_WORD[part]).toLowerCase())) }),
-        news.clashes.length ? t('You both changed this:') : t('Look once more and save again.'),
+        news.taken.length > 0 && t(news.by ? 'Their change is in too: {parts}.' : 'That change is in too: {parts}.', { parts: names(news.taken.map((part) => t(CHANGE_WORD[part]).toLowerCase())) }),
+        news.clashes.length ? t(news.by ? 'You both changed this:' : 'The two versions differ here:') : t('Look once more and save again.'),
       ]
         .filter(Boolean)
         .join(' ')}
@@ -730,7 +827,7 @@ function NewsAlert({ news, take, close }: { news: News; take: (part: Change) => 
               <span>
                 <b>{t(CHANGE_WORD[part])}</b> {theirs(part)}
               </span>
-              <Button small onClick={() => take(part)}>{t('Take theirs')}</Button>
+              <Button small onClick={() => take(part)}>{t(news.by ? 'Take theirs' : 'Take the other one')}</Button>
             </span>
           ))}
         </span>

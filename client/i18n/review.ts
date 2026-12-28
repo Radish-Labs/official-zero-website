@@ -80,6 +80,7 @@ export const review: Record<string, string> = {
   'Send for review': 'Kirim untuk ditinjau',
   Undo: 'Urungkan',
   'Took the decision back': 'Keputusan dibatalkan',
+  'The next try took its place.': 'Digantikan oleh kiriman berikutnya.',
   'Not published yet: {title}': 'Belum tayang: {title}',
   'Approved by {name}, {when}.': 'Disetujui {name}, {when}.',
   '{names} can approve this post.': '{names} bisa menyetujui posting ini.',

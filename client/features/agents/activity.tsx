@@ -12,7 +12,7 @@ import type { Platform } from '../../../shared/platforms.ts'
 import { addDays, clockOf, dayLabel, dayOf } from '../../../shared/time.ts'
 import { noteOf, sayDone } from './words.ts'
 
-type Line = { id: number; at: number; by: { type: 'user' | 'agent' | 'system'; name: string; person: string | null }; action: string; target: { type: string; id: string; name: string }; note: string; delivery?: { code: string; platform: Platform } }
+type Line = { id: number; at: number; by: { type: 'user' | 'agent' | 'system'; name: string; person: string | null }; action: string; target: { type: string; id: string; name: string }; note: string; delivery?: { code: string; platform: Platform }; replaced?: true }
 type Page = { items: Line[]; more: boolean; all: boolean; people: { id: string; name: string }[] }
 
 /** What people and apps did in this brand. */
@@ -78,7 +78,7 @@ const PLACE: Record<string, string | undefined> = { post: '/review/', campaign: 
 function Entry({ line }: { line: Line }) {
   const go = useGo()
   const { icon, text } = sayDone(line.action, t)
-  const { said, why } = noteOf(line)
+  const { said, why = line.replaced && t('The next try took its place.') } = noteOf(line)
   const { by, target } = line
   const who = by.type === 'agent' ? (by.person ? t('{agent} for {person}', { agent: by.name, person: by.person }) : by.name) : by.type === 'system' ? t('By itself') : by.name
   // A deleted post still has its page, which brings it back.

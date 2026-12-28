@@ -7,6 +7,7 @@ import { openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { seed as seedLibrary } from '../../dev/seed/library.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import * as media from '../../server/modules/media/service.ts'
+import { activity } from '../../server/modules/agents/activity.ts'
 import type { Problem } from '../../server/core/errors.ts'
 import { PLATFORMS, PLATFORM_IDS, linkPlace, type Platform } from '../../shared/platforms.ts'
 import { blocks, issuesOf, type MediaItem } from '../../shared/posts.ts'
@@ -371,6 +372,19 @@ test('two people change the same post and nobody loses a word', () => {
   assert.deepEqual(versionOf(draftFrom(merged), ig, NOW), (({ campaignId, ...rest }) => rest)(merged))
 })
 
+test('my own words are no news when only the answer to them got lost', () => {
+  const base = shot({ caption: 'Teh lemon' })
+  const sent = { ...base, caption: 'Teh lemon dnigin', link: 'https://toko.test/teh' }
+  const now = { ...sent, caption: 'Teh lemon dingin' }
+  assert.deepEqual(mergeTheirs(base, now, sent, [sent]), { merged: now, taken: [], clashes: [] })
+  assert.deepEqual(mergeTheirs(base, { ...base }, sent, [sent]), { merged: base, taken: [], clashes: [] }, 'what I took back again stays taken back')
+  // Two answers got lost. Only the first press did something.
+  assert.deepEqual(mergeTheirs(base, now, sent, [sent, now]).clashes, [])
+  // Somebody else worked on what I sent.
+  const theirs = { ...sent, caption: 'Teh lemon hangat', campaignId: 'ca_1' }
+  assert.deepEqual(mergeTheirs(base, now, theirs, [sent]), { merged: { ...now, campaignId: 'ca_1' }, taken: ['campaignId'], clashes: ['caption'] })
+})
+
 test('saving says beforehand what it does to an approval', () => {
   const post = { status: 'approved', delivery: 'scheduled', approved: { by: { type: 'user', id: 'u', name: 'Dimas' }, at: 1, revision: 1 } } as any
   assert.deepEqual(outcomeOf(post, ['caption'], true), { losesApproval: true, takesBack: true, movesThere: false, suggests: false })
@@ -433,6 +447,76 @@ test('only what changed travels, and a new link also changes the text above it',
   const after = await posts.revisePost(seed.ctx(zero), before.id, { version: before.version, ...patch })
   assert.equal(after.caption, 'Halo\n\nhttps://zerofoods.id/dua')
   assert.deepEqual(patchOf({ ...base, link: '' }, { ...base, link: '', media: [] }), { media: [] })
+})
+
+test('the next try of the same draft takes the place of the one whose answer got lost', async () => {
+  const [insta, face] = accounts('instagram', 'facebook')
+  const press = (draft: string | undefined, caption: string, { submit = false, to = [insta, face], who = 'creator' as const as 'creator' | 'manager' } = {}) =>
+    posts.createPosts(seed.ctx(zero, who), { draft, submit, posts: to.map((one) => ({ accountId: one.id, caption, media: assets('zero-coffee').map(({ assetId }) => ({ assetId, alt: '' })) })) }).ids
+  const read = (id: string) => posts.getPost(seed.ctx(zero), id)
+  const gone = (ids: string[]) => ids.map((id) => !!seed.app.db.get('SELECT deleted_at AS at FROM posts WHERE id=?', id)!.at)
+  const drafts = () => seed.app.db.get<{ n: number }>('SELECT count(*) AS n FROM posts WHERE deleted_at IS NULL')!.n
+  const before = drafts()
+
+  // A corrected word, then one account less and the other button. The answers of the first two never came.
+  const first = press('d-1', 'Beli 2 gratis 1 smapai Minggu')
+  const second = press('d-1', 'Beli 2 gratis 1 sampai Minggu')
+  assert.deepEqual([gone(first), gone(second)], [[true, true], [false, false]])
+  const third = press('d-1', 'Beli 2 gratis 1 sampai Minggu', { submit: true, to: [face] })
+  assert.deepEqual([gone(second), gone(third), drafts()], [[true, true], [false], before + 1])
+  assert.deepEqual([read(third[0]).status, read(third[0]).caption], ['review', 'Beli 2 gratis 1 sampai Minggu'])
+  // Whoever comes to one of them is led to the newest. The history says why it went, and it can be brought back like every deleted post.
+  for (const id of [...first, ...second]) assert.throws(() => read(id), (problem: Problem) => problem.code === 'deleted' && problem.vars.next === third[0])
+  const back = posts.restorePost(seed.ctx(zero), first[0])
+  assert.deepEqual(back.events.map(({ kind, data }) => [kind, data]), [['restored', null], ['deleted', { next: second[0] }], ['created', null]])
+  const gaveWay = activity(seed.ctx(zero, 'manager')).items.filter((one) => one.action === 'post.deleted')
+  assert.deepEqual([gaveWay.length, gaveWay.every((one) => one.replaced)], [4, true], 'and the list of what everybody did says it too')
+
+  // What cannot be made takes nothing away.
+  assert.throws(() => press('d-1', '', { submit: true, to: [accounts('youtube')[0]] }), (problem: Problem) => problem.status === 422)
+  assert.deepEqual(gone(third), [false])
+
+  // Another draft, another person and no draft at all are other posts.
+  const others = [press('d-2', 'Beli 2 gratis 1'), press('d-1', 'Beli 2 gratis 1', { who: 'manager' }), press(undefined, 'Beli 2 gratis 1')].flat()
+  assert.deepEqual([gone(third), gone(others)], [[false], others.map(() => false)])
+})
+
+test('what somebody did something with stays, and nothing is made beside it', async () => {
+  const [insta, face] = accounts('instagram', 'facebook')
+  let n = 0
+  const press = (draft: string, caption = 'Teh lemon') =>
+    posts.createPosts(seed.ctx(zero, 'creator'), { draft, submit: true, posts: [insta, face].map((one) => ({ accountId: one.id, caption, media: assets('zero-fruit').map(({ assetId }) => ({ assetId, alt: '' })) })) }).ids
+  const post = (id: string) => ({ version: posts.getPost(seed.ctx(zero), id).version, revision: 1 })
+  const did: [what: string, (id: string) => unknown][] = [
+    ['changed', (id) => posts.revisePost(seed.ctx(zero, 'manager'), id, { ...post(id), caption: 'Teh lemon dingin' })],
+    ['approved', (id) => posts.approvePost(seed.ctx(zero, 'approver'), id, post(id))],
+    ['sent back', (id) => posts.sendBackPost(seed.ctx(zero, 'approver'), id, { ...post(id), note: 'Fotonya gelap' })],
+    ['moved', (id) => posts.movePost(seed.ctx(zero, 'creator'), id, { ...post(id), scheduledAt: seed.now + 5 * DAY })],
+    ['deleted', (id) => posts.removePost(seed.ctx(zero, 'manager'), id, post(id))],
+    ['deleted and brought back', async (id) => (await posts.removePost(seed.ctx(zero, 'manager'), id, post(id)), posts.restorePost(seed.ctx(zero), id))],
+    ['copied to another account', (id) => posts.copyPost(seed.ctx(zero, 'manager'), id, { accountIds: [accounts('youtube')[0].id], sameSet: true })],
+  ]
+  for (const [what, act] of did) {
+    const draft = `touched-${++n}`
+    const [first, second] = press(draft)
+    await act(second)
+    const count = () => seed.app.db.get<{ n: number }>('SELECT count(*) AS n FROM posts')!.n
+    const before = count()
+    assert.throws(
+      () => press(draft, 'Teh lemon segar'),
+      (problem: Problem) => {
+        assert.deepEqual([problem.status, problem.code], [409, 'arrived'], what)
+        // The form leads to the one that somebody worked on. When that one is gone, the other one is still there.
+        assert.equal(problem.vars.post, what === 'deleted' || what === 'copied to another account' ? first : second, what)
+        return true
+      },
+    )
+    assert.equal(count(), before, what)
+    assert.equal(posts.getPost(seed.ctx(zero), first).version, 1, `${what}: the other one stays as it is`)
+  }
+  const ids = press('all-gone')
+  for (const id of ids) await posts.removePost(seed.ctx(zero, 'creator'), id, post(id))
+  assert.throws(() => press('all-gone', 'Teh lemon segar'), (problem: Problem) => problem.code === 'arrived' && ids.includes(String(problem.vars.post)), 'its page brings it back')
 })
 
 test('a name that came from the first line follows it, and a chosen one stays', async () => {

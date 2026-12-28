@@ -49,7 +49,7 @@ export function postRoutes(app: App) {
     const body = await call.body()
     const extras = Array.isArray(body?.posts) ? body.posts.map(split) : []
     const input = accept(
-      s.object({ posts: s.list(s.object(fields, ['accountId']), 20), campaignId: s.orNull(s.text(40)), submit: s.bool(), note: s.text(2000), setId: s.id() }, ['posts']),
+      s.object({ posts: s.list(s.object(fields, ['accountId']), 20), campaignId: s.orNull(s.text(40)), submit: s.bool(), note: s.text(2000), setId: s.id(), draft: s.text(64) }, ['posts']),
       { ...body, posts: extras.map((e: any) => e.rest) },
     )
     return posts.createPosts(call.ctx, { ...input, posts: input.posts.map((p: any, i: number) => ({ ...p, options: extras[i].extra })) })

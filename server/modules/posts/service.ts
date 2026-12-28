@@ -246,7 +246,8 @@ export function getPost(ctx: Ctx, id: string): PostFull {
   if (!row) {
     const away = ctx.db.get<{ title: string }>('SELECT title FROM posts WHERE id=? AND brand_id=? AND deleted_at IS NOT NULL', id, ctx.brand)
     // Its page offers to bring it back.
-    throw away ? new Problem(404, '“{title}” is deleted.', { title: away.title || '…' }, 'deleted') : missing('This post')
+    const next = away && nextOf(ctx, id)
+    throw away ? new Problem(404, '“{title}” is deleted.', { title: away.title || '…', ...(next && { next }) }, 'deleted') : missing('This post')
   }
   const full = contentOf(ctx, row)
   const { platform: _p, accountId: _a, format: _f, title: _t, ...content } = full
@@ -301,13 +302,17 @@ export function getRevision(ctx: Ctx, id: string, revision: number) {
 
 export type NewPost = PostInput & { accountId: string; scheduledAt?: number | null }
 
-/** One piece of content for one or more accounts. Each account gets its own post, because each needs its own look and approval. */
-export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: string | null; submit?: boolean; note?: string; setId?: string }) {
+/**
+ * One piece of content for one or more accounts. Each account gets its own post, because each needs its own look and approval. `draft` names
+ * what somebody writes in the form until the answer arrives there.
+ */
+export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: string | null; submit?: boolean; note?: string; setId?: string; draft?: string }) {
   guard(ctx, 'create', 'content.write')
   check(input.posts.length >= 1 && input.posts.length <= 20, 'Choose at least one account.')
   const campaign = campaignFor(ctx, input.campaignId)
   const reply = note(input.note)
   return ctx.db.tx(() => {
+    const before = input.draft ? lastTry(ctx, input.draft) : []
     if (input.setId) check(ctx.db.get('SELECT 1 FROM posts WHERE set_id=? AND brand_id=?', input.setId, ctx.brand), 'This group of posts is not here any more.', 404)
     const setId = input.setId ?? newId('se')
     const ids = input.posts.map((item) => {
@@ -328,12 +333,33 @@ export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: st
       saveMedia(ctx, id, content.media)
       saveRevision(ctx, id, 1, digest, { ...content, title }, reply)
       event(ctx, { id, revision: 1 }, input.submit ? 'submitted' : 'created', reply)
-      audit(ctx, input.submit ? 'post.submitted' : 'post.created', { type: 'post', id, name: title })
+      audit(ctx, input.submit ? 'post.submitted' : 'post.created', { type: 'post', id, name: title }, '', input.draft ? { draft: input.draft } : undefined)
       return id
     })
+    for (const post of before) markDeleted(ctx, post, ids[0])
     touch(ctx, 'posts')
     return { setId, ids }
   })
+}
+
+/** A draft waits in the browser for so long. */
+const DRAFT_STAYS = 60 * DAY
+/**
+ * What this person sent from the same draft before, without ever hearing that it arrived. A corrected word or the other button makes no
+ * second post then: the new ones take the place of these. Only what somebody did something with stays, and the form says that it is there.
+ */
+function lastTry(ctx: Ctx, draft: string): Row[] {
+  const made: string[] = ctx.db
+    .all("SELECT target_id FROM audit_log WHERE brand_id=? AND at>? AND actor_id=? AND json_extract(detail, '$.draft')=? ORDER BY id DESC", ctx.brand, ctx.now - DRAFT_STAYS, stampOf(ctx.actor).id, draft)
+    .map((line) => line.target_id)
+  if (!made.length) return []
+  // An earlier try gave way to the one after it, so only the last one counts.
+  const all = ctx.db.all('SELECT * FROM posts WHERE set_id=(SELECT set_id FROM posts WHERE id=?) ORDER BY rowid', made[0])
+  const mine = all.filter((post) => made.includes(post.id))
+  const touched = mine.filter((post) => post.version > 1 || post.deleted_at)
+  if (!touched.length && mine.length === all.length) return mine
+  const post = [...touched, ...mine].find((one) => !one.deleted_at) ?? mine[0]
+  throw new Problem(409, 'The first version arrived after all.', { post: post.id }, 'arrived')
 }
 
 const saveMedia = (ctx: Ctx, id: string, media: { assetId: string; alt: string }[]) => {
@@ -678,11 +704,25 @@ export async function removePost(ctx: Ctx, id: string, input: Versioned) {
     if (post.delivery !== 'none' && post.delivery !== 'failed') await delivery.takeBack(ctx, post, 'deleted')
     ctx.db.tx(() => {
       untouched(ctx, post)
-      savePost(ctx, id, { deleted_at: ctx.now, delivery: 'none', delivery_code: '', delivery_note: '' })
-      event(ctx, post as any, 'deleted', '', was(post))
-      audit(ctx, 'post.deleted', { type: 'post', id, name: post.title })
+      markDeleted(ctx, post)
     })
   })
+}
+
+/** The post that took the place of a deleted one, or of the one that took its place. */
+function nextOf(ctx: Ctx, id: string): string | undefined {
+  const post = ctx.db.get(
+    "SELECT n.id, n.deleted_at FROM posts n WHERE n.id = (SELECT json_extract(data, '$.next') FROM post_events WHERE post_id=? AND kind='deleted' ORDER BY id DESC LIMIT 1)",
+    id,
+  )
+  return post?.deleted_at ? nextOf(ctx, post.id) : post?.id
+}
+
+/** What every deletion writes. `next` is the post that took its place. */
+function markDeleted(ctx: Ctx, post: Row, next?: string) {
+  savePost(ctx, post.id, { deleted_at: ctx.now, delivery: 'none', delivery_code: '', delivery_note: '' })
+  event(ctx, post as any, 'deleted', '', { ...was(post), next })
+  audit(ctx, 'post.deleted', { type: 'post', id: post.id, name: post.title }, '', next ? { next } : undefined)
 }
 
 /** Undo for a deletion: the post comes back as it was. Its approval only comes back through somebody who may approve. */
