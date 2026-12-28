@@ -105,15 +105,17 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     const { rows } = content(ctx, { ...ask, sort: 'live', limit: Infinity })
     const keys = ([...POST_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]).filter((k) => rows.some((r) => r.values[k] != null))
     keys.forEach((k) => (used.add(k), basics(k).forEach((b) => used.add(b))))
-    table.push([w('Post'), w('Account'), w('Network'), w('Format'), w('Live since'), w('Time'), w('Campaign'), w('Length') + ` (${w('seconds')})`, ...keys.map(head), w('Compared with the usual post') + ' (×)', w('Posts in this comparison'), w('Link'), ...typedColumn(rows).head])
+    const typed = typedColumn(rows)
+    table.push([w('Post'), w('Account'), w('Network'), w('Format'), w('Live since'), w('Time'), w('Campaign'), w('Length') + ` (${w('seconds')})`, ...keys.map(head), w('Compared with the usual post') + ' (×)', w('Posts in this comparison'), w('Link'), ...typed.head])
     for (const r of rows)
-      table.push([r.title, r.handle, nameOf(r.platform), w(formatName(r.platform, r.format)), dayOf(r.liveAt), clockOf(r.liveAt), r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', r.durationMs ? Math.round(r.durationMs / 1000) : null, ...keys.map((k) => val(k, r.values[k])), r.usual ? Math.round(r.usual.times * 100) / 100 : null, r.usual?.n ?? null, r.liveUrl, ...typedColumn(rows).of(r)])
+      table.push([r.title, r.handle, nameOf(r.platform), w(formatName(r.platform, r.format)), dayOf(r.liveAt), clockOf(r.liveAt), r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', r.durationMs ? Math.round(r.durationMs / 1000) : null, ...keys.map((k) => val(k, r.values[k])), r.usual ? Math.round(r.usual.times * 100) / 100 : null, r.usual?.n ?? null, r.liveUrl, ...typed.of(r)])
   } else {
     const { rows } = lives(ctx, ask)
     const keys = LIVE_KEYS.filter((k) => rows.some((r) => r.values[k] != null))
     keys.forEach((k) => used.add(k))
-    table.push([w('Live stream'), w('Account'), w('Network'), w('Day'), w('Time'), w('Host'), w('Campaign'), ...keys.map(head), w(METRICS.visits.label), w(METRICS.handoffs.label), w(METRICS.orders.label), w('Link also used elsewhere'), ...typedColumn(rows).head])
-    for (const r of rows) table.push([r.title, r.handle, nameOf(r.platform), dayOf(r.startedAt), clockOf(r.startedAt), r.host, r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', ...keys.map((k) => val(k, r.values[k])), r.visits, r.handoffs, r.orders, r.shared ? w('yes') : '', ...typedColumn(rows).of(r)])
+    const typed = typedColumn(rows)
+    table.push([w('Live stream'), w('Account'), w('Network'), w('Day'), w('Time'), w('Host'), w('Campaign'), ...keys.map(head), w(METRICS.visits.label), w(METRICS.handoffs.label), w(METRICS.orders.label), w('Link also used elsewhere'), ...typed.head])
+    for (const r of rows) table.push([r.title, r.handle, nameOf(r.platform), dayOf(r.startedAt), clockOf(r.startedAt), r.host, r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', ...keys.map((k) => val(k, r.values[k])), r.visits, r.handoffs, r.orders, r.shared ? w('yes') : '', ...typed.of(r)])
   }
 
   const rows: CellValue[][] = [...top, [], ...table, [], [w('Days with numbers')], [w('Account'), w('Days'), w('Possible days'), w('Newest day')]]
