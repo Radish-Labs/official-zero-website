@@ -10,14 +10,10 @@ import { optionsOf } from '../../../shared/publish.ts'
 import { at as momentAt, clockOf } from '../../../shared/time.ts'
 import { blocks, type MediaItem } from '../../../shared/posts.ts'
 import { ONLY_VIDEOS, adapt, canTake, formatChoices, gather, isMissing, ownParts, shareAgain, startMoment, titleFrom, type Checked, type Draft, type Fix, type FormatChoice, type Own, type Part, type Spot, type Target } from '../../../shared/compose.ts'
-import { Counters, Label, Remarks, ownWords } from './bits.tsx'
+import { Counters, Label, Remarks, accountName, ownWords } from './bits.tsx'
 import { Files } from './files.tsx'
 import { OptionsDialog, OptionsLine } from './options.tsx'
 import { Moment } from './when.tsx'
-
-/** 'Instagram', or 'Instagram · zfit.id' when the brand has two of them. */
-export const accountName = (account: Pick<Account, 'platform' | 'platformName' | 'handle'>, all: Pick<Account, 'platform'>[]) =>
-  all.filter((one) => one.platform === account.platform).length > 1 ? `${account.platformName} · ${account.handle}` : account.platformName
 
 export function AccountChips({ accounts, chosen, media, onChange, wrong }: { accounts: Account[]; chosen: string[]; media: MediaItem[]; onChange: (ids: string[]) => void; wrong?: string | null }) {
   const id = useId()

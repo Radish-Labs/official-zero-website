@@ -170,6 +170,20 @@ export async function run({ as, demo, phone, picture }) {
       await chips.first().scrollIntoViewIfNeeded()
       await picture(putri, '4-chips')
       await fits(putri, 'the form with three accounts')
+
+      // Each of them has its usual time, and it says whose time it is.
+      await putri.goto(`/zero/calendar?new=${addDays(dayOf(Date.now()), 9)}`)
+      await form.waitFor()
+      for (const { handle } of insta) {
+        const chip = form.locator('.cmp-main .chip', { hasText: handle }).first()
+        if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+      }
+      await button('Each at its usual time').click()
+      const clocks = await form.locator('.cmp-clocks > span').allInnerTexts()
+      check(insta.every(({ handle }) => clocks.filter((one) => one.includes(handle)).length === 1), 'the times say which account it is', clocks)
+      await form.locator('.cmp-clocks').scrollIntoViewIfNeeded()
+      await picture(putri, '5-times')
+      await fits(putri, 'the times of three accounts')
     },
 
     async 'a file falls on a day while an older draft waits'() {

@@ -54,8 +54,8 @@ import {
 import { PostPreview } from '../previews/preview.tsx'
 import { LibraryPicker } from '../library/picker.tsx'
 import { known, remember } from '../library/tile.tsx'
-import { AccountChips, AccountRow, accountName, sharing } from './accounts.tsx'
-import { Counters, Guard, Label, Remarks, names, platformNames } from './bits.tsx'
+import { AccountChips, AccountRow, sharing } from './accounts.tsx'
+import { Counters, Guard, Label, Remarks, accountName, names, platformNames } from './bits.tsx'
 import { Campaign, LinkField, LinkPlaces } from './campaign.tsx'
 import { Files, Lost } from './files.tsx'
 import { When } from './when.tsx'
@@ -680,7 +680,7 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
             )}
           </section>
 
-          <When draft={draft} setDraft={setDraft} checked={checked} now={now} touched={touched} setTouched={setTouched} postId={post?.id} label={t('When')} />
+          <When draft={draft} setDraft={setDraft} checked={checked} accounts={targets} now={now} touched={touched} setTouched={setTouched} postId={post?.id} label={t('When')} />
           <Campaign draft={draft} setDraft={setDraft} checked={checked} now={now} />
         </div>
         {(!phone || view === 'look') && <Look checked={checked} looking={looking} accounts={list} onLook={setLooked} brand={brand.id} />}
@@ -870,20 +870,21 @@ function Look({ checked, looking, accounts, onLook, brand }: { checked: Checked[
     )
   const { version } = looking
   const account = accounts.find((one) => one.id === id)!
+  const shown = checked.map(({ target }) => accounts.find((one) => one.id === target.id)!)
   return (
     <aside className="cmp-side" aria-label={t('Preview')}>
       <div className="cmp-side-head">
-        {checked.length > 1 ? (
+        {shown.length > 1 ? (
           <Segmented
             label={t('Preview for')}
             value={id!}
             onChange={onLook}
-            options={checked.map(({ target }) => ({
-              value: target.id,
+            options={shown.map((one) => ({
+              value: one.id,
               label: (
-                <span className="cmp-tab" title={accounts.find((one) => one.id === target.id)?.handle}>
-                  <PlatformIcon platform={target.platform} size={16} />
-                  <span className="sr">{PLATFORMS[target.platform].name}</span>
+                <span className="cmp-tab" title={one.handle}>
+                  <PlatformIcon platform={one.platform} size={16} />
+                  <span className="sr">{accountName(one, shown)}</span>
                 </span>
               ),
             }))}
