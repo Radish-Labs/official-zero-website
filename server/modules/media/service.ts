@@ -227,8 +227,9 @@ export function addFile(ctx: Ctx, file: string, name: string, meta: { alt?: stri
   const existing = ctx.db.get('SELECT * FROM assets WHERE brand_id=? AND sha256=?', ctx.brand, digest)
   if (existing) {
     if (!keep) rmSync(file, { force: true })
-    if (existing.archived_at) ctx.db.run('UPDATE assets SET archived_at=NULL WHERE id=?', existing.id)
-    return toAsset({ ...existing, archived_at: null })
+    // Whoever sends it again wants to use it.
+    if (existing.archived_at) changeAsset(ctx, existing.id, { archived: false })
+    return { ...toAsset({ ...existing, archived_at: null }), already: true }
   }
   const target = assetFile(ctx.app, { brand_id: ctx.brand, sha256: digest, ext: found.ext })
   mkdirSync(join(target, '..'), { recursive: true, mode: 0o700 })

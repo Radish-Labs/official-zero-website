@@ -144,6 +144,7 @@ export async function until(what, ask, { timeout = 8000, every = 150 } = {}) {
 
 /** Fails with what does not fit: a page wider than the screen, a number that is cut, a button off the screen or over the title, and on a phone whatever a thumb would miss. */
 export const fits = async (page, what) => {
+  await settled(page)
   const wrong = await page.evaluate(misfits)
   check(!wrong.length, `${what} fits`, wrong)
 }

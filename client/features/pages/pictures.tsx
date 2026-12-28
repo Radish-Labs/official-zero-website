@@ -40,8 +40,10 @@ export function PicturePicker({ many, most = 1, done, close }: { many?: boolean;
     close()
   }
   const uploads = useUploads(brand, (asset) => {
-    setItems((old) => [asset, ...(old ?? [])])
-    if (asset.kind === 'image') setChosen((old) => (many ? [...old, asset].slice(0, most) : [asset]))
+    // The library may have had this very picture before.
+    const others = (list: Asset[]) => list.filter((one) => one.id !== asset.id)
+    setItems((old) => [asset, ...others(old ?? [])])
+    if (asset.kind === 'image') setChosen((old) => (many ? [...others(old), asset].slice(0, most) : [asset]))
   })
   const press = (asset: Asset) => {
     if (!many) return finish([asset])

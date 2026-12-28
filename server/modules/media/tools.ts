@@ -169,9 +169,7 @@ export function mediaTools(app: App) {
 async function fetched(ctx: Ctx, link: string, about: { title?: string; alt?: string; tags?: string[] }, from: From, name?: string) {
   guard(ctx, 'create', 'assets.write')
   const got = await download(ctx.app, link, from)
-  const before = ctx.db.get<{ n: number }>('SELECT count(*) AS n FROM assets WHERE brand_id=?', ctx.brand)!.n
   const asset = media.addFile(ctx, got.file, name || got.name, { title: about.title, alt: about.alt, tags: about.tags?.map((t) => t.trim().toLowerCase()).filter(Boolean) })
-  const added = ctx.db.get<{ n: number }>('SELECT count(*) AS n FROM assets WHERE brand_id=?', ctx.brand)!.n > before
   check(asset.id, 'The file could not be saved.')
-  return { ...line(asset), already_there: !added, next_step: 'Use asset_id in files of posts_create or posts_revise.' }
+  return { ...line(asset), already_there: !!asset.already, next_step: 'Use asset_id in files of posts_create or posts_revise.' }
 }

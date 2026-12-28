@@ -288,6 +288,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   /* ---- Files ---- */
   const arrived = (asset: Asset) => {
     remember([asset])
+    if (draft.shared.media.some((one) => one.assetId === asset.id)) toast(t('“{title}” is already in this post', { title: asset.title }), { tone: 'info' })
     setDraft((old) => (old.shared.media.some((one) => one.assetId === asset.id) ? old : setMedia(old, [...old.shared.media, toMedia(asset)], targets)))
     refresh(at('/assets'))
   }

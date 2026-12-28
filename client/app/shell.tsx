@@ -47,7 +47,7 @@ function useNarrow() {
   }
   return [narrow, toggle] as const
 }
-const ShellContext = createContext<{ openSettings: (tab?: SettingsTab) => void }>({ openSettings: () => {} })
+const ShellContext = createContext<{ openSettings: (tab?: SettingsTab) => void; chooseBrand: (at: HTMLElement) => void }>({ openSettings: () => {}, chooseBrand: () => {} })
 export const useShell = () => useContext(ShellContext)
 
 /** Watches the small numbers of the server and loads only what changed. */
@@ -269,7 +269,7 @@ export function Shell({ active, children }: { active: string; children: ReactNod
     { label: t('All brands together'), icon: 'grid', to: '/' },
   ]
   return (
-    <ShellContext.Provider value={{ openSettings }}>
+    <ShellContext.Provider value={{ openSettings, chooseBrand: setBrandAnchor }}>
       <div className={cx('so-app', narrow && 'is-narrow')}>
         <Side open={menuOpen} close={() => setMenuOpen(false)} active={active} narrow={narrow} toggle={toggle} counts={counts} onSettings={openSettings} onBrand={setBrandAnchor} />
         <main className="so-work" id="content">
@@ -310,7 +310,8 @@ export function Page({ title, note, name, back, stats, actions, flush, children 
   const phone = usePhone()
   const me = useMe()
   const brand = useBrand()
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  // The menu belongs to the shell, so it stays open when the page behind it has just arrived.
+  const { chooseBrand } = useShell()
   const text = name ?? (typeof title === 'string' ? title : '')
   const body = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -322,7 +323,7 @@ export function Page({ title, note, name, back, stats, actions, flush, children 
       <header className="so-top">
         <div className={cx('so-title', !note && 'is-plain')}>
           {phone && me.brands.length > 1 && (back ? <small className="so-where">{brand.name}</small> : (
-            <button type="button" className="so-where" onClick={(e) => setAnchor(e.currentTarget)} aria-haspopup="menu" aria-label={t('Change brand. Now: {brand}', { brand: brand.name })}>
+            <button type="button" className="so-where" onClick={(e) => chooseBrand(e.currentTarget)} aria-haspopup="menu" aria-label={t('Change brand. Now: {brand}', { brand: brand.name })}>
               {brand.name}
               <Icon name="down" />
             </button>
@@ -364,14 +365,6 @@ export function Page({ title, note, name, back, stats, actions, flush, children 
       <div className={cx('so-body', flush && 'is-flush')} ref={body} data-scroll>
         {children}
       </div>
-      {anchor && (
-        <Menu
-          anchor={anchor}
-          close={() => setAnchor(null)}
-          label={t('Brands')}
-          items={[...me.brands.map((b) => ({ label: b.name, icon: (b.id === brand.id ? 'check' : 'next') as IconName, to: `/${b.id}` })), { label: t('All brands together'), icon: 'grid', to: '/' }]}
-        />
-      )}
     </>
   )
 }

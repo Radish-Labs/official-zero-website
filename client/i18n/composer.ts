@@ -299,6 +299,8 @@ export const composer: Record<string, string> = {
   Undo: 'Urungkan',
   'Bring back': 'Kembalikan',
   'It is back in the library': 'Sudah kembali di pustaka',
+  '“{title}” is already in the library': '“{title}” sudah ada di pustaka',
+  '“{title}” is already in this post': '“{title}” sudah ada di posting ini',
   'It leaves the library, but old posts keep it.': 'Hilang dari pustaka, tetapi posting lama tetap memakainya.',
   File: 'File',
   'Previous file': 'File sebelumnya',

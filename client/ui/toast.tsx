@@ -5,7 +5,8 @@ import { t } from '../app/i18n.ts'
 import type { ApiError } from '../app/api.ts'
 
 type Tone = 'success' | 'info' | 'error'
-type Toast = { id: number; title: string; note?: string; tone: Tone; icon?: IconName; action?: { label: string; run: () => void }; for: number }
+/** `picture` stands in place of the sign, for a message about one file. */
+type Toast = { id: number; title: string; note?: string; tone: Tone; icon?: IconName; picture?: string; action?: { label: string; run: () => void }; for: number }
 
 let list: Toast[] = []
 let next = 1
@@ -52,7 +53,7 @@ function One({ toast: item }: { toast: Toast }) {
   return (
     <div className={'toast' + (leaving ? ' is-leaving' : '')} data-tone={item.tone} role={item.tone === 'error' ? 'alert' : 'status'} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
       <i>
-        <Icon name={item.icon ?? (item.tone === 'error' ? 'alert' : item.tone === 'info' ? 'info' : 'check')} />
+        {item.picture ? <img src={item.picture} alt="" /> : <Icon name={item.icon ?? (item.tone === 'error' ? 'alert' : item.tone === 'info' ? 'info' : 'check')} />}
       </i>
       <div>
         <strong>{item.title}</strong>
