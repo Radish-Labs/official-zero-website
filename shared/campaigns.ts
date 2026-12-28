@@ -67,6 +67,8 @@ export type TrackLink = {
   page: { id: string; title: string; kind: 'landing' | 'article'; online: boolean } | null
   /** Somebody opened it, ordered through it, or a post or live uses it. Then it can be switched off, but not deleted. */
   used: boolean
+  /** Only after a change of where it leads: how many approved posts and pages use it. */
+  uses?: number
 }
 
 /** A page of this brand that a link can lead to. */

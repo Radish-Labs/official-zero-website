@@ -1,10 +1,10 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
-import { can, isAgent, requirePerson, stampOf, type Stamp } from '../../core/actor.ts'
+import { isAgent, mayDecide, requirePerson, stampOf, type Stamp } from '../../core/actor.ts'
 import { Problem, check, fail, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
-import { accountRow, contentOf, digestContent, mergeContent, readContent, type PostInput } from './content.ts'
-import { blocks, boardStatus, isChanged, issuesOf, stands, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { accountRow, contentOf, digestContent, issuesFor, mergeContent, readContent, type PostInput } from './content.ts'
+import { blocks, boardStatus, isChanged, stands, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
 import { asTyped, autoName } from '../../../shared/compose.ts'
 import { isDay, at, addDays, MINUTE, DAY } from '../../../shared/time.ts'
 import * as delivery from '../publish/facade.ts'
@@ -207,10 +207,11 @@ export function getPost(ctx: Ctx, id: string): PostFull {
   guard(ctx, 'view', 'read')
   const row = ctx.db.get(`${CARD} AND p.id = ?`, ctx.brand, id)
   if (!row) throw missing('This post')
-  const { platform, accountId: _a, format: _f, title: _t, ...content } = contentOf(ctx, row)
+  const full = contentOf(ctx, row)
+  const { platform: _p, accountId: _a, format: _f, title: _t, ...content } = full
   const seen = row.seen_revision && row.seen_revision < row.revision ? ctx.db.get('SELECT content, revision FROM post_revisions WHERE post_id=? AND revision=?', id, row.seen_revision) : null
   const stamp = (value: string | null) => json<Stamp | null>(value, null)
-  const issues = issuesOf(platform, { ...content, format: row.format, title: row.title })
+  const issues = issuesFor(ctx, full)
   const link = row.link_id ? ctx.db.get('SELECT * FROM links WHERE id=? AND brand_id=?', row.link_id, ctx.brand) : null
   return {
     ...toCard(row),
@@ -270,7 +271,7 @@ export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: st
     const setId = input.setId ?? newId('se')
     const ids = input.posts.map((item) => {
       const content = mergeContent(ctx, item)
-      const issues = blocks(issuesOf(content.platform, content))
+      const issues = blocks(issuesFor(ctx, content))
       if (input.submit && issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
       const id = newId('po')
       const when = readTime(ctx, item.scheduledAt)
@@ -324,7 +325,6 @@ function readTime(ctx: Ctx, value: number | null | undefined): number | null {
 
 /** What an approver decided stands until somebody changes the content. Everybody else can only suggest another time. */
 const isDecided = (post: Row) => stands({ status: post.status, heldFrom: post.hold_from })
-const mayDecide = (ctx: Ctx) => can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor)
 
 /**
  * Changes what the public would see, or the working details around it. A material change of something approved takes the approval
@@ -347,7 +347,7 @@ async function revise(ctx: Ctx, id: string, input: Revision) {
   const material = digest !== post.digest
   const reply = note(input.note)
   const campaign = input.campaignId === undefined ? post.campaign_id : campaignFor(ctx, input.campaignId)
-  const issues = blocks(issuesOf(content.platform, content))
+  const issues = blocks(issuesFor(ctx, content))
   const asks = input.submit || (material && ['review', 'approved'].includes(post.status))
   if (asks && issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
   const when = input.scheduledAt === undefined || input.scheduledAt === post.scheduled_at ? post.scheduled_at : readTime(ctx, input.scheduledAt)
@@ -410,7 +410,7 @@ export function submitPost(ctx: Ctx, id: string, input: Versioned & { note?: str
   const post = current(ctx, id, input.version)
   check(['draft', 'sent_back', 'hold'].includes(post.status), 'This post is already with a reviewer.', 409)
   const content = contentOf(ctx, post)
-  const issues = blocks(issuesOf(content.platform, content))
+  const issues = blocks(issuesFor(ctx, content))
   if (issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
   const reply = note(input.note)
   ctx.db.tx(() => {
@@ -438,7 +438,7 @@ export function approvePost(ctx: Ctx, id: string, input: Versioned & { revision:
   const content = contentOf(ctx, post)
   const digest = digestContent(ctx, content)
   check(digest === post.digest, 'A file in this post changed. Look at it again before approving.', 409, {}, 'stale')
-  const issues = blocks(issuesOf(content.platform, content))
+  const issues = blocks(issuesFor(ctx, content))
   if (issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
   ctx.db.tx(() => {
     savePost(ctx, id, {

@@ -72,6 +72,15 @@ export const publish: Record<string, string> = {
   '{handle} is added': '{handle} sudah ditambahkan',
   '{handle} is removed': '{handle} sudah dihapus',
   'Remove {handle}?': 'Hapus {handle}?',
+  '{n} post for it did not go out yet': '{n} posting untuk akun ini belum tayang',
+  '{n} posts for it did not go out yet': '{n} posting untuk akun ini belum tayang',
+  '{n} of them is approved.': '{n} di antaranya sudah disetujui.',
+  '{n} of them are approved.': '{n} di antaranya sudah disetujui.',
+  'They cannot go out after this. Choose another account for them first.': 'Setelah ini semuanya tidak bisa tayang. Pilih dulu akun lain untuk posting tersebut.',
+  'Show them': 'Tampilkan',
+  '“{title}” cannot go out, because the account {handle} was removed': '“{title}” tidak bisa tayang karena akun {handle} sudah dihapus',
+  '{n} posts cannot go out, because the account {handle} was removed': '{n} posting tidak bisa tayang karena akun {handle} sudah dihapus',
+  'Choose another account first.': 'Pilih dulu akun lain.',
   'Nobody can plan for it any more. Its old posts and results stay, and nothing changes on {network} itself.':
     'Tidak ada lagi yang bisa membuat rencana untuknya. Posting dan hasil lamanya tetap ada, dan tidak ada yang berubah di {network}.',
 

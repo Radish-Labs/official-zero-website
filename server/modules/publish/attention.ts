@@ -48,6 +48,24 @@ export function attention(ctx: Ctx): Attention[] {
   posts(one(ctx, "delivery='scheduled' AND delivery_code='not-now'"), 'not-now', 'amber', '“{title}” did not go out right away', '{n} posts did not go out right away', '/connections', { note: deliveryWords('not-now') })
   posts(one(ctx, "delivery='waiting' AND delivery_code='full'"), 'full', 'amber', '“{title}” waits, because the Buffer plan is full', '{n} posts wait, because the Buffer plan is full', '/connections')
 
+  // An account can go while posts for it are still planned. They stay where they are, and nothing would say so.
+  for (const gone of ctx.db.all(
+    `SELECT a.id, a.handle, count(*) AS n, min(p.id) AS post, min(p.title) AS title, min(p.scheduled_at) AS at FROM posts p JOIN accounts a ON a.id=p.account_id
+     WHERE p.brand_id=? AND a.archived_at IS NOT NULL AND p.deleted_at IS NULL AND p.delivery<>'live' AND p.status IN ('review','hold','approved') GROUP BY a.id`,
+    ctx.brand,
+  ))
+    out.push({
+      key: `publish:stranded:${gone.id}`,
+      level: 'amber',
+      title: gone.n === 1 ? '“{title}” cannot go out, because the account {handle} was removed' : '{n} posts cannot go out, because the account {handle} was removed',
+      vars: { n: gone.n, title: gone.title, handle: gone.handle },
+      note: 'Choose another account first.',
+      to: gone.n === 1 ? `/review/${gone.post}` : `/calendar?account=${gone.id}`,
+      action: 'Open',
+      at: gone.at ?? undefined,
+      need: 'create',
+    })
+
   const today = now
   for (const row of connectionRows(ctx)) {
     const shared = row.brand_id === ''

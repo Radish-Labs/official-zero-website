@@ -1,7 +1,7 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
-import { isAgent, requirePerson, stampOf, type Stamp } from '../../core/actor.ts'
+import { isAgent, mayDecide, requirePerson, stampOf, type Stamp } from '../../core/actor.ts'
 import { Problem, check, missing } from '../../core/errors.ts'
-import { json, type Row } from '../../core/db.ts'
+import { json, type Db, type Row } from '../../core/db.ts'
 import { newId, randomText } from '../../core/ids.ts'
 import { DAY, HOUR, addDays, dayOf } from '../../../shared/time.ts'
 import type { BrandId } from '../../../shared/brands.ts'
@@ -23,8 +23,10 @@ import {
   type PageFull,
   type PageInput,
   type PageKind,
+  type PageLead,
 } from '../../../shared/pages.ts'
 import { templateBlocks } from '../../../shared/page-templates.ts'
+import { leads } from '../campaigns/leads.ts'
 import { addressOf, digestPage, docAt, docOf, issuesFor, marks, mediaFor, mergeDoc, pageRow, revisionRow } from './content.ts'
 
 type Versioned = { version: number }
@@ -162,7 +164,7 @@ export function getPage(ctx: Ctx, id: string): PageFull {
   const earlier = row.seen_revision && row.seen_revision < row.revision ? row.seen_revision : row.live_revision && row.live_revision !== row.revision ? row.live_revision : null
   const before = earlier ? revisionRow(ctx.db, id, earlier) : undefined
   const old = before ? docOf(before) : null
-  const approvals = new Map(ctx.db.all("SELECT revision, data FROM page_events WHERE page_id=? AND kind='approved'", id).map((e) => [e.revision, json<{ digest?: string }>(e.data, {}).digest]))
+  const past = decisions(ctx.db, id)
   return {
     ...toCard(ctx, row, countsFor(ctx, [id])),
     doc,
@@ -177,7 +179,11 @@ export function getPage(ctx: Ctx, id: string): PageFull {
     before: old ? { revision: before!.revision, doc: old } : null,
     revisions: ctx.db
       .all('SELECT revision, actor, created_at, note, digest FROM page_revisions WHERE page_id=? ORDER BY revision DESC LIMIT 100', id)
-      .map((r) => ({ revision: r.revision, by: stamp(r.actor)!, at: r.created_at, note: r.note, approved: approvals.get(r.revision) === r.digest, live: r.revision === row.live_revision })),
+      .map((r) => {
+        const { digest, online } = past.get(r.revision) ?? {}
+        const live = r.revision === row.live_revision
+        return { revision: r.revision, by: stamp(r.actor)!, at: r.created_at, note: r.note, approved: digest === r.digest, live, again: digest === r.digest && !!online && !live }
+      }),
     events: ctx.db
       .all('SELECT * FROM page_events WHERE page_id=? ORDER BY id DESC LIMIT 200', id)
       .map((e) => ({ id: e.id, kind: e.kind, revision: e.revision, by: stamp(e.actor)!, note: e.note, data: json(e.data, null), at: e.at })),
@@ -187,6 +193,37 @@ export function getPage(ctx: Ctx, id: string): PageFull {
     previewUntil: previewUntil(row.preview),
     links: ctx.db.get('SELECT count(*) AS n FROM links WHERE page_id=? AND brand_id=?', id, ctx.brand)!.n,
   }
+}
+/**
+ * What people decided about each version last, and which ones were online. A version that was sent back is not approved any more, and
+ * nothing counts for a page that came back with another address.
+ */
+function decisions(db: Db, id: string): Map<number, { digest?: string; online: boolean }> {
+  const out = new Map<number, { digest?: string; online: boolean }>()
+  for (const e of db.all("SELECT kind, revision, data FROM page_events WHERE page_id=? AND kind IN ('approved','sent_back','published','rolled_back','restored') ORDER BY id", id)) {
+    const one = out.get(e.revision) ?? { online: false }
+    const data = json<{ digest?: string; to?: string }>(e.data, {})
+    if (e.kind === 'restored') {
+      if (data.to) out.clear()
+      continue
+    }
+    if (e.kind === 'approved') one.digest = data.digest
+    else if (e.kind === 'sent_back') one.digest = undefined
+    else one.online = true
+    out.set(e.revision, one)
+  }
+  return out
+}
+/** Approved, and this version was never online. Whoever approved it counts on it. */
+const isAwaited = (db: Db, page: Row) => page.status === 'approved' && !decisions(db, page.id).get(page.approved_revision)?.online
+
+/** What people follow to this page. It leads to nothing once the page is off the website, so whoever takes it off reads this first. */
+export function leadsHere(ctx: Ctx, id: string): PageLead[] {
+  guard(ctx, 'view', 'read')
+  pageRow(ctx, id)
+  return leads(ctx)
+    .filter((one) => one.page === id && one.id !== id)
+    .map(({ kind, id, title, online }) => ({ kind, id, title, online }))
 }
 const previewAddress = (ctx: Ctx, row: Row) => `${ctx.app.config.sites[ctx.brand]}/p/preview/?token=${row.preview}`
 
@@ -310,9 +347,9 @@ function startsRevision(ctx: Ctx, page: Row): boolean {
  * Saves what somebody typed. The editor calls this about every second, so it is cheap to repeat: nothing happens when nothing changed,
  * and small saves by one person stay in one version. A change to something approved takes the approval away. What is online stays online.
  */
-export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { campaignId?: string | null; note?: string; submit?: boolean }): PageFull {
+export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { campaignId?: string | null; note?: string; submit?: boolean; giveUpApproval?: boolean }): PageFull {
   guard(ctx, 'create', 'pages.write')
-  const { version, campaignId, note, submit, ...content } = input
+  const { version, campaignId, note, submit, giveUpApproval, ...content } = input
   const page = current(ctx, id, version)
   const before = docAt(ctx.db, id, page.revision)
   const doc = mergeDoc(ctx, content, before, page.kind)
@@ -329,6 +366,14 @@ export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { 
   const next = { id, revision: material && startsRevision(ctx, page) ? page.revision + 1 : page.revision }
   const fresh = next.revision > page.revision
   const lost = material && page.status === 'approved'
+  const awaited = lost && isAwaited(ctx.db, page)
+  check(
+    !awaited || !isAgent(ctx.actor) || giveUpApproval,
+    'This page is approved, and this change would take the approval away before it was published. Nothing was saved. Ask the person first. If they want it, repeat this with give_up_approval: true.',
+    409,
+    {},
+    'approved',
+  )
   const asks = !!submit && (page.status !== 'approved' || lost)
   ctx.db.tx(() => {
     const changes: Row = { slug: doc.slug, title: doc.title, digest, revision: next.revision, campaign_id: campaign }
@@ -337,7 +382,7 @@ export function savePage(ctx: Ctx, id: string, input: Versioned & PageInput & { 
     if (reply || fresh) Object.assign(changes, { reply, reply_by: reply ? JSON.stringify(stampOf(ctx.actor)) : null, reply_at: reply ? ctx.now : null })
     writePage(ctx, id, changes)
     if (material) saveRevision(ctx, id, next.revision, digest, doc, reply)
-    if (lost) event(ctx, next, 'approval_lost')
+    if (lost) event(ctx, next, 'approval_lost', '', awaited ? { awaited: page.approved_revision } : undefined)
     if (fresh) {
       event(ctx, next, 'revised', submit ? '' : reply)
       audit(ctx, 'page.revised', { type: 'page', id, name: doc.title }, reply, { revision: next.revision })
@@ -454,13 +499,12 @@ export function publishPage(ctx: Ctx, id: string, input: Versioned & { revision:
   return getPage(ctx, id)
 }
 
-/** Puts an earlier approved version online again. What somebody is writing right now is not touched. */
+/** Puts a version online again that was there before. What somebody is writing right now is not touched. */
 export function rollBackPage(ctx: Ctx, id: string, input: Versioned & { revision: number }): PageFull {
   const page = decide(ctx, id, input.version)
   check(page.live_revision !== input.revision, 'This version is already online.', 409)
-  const approval = ctx.db.get("SELECT data FROM page_events WHERE page_id=? AND revision=? AND kind='approved' ORDER BY id DESC LIMIT 1", id, input.revision)
-  const digest = json<{ digest?: string }>(approval?.data, {}).digest
-  check(digest, 'Nobody approved that version, so it cannot go online.', 409, {}, 'not-approved')
+  const { digest, online } = decisions(ctx.db, id).get(input.revision) ?? {}
+  check(digest && online, 'That version was not online before, or it was sent back since. Somebody has to approve it first.', 409, {}, 'not-approved')
   goLive(ctx, page, input.revision, digest, 'rolled_back')
   return getPage(ctx, id)
 }
@@ -481,31 +525,50 @@ export function takeOffline(ctx: Ctx, id: string, input: Versioned): PageFull {
 
 /* ---- Putting away ---- */
 
-export function archivePage(ctx: Ctx, id: string, input: Versioned) {
+/** Answers with what still leads people here, because one press brings the page back. */
+export function archivePage(ctx: Ctx, id: string, input: Versioned): { leads: PageLead[] } {
   guard(ctx, 'create', 'pages.write')
   const page = current(ctx, id, input.version)
   check(page.live_revision == null, 'This page is online. Take it offline first.', 409, {}, 'online')
+  if (isAwaited(ctx.db, page)) check(mayDecide(ctx), 'This page is approved. Only an approver can delete it.', 403)
   if (isAgent(ctx.actor)) check(json<Stamp>(page.created_by, NOBODY).userId === ctx.actor.userId, 'You can only put away pages that this connection wrote.', 403)
   const link = ctx.db.get("SELECT label FROM links WHERE page_id=? AND brand_id=? AND status='active' LIMIT 1", id, ctx.brand)
   check(!link, 'The campaign link “{label}” leads to this page. Switch it off first.', 409, { label: link?.label ?? '' }, 'linked')
+  const still = leadsHere(ctx, id)
   ctx.db.tx(() => {
     writePage(ctx, id, { archived_at: ctx.now })
     event(ctx, page, 'archived')
     audit(ctx, 'page.archived', { type: 'page', id, name: page.title })
   })
+  return { leads: still }
 }
 
-/** Undo for putting away. The page returns as a draft or for review, never as approved. */
+/**
+ * Undo for putting away: the page comes back as it was. When another page took its address in the meantime, it gets the next free
+ * one. Its approval only comes back through somebody who may approve, and never for another address.
+ */
 export function restorePage(ctx: Ctx, id: string): PageFull {
   guard(ctx, 'create', 'pages.write')
   const page = ctx.db.get('SELECT * FROM pages WHERE id=? AND brand_id=? AND archived_at IS NOT NULL', id, ctx.brand)
   if (!page) throw missing('This page')
-  check(!taken(ctx, page.kind, page.slug, id), 'Another page uses this address now, so this one cannot come back.', 409, {}, 'address-taken')
+  const slug = taken(ctx, page.kind, page.slug, id) ? freeSlug(ctx, page.kind, page.slug) : page.slug
+  const moved = slug !== page.slug
+  const lost = page.status === 'approved' && (moved || !mayDecide(ctx))
+  const doc = { ...docAt(ctx.db, id, page.revision), slug }
+  const digest = digestPage(doc)
+  const next = { id, revision: page.revision + (moved ? 1 : 0) }
   ctx.db.tx(() => {
-    writePage(ctx, id, { ...unapproved, archived_at: null, status: page.status === 'approved' ? 'review' : page.status })
-    event(ctx, page, 'restored')
+    writePage(ctx, id, {
+      archived_at: null,
+      ...(lost ? { ...unapproved, status: 'review' } : {}),
+      ...(moved ? { slug, digest, revision: next.revision, first_live_at: null } : {}),
+    })
+    event(ctx, page, 'restored', '', moved ? { from: page.slug, to: slug } : undefined)
+    if (moved) {
+      saveRevision(ctx, id, next.revision, digest, doc)
+      event(ctx, next, 'revised')
+    }
     audit(ctx, 'page.restored', { type: 'page', id, name: page.title })
   })
   return getPage(ctx, id)
 }
-

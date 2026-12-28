@@ -8,6 +8,7 @@ import { createApp, type App } from '../../server/core/app.ts'
 import { loadConfig } from '../../server/core/config.ts'
 import type { Ctx } from '../../server/core/ctx.ts'
 import { Problem } from '../../server/core/errors.ts'
+import { changeAccount } from '../../server/modules/accounts/service.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import * as publish from '../../server/modules/publish/service.ts'
 import * as connections from '../../server/modules/publish/connections.ts'
@@ -1095,6 +1096,23 @@ describe('connections', () => {
     assert.equal(w.fake.state.posts.length, 1)
   })
 
+  test('removing an account says first which posts can no longer go out, and nobody approves them afterwards', async () => {
+    const w = await world()
+    const approved = w.approved({ scheduledAt: null })
+    const inReview = w.write({ scheduledAt: null })
+    const card = connections.page(w.ctx('manager')).accounts.find((a) => a.id === 'ac_zero_ig')
+    assert.deepEqual([card?.open, card?.approved], [2, 1])
+    changeAccount(w.ctx('manager'), 'ac_zero_ig', { archived: true })
+    const told = () => attention(w.ctx('creator')).find((a) => a.key === 'publish:stranded:ac_zero_ig')
+    assert.deepEqual([told()?.vars?.n, told()?.to], [2, '/calendar?account=ac_zero_ig'])
+    const removed = (error: unknown) => error instanceof Problem && error.status === 422 && error.text === 'This account has been removed. Choose another one.'
+    assert.throws(() => w.approve(inReview), removed)
+    assert.ok(posts.getPost(w.ctx('approver'), approved).issues.some((one) => one.level === 'block' && one.message === 'This account has been removed. Choose another one.'))
+    // On another account everything goes on.
+    await posts.revisePost(w.ctx('creator'), inReview, { version: w.post(inReview).version, accountId: 'ac_zero_fb' })
+    w.approve(inReview)
+    assert.deepEqual([told()?.vars?.n, told()?.to], [1, `/review/${approved}`])
+  })
   test('says early that a key will expire', async () => {
     const w = await world()
     const { id } = connections.page(w.ctx('manager')).connections[0]

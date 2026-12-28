@@ -5,10 +5,12 @@ import type { PageDoc, PageFull } from '../../../shared/pages.ts'
 
 export type SaveState = 'saved' | 'waiting' | 'saving' | 'offline' | 'refused' | 'stale'
 
+const same = (a: PageDoc, b: PageDoc) => JSON.stringify(a) === JSON.stringify(b)
+
 /**
  * The page that somebody is writing. Every change is saved by itself a moment later. While a save is on its way people go on typing;
  * what they typed goes with the next one. When somebody else changed the page in the meantime, nothing is overwritten: the person
- * decides which version stays.
+ * decides which version stays. Who only reads gets the new version by itself, and `replaced` keeps what they had read until then.
  */
 export function useWork(first: PageFull) {
   const at = useAt()
@@ -16,6 +18,7 @@ export function useWork(first: PageFull) {
   const [doc, setDoc] = useState(first.doc)
   const [state, setState] = useState<SaveState>('saved')
   const [problem, setProblem] = useState('')
+  const [replaced, setReplaced] = useState<PageDoc | null>(null)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const now = useRef({ page: first, doc: first.doc, saved: first.doc, tries: 0, gone: false })
   const past = useRef<PageDoc[]>([])
@@ -98,13 +101,23 @@ export function useWork(first: PageFull) {
     }
   }
   const load = () => api<PageFull>(at(`/pages/${first.id}`))
+  /** Somebody else's words take the place of the ones on the screen. */
+  const notice = (next: PageFull) => {
+    const before = now.current.page.doc
+    setReplaced((read) => (same(read ?? before, next.doc) ? null : (read ?? before)))
+  }
+  /** An approval or somebody else's change shows up while the page is open. */
+  const look = () => {
+    if (document.hidden || dirty() || running.current) return
+    load().then((next) => {
+      const { version, check } = now.current.page
+      if (dirty() || running.current || next.version < version || (next.version === version && next.check === check)) return
+      notice(next)
+      adopt(next)
+    }, () => {})
+  }
 
-  // An approval or somebody else's change shows up while the page is open.
   useEffect(() => {
-    const look = () => {
-      if (document.hidden || dirty() || running.current) return
-      load().then((next) => !dirty() && !running.current && next.version >= now.current.page.version && (next.version !== now.current.page.version || next.check !== now.current.page.check) && adopt(next), () => {})
-    }
     const every = setInterval(look, 20_000)
     window.addEventListener('focus', look)
     const leave = (event: BeforeUnloadEvent) => dirty() && event.preventDefault()
@@ -135,6 +148,7 @@ export function useWork(first: PageFull) {
     /** Somebody else was faster: take theirs. */
     theirs: async () => {
       const next = await load()
+      notice(next)
       past.current = [...past.current.slice(-99), now.current.doc]
       now.current = { ...now.current, page: next, doc: next.doc, saved: next.doc }
       setPage(next)
@@ -149,7 +163,10 @@ export function useWork(first: PageFull) {
       setState('waiting')
       return save()
     },
-    markStale: () => setState('stale'),
+    look,
+    /** What this person had read, when somebody else's version took its place since. */
+    replaced,
+    seen: () => setReplaced(null),
   }
 }
 export type Work = ReturnType<typeof useWork>

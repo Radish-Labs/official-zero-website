@@ -331,6 +331,8 @@ export function troubleOf(connection: Row | undefined, channel: Partial<Channel>
 function accountViews(ctx: Ctx, connections: Row[]): AccountView[] {
   const waiting = tally(ctx, "delivery IN ('waiting','sending','unsure','scheduled')")
   const ready = tally(ctx, "status='approved' AND delivery='none' AND taken_back_at IS NULL AND scheduled_at > " + Math.floor(ctx.now))
+  const open = tally(ctx, "delivery<>'live'")
+  const approved = tally(ctx, "status='approved' AND delivery<>'live'")
   return accounts.listAccounts(ctx).map((account): AccountView => {
     const channel = account.channel as Partial<Channel>
     const byHand = !BUFFER_SERVICE[account.platform]
@@ -346,6 +348,8 @@ function accountViews(ctx: Ctx, connections: Row[]): AccountView[] {
       byHand,
       waiting: waiting.get(account.id) ?? 0,
       ready: ready.get(account.id) ?? 0,
+      open: open.get(account.id) ?? 0,
+      approved: approved.get(account.id) ?? 0,
       last: last ? { postId: last.id, title: last.title, at: last.live_at, url: last.live_url } : null,
     }
   })

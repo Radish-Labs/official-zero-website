@@ -357,6 +357,10 @@ export const composer: Record<string, string> = {
   'This post is live and cannot change any more. Make a copy instead.': 'Posting ini sudah tayang dan tidak bisa diubah lagi. Buat salinannya saja.',
   'This post is not here any more.': 'Posting ini sudah tidak ada.',
 
+  'The link “{name}” is switched off. Choose another one, or switch it on again.': 'Link “{name}” sudah dinonaktifkan. Pilih yang lain, atau aktifkan lagi.',
+  'The link leads to “{name}”, and that page was deleted. Choose another one.': 'Link ini mengarah ke “{name}”, padahal halaman itu sudah dihapus. Pilih yang lain.',
+  'The link leads to “{name}”, which is not online. Publish that page before this goes out.': 'Link ini mengarah ke “{name}” yang belum online. Terbitkan halaman itu sebelum posting ini tayang.',
+
   // What a network asks besides text and files
   Options: 'Opsi',
   'Options for {platform}': 'Opsi untuk {platform}',

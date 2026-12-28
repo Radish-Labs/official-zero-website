@@ -231,6 +231,9 @@ export type AccountView = Account & {
   waiting: number
   /** Approved posts with a time ahead that nobody scheduled. */
   ready: number
+  /** Posts that did not go out yet, drafts too, and how many of them are approved. */
+  open: number
+  approved: number
   last: { postId: string; title: string; at: number; url: string } | null
 }
 

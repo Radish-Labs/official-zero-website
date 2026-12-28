@@ -11,7 +11,6 @@ export function install(app: App) {
   const r = app.router
   r.get('/api/b/:brand/accounts', 'view', ({ ctx, query }) => accounts.listAccounts(ctx, query.get('archived') === '1'))
   r.post('/api/b/:brand/accounts', 'manage', async (call) => accounts.addAccount(call.ctx, accept(s.object({ platform: s.text(20), ...fields }, ['platform', 'handle']), await call.body())))
-  r.patch('/api/b/:brand/accounts/:id', 'manage', async (call) =>
-    accounts.changeAccount(call.ctx, call.params.id, accept(s.object({ ...fields, auto: s.bool(), archived: s.bool() }), await call.body())),
-  )
+  // Auto-publish has its own address, because it also puts posts in line or takes them out.
+  r.patch('/api/b/:brand/accounts/:id', 'manage', async (call) => accounts.changeAccount(call.ctx, call.params.id, accept(s.object({ ...fields, archived: s.bool() }), await call.body())))
 }

@@ -149,7 +149,7 @@ export function campaignTools(app: App) {
       name: 'links_change',
       title: 'Change a tracking link',
       description:
-        'Changes the name, placement, creative, destination, utm fields or planned budget of one link, or switches it off and on with active. The code never changes. A full address that was already shared keeps leading to its old page; the short address follows the change.',
+        'Changes the name, placement, creative, destination, utm fields or planned budget of one link, or switches it off and on with active. The code never changes. A full address that was already shared keeps leading to its old page; the short address follows the change. When approved posts or pages use the link, only a person who approves can change where it leads or switch it off, in the dashboard.',
       scope: 'campaigns.write',
       need: 'create',
       brand: 'one',

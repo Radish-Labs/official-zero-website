@@ -76,9 +76,9 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
   const [gone, setGone] = useState<TrackLink | null>(null)
   const about = { links: data.links.length, fresh: data.fresh }
   const [flip] = useAction(async (link: TrackLink) => {
-    await send('PATCH', at(`/links/${link.id}`), { version: link.version, active: !link.active })
+    const { uses } = await send<TrackLink>('PATCH', at(`/links/${link.id}`), { version: link.version, active: !link.active })
     done()
-    toast(link.active ? t('Link switched off') : t('Link switched on'), link.active ? { note: t('People who still open it see the home page.') } : {})
+    toast(link.active ? t('Link switched off') : t('Link switched on'), { note: [link.active && t('People who still open it see the home page.'), usedBy(uses)].filter(Boolean).join(' ') })
   }, toastError)
   const [remove, removing] = useAction(async (link: TrackLink) => {
     await send('DELETE', at(`/links/${link.id}?version=${link.version}`))
@@ -163,6 +163,9 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
   )
 }
 
+/** An approver who changes where a link leads changes it for everything that uses it. */
+const usedBy = (uses = 0) => (uses ? tn(uses, '{n} approved post or page uses it.', '{n} approved posts and pages use it.') : undefined)
+
 function EditLink({ link, close, done }: { link: TrackLink; close: () => void; done: () => void }) {
   const at = useAt()
   const accounts = useApi<Account[]>(at('/accounts'))
@@ -187,10 +190,10 @@ function EditLink({ link, close, done }: { link: TrackLink; close: () => void; d
       ...(to ? { to } : {}),
     }
     const fields = Object.fromEntries((['source', 'medium', 'content', 'term'] as const).filter((name) => utm[name] !== link.utm[name]).map((name) => [name, utm[name]]))
-    await send('PATCH', at(`/links/${link.id}`), { version: link.version, ...changed, ...(Object.keys(fields).length ? { utm: fields } : {}) })
+    const { uses } = await send<TrackLink>('PATCH', at(`/links/${link.id}`), { version: link.version, ...changed, ...(Object.keys(fields).length ? { utm: fields } : {}) })
     refresh(at('/links'))
     done()
-    toast(t('Saved'))
+    toast(t('Saved'), { note: usedBy(uses) })
     close()
   }, toastError)
   const field = (name: 'source' | 'medium' | 'content' | 'term', title: string) => (
