@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
+import { booksOf } from './books.kit.ts'
 import type { Ctx } from '../../server/core/ctx.ts'
 import { Problem } from '../../server/core/errors.ts'
 import { seal } from '../../server/core/seal.ts'
@@ -94,29 +95,12 @@ function link(campaignId: string, code: string, account: string | null, brand: B
   db().run("INSERT INTO links (id, brand_id, campaign_id, code, label, placement, account_id, dest_kind, dest_url, utm_source, utm_medium, utm_campaign, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'Bio', 'bio', ?, 'url', 'https://example.com/', 'instagram', 'social', 'x', '{}', ?, ?)", id, brand, campaignId, code, account, NOW, NOW)
   return id
 }
-/** A copy of Executive in which every day since `from` was read, the last time just now, or earlier for a part that stopped. */
-function executive(from: Day, stopped: Partial<Record<'orders' | 'refunds' | 'sales' | 'spend', number>> = {}) {
-  const read = Object.fromEntries((['orders', 'refunds', 'sales', 'spend'] as const).map((part) => [part, { from, at: stopped[part] ?? NOW }]))
-  db().run("INSERT INTO settings (brand_id, name, value, updated_at) VALUES ('', 'executive.coverage', ?, ?)", JSON.stringify(read), NOW)
-}
-/** A paid order of the website. */
-function sold(day: Day, net: number, { campaign = null, link = null, brand = 'zero' }: { campaign?: string | null; link?: string | null; brand?: BrandId } = {}) {
-  const id = `O-${++made}`
-  db().run("INSERT INTO ex_orders (order_id, platform, created_at, paid_at, day, net, customer, campaign_id, link_id, credit, digest, seen_at) VALUES (?, 'zero_website', ?, ?, ?, ?, 'new', ?, ?, ?, 'x', ?)", id, at(day, '10:00'), at(day, '10:00'), day, net, campaign, link, campaign ? 'link' : 'none', NOW)
-  db().run("INSERT INTO ex_lines (order_id, line, brand_id, sku, name, quantity, net, cost, packing, variable) VALUES (?, 0, ?, 'Z-1', 'Sirup', 1, ?, ?, 0, 0)", id, brand, net, Math.round(net / 2))
-}
-/** Money that went into ads. */
-function spent(day: Day, amount: number, campaign: string | null = null, brand: BrandId = 'zero') {
-  const id = `C-${++made}`
-  db().run("INSERT INTO ex_spend (id, brand_id, day, month, kind, channel, amount, counted, state, counts_on, digest, seen_at) VALUES (?, ?, ?, ?, 'ads', 'meta', ?, 1, 'posted', ?, 'x', ?)", id, brand, day, day.slice(0, 7), amount, day, NOW)
-  if (campaign) db().run('INSERT INTO ex_allocations (spend_id, campaign_code, brand_id, campaign_id, amount) SELECT ?, code, brand_id, id, ? FROM campaigns WHERE id=?', id, amount, campaign)
-}
 function live(start: number, title: string, linkId: string | null, account = ZERO.tt): string {
   const id = `st_${++made}`
   db().run("INSERT INTO streams (id, brand_id, account_id, title, link_id, starts_at, started_at, ended_at, state, created_by, created_at, updated_at) VALUES (?, 'zero', ?, ?, ?, ?, ?, ?, 'ended', '{}', ?, ?)", id, account, title, linkId, start, start, start + HOUR, NOW, NOW)
   return id
 }
-const visits = (day: Day, code: string, n: number, event = 'visit', brand: BrandId = 'zero') => db().run('INSERT INTO site_counts (brand_id, day, link_code, event, page_id, n) VALUES (?, ?, ?, ?, ?, ?)', brand, day, code, event, '', n)
+const { executive, sold, spent, visits, clear } = booksOf(() => kit)
 const file = (...rows: string[]) => Buffer.from(rows.join('\r\n') + '\r\n')
 const bring = (bytes: Buffer, name: string, wish: Partial<ImportSettings> = {}, who: Who = 'manager', brand: BrandId = 'zero') => {
   const look = previewImport(ctx(brand, who), bytes, name, wish)
@@ -149,8 +133,9 @@ after(async () => {
 beforeEach(() => {
   asked = []
   answers = () => ({ status: 500, body: {} })
-  for (const table of ['metric_points', 'metric_coverage', 'sync_runs', 'custom_metrics', 'site_counts', 'streams', 'links', 'posts', 'ex_allocations', 'ex_spend', 'ex_lines', 'ex_orders', 'campaigns', 'jobs']) db().run(`DELETE FROM ${table}`)
-  db().run("DELETE FROM settings WHERE name LIKE 'strip:%' OR name LIKE 'undo:%' OR name LIKE 'metrics:%' OR name LIKE 'executive.%'")
+  for (const table of ['metric_points', 'metric_coverage', 'sync_runs', 'custom_metrics', 'streams', 'links', 'posts', 'campaigns', 'jobs']) db().run(`DELETE FROM ${table}`)
+  db().run("DELETE FROM settings WHERE name LIKE 'strip:%' OR name LIKE 'undo:%' OR name LIKE 'metrics:%'")
+  clear()
   db().run('UPDATE accounts SET connection_id=NULL, external_id=NULL, archived_at=NULL')
   db().run('DELETE FROM connections')
   db().run('DELETE FROM limits WHERE 1')

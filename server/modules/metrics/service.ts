@@ -9,7 +9,7 @@ import { freshness } from '../profit/facade.ts'
 import { basics, cellOf, loadGrid, type Grid } from './grid.ts'
 import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type BrandNumbers, type Scope } from './scope.ts'
 import { gridsOf, listCustom, mixesChannels, ownPart, valuesOf, workOut } from './custom.ts'
-import { daysOf } from './known.ts'
+import { wayDays } from './known.ts'
 import { countedSince } from './site.ts'
 
 export const PLATFORM_KEYS = [...ACCOUNT_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]
@@ -83,12 +83,9 @@ export function report(ctx: Ctx, ask: Ask): Report {
   }
 }
 
-/**
- * From a visit to a paid order. Each step is a part of the one before, so all of them count the same days: those for which visits and
- * orders are both known. When one of the two is not known at all, the other is shown alone.
- */
+/** From a visit to a paid order, see `wayDays`. */
 function stepsOf(ctx: Ctx, scope: Scope, brand: BrandNumbers): Report['site']['steps'] {
-  const days = daysOf(ctx, 'both', scope.period) ?? daysOf(ctx, 'site', scope.period) ?? daysOf(ctx, 'money', scope.period)
+  const days = wayDays(ctx, scope.period)
   const { values } = days ? brand.over(days) : { values: {} as Values }
   return { days, values: Object.fromEntries((['visits', 'carts', 'checkouts', 'orders', 'handoffs'] as const).map((k) => [k, values[k] ?? null])) }
 }

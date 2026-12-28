@@ -25,6 +25,12 @@ export function daysOf(ctx: Asks, sources: Sources, period: Period): Period | nu
   return days && sources !== 'site' ? knownDays(ctx, days) : days
 }
 
+/**
+ * The days for the way from a visit to a paid order. Each step is a part of the one before, so all of them count the same days: those for
+ * which visits and orders are both known. When one of the two is not known at all, the other is shown alone.
+ */
+export const wayDays = (ctx: Asks, period: Period): Period | null => daysOf(ctx, 'both', period) ?? daysOf(ctx, 'site', period) ?? daysOf(ctx, 'money', period)
+
 /** The days of this period and of the one before that can be compared, see `pairOf`. `known` are the days that this period knows. */
 export function pairFor(ctx: Asks, sources: Sources, period: Period, before: Period, known = daysOf(ctx, sources, period)): ReturnType<typeof pairOf> {
   // Visits are counted at once, so only today is open. Sales and costs are as old as the last answer of Executive.

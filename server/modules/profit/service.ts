@@ -173,9 +173,12 @@ function committedOf(ctx: Pick<Ctx, 'db' | 'brand'>) {
   return { amount, count }
 }
 const given = (c: Row) => json<{ campaign: string; brand: string; amount: number }[]>(c.allocations, []).map((a) => ({ code: a.campaign, brand: (isBrand(a.brand) ? a.brand : '') as BrandId | '', campaignId: null, amount: a.amount }))
+/** Bills that nobody paid yet, with what each campaign was given of them. Such money is no cost until it is paid. */
+export const unpaidBills = (ctx: Pick<Ctx, 'db'>) =>
+  ctx.db.all('SELECT * FROM ex_committed ORDER BY due, id').flatMap((c) => given(c).map((g) => ({ id: c.id as string, label: c.label as string, due: c.due as string, code: g.code, amount: g.amount })))
 function committedByCampaign(ctx: Pick<Ctx, 'db'>) {
   const out = new Map<string, number>()
-  for (const c of ctx.db.all('SELECT * FROM ex_committed')) for (const g of given(c)) out.set(g.code, (out.get(g.code) ?? 0) + g.amount)
+  for (const { code, amount } of unpaidBills(ctx)) out.set(code, (out.get(code) ?? 0) + amount)
   return out
 }
 

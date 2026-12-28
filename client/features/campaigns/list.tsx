@@ -6,18 +6,17 @@ import { Page, Tool } from '../../app/shell.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { Button, Search, Segmented } from '../../ui/controls.tsx'
 import { Alert, Empty, Kpis, Meter, Ready, Table, type Column } from '../../ui/data.tsx'
-import { PeriodPicker, today } from '../../ui/dates.tsx'
+import { PeriodPicker, periodOf, today } from '../../ui/dates.tsx'
 import { idrShort, num, times } from '../../../shared/money.ts'
-import { addDays, isDay } from '../../../shared/time.ts'
-import { phaseOf, type CampaignCard, type CampaignPageData, type Phase } from '../../../shared/campaigns.ts'
+import { LONGEST, phaseOf, type CampaignCard, type CampaignPageData, type Note, type Phase } from '../../../shared/campaigns.ts'
 import { ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { About } from './about.tsx'
 import { Builder } from './builder.tsx'
-import { Missing, State, Value, dates, reason, useWrite } from './words.tsx'
+import { Missing, State, Value, dates, reason, say, useWrite } from './words.tsx'
 
 type Show = 'now' | 'plan' | 'done' | 'all'
 const SHOWS: Record<Show, Phase[]> = { now: ['running', 'over', 'paused'], plan: ['planned', 'draft'], done: ['ended'], all: ['running', 'over', 'paused', 'planned', 'draft', 'ended'] }
-type Answer = { items: CampaignCard[]; archived: number; span: { from: string; to: string }; fresh: CampaignPageData['fresh'] }
+type Answer = { items: CampaignCard[]; archived: number; span: { from: string; to: string }; notes: Note[]; fresh: CampaignPageData['fresh'] }
 
 /** Adds what is known. Unknown stays unknown when nobody reported it for any campaign. */
 function total(items: CampaignCard[]): Values {
@@ -35,7 +34,7 @@ export function Budget({ of: c, fresh }: { of: CampaignCard; fresh?: CampaignPag
   return (
     <div className="cp-budget">
       <span>
-        <b className={over ? 'mono t-red' : 'mono'}>{c.spent == null ? <Missing why={reason('ad_spend', { links: c.links, fresh })} /> : idrShort(c.spent)}</b>
+        <b className={over ? 'mono t-red' : 'mono'}>{c.spent == null ? <Missing why={reason('ad_spend', { links: c.links, fresh, orders: c.values?.orders })} /> : idrShort(c.spent)}</b>
         <small>{t('of {amount}', { amount: idrShort(c.budget) })}</small>
       </span>
       <Meter value={c.spent ?? 0} max={c.budget} tone={over ? 'red' : c.spent != null && c.spent >= c.budget * 0.9 ? 'amber' : undefined} label={t('Budget used')} />
@@ -50,9 +49,7 @@ export function List() {
   const write = useWrite()
   const [query, setQuery] = useQuery()
   const [about, setAbout] = useState(false)
-  const from = query.get('from')
-  const to = query.get('to')
-  const period = isDay(from) && isDay(to) ? { from, to } : { from: addDays(today(), -89), to: today() }
+  const period = periodOf(query, 90, LONGEST)
   const old = query.get('archived') === '1'
   const q = query.get('q') ?? ''
   const all = useApi<Answer>(at(`/campaigns?from=${period.from}&to=${period.to}${old ? '&archived=1' : ''}`), { keep: true })
@@ -76,7 +73,7 @@ export function List() {
     num: true,
     sort: (c) => c.values?.[key],
     render: (c) => (
-      <Value of={c.values?.[key]} format={format} why={phaseOf(c, now) === 'draft' || phaseOf(c, now) === 'planned' ? t('This campaign has not started yet.') : reason(key, { links: c.links, fresh: all.data?.fresh, spend: c.values?.ad_spend })} />
+      <Value of={c.values?.[key]} format={format} why={phaseOf(c, now) === 'draft' || phaseOf(c, now) === 'planned' ? t('This campaign has not started yet.') : reason(key, { links: c.links, fresh: all.data?.fresh, spend: c.values?.ad_spend, orders: c.values?.orders })} />
     ),
     ...more,
   })
@@ -102,7 +99,7 @@ export function List() {
     number('roas', t('ROAS'), times),
     ...(profit ? [number('contribution', t('Contribution'), idrShort)] : []),
   ]
-  const context = { links: rows.reduce((n, c) => n + c.links, 0), fresh: all.data?.fresh, spend: sums.ad_spend }
+  const context = { links: rows.reduce((n, c) => n + c.links, 0), fresh: all.data?.fresh, spend: sums.ad_spend, orders: sums.orders }
 
   return (
     <Page
@@ -155,13 +152,14 @@ export function List() {
                 <Kpis
                   items={[
                     { label: t('Visits from links'), value: <Value of={sums.visits} why={reason('visits', context)} /> },
-                    { label: t('Paid orders'), value: <Value of={sums.orders} why={reason('orders', context)} />, why: t('Paid website orders that came from a link of these campaigns, confirmed by Executive.') },
+                    { label: t('Paid orders'), value: <Value of={sums.orders} why={reason('orders', context)} />, why: t('Paid website orders that belong to these campaigns, confirmed by Executive.') },
                     { label: t('Net sales'), value: <Value of={sums.net_sales} format={idrShort} why={reason('net_sales', context)} /> },
                     { label: t('Ad spend'), value: <Value of={sums.ad_spend} format={idrShort} why={reason('ad_spend', context)} /> },
                     { label: t('ROAS'), value: <Value of={sums.roas} format={times} why={reason('roas', context)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.') },
                   ]}
                 />
               )}
+              {data.fresh.state !== 'never' && data.items.length > 0 && data.notes.length > 0 && <p className="faint cp-small cp-notes">{data.notes.map(say).join(' ')}</p>}
               <div className={all.loading && data.span.from !== period.from ? 'is-old' : undefined}>
                 <Table
                   caption={t('Campaigns')}

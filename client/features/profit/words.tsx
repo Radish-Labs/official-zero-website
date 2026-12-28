@@ -20,7 +20,6 @@ export function say(text: string, vars: Record<string, string | number> = {}): s
   // An amount and its unit stay on one line.
   const words = Object.fromEntries(Object.entries(wordVars(vars)).map(([key, value]) => [key, typeof vars[key] === 'number' ? value.replace(/ /g, '\u00a0') : value]))
   if (typeof vars.month === 'string') words.month = monthLabel(vars.month)
-  if (typeof vars.day === 'string') words.day = dayWords(vars.day)
   if (typeof vars.source === 'string') words.source = t(vars.source)
   if (typeof vars.note === 'string') words.note = fromExecutive(vars.note)
   return t(text, words)

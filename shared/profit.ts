@@ -75,13 +75,13 @@ export type Remark = { key: string; level: 'missing' | 'note'; text: string; var
 export type Advice = { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string | number> }
 
 /**
- * The amounts and ratios inside a sentence, written the way people read them. Months and days are written with numbers, because the
- * server does not know the language of the reader; the page writes them with words.
+ * The amounts and ratios inside a sentence, written the way people read them. A month is written with numbers, because the server does
+ * not know the language of the reader. A day stays 2026-12-25, which t() writes for the reader.
  */
 export function wordVars(vars: Record<string, string | number> = {}): Record<string, string> {
   return Object.fromEntries(
     Object.entries(vars).map(([key, value]) => {
-      if (typeof value === 'string') return [key, key === 'month' || key === 'day' ? value.split('-').reverse().join('/') : value]
+      if (typeof value === 'string') return [key, key === 'month' ? value.split('-').reverse().join('/') : value]
       return [key, key === 'roas' || key === 'need' ? times(value) : key === 'n' || key === 'units' ? num(value) : idrShort(value)]
     }),
   )

@@ -5,11 +5,12 @@ import type { Remark, Result } from '../../../shared/profit.ts'
 import { NO_CAMPAIGN, WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { add, advise, blindSpend, group, type Entry } from './contribution.ts'
-import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit } from './service.ts'
+import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit, unassignedOf } from './service.ts'
 import { comparable, freshnessOf } from './sync.ts'
 
 /** Which days of a period are known, and which day is only known until the last answer of Executive. */
 export { knownDays, openDay } from './sync.ts'
+export { sayFilled, unpaidBills } from './service.ts'
 
 /** What the rest of the app may ask about money. Everything comes from the copy of Executive's records. */
 export type Span = { from: Day; to: Day }
@@ -125,7 +126,19 @@ export function moneyByDay(ctx: Ctx, span: Span, campaignId?: string): { day: Da
   return profitDays(ctx, { ...span, campaign: campaignId }).map((d) => ({ day: d.day, values: valuesOf(d.result, sees) }))
 }
 
+/** Why sales and costs are not known for some days, as sentences for a page that shows more than one campaign. */
+export const dayNotes = (ctx: Ctx, span: Span): Money['notes'] => notesOf(dayRemarks(ctx, span))
+
+/** Costs of the brand that belong to no campaign yet: the same number as on the profit page. null: these days are not known. */
+export function openCosts(ctx: Ctx, span: Span): number | null {
+  guard(ctx, 'view', 'read')
+  const book = bookOf(ctx, span)
+  return book.known && unassignedOf(book).spend.amount
+}
+
 export function freshness(ctx: Pick<Ctx, 'app' | 'db'>): Freshness {
   const { at, state, note } = freshnessOf(ctx.app)
-  return { at, state: state === 'off' ? 'never' : state, note }
+  if (state !== 'off') return { at, state, note }
+  // When somebody took the connection away, the pages still show what had arrived. Then they must not say that nothing ever came.
+  return at === null ? { at, state: 'never', note } : { at, state: 'failed', note: 'Executive is not connected any more. These are the last numbers that arrived.' }
 }
