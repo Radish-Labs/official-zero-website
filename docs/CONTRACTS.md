@@ -53,6 +53,7 @@ the storefront branch changes nothing until somebody sets it, and clearing it is
 at once. Any other answer or a timeout means “use the last good copy”.
 
 `GET /pages?kind=landing|article` → `{ "ok": true, "pages": [{ "kind", "slug", "brand", "title", "summary", "image", "topic", "index", "published_at", "updated_at" }] }`, newest first. Used for lists and sitemaps.
+Each entry also says `lang`, `author` and `minutes`, as in `/page`.
 
 `GET /preview?token=<token>` → the same shape as `/page` for a version that is not published. The storefront shows it at `/p/preview/?token=…` with
 `noindex`, never caches it and never counts it.
@@ -61,7 +62,7 @@ at once. Any other answer or a timeout means “use the last good copy”.
 link (kept for 5 minutes, last good copy for 30 days), counts a `handoff` for `marketplace` and `whatsapp`, and answers with a 302. An unknown code
 goes to the home page. `url` is only ever an `https:` address (or `https://wa.me/…`).
 
-`GET /media/<asset id>.<ext>` → a picture that a published page uses.
+`GET /media/<asset id>.<ext>` → a picture that a published page uses. The pictures of a preview are not public, so their addresses end in `?token=<token>`.
 
 `POST /collect` – from the browser with `navigator.sendBeacon` and `text/plain` (no preflight), or from PHP for `/go/`. Origins: the two websites.
 
@@ -82,6 +83,27 @@ The HTML only uses these classes, which each storefront styles in its own look: 
 <a class="mk-button" data-mk-buy="syrup" href="#produk">Tambah ke keranjang</a>
 <a class="mk-button" href="/go/k7m2qd" data-mk-handoff="shopee">Beli di Shopee</a>
 ```
+
+What stands inside each block (`shared/pages.ts` writes it, tests in `tests/unit/pages.test.ts` hold it to this):
+
+| Block | Markup |
+|---|---|
+| Opening | `section.mk-hero > div(small? h1 p… p>a.mk-button…) + figure>img?`. Only on landing pages. The first one has the only `h1`, later ones have `h2` |
+| Text | `section.mk-text > p, h2, h3, ul, ol` with `strong`, `em` and `a` inside |
+| Picture | `figure.mk-image > img + figcaption?` |
+| Picture and text | `section.mk-split > figure + div(h2? p… p>a.mk-button…)`, or the `div` first when the picture is on the right |
+| Points, steps | `section.mk-points > h2? + ul > li(h3? p…)`, `section.mk-steps > h2? + ol > li(h3? p…)` |
+| Quote | `figure.mk-quote > blockquote>p + figcaption(strong…)`. The name is always there |
+| Questions | `section.mk-faq > h2? + details(summary p…)…` |
+| Products | `div.mk-products[data-mk-products]`. On zerofoods.id its heading and text are already inside and the cards go under them. On jenanggemi.com they stand right before it in a `section.mk-text`, because that shop replaces what is inside |
+| Buttons | `p > a.mk-button…` |
+| Note | `aside.mk-note > p…` |
+| Video | `figure.mk-video > iframe` of `https://www.youtube-nocookie.com/embed/<id>` `+ figcaption?` |
+| Gallery | `section.mk-gallery > h2? + figure>img…` |
+| Comparison | `section.mk-compare > h2? + table(thead tbody)`, row names are `th[scope=row]` |
+
+Pictures have `alt`, and `width` and `height` when they are known. There are never scripts, styles, forms, event attributes or other classes, and links are `https:` or
+start with `/`. The title, the summary, the author and the reading time of an article are not in `html`. The storefront shows them from the other fields.
 
 The storefront fills in names, pictures and **its own live prices** and adds its own cart behaviour. Marketing never sends a price. Keys on zerofoods.id:
 `syrup`, `drops`, `mapleTopping`, `zfitFiberSyrup`, `zfitAcvs`. Keys on jenanggemi.com: `bubur`, `jamu`.

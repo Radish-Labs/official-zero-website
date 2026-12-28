@@ -10,11 +10,11 @@ import { jenangGemiLook } from './look/jenang-gemi.ts'
  */
 const EDITOR = String.raw`
 [data-hint] { opacity: .38; }
-[data-blank], [data-video] { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 28px; background: repeating-linear-gradient(135deg, rgba(120,130,140,.13) 0 12px, rgba(120,130,140,.07) 12px 24px); }
-.mk-image [data-blank], .mk-video [data-blank], [data-video] { aspect-ratio: 16 / 9; }
-.mk-gallery [data-blank] { aspect-ratio: 1; }
+.mk-page img[data-blank], [data-video] { display: block; width: 100%; aspect-ratio: 1; border-radius: 28px; box-shadow: none; background: repeating-linear-gradient(135deg, rgba(120,130,140,.13) 0 12px, rgba(120,130,140,.07) 12px 24px); }
+.mk-page .mk-split img[data-blank] { aspect-ratio: 4 / 3; }
+.mk-page .mk-image img[data-blank], .mk-page .mk-video img[data-blank], [data-video] { aspect-ratio: 16 / 9; }
 [data-video]::before { content: ''; width: 64px; height: 64px; border-radius: 50%; background: #fff linear-gradient(#17252c, #17252c) center / 0 0; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
-[data-video] { background: #17252c; position: relative; }
+[data-video] { display: grid; place-items: center; background: #17252c; position: relative; }
 [data-video]::after { content: ''; position: absolute; left: calc(50% - 7px); top: calc(50% - 11px); border: solid transparent; border-width: 11px 0 11px 18px; border-left-color: #17252c; }
 .mk-button[data-empty] { opacity: .5; }
 .mk-page .mk-products { display: block; }
@@ -118,7 +118,7 @@ export function framePolicy(app: Pick<App, 'config'>, nonce: string) {
     "default-src 'none'",
     `script-src 'nonce-${nonce}'`,
     `style-src 'nonce-${nonce}'`,
-    `img-src 'self' ${app.config.origin}`,
+    `img-src 'self' data: ${app.config.origin}`,
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'self'",

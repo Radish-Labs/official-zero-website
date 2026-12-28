@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PlaceProps } from '../../app/app.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
-import { send, useAction, useApi } from '../../app/api.ts'
+import { refresh, send, useAction, useApi } from '../../app/api.ts'
 import { navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useBrandId, useCan, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
@@ -130,7 +130,7 @@ export function PageState({ page, plain }: { page: PageCard; plain?: boolean }) 
           {page.changed && <span className="tag">{t('Changed')}</span>}
         </span>
       )}
-      {live && (page.online || page.board === 'draft' || page.check === 'still') && (
+      {live && (
         <span className={cx('state', page.board !== 'live' && 'is-second')} title={plain ? undefined : live.note}>
           <Dot tone={live.tone} ring={live.ring} />
           {page.online ? (page.check === 'ok' ? t('Live') : `${t('Published')} · ${live.label.charAt(0).toLowerCase()}${live.label.slice(1)}`) : live.label}
@@ -139,6 +139,9 @@ export function PageState({ page, plain }: { page: PageCard; plain?: boolean }) 
     </span>
   )
 }
+
+/** A page that was never online has no numbers. Phones leave the place out. */
+const None = () => <span className="pg-none">{MISSING}</span>
 
 function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; open: (page: PageCard) => void }) {
   const at = useAt()
@@ -149,9 +152,11 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const [away] = useAction(async (page: PageCard) => {
+    const again = () => (refresh(at('/pages')), refresh(at('/counts')))
     await send('DELETE', at(`/pages/${page.id}?version=${page.version}`))
+    again()
     toast(t('“{title}” is deleted.', { title: page.title || t('Untitled') }), {
-      action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${page.id}/restore`)).catch(toastError) },
+      action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${page.id}/restore`)).then(again, toastError) },
     })
   }, toastError)
   const columns: Column<PageCard>[] = [
@@ -174,8 +179,8 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
     { key: 'state', label: t('Status'), width: 230, sort: (p) => ['review', 'sent_back', 'approved', 'draft', 'live'].indexOf(p.board), render: (p) => <PageState page={p} /> },
     ...(counted
       ? ([
-          { key: 'visits', label: t('Visits'), num: true, width: 90, why: t('Visits in the last 30 days, as the website counted them. A line means that this page has not been online.'), sort: (p) => p.visits, render: (p) => (p.visits === null || (!p.wasOnline && !p.visits) ? MISSING : num(p.visits)) },
-          { key: 'orders', label: t('Orders'), num: true, width: 90, why: t('Visits in the last 30 days that ended with an order on the website. Orders at Shopee and other marketplaces are not in here.'), sort: (p) => p.orders, render: (p) => (p.orders === null || (!p.wasOnline && !p.orders) ? MISSING : num(p.orders)) },
+          { key: 'visits', label: t('Visits'), num: true, width: 90, why: t('Visits in the last 30 days, as the website counted them. A line means that this page has not been online.'), sort: (p) => p.visits, render: (p) => (p.visits === null || (!p.wasOnline && !p.visits) ? <None /> : num(p.visits)) },
+          { key: 'orders', label: t('Orders'), num: true, width: 90, why: t('Visits in the last 30 days that ended with an order on the website. Orders at Shopee and other marketplaces are not in here.'), sort: (p) => p.orders, render: (p) => (p.orders === null || (!p.wasOnline && !p.orders) ? <None /> : num(p.orders)) },
         ] satisfies Column<PageCard>[])
       : []),
     { key: 'updated', label: t('Last change'), width: 150, hidePhone: true, sort: (p) => p.updatedAt, render: (p) => <span className="soft">{ago(p.updatedAt)}</span> },
@@ -343,17 +348,28 @@ export function AddressField({ brand, kind, topic, value, onChange, wrong, free,
   const { site } = useBrand()
   const host = new URL(site).hostname
   const path = pagePath(brand, { kind, slug: '', topic }).replace(/\/$/, '')
+  if (disabled)
+    return (
+      <div className="field pg-address">
+        <label htmlFor="pg-address">{t('Address')}</label>
+        <output id="pg-address">
+          {host}
+          {path}
+          <b>{value}</b>/
+        </output>
+        {hint && <span className="hint">{hint}</span>}
+      </div>
+    )
   return (
     <div className={cx('field', 'pg-address')}>
       <label htmlFor="pg-address">{t('Address')}</label>
-      <div className={cx('combo', wrong && 'is-wrong')} data-locked={disabled || undefined}>
+      <div className={cx('combo', wrong && 'is-wrong')}>
         <span className="faint">
           {host}
           {path}
         </span>
-        <input id="pg-address" value={value} disabled={disabled} maxLength={80} spellCheck={false} autoCapitalize="none" autoComplete="off" aria-invalid={!!wrong || undefined} onChange={(e) => onChange(e.target.value.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, ''))} />
-        {!wrong && free && value && !disabled && <Icon name="check" className="ic t-mint" />}
-        {disabled && <Icon name="lock" className="ic faint" />}
+        <input id="pg-address" value={value} maxLength={80} spellCheck={false} autoCapitalize="none" autoComplete="off" aria-invalid={!!wrong || undefined} onChange={(e) => onChange(e.target.value.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, ''))} />
+        {!wrong && free && value && <Icon name="check" className="ic t-mint" />}
       </div>
       {wrong ? <span className="wrong" role="alert">{wrong}</span> : hint ? <span className="hint">{hint}</span> : null}
     </div>

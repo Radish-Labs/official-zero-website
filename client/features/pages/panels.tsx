@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, send, useAction } from '../../app/api.ts'
 import { useAt, useBrand, useCan, useMe } from '../../app/session.tsx'
-import { t } from '../../app/i18n.ts'
+import { t, tn } from '../../app/i18n.ts'
 import { Button, CopyButton, Segmented, Select, Switch, TextArea, TextField, cx } from '../../ui/controls.tsx'
 import { Empty, Timeline, ago, nameOf } from '../../ui/data.tsx'
 import { MoreMenu } from '../../ui/overlay.tsx'
@@ -59,7 +59,7 @@ export function DetailsForm({ doc, change, fixed }: { doc: PageDoc; change: Chan
           ) : (
             <TextField label={t('Topic')} value={doc.topic} maxLength={40} placeholder="Resep" onChange={(topic) => put({ topic }, 'topic')} hint={t('A small line above the title.')} />
           )}
-          <TextField label={t('Author')} value={doc.author} maxLength={80} placeholder={me.name} onChange={(author) => put({ author }, 'author')} hint={t('{n} minutes to read', { n: minutesOf(doc) })} />
+          <TextField label={t('Author')} value={doc.author} maxLength={80} placeholder={me.name} onChange={(author) => put({ author }, 'author')} hint={tn(minutesOf(doc), '{n} minute to read', '{n} minutes to read')} />
         </>
       )}
     </div>

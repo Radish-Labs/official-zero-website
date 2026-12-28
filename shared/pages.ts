@@ -490,7 +490,7 @@ export const minutesOf = (doc: PageDoc) => Math.max(1, Math.round(wordsOf(doc) /
 /** What a list shows for a block: its own first words. */
 export function blockTitle(block: Block): string {
   if (block.type === 'products') return block.title
-  if (block.type === 'video') return block.title
+  if (block.type === 'video') return block.title || (block.youtube && 'YouTube')
   if (block.type === 'button') return block.buttons.map((b) => b.label).filter(Boolean).join(' · ')
   return piecesOf(block).find((p) => p.field !== 'side' && p.field !== 'eyebrow')?.text ?? ''
 }
@@ -560,9 +560,11 @@ function buttonHtml(button: PageButton, env: RenderEnv): string {
   return `<a class="mk-button" href="${escapeAttr(target.href)}"${target.handoff ? ` data-mk-handoff="${escapeAttr(target.handoff)}"` : ''}${away}>${label}</a>`
 }
 
+/** Stands where a picture is still missing. It is a real picture, so the page is already laid out as it will be. */
+const BLANK = '<img data-blank alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">'
 function pictureHtml(image: Picture | null, env: RenderEnv, first = false): string {
   const found = image && env.picture(image.assetId)
-  if (!image || !found) return env.preview ? '<figure><span data-blank></span></figure>' : ''
+  if (!image || !found) return env.preview ? `<figure>${BLANK}</figure>` : ''
   const size = found.width && found.height ? ` width="${found.width}" height="${found.height}"` : ''
   return `<figure><img src="${escapeAttr(found.src)}" alt="${escapeAttr(image.alt)}"${size}${first ? '' : ' loading="lazy"'} decoding="async"></figure>`
 }
@@ -644,7 +646,7 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
       return `<aside class="mk-note">${rich('text')}</aside>`
     case 'video': {
       const caption = words('title')
-      if (!block.youtube) return env.preview ? `<figure class="mk-video"><span data-blank></span>${tag('figcaption', caption)}</figure>` : ''
+      if (!block.youtube) return env.preview ? `<figure class="mk-video">${BLANK}${tag('figcaption', caption)}</figure>` : ''
       const frame = env.preview
         ? '<span data-video></span>'
         : `<iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(block.youtube)}" title="${escapeAttr(block.title || 'Video')}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
@@ -767,6 +769,7 @@ function linksIn(doc: PageDoc): { block: string; field: string; href: string; wo
 }
 const plainInline = (parts: Inline[]): string => parts.map((p) => (p.t === 'text' ? p.v : p.t === 'br' ? ' ' : plainInline(p.c))).join('')
 
+export const EMPTY_BLOCK = 'The block “{name}” is empty. Fill it in or delete it.'
 /** What stands between this page and the public. `block` stops it from being submitted, `warn` is for a person to judge. */
 export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
   const out: PageIssue[] = []
@@ -803,17 +806,18 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
       if (field.kind === 'items') return v.some((i: Item) => i.title || i.text)
       if (field.kind === 'rows') return v.some((r: { label: string; cells: string[] }) => r.label || r.cells.some(Boolean))
       if (field.kind === 'columns') return v.some(Boolean)
-      if (field.kind === 'buttons') return v.length > 0
+      if (field.kind === 'buttons') return v.some((b: PageButton) => b.label || b.value)
       return v.length > 0
     }
     if (rule.fields.filter((f) => f.kind !== 'side').every((f) => !filled(f))) {
-      add('block', 'The block “{name}” is empty. Fill it in or delete it.', { ...at, vars: { name: rule.name } })
+      add('block', EMPTY_BLOCK, { ...at, vars: { name: rule.name } })
       continue
     }
     for (const field of rule.fields) {
       if (!field.needed || filled(field)) continue
       if (block.type === 'quote' && field.key === 'name') add('block', 'Write who said this. A quote needs a real name.', { ...at, field: field.key })
       else if (field.kind === 'products') add('block', 'Choose at least one product.', { ...at, field: field.key })
+      else if (field.kind === 'items') add('block', '“{name}” only has a heading so far. Fill in the first one.', { ...at, field: field.key, vars: { name: rule.name } })
       else add('block', '“{field}” is missing in the block “{name}”.', { ...at, field: field.key, vars: { field: field.label, name: rule.name } })
     }
     for (const image of picturesIn(block)) {
@@ -827,9 +831,13 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
       const half = block.items.findIndex((i) => !i.title !== !i.text && (block.type === 'faq' || !i.title))
       if (half >= 0) add('block', block.type === 'faq' ? 'Question {n} has no answer or no question.' : 'Number {n} has no title.', { ...at, field: 'items', vars: { n: half + 1 } })
     }
-    for (const button of buttonsIn(block)) {
+    for (const [i, button] of buttonsIn(block).entries()) {
+      if (!button.label && !button.value) {
+        add('block', 'Button {n} is empty. Fill it in or delete it.', { ...at, field: 'buttons', vars: { n: i + 1 } })
+        continue
+      }
       if (!button.label) add('block', 'Write what the button says.', { ...at, field: 'buttons' })
-      if (!button.value) add('block', 'Choose where the button “{label}” leads.', { ...at, field: 'buttons', vars: { label: button.label || '…' } })
+      if (!button.value) add('block', 'Choose where the button “{label}” leads.', { ...at, field: 'buttons', vars: { label: button.label } })
       else if (button.kind === 'page') {
         const page = facts.page(button.value)
         if (!page) add('block', 'The button “{label}” leads to a page that does not exist any more.', { ...at, field: 'buttons', vars: { label: button.label } })

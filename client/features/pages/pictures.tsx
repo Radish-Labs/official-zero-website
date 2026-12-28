@@ -58,7 +58,7 @@ export function PicturePicker({ many, most = 1, done, close }: { many?: boolean;
           <>
             <Button onClick={close}>{t('Cancel')}</Button>
             <Button kind="main" disabled={!chosen.length} onClick={() => finish(chosen)}>
-              {many ? t('Add {n} pictures', { n: chosen.length }) : t('Use this picture')}
+              {!many ? t('Use this picture') : chosen.length > 1 ? t('Add {n} pictures', { n: chosen.length }) : t('Add')}
             </Button>
           </>
         )
