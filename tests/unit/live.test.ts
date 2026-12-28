@@ -72,6 +72,9 @@ const plan = (brand: BrandId, platform: 'youtube' | 'facebook' | 'tiktok' | 'sho
 const keyOf = (live: LiveFull) => control.revealKey(ctx('zero'), live.id).key
 const start = (live: LiveFull, brand: BrandId = 'zero') => control.goLive(ctx(brand), live.id, { title: live.title, accountId: live.accountId })
 const read = (id: string, brand: BrandId = 'zero') => lives.getLive(ctx(brand, 'viewer'), id)
+/** What YouTube itself has of a live. */
+const there = (live: LiveFull) => yt.state.broadcasts[live.watchUrl.split('v=')[1]]
+const titled = (title: string) => Object.values(yt.state.broadcasts).filter((one) => one.title === title)
 
 before(async () => {
   home = mkdtempSync(join(tmpdir(), 'zfm-live-'))
@@ -393,6 +396,51 @@ describe('a live on YouTube', () => {
   })
 })
 
+describe('late, or somewhere else', () => {
+  it('a live can still begin as long as its picture arrives', async () => {
+    let live = plan('zero', 'youtube', { title: 'Terlambat', startsAt: clock + 10 * MINUTE, minutes: 30 })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    yt.encoder(keyOf(live), true)
+    await pass(80 * MINUTE, 30_000)
+    live = read(live.id)
+    assert.deepEqual([phaseOf(live, clock), nextStep(live, clock).key], ['ready', 'start'])
+    const { upcoming, past } = lives.listLives(ctx('zero'))
+    assert.deepEqual([upcoming.some((one) => one.id === live.id), past.some((one) => one.id === live.id)], [true, false])
+    const line = lives.liveAttention(ctx('zero')).find((one) => one.key === 'live-waiting:' + live.id)!
+    assert.deepEqual([line.level, line.need], ['red', 'approve'])
+    await start(live)
+    await pass(10_000)
+    assert.equal(read(live.id).state, 'live')
+    await refuses(() => control.writeResults(ctx('zero', 'creator'), live.id, { tookPlace: true }), /on air right now/)
+    await control.endLive(ctx('zero'), live.id)
+  })
+  it('a live that YouTube never had on air counts when a person says that it took place', async () => {
+    let live = plan('zero', 'youtube', { title: 'Dari ponsel', startsAt: clock + 10 * MINUTE, minutes: 30 })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    await refuses(() => control.writeResults(ctx('zero', 'creator'), live.id, { tookPlace: true }), /after the live/)
+    await pass(4 * HOUR, MINUTE)
+    live = read(live.id)
+    assert.deepEqual([live.state, phaseOf(live, clock)], ['created', 'over'])
+    await refuses(() => control.writeResults(ctx('zero', 'claude'), live.id, { values: { live_viewers: 5 } }), /Nobody has said yet/)
+    // YouTube is asked first. Without its answer nobody can know that the live is not running there.
+    yt.troubles.push({ on: 'GET /youtube/v3/liveBroadcasts', how: 'down' })
+    await refuses(() => control.writeResults(ctx('zero', 'creator'), live.id, { tookPlace: true }), 'unclear')
+    live = await control.writeResults(ctx('zero', 'creator'), live.id, { tookPlace: true, values: { live_viewers: 210 } })
+    assert.deepEqual([live.state, live.clock, live.startedAt, live.results.live_viewers!.value], ['ended', 'person', null, 210])
+    assert.equal(live.encoder!.made, false, 'the key opens nothing any more')
+    // It ran somewhere else, so the numbers of the planned one say nothing about it.
+    assert.equal(kit.app.db.get('SELECT count(*) AS n FROM jobs WHERE key=?', 'live:' + live.id)!.n, 0)
+    await refuses(() => control.resultsNow(ctx('zero'), live.id), /did not run through the dashboard/)
+    // The same for one that YouTube has closed without a picture.
+    live = plan('zero', 'youtube', { title: 'Ditutup di sana', startsAt: clock + 10 * MINUTE, minutes: 30 })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    there(live).life = 'complete'
+    await pass(3 * HOUR, MINUTE)
+    assert.deepEqual([read(live.id).state, phaseOf(read(live.id), clock)], ['failed', 'over'])
+    assert.equal((await control.writeResults(ctx('zero', 'creator'), live.id, { tookPlace: true })).state, 'ended')
+  })
+})
+
 describe('unclear answers', () => {
   it('never makes a second live when the answer got lost', async () => {
     let live = plan('zero', 'youtube', { title: 'Jawaban hilang' })
@@ -422,6 +470,77 @@ describe('unclear answers', () => {
     assert.equal(live.state, 'created')
     assert.equal(Object.values(yt.state.broadcasts).filter((b) => b.title === 'Tidak sampai').length, 1)
     await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+  })
+  it('leaves the plan as it was sent until it is clear whether YouTube has it', async () => {
+    // In the same second in which it is made.
+    let live = plan('zero', 'youtube', { title: 'Ubah sekarang juga' })
+    const making = control.makeLive(ctx('zero'), live.id, { version: live.version })
+    await refuses(() => lives.changeLive(ctx('zero', 'creator'), live.id, { version: read(live.id).version, startsAt: live.startsAt + HOUR }), 'busy-here')
+    live = await making
+    assert.equal(Date.parse(there(live).start), live.startsAt)
+    await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+
+    // While the answer is missing.
+    live = plan('zero', 'youtube', { title: 'Jawaban belum ada' })
+    yt.troubles.push({ on: 'POST /youtube/v3/liveBroadcasts', how: 'lost' })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    for (const change of [{ title: 'Judul lain' }, { startsAt: live.startsAt + HOUR }, { privacy: 'unlisted' as const }, { description: 'Lain' }])
+      await refuses(() => lives.changeLive(ctx('zero'), live.id, { version: live.version, ...change }), 'busy-here')
+    // What only we see can change all the same.
+    live = await lives.changeLive(ctx('zero', 'creator'), live.id, { version: live.version, rundown: [{ at: 0, what: 'Pembukaan' }] })
+    await pass(2 * MINUTE)
+    live = read(live.id)
+    assert.equal(live.state, 'created')
+    assert.equal(titled('Jawaban belum ada').length, 1)
+    live = await lives.changeLive(ctx('zero'), live.id, { version: live.version, title: 'Judul lain' })
+    assert.equal(there(live).title, 'Judul lain')
+    await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+  })
+  it('finds a live that turns up late, although the plan has changed since', async () => {
+    const nothing = { on: 'GET /youtube/v3/liveBroadcasts', how: { status: 200, json: { items: [] } } }
+    let live = plan('zero', 'youtube', { title: 'Datang terlambat' })
+    yt.troubles.push({ on: 'POST /youtube/v3/liveBroadcasts', how: 'lost' }, ...Array.from({ length: 12 }, () => ({ ...nothing })))
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    await pass(6 * MINUTE)
+    yt.troubles.length = 0
+    live = read(live.id)
+    assert.match(live.problem!.text, /did not make the live/)
+    live = await lives.changeLive(ctx('zero', 'creator'), live.id, { version: live.version, title: 'Judul sekarang', description: 'Teks sekarang', startsAt: live.startsAt + HOUR, privacy: 'unlisted' })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    assert.equal(live.state, 'created')
+    assert.deepEqual([titled('Datang terlambat').length, titled('Judul sekarang').length], [0, 1])
+    assert.deepEqual([there(live).description, Date.parse(there(live).start), there(live).privacy, there(live).life], ['Teks sekarang', live.startsAt, 'unlisted', 'ready'])
+    await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+  })
+  it('sends the plan of today when it is made a second time', async () => {
+    let live = plan('zero', 'youtube', { title: 'Kedua kali' })
+    yt.troubles.push({ on: 'POST /youtube/v3/liveBroadcasts', how: 'down' })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    await pass(8 * MINUTE)
+    live = await lives.changeLive(ctx('zero', 'creator'), live.id, { version: read(live.id).version, startsAt: live.startsAt + 2 * HOUR })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    assert.equal(Date.parse(there(live).start), live.startsAt)
+    await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+  })
+  it('cancels only what it knows about', async () => {
+    let live = plan('zero', 'youtube', { title: 'Batal terlalu cepat' })
+    // YouTube makes it, the answer is lost, and the list does not show it yet.
+    yt.troubles.push({ on: 'POST /youtube/v3/liveBroadcasts', how: 'lost' }, { on: 'GET /youtube/v3/liveBroadcasts', how: { status: 200, json: { items: [] } } })
+    live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
+    assert.equal(live.cancel, 'approve')
+    await refuses(() => lives.cancelLive(ctx('zero'), live.id, { version: live.version }), 'unclear')
+    assert.equal(read(live.id).state, 'planned')
+    await pass(2 * MINUTE)
+    live = read(live.id)
+    assert.equal(live.state, 'created')
+    // Now the answer to the cancelling is lost. YouTube has done it, and the next look finds that out.
+    yt.troubles.push({ on: 'DELETE /youtube/v3/liveBroadcasts', how: 'lost' })
+    await refuses(() => lives.cancelLive(ctx('zero'), live.id, { version: live.version }), 'unclear')
+    assert.equal(titled('Batal terlalu cepat').length, 0)
+    await pass(2 * MINUTE)
+    live = read(live.id)
+    assert.deepEqual([live.state, live.trouble], ['failed', 'gone'])
+    assert.equal((await lives.cancelLive(ctx('zero'), live.id, { version: live.version })).state, 'cancelled')
   })
   it('does not call a live live when the start got no answer, and finds out by looking', async () => {
     for (const how of ['lost', 'down'] as const) {
@@ -604,6 +723,75 @@ describe('changes and cancelling', () => {
     assert.equal(live.state, 'created')
     await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
   })
+  it('shows what somebody changed at YouTube, and an approver says which side counts', async () => {
+    let live = await control.makeLive(ctx('zero'), plan('zero', 'youtube', { title: 'Diubah di Studio', startsAt: clock + 2 * DAY }).id, { version: 1 })
+    assert.equal(live.differs, null)
+    const plannedStart = live.startsAt
+    Object.assign(there(live), { title: 'Judul dari Studio', start: new Date(plannedStart + 2 * HOUR).toISOString(), privacy: 'private' })
+    // Nobody presses anything. A look now and then is enough to notice it on the same day.
+    await pass(7 * HOUR, 10 * MINUTE)
+    live = read(live.id)
+    assert.deepEqual(live.differs, { title: 'Judul dari Studio', startsAt: plannedStart + 2 * HOUR, privacy: 'private' })
+    assert.deepEqual([live.title, live.startsAt], ['Diubah di Studio', plannedStart], 'the plan stays as it was')
+    const told = (await kit.app.tools.find('live_get')!.run(ctx('zero', 'claude'), { id: live.id })) as { title: string; changedAtPlatform: { title: string } }
+    assert.deepEqual([told.title, told.changedAtPlatform.title], ['Diubah di Studio', 'Judul dari Studio'], 'an app hears both sides, too')
+    const line = lives.liveAttention(ctx('zero')).find((one) => one.key === 'live-differs:' + live.id)!
+    assert.deepEqual([line.level, line.need], ['amber', 'approve'])
+
+    // Only an approver decides, one part at a time or all of it.
+    await refuses(() => lives.changeLive(ctx('zero', 'creator'), live.id, { version: live.version, title: 'Judul dari Studio' }), 'no-permission')
+    await refuses(() => lives.changeLive(ctx('zero', 'claude'), live.id, { version: live.version, title: live.title }), 'no-permission')
+    live = await lives.changeLive(ctx('zero'), live.id, { version: live.version, title: live.differs!.title })
+    assert.deepEqual([live.title, live.differs], ['Judul dari Studio', { startsAt: plannedStart + 2 * HOUR, privacy: 'private' }])
+    assert.equal(there(live).privacy, 'private', 'what nobody decided about stays as it is there')
+    live = await lives.changeLive(ctx('zero'), live.id, { version: live.version, startsAt: live.startsAt, privacy: live.privacy })
+    assert.equal(live.differs, null)
+    assert.deepEqual([there(live).title, Date.parse(there(live).start), there(live).privacy], ['Judul dari Studio', plannedStart, 'public'])
+    assert.equal(live.events[0].kind, 'sent-again')
+    await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+  })
+  it('sends only what a person changed here, and leaves the rest as it is at YouTube', async () => {
+    let live = await control.makeLive(ctx('zero'), plan('zero', 'youtube', { title: 'Hanya judul' }).id, { version: 1 })
+    there(live).description = 'Deskripsi dari Studio, lengkap dengan link.'
+    live = await lives.changeLive(ctx('zero'), live.id, { version: live.version, title: 'Hanya judul, baru' })
+    assert.deepEqual([there(live).title, there(live).description], ['Hanya judul, baru', 'Deskripsi dari Studio, lengkap dengan link.'])
+    assert.deepEqual(live.differs, { description: 'Deskripsi dari Studio, lengkap dengan link.' })
+    // Lines and spaces that a platform tidies up are no change.
+    there(live).description = live.description + '\r\n '
+    assert.equal((await control.lookNow(ctx('zero'), live.id)).differs, null)
+    await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+  })
+  it('goes live only for a person who saw what people will see', async () => {
+    let live = await control.makeLive(ctx('zero'), plan('zero', 'youtube', { title: 'Judul rencana', startsAt: clock + 5 * MINUTE }).id, { version: 1 })
+    yt.encoder(keyOf(live), true)
+    there(live).title = 'Judul di sana'
+    await refuses(() => start(live), 'stale')
+    assert.equal(there(live).life, 'ready')
+    live = read(live.id)
+    there(live).privacy = 'unlisted'
+    await refuses(() => control.goLive(ctx('zero'), live.id, { title: live.differs!.title!, accountId: live.accountId, privacy: 'public' }), 'stale')
+    await control.goLive(ctx('zero'), live.id, { title: live.differs!.title!, accountId: live.accountId, privacy: 'unlisted' })
+    await pass(10_000)
+    assert.equal(read(live.id).state, 'live')
+    await control.endLive(ctx('zero'), live.id)
+  })
+  it('says that YouTube keeps a cover that was taken off here', async () => {
+    let live = await control.makeLive(ctx('zero'), plan('zero', 'youtube', { title: 'Cover', coverId: kit.asset('zero', 'zero-coffee') }).id, { version: 1 })
+    const note = (one: LiveFull) => one.auto.find((c) => c.key === 'cover')!.note
+    assert.equal(note(live), '')
+    live = await lives.changeLive(ctx('zero'), live.id, { version: live.version, coverId: null })
+    assert.ok(there(live).thumb)
+    assert.match(note(live), /still shows the old cover/)
+    await lives.cancelLive(ctx('zero'), live.id, { version: live.version })
+  })
+  it('looks in time when the live moves closer', async () => {
+    let live = await control.makeLive(ctx('zero'), plan('zero', 'youtube', { title: 'Dimajukan', startsAt: clock + 2 * DAY }).id, { version: 1 })
+    live = await lives.changeLive(ctx('zero'), live.id, { version: live.version, startsAt: clock + 30 * MINUTE })
+    yt.encoder(keyOf(live), true)
+    await pass(2 * MINUTE)
+    assert.equal(read(live.id).state, 'ready')
+    await lives.cancelLive(ctx('zero'), live.id, { version: read(live.id).version })
+  })
   it('keeps to the limits of each platform', async () => {
     await refuses(() => plan('zero', 'youtube', { title: 'x'.repeat(101) }), /A title on .* characters at most/)
     await refuses(() => plan('zero', 'youtube', { title: 'a < b' }), /< and >/)
@@ -644,6 +832,43 @@ describe('a live in an app', () => {
     const done = lives.saveResults(ctx('zero', 'creator'), live.id, { values: { live_viewers: 420, est_sales: 1_250_000 } })
     assert.equal(done.state, 'ended')
     assert.equal(done.startedAt, null, 'nobody knows when it really started')
+  })
+  it('only a person who was there says that a live took place', async () => {
+    let live = plan('zero', 'tiktok', { title: 'Mulai terlambat', startsAt: clock + 10 * MINUTE })
+    clock += 11 * MINUTE
+    const run = kit.app.tools.find('live_results_add')!.run
+    // A note says nothing about it, and neither does an app, whatever numbers it brings.
+    await refuses(() => run(ctx('zero', 'claude'), { id: live.id, notes: 'Host sakit, dibatalkan?' }), /Nobody has said yet/)
+    await refuses(() => run(ctx('zero', 'claude'), { id: live.id, values: { live_viewers: 12 } }), /Nobody has said yet/)
+    await refuses(() => control.writeResults(ctx('zero', 'creator'), live.id, { notes: 'Host sakit, dibatalkan?' }), /Nobody has said yet/)
+    // So the team can still begin.
+    live = lives.setClock(ctx('zero', 'creator'), live.id, { on: true })
+    assert.equal(phaseOf(live, clock), 'running')
+    clock += 20 * MINUTE
+    lives.setClock(ctx('zero', 'creator'), live.id, { on: false })
+    const other = plan('zero', 'tiktok', { title: 'Jadi, tanpa angka', startsAt: clock + 10 * MINUTE })
+    clock += 2 * HOUR
+    assert.equal((await control.writeResults(ctx('zero', 'creator'), other.id, { tookPlace: true, notes: 'Ramai.' })).state, 'ended')
+    assert.equal(read(other.id).notes, 'Ramai.')
+  })
+  it('asks after the planned time whether it still runs, and writes down when it really ended', async () => {
+    let live = plan('zero', 'tiktok', { title: 'Lupa diakhiri', startsAt: clock + 10 * MINUTE, minutes: 30 })
+    const begun = (clock += 10 * MINUTE)
+    live = lives.setClock(ctx('zero', 'creator'), live.id, { on: true })
+    clock += 45 * MINUTE
+    assert.equal(phaseOf(live, clock), 'running', 'a live may run a little longer')
+    clock += DAY
+    live = read(live.id)
+    assert.equal(phaseOf(live, clock), 'overtime')
+    assert.equal(nextStep(live, clock).key, 'stopped')
+    assert.ok(lives.listLives(ctx('zero')).upcoming.some((one) => one.id === live.id), 'it stays in sight')
+    const lines = lives.liveAttention(ctx('zero')).filter((one) => one.key.endsWith(live.id))
+    assert.deepEqual(lines.map((one) => [one.key, one.level]), [['live-overtime:' + live.id, 'amber']], 'nobody claims that it is live now')
+    for (const endedAt of [begun - MINUTE, clock + MINUTE]) await refuses(() => lives.setClock(ctx('zero', 'creator'), live.id, { on: false, endedAt }), /between the start of the live and now/)
+    live = lives.setClock(ctx('zero', 'creator'), live.id, { on: false, endedAt: begun + 35 * MINUTE })
+    assert.deepEqual([live.state, live.endedAt], ['ended', begun + 35 * MINUTE])
+    // Somebody typed this time, so it does not say that the clock measured it.
+    assert.deepEqual([live.results.live_minutes!.value, live.results.live_minutes!.how], [35 * MINUTE, undefined])
   })
   it('a personal check needs a person', async () => {
     const live = plan('zero', 'tiktok')

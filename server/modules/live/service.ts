@@ -8,17 +8,18 @@ import { assetRow } from '../media/service.ts'
 import { shortUrl } from '../campaigns/links.ts'
 import { isPlatform, PLATFORMS } from '../../../shared/platforms.ts'
 import {
-  hasResults, isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS, SIGNAL_FROM,
-  type AutoCheck, type CheckItem, type LiveCard, type LiveEvent, type LiveFull, type LivePlatform, type LivePrivacy, type LiveResults, type LiveState, type ResultKey, type RundownItem, type StreamItem,
+  GRACE, hasResults, isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS, SIGNAL_FROM,
+  type AutoCheck, type CheckItem, type LiveCard, type LiveEvent, type LiveFull, type LivePlatform, type LivePrivacy, type LiveResults, type LiveState, type ResultKey, type RundownItem, type Shown, type StreamItem,
 } from '../../../shared/live.ts'
 import { addDays, at, clockOf, DAY, daysBetween, HOUR, isDay, MINUTE } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { cut } from '../../../shared/text.ts'
 import { connectionOf } from './connections.ts'
 import { storeResults } from './results.ts'
-import { mayGo, type External } from './state.ts'
+import { differences, mayGo, type External } from './state.ts'
 import { troubleText } from './words.ts'
-import { removeAtPlatform, sendChanges } from './control.ts'
+import { removeAtPlatform, sendChanges, watch } from './control.ts'
+import type { What } from './adapters/index.ts'
 
 /** Plans, rundowns, checklists and results of lives. What touches a platform is in control.ts. */
 
@@ -91,7 +92,7 @@ function autoChecks(ctx: Ctx, row: Row, connection: Row | undefined): AutoCheck[
       label: 'Cover',
       ok: fits && ex.made?.cover !== 'failed',
       soft: true,
-      note: !cover ? 'Without a cover, YouTube takes a picture out of the live.' : !fits ? 'YouTube needs a JPG or PNG of 2 MB at most.' : ex.made?.cover === 'failed' ? 'YouTube did not accept the cover. Verify the channel, or set the cover in YouTube Studio.' : '',
+      note: !cover ? (ex.made?.cover === 'sent' ? 'YouTube still shows the old cover, because there is no way to take one away from here. Choose another picture, or change it in YouTube Studio.' : 'Without a cover, YouTube takes a picture out of the live.') : !fits ? 'YouTube needs a JPG or PNG of 2 MB at most.' : ex.made?.cover === 'failed' ? 'YouTube did not accept the cover. Verify the channel, or set the cover in YouTube Studio.' : '',
     })
   } else if (platform !== 'facebook') {
     // Facebook has no way to send a cover, so it is not on the list there.
@@ -142,6 +143,8 @@ function toCard(ctx: Ctx, row: Row, auto = autoChecks(ctx, row, connectionOf(ctx
   }
 }
 
+/** The platform has it, or it may have it because its answer is still missing. */
+const atPlatform = (row: Row) => !!row.external_id || !!externalOf(row).asked
 const studioUrl = (platform: string, id: string | null) =>
   platform === 'youtube' ? (id ? `https://studio.youtube.com/video/${encodeURIComponent(id)}/livestreaming` : 'https://studio.youtube.com') : platform === 'facebook' ? `https://www.facebook.com/live/producer/${id ? encodeURIComponent(id) : ''}` : ''
 
@@ -153,6 +156,7 @@ function toFull(ctx: Ctx, row: Row): LiveFull {
   const link = row.link_id ? ctx.db.get('SELECT * FROM links WHERE id=? AND brand_id=?', row.link_id, ctx.brand) : null
   const words = row.trouble ? troubleText(row.trouble) : null
   const open = ['created', 'ready', 'live'].includes(row.state)
+  const differs = ['created', 'ready'].includes(row.state) ? differences(row, ex.made?.shown) : {}
   return {
     ...card,
     description: row.description,
@@ -164,6 +168,8 @@ function toFull(ctx: Ctx, row: Row): LiveFull {
     auto,
     problem: words ? { text: words.text, vars: { platform: card.platformName }, fix: words.fix } : null,
     studioUrl: studioUrl(card.platform, row.external_id),
+    differs: Object.keys(differs).length ? differs : null,
+    cancel: atPlatform(row) ? 'approve' : 'create',
     encoder: card.mode === 'api' ? { made: open && !!row.ingest, server: open && row.ingest ? ingestOf(ctx, row).server : '', until: ex.made?.until ?? null } : null,
     health: ex.health ?? null,
     signal: open ? (ex.signal ?? null) : null,
@@ -195,11 +201,13 @@ export function getLive(ctx: Ctx, id: string): LiveFull {
 }
 
 const PAST = 12
-/** What comes next is first. A live stays in the upcoming list until half an hour after its planned end. */
+/** A live that nobody started is over some time after its planned end, unless its picture still arrives. */
+const OVER = `s.state IN ('planned','created','failed') AND s.started_at IS NULL AND s.starts_at + s.minutes*60000 + ${GRACE} <= ?`
+/** What comes next is first. */
 export function listLives(ctx: Ctx) {
   guard(ctx, 'view', 'read')
   const upcoming = ctx.db.all(
-    `${LIST} WHERE s.brand_id=? AND (s.state='live' OR (s.state IN ('planned','created','ready','failed') AND s.starts_at + s.minutes*60000 + 1800000 > ?) OR (s.state='planned' AND s.started_at IS NOT NULL)) ORDER BY s.state='live' DESC, s.started_at IS NULL, s.starts_at, s.id LIMIT 100`,
+    `${LIST} WHERE s.brand_id=? AND s.state NOT IN ('ended','cancelled') AND NOT (${OVER}) ORDER BY s.state='live' DESC, s.started_at IS NULL, s.starts_at, s.id LIMIT 100`,
     ctx.brand, ctx.now,
   )
   const first = upcoming.find((row) => row.state !== 'failed') ?? upcoming[0]
@@ -215,7 +223,7 @@ export function pastLives(ctx: Ctx, before?: string) {
   guard(ctx, 'view', 'read')
   const last = before ? (liveRow(ctx, before).starts_at as number) : Number.MAX_SAFE_INTEGER
   const rows = ctx.db.all(
-    `${LIST} WHERE s.brand_id=? AND (s.starts_at < ? OR (s.starts_at = ? AND s.id < ?)) AND (s.state IN ('ended','cancelled') OR (s.state IN ('planned','created','ready','failed') AND s.started_at IS NULL AND s.starts_at + s.minutes*60000 + 1800000 <= ?)) ORDER BY s.starts_at DESC, s.id DESC LIMIT ?`,
+    `${LIST} WHERE s.brand_id=? AND (s.starts_at < ? OR (s.starts_at = ? AND s.id < ?)) AND (s.state IN ('ended','cancelled') OR (${OVER})) ORDER BY s.starts_at DESC, s.id DESC LIMIT ?`,
     ctx.brand, last, last, before ?? '', ctx.now, PAST + 1,
   )
   return { past: rows.slice(0, PAST).map((row) => toCard(ctx, row)), more: rows.length > PAST }
@@ -366,10 +374,14 @@ export function planLive(ctx: Ctx, input: PlanInput): LiveFull {
 
 export type ChangeInput = Partial<PlanInput> & { version: number }
 
-/** Words, time and privacy of a live that exists at the platform are public there, so changing them is up to an approver. */
+/**
+ * Words, time and privacy of a live that exists at the platform are public there, so changing them is up to an approver. What a person
+ * sends counts for both sides: it also goes out when only the platform shows something else, because somebody changed it there.
+ */
 export async function changeLive(ctx: Ctx, id: string, input: ChangeInput): Promise<LiveFull> {
   guard(ctx, 'create', 'live.write')
   const live = currentLive(ctx, id, input.version)
+  const ex = externalOf(live)
   check(live.state !== 'cancelled', 'This live was cancelled. Plan a new one.', 409)
   const { version: _, accountId, ...rest } = input
   void _
@@ -378,7 +390,7 @@ export async function changeLive(ctx: Ctx, id: string, input: ChangeInput): Prom
   let platform = live.platform as LivePlatform
   const moved: Columns = {}
   if (accountId !== undefined && accountId !== live.account_id) {
-    check(live.state === 'planned' && !live.started_at && !externalOf(live).asked, 'The account cannot change any more. Cancel this live and plan a new one.', 409)
+    check(live.state === 'planned' && !live.started_at && !ex.asked, 'The account cannot change any more. Cancel this live and plan a new one.', 409)
     const account = accountRow(ctx, accountId)
     platform = account.platform as LivePlatform
     moved.account_id = account.id
@@ -393,25 +405,33 @@ export async function changeLive(ctx: Ctx, id: string, input: ChangeInput): Prom
     check(!fixed, over ? 'This live is over, so its time and account stay as they were.' : 'This live is running, so its time and account stay as they are.', 409)
   }
   const columns = { ...cleaned(ctx, platform, rest, live), ...moved }
-  for (const name of Object.keys(columns) as (keyof Columns)[]) if (columns[name] === live[name]) delete columns[name]
-  if (!Object.keys(columns).length) return toFull(ctx, live)
-
-  const there = ['created', 'ready', 'live'].includes(live.state) || (live.state === 'ended' && !!live.external_id)
-  const what = { words: 'title' in columns || 'description' in columns, time: 'starts_at' in columns, privacy: 'privacy' in columns, cover: 'cover_asset_id' in columns }
   const merged = { ...live, ...columns }
+  const there = ['created', 'ready', 'live'].includes(live.state)
+  const off = there ? differences(merged, ex.made?.shown) : {}
+  const set = (name: keyof Columns, key?: keyof Shown) => name in columns && (columns[name] !== live[name] || (key !== undefined && key in off))
+  const what: What = { title: set('title', 'title'), description: set('description', 'description'), time: set('starts_at', 'startsAt'), privacy: set('privacy', 'privacy'), cover: set('cover_asset_id') }
+  const goes = Object.values(what).some(Boolean)
+  for (const name of Object.keys(columns) as (keyof Columns)[]) if (columns[name] === live[name]) delete columns[name]
+  if (!Object.keys(columns).length && !(there && goes)) return toFull(ctx, live)
+
+  // What we asked for has to stay as it is until we know whether it arrived. Otherwise nobody finds it again.
+  check(ex.asked !== 'create' || !goes, 'We are asking {platform} for this live right now. Title, description, time, privacy and cover can change again in a few minutes.', 409, { platform: LIVE_RULES[platform].name }, 'busy-here')
   let external: External | null = null
-  if (there && live.state !== 'ended' && (what.words || what.time || what.privacy || what.cover)) {
+  if (there && goes) {
     check(can(ctx.actor, ctx.brand, 'approve') && ctx.actor.type === 'user', '{platform} already shows this live, so only an approver can change its title, time, privacy or cover.', 403, { platform: LIVE_RULES[platform].name }, 'no-permission')
     external = await sendChanges(ctx, live, merged, what)
   }
   ctx.db.tx(() => {
     const now = currentLive(ctx, id, input.version)
+    const names = Object.keys(columns)
     if (external) columns.external = JSON.stringify({ ...externalOf(now), made: { ...externalOf(now).made, ...external.made } })
     writeLive(ctx, now, columns, true)
-    if (what.time) liveEvent(ctx, id, 'moved', '', { from: live.starts_at, to: columns.starts_at })
-    const rest = Object.keys(columns).filter((name) => !['starts_at', 'external'].includes(name))
-    if (rest.length) liveEvent(ctx, id, 'changed', '', { what: rest })
-    audit(ctx, what.time ? 'live.moved' : 'live.changed', { type: 'stream', id, name: String(merged.title) }, '', { what: Object.keys(columns).filter((name) => name !== 'external') })
+    if (names.includes('starts_at')) liveEvent(ctx, id, 'moved', '', { from: live.starts_at, to: columns.starts_at })
+    if (names.some((name) => name !== 'starts_at')) liveEvent(ctx, id, 'changed', '', { what: names.filter((name) => name !== 'starts_at') })
+    if (!names.length) liveEvent(ctx, id, 'sent-again')
+    audit(ctx, !names.length ? 'live.sent-again' : names.includes('starts_at') ? 'live.moved' : 'live.changed', { type: 'stream', id, name: String(merged.title) }, '', { what: names })
+    // The next look depends on the time.
+    if (there) watch(ctx, liveRow(ctx, id))
   })
   return toFull(ctx, liveRow(ctx, id))
 }
@@ -450,8 +470,11 @@ export function setStep(ctx: Ctx, id: string, input: { step: number | null }): L
 
 /* ---- Lives that a person runs in an app ---- */
 
-/** “We have started” and “We are done”. The dashboard writes down that a person said so. It never claims that the platform did. */
-export function setClock(ctx: Ctx, id: string, input: { on: boolean }): LiveFull {
+/**
+ * “We have started” and “We are done”. The dashboard writes down that a person said so. It never claims that the platform did.
+ * Whoever remembers it later says when the live really ended.
+ */
+export function setClock(ctx: Ctx, id: string, input: { on: boolean; endedAt?: number }): LiveFull {
   guard(ctx, 'create')
   requirePerson(ctx.actor)
   ctx.db.tx(() => {
@@ -466,8 +489,10 @@ export function setClock(ctx: Ctx, id: string, input: { on: boolean }): LiveFull
       writeLive(ctx, live, { started_at: ctx.now, external: JSON.stringify(external) }, true)
     } else {
       check(live.started_at, 'This live has not started yet.', 409)
-      writeLive(ctx, live, { state: 'ended', ended_at: ctx.now, external: JSON.stringify({ ...external, step: null }) }, true)
-      storeResults(ctx, liveRow(ctx, id), 'person', { live_minutes: ctx.now - live.started_at }, { overwrite: true, how: { live_minutes: 'clock' } })
+      const end = input.endedAt ?? ctx.now
+      check(end > live.started_at && end <= ctx.now, 'Choose a time between the start of the live and now.')
+      writeLive(ctx, live, { state: 'ended', ended_at: end, external: JSON.stringify({ ...external, step: null }) }, true)
+      storeResults(ctx, liveRow(ctx, id), 'person', { live_minutes: end - live.started_at }, { overwrite: true, how: input.endedAt === undefined ? { live_minutes: 'clock' } : {} })
     }
     liveEvent(ctx, id, input.on ? 'clock-started' : 'clock-ended')
     audit(ctx, input.on ? 'live.clock-started' : 'live.clock-ended', { type: 'stream', id, name: live.title })
@@ -497,8 +522,7 @@ export async function cancelLive(ctx: Ctx, id: string, input: { version: number 
   const live = currentLive(ctx, id, input.version)
   check(live.state !== 'live' && !(live.started_at && !live.ended_at), 'This live is running. End it instead.', 409)
   check(['planned', 'created', 'ready', 'failed'].includes(live.state), 'This live is over.', 409)
-  const ex = externalOf(live)
-  if (live.external_id || ex.asked) {
+  if (atPlatform(live)) {
     guard(ctx, 'approve')
     await removeAtPlatform(ctx, live)
   }
@@ -515,15 +539,24 @@ export async function cancelLive(ctx: Ctx, id: string, input: { version: number 
 
 /* ---- Results by hand ---- */
 
-export function saveResults(ctx: Ctx, id: string, input: { values?: Partial<Record<ResultKey, number | null>>; notes?: string }): LiveFull {
+export type ResultInput = {
+  values?: Partial<Record<ResultKey, number | null>>
+  notes?: string
+  /** The answer to “Did the live take place?”, for a live that nobody saw on air. */
+  tookPlace?: boolean
+}
+export function saveResults(ctx: Ctx, id: string, input: ResultInput): LiveFull {
   guard(ctx, 'create', 'live.write')
   ctx.db.tx(() => {
     const live = liveRow(ctx, id)
-    const passed = live.state === 'planned' && !live.started_at && live.starts_at < ctx.now
-    check(live.state === 'ended' || passed, 'Results come after the live.', 409)
-    if (passed) {
-      // Nobody pressed a button on the day, but somebody has the numbers: the live took place.
-      writeLive(ctx, live, { state: 'ended', trouble: '', external: JSON.stringify({ ...externalOf(live), clock: 'person', rough: true }) }, true)
+    if (live.state !== 'ended') {
+      check(live.state !== 'live', 'This live is on air right now. End it first.', 409)
+      check(live.state !== 'cancelled' && !live.started_at && live.starts_at < ctx.now, 'Results come after the live.', 409)
+      // Whoever has the numbers was there, so they say as much as the answer itself. A note does not, and no app can know it.
+      const yes = ctx.actor.type === 'user' && (input.tookPlace === true || Object.values(input.values ?? {}).some((value) => value != null))
+      check(yes, 'Nobody has said yet whether this live took place. A person answers that on its page, then the results can be written down.', 409)
+      writeLive(ctx, live, { state: 'ended', trouble: '', ingest: null, external: JSON.stringify({ ...externalOf(live), asked: '', signal: null, health: null, clock: 'person', rough: true }) }, true)
+      ctx.app.jobs.remove('live:' + id)
       liveEvent(ctx, id, 'took-place')
     }
     if (input.values) {
@@ -542,17 +575,22 @@ export function saveResults(ctx: Ctx, id: string, input: { values?: Partial<Reco
 
 export function liveAttention(ctx: Ctx) {
   const out: import('../../../shared/types.ts').Attention[] = []
-  const soon = ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state IN ('planned','created','ready','live','failed') AND s.starts_at < ? AND s.starts_at > ? ORDER BY s.starts_at LIMIT 40`, ctx.brand, ctx.now + DAY, ctx.now - 30 * DAY)
-  for (const row of soon) {
+  // What exists at a platform can go wrong there days before the live.
+  const open = ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state NOT IN ('ended','cancelled') AND (s.starts_at < ? OR s.state<>'planned') AND s.starts_at > ? ORDER BY s.starts_at LIMIT 40`, ctx.brand, ctx.now + DAY, ctx.now - 30 * DAY)
+  for (const row of open) {
     const live = toFull(ctx, row)
     const phase = phaseOf(live, ctx.now)
     const to = '/live/' + live.id
     const vars = { title: live.title, platform: live.platformName, time: clockOf(live.startsAt), open: live.ready.all - live.ready.done }
+    const level = live.startsAt - ctx.now < 2 * HOUR ? 'red' : 'amber'
+    if (live.differs) out.push({ key: 'live-differs:' + live.id, level, title: '{platform} shows “{title}” in another way than the plan', vars, note: 'Somebody changed it at {platform}. Take that over, or send ours again.', to, action: 'Open', at: live.startsAt, need: 'approve' })
     if (phase === 'live' || phase === 'running') out.push({ key: 'live-now:' + live.id, level: live.problem ? 'red' : 'info', title: '“{title}” is live now on {platform}', vars, to, action: 'Open', at: live.startedAt ?? live.startsAt })
     else if (live.problem && ['look', 'studio', 'create'].includes(live.problem.fix) && phase !== 'over') out.push({ key: 'live-trouble:' + live.id, level: 'red', title: '“{title}” has a problem at {platform}', vars, note: live.problem.text, to, action: 'Open', at: live.startsAt })
     else if (phase === 'over') out.push({ key: 'live-over:' + live.id, level: 'amber', title: 'Did “{title}” take place?', vars, to, action: 'Open', at: live.startsAt, need: 'create' })
-    else if (live.startsAt > ctx.now && (vars.open > (live.mode === 'api' && !live.signal && live.state !== 'planned' ? 1 : 0) || (live.mode === 'api' && live.state === 'planned')))
-      out.push({ key: 'live-soon:' + live.id, level: live.startsAt - ctx.now < 2 * HOUR ? 'red' : 'amber', title: '“{title}” starts at {time} and is not ready', vars, note: nextStep(live, ctx.now).text, to, action: 'Open', at: live.startsAt })
+    else if (phase === 'overtime') out.push({ key: 'live-overtime:' + live.id, level: 'amber', title: 'Is “{title}” still running on {platform}?', vars, note: 'The planned time is over. If it has ended, say when.', to, action: 'Open', at: live.startedAt ?? live.startsAt, need: 'create' })
+    else if (phase === 'ready' && live.startsAt <= ctx.now) out.push({ key: 'live-waiting:' + live.id, level: 'red', title: 'The picture of “{title}” arrives, but it is not on air', vars, to, action: 'Open', at: live.startsAt, need: 'approve' })
+    else if (live.startsAt > ctx.now && live.startsAt < ctx.now + DAY && (vars.open > (live.mode === 'api' && !live.signal && live.state !== 'planned' ? 1 : 0) || (live.mode === 'api' && live.state === 'planned')))
+      out.push({ key: 'live-soon:' + live.id, level, title: '“{title}” starts at {time} and is not ready', vars, note: nextStep(live, ctx.now).text, to, action: 'Open', at: live.startsAt })
   }
   const ended = ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state='ended' AND s.starts_at > ? ORDER BY s.starts_at DESC LIMIT 20`, ctx.brand, ctx.now - 21 * DAY)
   for (const row of ended.filter((one) => !hasResults(json<LiveResults>(one.results, {}))).slice(0, 5))

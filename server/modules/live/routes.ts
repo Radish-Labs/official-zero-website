@@ -66,16 +66,16 @@ export function liveRoutes(app: App) {
   r.patch('/api/b/:brand/live/:id', 'create', async (call) => lives.changeLive(call.ctx, call.params.id, accept(s.object({ version, ...planFields }, ['version']), await call.body())))
   r.post('/api/b/:brand/live/:id/tick', 'create', async (call) => lives.tickCheck(call.ctx, call.params.id, accept(s.object({ item: id, done: s.bool() }, ['item', 'done']), await call.body())))
   r.post('/api/b/:brand/live/:id/step', 'create', async (call) => lives.setStep(call.ctx, call.params.id, accept(s.object({ step: s.orNull(s.int(0, 59)) }, ['step']), await call.body())))
-  r.post('/api/b/:brand/live/:id/clock', 'create', async (call) => lives.setClock(call.ctx, call.params.id, accept(s.object({ on: s.bool() }, ['on']), await call.body())))
+  r.post('/api/b/:brand/live/:id/clock', 'create', async (call) => lives.setClock(call.ctx, call.params.id, accept(s.object({ on: s.bool(), endedAt: { type: 'integer' as const } }, ['on']), await call.body())))
   r.post('/api/b/:brand/live/:id/clock/reset', 'create', ({ ctx, params }) => lives.resetClock(ctx, params.id))
   r.post('/api/b/:brand/live/:id/cancel', 'create', async (call) => lives.cancelLive(call.ctx, call.params.id, accept(s.object({ version }, ['version']), await call.body())))
-  r.post('/api/b/:brand/live/:id/results', 'create', async (call) => lives.saveResults(call.ctx, call.params.id, accept(s.object({ values: resultValues, notes: s.text(4000) }), await call.body())))
+  r.post('/api/b/:brand/live/:id/results', 'create', async (call) => control.writeResults(call.ctx, call.params.id, accept(s.object({ values: resultValues, notes: s.text(4000), tookPlace: s.bool() }), await call.body())))
   r.post('/api/b/:brand/live/:id/results/read', 'create', ({ ctx, params }) => control.resultsNow(ctx, params.id))
 
   // What reaches a platform.
   r.post('/api/b/:brand/live/:id/make', 'approve', async (call) => control.makeLive(call.ctx, call.params.id, accept(s.object({ version }, ['version']), await call.body())))
   r.post('/api/b/:brand/live/:id/look', 'view', async (call) => control.lookNow(call.ctx, call.params.id, accept(s.object({ auto: s.bool() }), await call.body())))
-  r.post('/api/b/:brand/live/:id/start', 'approve', async (call) => control.goLive(call.ctx, call.params.id, accept(s.object({ title: s.text(200), accountId: id }, ['title', 'accountId']), await call.body())))
+  r.post('/api/b/:brand/live/:id/start', 'approve', async (call) => control.goLive(call.ctx, call.params.id, accept(s.object({ title: s.text(200), accountId: id, privacy: s.pick(['public', 'unlisted', 'private']) }, ['title', 'accountId']), await call.body())))
   r.post('/api/b/:brand/live/:id/end', 'approve', ({ ctx, params }) => control.endLive(ctx, params.id))
   r.post('/api/b/:brand/live/:id/key', 'approve', ({ ctx, params }) => control.revealKey(ctx, params.id))
 }

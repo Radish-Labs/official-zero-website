@@ -247,6 +247,9 @@ export type Health = {
   fps: number | null
 }
 
+/** What people see at the platform before the live begins. */
+export type Shown = { title: string; description: string; startsAt: number; privacy: LivePrivacy }
+
 export type LiveCard = {
   id: string
   title: string
@@ -295,6 +298,10 @@ export type LiveFull = LiveCard & {
   problem: { text: string; vars: Record<string, string | number>; fix: '' | 'connect' | 'look' | 'create' | 'studio' } | null
   /** The page of this live in YouTube Studio or in Facebook's Live Producer. */
   studioUrl: string
+  /** What the platform shows and this plan says otherwise, until the live is on air. Somebody changed it there. */
+  differs: Partial<Shown> | null
+  /** Who may cancel it: an approver, as soon as the platform has it or may have it. */
+  cancel: 'create' | 'approve'
   encoder: {
     /** The key is made. It only shows on request. */
     made: boolean
@@ -315,13 +322,18 @@ export type LiveFull = LiveCard & {
   events: LiveEvent[]
 }
 
-/** The word that people see. `soon` and `over` come from the clock, everything else from the state. */
-export type LivePhase = 'planned' | 'prepared' | 'created' | 'ready' | 'starting' | 'live' | 'ending' | 'running' | 'over' | 'ended' | 'cancelled' | 'failed'
-export function phaseOf(live: Pick<LiveCard, 'state' | 'asked' | 'clock' | 'startsAt' | 'minutes' | 'endedAt'>, now: number): LivePhase {
+/** This long after the planned end somebody has to say what happened. */
+export const GRACE = 30 * 60_000
+/** The word that people see. `prepared`, `overtime` and `over` come from the clock, everything else from the state. */
+export type LivePhase = 'planned' | 'prepared' | 'created' | 'ready' | 'starting' | 'live' | 'ending' | 'running' | 'overtime' | 'over' | 'ended' | 'cancelled' | 'failed'
+export function phaseOf(live: Pick<LiveCard, 'state' | 'asked' | 'clock' | 'startsAt' | 'startedAt' | 'minutes' | 'endedAt'>, now: number): LivePhase {
+  const length = live.minutes * 60_000 + GRACE
   if (live.state === 'live') return live.asked === 'end' ? 'ending' : 'live'
-  if (live.state === 'planned' && live.clock === 'person' && !live.endedAt) return 'running'
+  // The app of a platform tells us nothing, so a live that nobody ended here would run for ever.
+  if (live.state === 'planned' && live.clock === 'person' && !live.endedAt) return now > (live.startedAt ?? now) + length ? 'overtime' : 'running'
   if ((live.state === 'created' || live.state === 'ready') && live.asked === 'start') return 'starting'
-  if (['planned', 'created', 'ready'].includes(live.state) && now > live.startsAt + live.minutes * 60_000 + 30 * 60_000) return 'over'
+  // While the picture arrives, a live can still begin, however late it is.
+  if (['planned', 'created', 'failed'].includes(live.state) && now > live.startsAt + length) return 'over'
   // Days before the live nobody waits for a picture yet.
   if (live.state === 'created' && live.startsAt - now > SIGNAL_FROM) return 'prepared'
   return live.state
@@ -337,14 +349,18 @@ export const PHASE_LABEL: Record<LivePhase, string> = {
   live: 'Live now',
   ending: 'Ending',
   running: 'Running',
+  overtime: 'Still running?',
   over: 'Time has passed',
   ended: 'Ended',
   cancelled: 'Cancelled',
   failed: 'Failed',
 }
 
+/** On air, or said to be. */
+export const isRunning = (phase: LivePhase) => ['live', 'ending', 'running', 'overtime'].includes(phase)
+
 /** The one thing to do next. The page turns it into its main button. */
-export type NextStep = { key: 'connect' | 'make' | 'early' | 'checks' | 'encoder' | 'start' | 'wait' | 'end' | 'begin' | 'finish' | 'late' | 'results' | 'again' | 'none'; text: string; vars: Record<string, string | number> }
+export type NextStep = { key: 'connect' | 'make' | 'early' | 'checks' | 'encoder' | 'start' | 'wait' | 'end' | 'begin' | 'finish' | 'stopped' | 'late' | 'results' | 'again' | 'none'; text: string; vars: Record<string, string | number> }
 export type Rights = { create: boolean; approve: boolean; manage: boolean }
 const ALL_RIGHTS: Rights = { create: true, approve: true, manage: true }
 
@@ -371,6 +387,8 @@ export function nextStep(live: LiveFull, now: number, may: Rights = ALL_RIGHTS):
       return step('wait', '{platform} is putting the live on air.')
     case 'running':
       return step('finish', may.create ? 'The live is running in {platform}. Press the button when it is over.' : 'The live is running in {platform}.')
+    case 'overtime':
+      return step('stopped', may.create ? 'The planned time is over. Is the live still running in {platform}? If not, say when it ended.' : 'The planned time is over. Nobody has said yet when the live ended.')
     case 'over':
       return step('late', may.create ? 'The time has passed. Did the live take place?' : 'The time has passed. Nobody wrote down yet whether the live took place.')
     case 'ready':

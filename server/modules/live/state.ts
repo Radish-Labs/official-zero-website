@@ -1,5 +1,6 @@
+import type { Row } from '../../core/db.ts'
 import { MINUTE } from '../../../shared/time.ts'
-import type { Health, LiveFull, LiveState } from '../../../shared/live.ts'
+import type { Health, LiveFull, LiveState, Shown } from '../../../shared/live.ts'
 import type { Made, Reading } from './adapters/index.ts'
 
 /** streams.external: what we asked the platform for, and what it last said. The address and the key are not in here. */
@@ -151,6 +152,20 @@ export function settle(before: Situation, reading: Reading, now: number, platfor
   return done()
 }
 
+/**
+ * Where the platform shows something else than the plan, with what it shows. A part that the platform did not name is no difference,
+ * and neither are spaces and line breaks, because platforms tidy them up.
+ */
+export function differences(plan: Row, shown: Partial<Shown> = {}): Partial<Shown> {
+  const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
+  const out: Partial<Shown> = {}
+  if (shown.title !== undefined && plain(shown.title) !== plain(plan.title)) out.title = shown.title
+  if (shown.description !== undefined && plain(shown.description) !== plain(plan.description)) out.description = shown.description
+  if (shown.startsAt !== undefined && Math.floor(shown.startsAt / MINUTE) !== Math.floor(plan.starts_at / MINUTE)) out.startsAt = shown.startsAt
+  if (shown.privacy !== undefined && shown.privacy !== plan.privacy) out.privacy = shown.privacy
+  return out
+}
+
 /** Which way a live may go. Every change of `state` in the service passes here. */
 const WAYS: Record<LiveState, LiveState[]> = {
   planned: ['created', 'ended', 'cancelled', 'failed'],
@@ -159,6 +174,6 @@ const WAYS: Record<LiveState, LiveState[]> = {
   live: ['ended'],
   ended: [],
   cancelled: [],
-  failed: ['created', 'cancelled', 'planned'],
+  failed: ['created', 'ended', 'cancelled', 'planned'],
 }
 export const mayGo = (from: LiveState, to: LiveState) => from === to || WAYS[from].includes(to)
