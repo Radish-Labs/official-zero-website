@@ -285,6 +285,8 @@ export const agents: Record<string, string> = {
   'Made a metric': 'Membuat metrik',
   'Put a metric away': 'Mengarsipkan metrik',
   'Brought a metric back': 'Memulihkan metrik',
+  'Took back typed numbers': 'Membatalkan angka yang diketik',
+  'Took back an import': 'Membatalkan impor',
   'Typed in numbers': 'Mengisi angka',
   'Imported numbers': 'Mengimpor angka',
   'Exported numbers': 'Mengekspor angka',

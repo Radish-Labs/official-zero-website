@@ -5,11 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openSeed } from '../../dev/seed/kit.ts'
 import { FEW_ORDERS, LITTLE_SPEND } from '../../shared/profit.ts'
-import { createCampaign, setStatus } from '../../server/modules/campaigns/service.ts'
+import { createCampaign, getCampaign, setStatus } from '../../server/modules/campaigns/service.ts'
 import { report } from '../../server/modules/metrics/service.ts'
+import type { Numbers } from '../../shared/overview.ts'
 import { addUp, attentionOf, overview, together } from '../../server/modules/overview/service.ts'
 import { createPosts, getPost, sendBackPost } from '../../server/modules/posts/service.ts'
 import { profitPage } from '../../server/modules/profit/service.ts'
+import { addNumbers } from '../../server/modules/metrics/manual.ts'
+import { savePoints } from '../../server/modules/metrics/facade.ts'
 import { actorFor } from '../../dev/seed/kit.ts'
 import { DAY, addDays, at, dayOf } from '../../shared/time.ts'
 import { booksOf } from './books.kit.ts'
@@ -259,4 +262,23 @@ test('a question about the same days means the same days on every page and in ev
     assert.throws(() => ask({ from: '2027-01-01', to: '2027-01-31' }), /has not started yet/, name)
     assert.throws(() => ask({ from: '2026-12-10', to: '2026-12-01' }), /first day comes after the last/, name)
   }
+})
+
+test('numbers that somebody typed are marked on the overview, on the page of all brands and at the campaign', () => {
+  const ctx = kit.ctx('zero', 'manager')
+  const accountId = kit.account('zero', 'tiktok')
+  const span = { from: '2026-12-01', to: '2026-12-28' }
+  const marked = ({ numbers }: { numbers: Numbers }) => Object.entries(numbers).filter(([, cell]) => cell.typed?.length).map(([key]) => key)
+  const seen = () => [marked(overview(ctx, span)), together(kit.app, ctx.actor, span).brands.map(marked)]
+  savePoints(ctx, 'tiktok', [{ subject: 'account', subjectId: accountId, accountId, metric: 'follows', kind: 'day', day: '2026-12-20', value: 4 }])
+  assert.deepEqual(seen(), [[], [[], []]])
+  addNumbers(ctx, { accountId, day: '2026-12-20', values: { views: 9000 } })
+  assert.deepEqual(seen(), [['views'], [['views'], []]])
+  const campaignId = createCampaign(ctx, { name: 'Kopi susu' }).campaign.id
+  const { ids } = createPosts(ctx, { posts: [{ accountId, format: 'video', title: 'Resep', caption: 'Resep.', media: [] }], campaignId } as any) as any
+  kit.app.db.run("UPDATE posts SET status='approved', delivery='live', live_at=? WHERE id=?", at('2026-12-21'), ids[0])
+  assert.deepEqual(getCampaign(ctx, campaignId).estimates.typed, [])
+  addNumbers(ctx, { postId: ids[0], day: '2026-12-22', values: { views: 800 } })
+  const { posts, typed } = getCampaign(ctx, campaignId).estimates
+  assert.deepEqual([posts.views, typed], [800, ['views']])
 })

@@ -75,7 +75,7 @@ const whole = (data: CampaignPageData) => ({
   results_complete: data.complete,
   notes: said(data.notes),
   from_visit_to_order: data.way,
-  platform_estimates: { from_ad_accounts: data.estimates.ads, from_posts: data.estimates.posts, note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.' },
+  platform_estimates: { from_ad_accounts: data.estimates.ads, from_posts: data.estimates.posts, ...(data.estimates.typed.length ? { typed_by_hand: data.estimates.typed } : {}), note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.' },
   costs: data.costs,
   attribution:
     'The last campaign link that somebody opened in the 30 days before a paid website order gets the credit. The links can add up to fewer orders than the campaign: some came with its code alone, or a person assigned them. handoffs are clicks to a marketplace or WhatsApp: no sale is known for them.',

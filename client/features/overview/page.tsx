@@ -6,7 +6,7 @@ import { Link, useQuery } from '../../app/router.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t } from '../../app/i18n.ts'
 import { Button } from '../../ui/controls.tsx'
-import { Alert, Bone, Empty, Kpis, Ready, TableWrap, ago, type Kpi } from '../../ui/data.tsx'
+import { Alert, Bone, Empty, Kpis, Ready, TableWrap, Typed, ago, type Kpi } from '../../ui/data.tsx'
 import { PeriodPicker, periodLabel, periodOf, today, type Period } from '../../ui/dates.tsx'
 import { usePhone } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
@@ -35,7 +35,7 @@ function figure(key: MetricKey, cell: Cell, extra: Partial<Kpi> = {}): Kpi {
   if (cell.value === null) return { label: word.label, value: MISSING, why: word.about, foot: t('Not reported yet') }
   return {
     label: word.label,
-    value: signed(key, cell.value, word.unit, true),
+    value: cell.typed ? <>{signed(key, cell.value, word.unit, true)}<Typed /></> : signed(key, cell.value, word.unit, true),
     why: (
       <span className="ov-why">
         <span>{word.about}</span>

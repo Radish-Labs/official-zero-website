@@ -82,8 +82,8 @@ export function Trend({ report, filters, metric, onMetric, split, onSplit }: { r
                   </p>
                 ))}
                 {data.marks.map((m) => (
-                  <p key={m.day + m.text} className="an-mark">
-                    <b className="mono">{plainDay(m.day)}</b> {t(m.text)}
+                  <p key={m.day + m.text + (m.vars?.account ?? '')} className="an-mark">
+                    <b className="mono">{m.to ? `${plainDay(m.day)} – ${plainDay(m.to)}` : plainDay(m.day)}</b> {t(m.text, m.vars)}
                   </p>
                 ))}
               </>

@@ -83,4 +83,6 @@ Product cost and packing follow Executive's Profit and Loss, so the totals can b
 - Impressions, views, interactions, shares, saves and clicks can be added up and are.
 - Follower growth is the difference between two readings, and says from when to when.
 - Each number says where it comes from, when it was last read and how many of the posts it covers. A platform that does not report a number shows “–”, not 0.
+- **What a platform reported stays.** People, files and connected apps only fill gaps. A number that the platform read in the last week cannot be typed over, and a later reading of the platform takes the place of a typed number. The results of a live are the one exception: a person can correct them there, and the number of the platform stays beside it and comes back when the field is emptied.
+- **Typed numbers carry a pencil** on every page, in the exports and in the answers for connected apps, with the name of the person, or of the app and the person it works for. They can be taken back under Analytics, Where the numbers come from, just like an imported file. An app never writes over what a person gave.
 - Your own formulas divide sums by sums. The average of percentages would be wrong when posts have different sizes.

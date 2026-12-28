@@ -84,7 +84,7 @@ export function metricRoutes(app: App) {
   r.post(`${a}/numbers`, 'create', async ({ ctx, body }) => {
     const input = await body()
     const { values, ...rest } = input ?? {}
-    const clean = accept(s.object({ accountId: s.text(40), postId: s.text(40), streamId: s.text(40), day: s.text(10), reachDays: s.int(1, 28) }), rest)
+    const clean = accept(s.object({ accountId: s.text(40), postId: s.text(40), day: s.text(10), reachDays: s.int(1, 28) }), rest)
     return addNumbers(ctx, { ...clean, values: numbersOf(values) })
   })
 

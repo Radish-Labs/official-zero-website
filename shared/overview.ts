@@ -4,7 +4,7 @@ import type { MetricKey, Values } from './metrics.ts'
 import type { PostCard } from './posts.ts'
 import type { Advice } from './profit.ts'
 import type { Day } from './time.ts'
-import type { Attention } from './types.ts'
+import type { Attention, Stamp } from './types.ts'
 
 /** The numbers of a brand with their change, the same as in Analytics. Reach is not in here, because nobody may add up people. */
 export type Numbers = Partial<Record<MetricKey, Cell>>
@@ -15,7 +15,8 @@ export type MoneyDay = { day: Day; values: Values }
 
 /** A campaign with the sentence of the Profit page. Without the profit permission the sentence is about the goal of the campaign. */
 export type CampaignResult = { id: string; code: string; name: string; values: Values; advice: Advice }
-export type PostResult = { post: PostCard; value: number; times: number; usual: number; sample: number }
+/** `typed` is who typed the value, when no network reported it. */
+export type PostResult = { post: PostCard; value: number; typed?: Stamp; times: number; usual: number; sample: number }
 export type DayPlan = { day: Day; posts: PostCard[]; lives: { id: string; title: string; at: number }[] }
 
 export type Overview = {

@@ -1,10 +1,11 @@
 import type { App } from '../../core/app.ts'
 import type { Tool } from '../../core/tools.ts'
+import { nameOfStamp } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
 import { at, clockOf, dayOf } from '../../../shared/time.ts'
 import { s } from '../../../shared/schema.ts'
-import { LIVE_RULES, nextStep, PHASE_LABEL, phaseOf, type LiveCard, type LiveFull } from '../../../shared/live.ts'
-import { METRICS } from '../../../shared/metrics.ts'
+import { LIVE_RULES, nextStep, PHASE_LABEL, phaseOf, RESULT_KEYS, type LiveCard, type LiveFull, type LiveResult } from '../../../shared/live.ts'
+import { isTyped, METRICS } from '../../../shared/metrics.ts'
 import * as lives from './service.ts'
 import { resultValues } from './routes.ts'
 
@@ -59,7 +60,9 @@ function full(app: App, live: LiveFull) {
     watchUrl: live.watchUrl || null,
     results: Object.entries(live.results).map(([key, r]) => {
       const def = METRICS[key as keyof typeof METRICS]
-      return { result: key, label: def.label, value: key === 'live_minutes' ? Math.round(r.value / 60_000) : r.value, unit: key === 'live_minutes' ? 'minutes' : def.unit, source: r.how === 'clock' ? 'the clock that a person started and stopped here' : r.how === 'seen' ? `the highest number seen while asking ${live.platformName} during the live; the real peak can be higher` : r.source === 'person' ? 'typed in by a person' : r.source, meaning: def.about }
+      const plain = (value: number) => (key === 'live_minutes' ? Math.round(value / 60_000) : value)
+      const source = (r: LiveResult) => (r.how === 'clock' ? 'the clock that a person started and stopped here' : r.how === 'seen' ? `the highest number seen while asking ${live.platformName} during the live; the real peak can be higher` : isTyped(r.source) ? `typed in by ${r.by ? nameOfStamp(r.by) : 'a person'}` : r.source)
+      return { result: key, label: def.label, value: plain(r.value), unit: key === 'live_minutes' ? 'minutes' : def.unit, source: source(r), ...(r.said ? { reported_before: { value: plain(r.said.value), source: source(r.said) } } : {}), meaning: def.about }
     }),
     notes: live.notes,
   }
@@ -128,12 +131,14 @@ export function liveTools(app: App) {
     {
       name: 'live_results_add',
       title: 'Write down results of a live stream',
-      description: 'Saves results that a person gave you or that you read in a report. Never guess: leave out what you do not know, and use 0 only when it was really counted as zero. live_minutes is in minutes, est_sales in rupiah. Orders and sales are what the platform claims, not confirmed money.',
+      description: 'Saves results that a person gave you or that you read in a report. Never guess: leave out what you do not know, and use 0 only when it was really counted as zero. live_minutes is in minutes, est_sales in rupiah. Orders and sales are what the platform claims, not confirmed money. A result that the platform reported or that a person typed stays, and the answer lists those under not_saved. What you save is shown as typed by you.',
       scope: 'live.write', need: 'create', brand: 'one', readOnly: false,
       input: s.object({ id: s.id('The id from live_list'), values: resultValues, notes: s.text(4000, 'What worked and what did not. It replaces the old notes') }, ['id']),
       run(ctx, { id, values, notes }) {
         const own = values && { ...values, ...(typeof values.live_minutes === 'number' ? { live_minutes: values.live_minutes * 60_000 } : {}) }
-        return full(app, lives.saveResults(ctx, id, { values: own, notes }))
+        const live = lives.saveResults(ctx, id, { values: own, notes })
+        const kept = RESULT_KEYS.filter((key) => own?.[key] !== undefined && (live.results[key]?.value ?? null) !== own[key])
+        return { ...full(app, live), ...(kept.length ? { not_saved: kept } : {}) }
       },
     },
   ]

@@ -251,6 +251,7 @@ export const analytics: Record<string, string> = {
   '{n} number saved': '{n} angka tersimpan',
   '{n} numbers saved': '{n} angka tersimpan',
   'The import is undone': 'Impor dibatalkan',
+  'The typed numbers are undone': 'Angka yang diketik dibatalkan',
   'Meta Business Suite on a computer: Insights, then Export.': 'Meta Business Suite di komputer: Insight, lalu Ekspor.',
   'TikTok Studio on a computer: Analytics, then Download data.': 'TikTok Studio di komputer: Analitik, lalu Unduh data.',
   'YouTube Studio on a computer: Analytics, Advanced mode, then the download arrow.': 'YouTube Studio di komputer: Analytics, Mode lanjutan, lalu panah unduh.',
@@ -342,7 +343,22 @@ export const analytics: Record<string, string> = {
   'This is not a number.': 'Ini bukan angka.',
   'There is no number to save.': 'Tidak ada angka untuk disimpan.',
   'Choose a date.': 'Pilih tanggal.',
-  'Say what the numbers belong to: one account, one post or one live.': 'Tentukan milik siapa angka ini: satu akun, satu posting, atau satu live.',
+  'Say what the numbers belong to: one account or one post.': 'Tentukan milik siapa angka ini: satu akun atau satu posting.',
+  '{platform} reported this itself, so its number stays.': '{platform} melaporkan ini sendiri, jadi angkanya tetap.',
+  '{column}: {platform} reported this itself, so its number stays.': '{column}: {platform} melaporkan ini sendiri, jadi angkanya tetap.',
+  '{platform} reported these itself, so they stay: {names}': '{platform} melaporkan ini sendiri, jadi tetap: {names}',
+  'A person already gave this number, so an app cannot replace it.': 'Seseorang sudah memberikan angka ini, jadi aplikasi tidak bisa menggantinya.',
+
+  // Typed numbers are marked wherever they show
+  'Typed in': 'Diketik',
+  'Total until {day}': 'Total sampai {day}',
+  'Partly typed in: {names}.': 'Sebagian diketik: {names}.',
+  'Typed in, not reported': 'Diketik, bukan dilaporkan',
+  'See which ones': 'Lihat yang mana',
+  '{account}: typed in by {names}.': '{account}: diketik oleh {names}.',
+  '{accounts}: some of these numbers were typed in by {names}. No network reported them.': '{accounts}: sebagian angka ini diketik oleh {names}. Tidak ada platform yang melaporkannya.',
+  '{platform} did not report this. It was typed in by {name}.': '{platform} tidak melaporkan ini. Angkanya diketik oleh {name}.',
+  '{platform} did not report these numbers': '{platform} tidak melaporkan angka ini',
   'Only a post that is live has results.': 'Hanya posting yang sudah tayang punya hasil.',
   'This post was not live yet on that day.': 'Posting ini belum tayang pada hari itu.',
   'This live': 'Live ini',
@@ -352,8 +368,8 @@ export const analytics: Record<string, string> = {
   'Write a share as a fraction: 0.45 is 45%.': 'Tulis bagian sebagai pecahan: 0.45 berarti 45%.',
 
   // Where the numbers come from
-  'Imported files': 'File yang diimpor',
-  'No files yet': 'Belum ada file',
+  'Files and typed numbers': 'File dan angka yang diketik',
+  'The whole account': 'Seluruh akun',
   undone: 'dibatalkan',
   Connect: 'Hubungkan',
   Check: 'Periksa',
@@ -492,7 +508,7 @@ export const analytics: Record<string, string> = {
   'Visits, orders and money cannot be split by format.': 'Kunjungan, pesanan, dan uang tidak bisa dibagi per format.',
   'A single post has no visits, orders or money of its own. Ask by campaign for those.': 'Satu posting tidak punya kunjungan, pesanan, atau uang sendiri. Untuk itu, tanyakan per kampanye.',
   'Posts count everything that they collected since they went live. Older posts had more time.': 'Posting dihitung sejak tayang sampai sekarang. Posting lama punya waktu lebih banyak.',
-  'Values are totals since the post went live. Older posts had more time.': 'Angkanya total sejak posting tayang. Posting lama punya waktu lebih banyak.',
+  'Values are totals since the post went live. Older posts had more time. A value with typed_by was typed by somebody; the network did not report it.': 'Angkanya total sejak posting tayang. Posting lama punya waktu lebih banyak. Angka dengan typed_by diketik oleh seseorang, bukan dilaporkan platformnya.',
   'These are the middle values per post, grouped by when each post went live. A difference between two groups can still be chance.': 'Ini nilai tengah per posting, dikelompokkan menurut waktu tayangnya. Selisih antar kelompok masih bisa kebetulan.',
 
   // What a connection may do

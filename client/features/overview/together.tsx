@@ -8,7 +8,7 @@ import { Settings } from '../../app/settings.tsx'
 import { ThemeButton, Tool } from '../../app/shell.tsx'
 import { Toned } from './toned.tsx'
 import { Button } from '../../ui/controls.tsx'
-import { Bone, Ready, Table, type Column } from '../../ui/data.tsx'
+import { Bone, Ready, Table, Typed, type Column } from '../../ui/data.tsx'
 import { PeriodPicker, today } from '../../ui/dates.tsx'
 import { Why, usePhone } from '../../ui/overlay.tsx'
 import { Spark } from '../../charts/plot.tsx'
@@ -111,7 +111,10 @@ function Card({ b }: { b: Brand }) {
         {keys.map((key) => (
           <div key={key}>
             <span>{t(METRICS[key].label)}</span>
-            <strong>{show(key, b.numbers[key]?.value, true)}</strong>
+            <strong>
+              {show(key, b.numbers[key]?.value, true)}
+              {b.numbers[key]?.typed && <Typed />}
+            </strong>
             <small>
               <Below b={b} id={key} />
             </small>
@@ -155,7 +158,10 @@ function Side({ all }: { all: Together }) {
         num: true,
         render: (key) => (
           <Toned>
-            {show(key, b.numbers[key]?.value)}
+            <span>
+              {show(key, b.numbers[key]?.value)}
+              {b.numbers[key]?.typed && <Typed />}
+            </span>
             <small>
               <Below b={b} id={key} />
             </small>

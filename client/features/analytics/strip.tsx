@@ -3,6 +3,7 @@ import { refresh, send, useAction } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, Check, cx } from '../../ui/controls.tsx'
+import { Typed } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { toastError } from '../../ui/toast.tsx'
@@ -47,6 +48,7 @@ function Tile({ id, report, filters, pressed, onChoose }: { id: string; report: 
       <strong className={cell?.value == null ? 'faint' : undefined}>
         {cell?.how === 'best' && cell.value != null && <i title={t('At least')}>≥</i>}
         {signed(id, cell?.value, word.unit, long)}
+        {cell?.typed && <Typed />}
       </strong>
       <small>
         {cell && <Change cell={cell} word={word} />}

@@ -148,6 +148,8 @@ export const shell: Record<string, string> = {
   'yesterday, {time}': 'kemarin, {time}',
   Somebody: 'Seseorang',
   '{agent} for {person}': '{agent} untuk {person}',
+  'typed in by {name}': 'diketik oleh {name}',
+  'partly typed in': 'sebagian diketik',
   'Previous month': 'Bulan sebelumnya',
   'Next month': 'Bulan berikutnya',
   'Choose a date': 'Pilih tanggal',

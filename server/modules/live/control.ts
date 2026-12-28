@@ -232,7 +232,7 @@ async function look(ctx: Ctx, id: string): Promise<Reading | null> {
       const row = liveRow(ctx, id)
       const source = SOURCE[row.platform]
       const length = row.started_at && row.ended_at && !next.external.rough ? row.ended_at - row.started_at : undefined
-      storeResults(by, row, source, { ...(next.external.peak != null ? { live_peak: next.external.peak } : {}), ...(length !== undefined ? { live_minutes: length } : {}) }, { how: { live_peak: 'seen' } })
+      storeResults(by, row, source, { ...(next.external.peak != null ? { live_peak: next.external.peak } : {}), ...(length !== undefined ? { live_minutes: length } : {}) }, { live_peak: 'seen' })
     }
   })
   return reading
