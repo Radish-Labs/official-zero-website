@@ -23,7 +23,10 @@ type Answer = { items: CampaignCard[]; archived: number; span: { from: string; t
 function total(items: CampaignCard[]): Values {
   const sum: Values = {}
   for (const { values = {} } of items) for (const key of ['visits', 'orders', 'net_sales', 'ad_spend', 'contribution'] as const) if (values[key] != null) sum[key] = (sum[key] ?? 0) + values[key]!
-  return { ...sum, roas: ratio('roas', sum) }
+  // Sales of a campaign whose ad spend nobody knows would make the ads of the others look better than they are.
+  const paid: Values = { net_sales: 0, ad_spend: 0 }
+  for (const { values = {} } of items) if (values.ad_spend != null && values.net_sales != null) (paid.net_sales! += values.net_sales, paid.ad_spend! += values.ad_spend)
+  return { ...sum, roas: ratio('roas', paid) }
 }
 
 export function Budget({ of: c, fresh }: { of: CampaignCard; fresh?: CampaignPageData['fresh'] }) {
@@ -99,7 +102,7 @@ export function List() {
     number('roas', t('ROAS'), times),
     ...(profit ? [number('contribution', t('Contribution'), idrShort)] : []),
   ]
-  const about_ = { links: rows.reduce((n, c) => n + c.links, 0), fresh: all.data?.fresh, spend: sums.ad_spend }
+  const context = { links: rows.reduce((n, c) => n + c.links, 0), fresh: all.data?.fresh, spend: sums.ad_spend }
 
   return (
     <Page
@@ -146,11 +149,11 @@ export function List() {
               {rows.length > 1 && (
                 <Kpis
                   items={[
-                    { label: t('Visits from links'), value: <Value of={sums.visits} why={reason('visits', about_)} /> },
-                    { label: t('Paid orders'), value: <Value of={sums.orders} why={reason('orders', about_)} />, why: t('Paid website orders that came from a link of these campaigns, confirmed by Executive.') },
-                    { label: t('Net sales'), value: <Value of={sums.net_sales} format={idrShort} why={reason('net_sales', about_)} /> },
-                    { label: t('Ad spend'), value: <Value of={sums.ad_spend} format={idrShort} why={reason('ad_spend', about_)} /> },
-                    { label: t('ROAS'), value: <Value of={sums.roas} format={times} why={reason('roas', about_)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.') },
+                    { label: t('Visits from links'), value: <Value of={sums.visits} why={reason('visits', context)} /> },
+                    { label: t('Paid orders'), value: <Value of={sums.orders} why={reason('orders', context)} />, why: t('Paid website orders that came from a link of these campaigns, confirmed by Executive.') },
+                    { label: t('Net sales'), value: <Value of={sums.net_sales} format={idrShort} why={reason('net_sales', context)} /> },
+                    { label: t('Ad spend'), value: <Value of={sums.ad_spend} format={idrShort} why={reason('ad_spend', context)} /> },
+                    { label: t('ROAS'), value: <Value of={sums.roas} format={times} why={reason('roas', context)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.') },
                   ]}
                 />
               )}

@@ -72,6 +72,7 @@ export function Sharing({ spots, onChange, to }: { spots: Spot[]; onChange: (spo
         const list = data.filter((a) => !a.archived)
         return (
           <div className="stack loose">
+            {!spots.length && <p className="soft">{t('Press every place where you will share it. Each place gets its own link, so you can see later what worked.')}</p>}
             <section className="stack tight">
               <h3 className="cp-label">{t('On your accounts')}</h3>
               {list.length ? (
@@ -128,6 +129,10 @@ export function Sharing({ spots, onChange, to }: { spots: Spot[]; onChange: (spo
   )
 }
 
+/** What to write as the name of a place that is not one of our accounts. */
+const ask = (placement: Placement): string =>
+  placement === 'creator' ? t('Write the name of the creator') : placement === 'print' ? t('Write what it is, for example: card in the parcel') : placement === 'email' ? t('Write which one, for example: regular customers') : placement === 'whatsapp' ? t('Write which one, for example: broadcast in the morning') : t('Write where this is')
+
 function SpotRow({ of: s, to, change, remove }: { of: Spot; to: string; change: (next: Partial<Spot>) => void; remove: () => void }) {
   const [open, setOpen] = useState<'files' | 'to' | null>(null)
   const places = usePlaces()
@@ -146,41 +151,47 @@ function SpotRow({ of: s, to, change, remove }: { of: Spot; to: string; change: 
           <span className="cp-add"><Icon name="image" /></span>
         )}
       </button>
-      <div className="grow stack tight">
+      <div className="grow">
         <div className="cp-spot-name">
           {isPlatform(s.platform) && <PlatformIcon platform={s.platform} size={14} />}
           <input aria-label={t('Name of the link')} value={s.label} maxLength={80} placeholder={linkName({ placement: s.placement, platform: s.platform, creative: s.files.length === 1 ? first?.title : undefined })} onChange={(e) => change({ label: e.target.value })} />
         </div>
-        <small className="faint clip">
-          {s.files.length > 1 ? tn(s.files.length, '1 creative', '{n} creatives, one link each') : s.handle || (s.placement === 'creator' ? t('Write the name of the creator') : placementName(s.placement))}
+        <small className="faint">
+          {s.files.length > 1 ? tn(s.files.length, '1 creative', '{n} creatives, one link each') : s.handle || (s.label.trim() ? placementName(s.placement) : ask(s.placement))}
           {s.to && ` · ${t('leads to {place}', { place: placeLabel(s.to, places.data) })}`}
         </small>
-        {free && s.placement === 'creator' && (
-          <div className="chips">
-            {(['instagram', 'tiktok', 'youtube'] as const).map((p) => (
-              <Chip key={p} pressed={s.platform === p} onClick={() => change({ platform: s.platform === p ? '' : p })}>
-                {PLATFORMS[p].name}
-              </Chip>
-            ))}
-          </div>
-        )}
-        {money && (
-          <div className="cp-spot-money">
-            <MoneyField value={s.budget} onChange={(budget) => change({ budget })} aria-label={t('Planned budget for this link')} placeholder={t('Planned budget')} />
-          </div>
-        )}
       </div>
-      <MoreMenu
-        small
-        bare
-        items={[
-          { label: t('Choose a photo or video'), icon: 'image', onClick: () => setOpen('files') },
-          { label: t('Lead somewhere else'), note: to ? t('Usually: {place}', { place: to }) : undefined, icon: 'open', onClick: () => setOpen('to') },
-          !!s.to && { label: t('Lead to the usual page again'), icon: 'undo', onClick: () => change({ to: null }) },
-          !money && { label: t('Add a planned budget'), icon: 'wallet', onClick: () => setMoney(true) },
-        ]}
-      />
-      <IconButton icon="close" bare small label={t('Take this link away')} onClick={remove} />
+      <span className="cp-spot-tools">
+        <MoreMenu
+          small
+          bare
+          items={[
+            { label: t('Choose a photo or video'), icon: 'image', onClick: () => setOpen('files') },
+            { label: t('Lead somewhere else'), note: to ? t('Usually: {place}', { place: to }) : undefined, icon: 'open', onClick: () => setOpen('to') },
+            !!s.to && { label: t('Lead to the usual page again'), icon: 'undo', onClick: () => change({ to: null }) },
+            !money && { label: t('Add a planned budget'), icon: 'wallet', onClick: () => setMoney(true) },
+          ]}
+        />
+        <IconButton icon="close" bare small label={t('Take this link away')} onClick={remove} />
+      </span>
+      {(money || (free && s.placement === 'creator')) && (
+        <div className="cp-spot-more">
+          {free && s.placement === 'creator' && (
+            <div className="chips">
+              {(['instagram', 'tiktok', 'youtube'] as const).map((p) => (
+                <Chip key={p} pressed={s.platform === p} onClick={() => change({ platform: s.platform === p ? '' : p })}>
+                  {PLATFORMS[p].name}
+                </Chip>
+              ))}
+            </div>
+          )}
+          {money && (
+            <div className="cp-spot-money">
+              <MoneyField value={s.budget} onChange={(budget) => change({ budget })} aria-label={t('Planned budget for this link')} placeholder={t('Planned budget')} />
+            </div>
+          )}
+        </div>
+      )}
       {open === 'files' && <CreativeDialog chosen={s.files} onDone={(files) => change({ files })} close={() => setOpen(null)} />}
       {open === 'to' && <PlaceDialog value={s.to} onDone={(place) => change({ to: place })} close={() => setOpen(null)} />}
     </li>

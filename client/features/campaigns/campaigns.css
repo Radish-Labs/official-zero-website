@@ -3,7 +3,7 @@
 .cp-missing:hover { color: var(--so-ink); }
 .cp-reason { max-width: 280px; font-size: 13px; line-height: 1.5; }
 .cp-small { font-size: 12.5px; line-height: 1.45; }
-.cp-start { align-self: flex-start; padding-inline: 0; }
+.btn.cp-start { align-self: flex-start; padding-inline: 0; }
 .cp-break { overflow-wrap: anywhere; }
 .cp-label { color: var(--so-ink2); font-size: 12.5px; font-weight: 600; }
 .cp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
@@ -22,7 +22,7 @@
 .cp-head .state { font-size: 13px; color: var(--so-ink); }
 .cp-code { cursor: pointer; background: transparent; transition: border-color 0.25s, color 0.25s; }
 .cp-code:hover { border-color: var(--so-ink3); color: var(--so-ink); }
-.cp-brief { flex: 1 1 100%; max-width: 76ch; line-height: 1.5; }
+.cp-brief { max-width: 82ch; font-size: 13px; line-height: 1.5; }
 .cp-dates { display: none; }
 .cp-notes { margin-top: -6px; }
 .cp-one .section-head { align-items: center; margin-top: 8px; }
@@ -92,13 +92,13 @@
 .cp-trail svg { flex: none; margin-top: 1px; color: var(--so-ink3); }
 .cp-message .area { min-height: 84px; }
 .cp-accounts { display: flex; flex-direction: column; border: 1px solid var(--so-line); border-radius: 20px; background: var(--so-card); }
-.cp-accounts > li { display: grid; grid-template-columns: minmax(150px, 0.8fr) auto; align-items: center; gap: 10px 16px; padding: 10px 14px 10px 16px; border-bottom: 1px solid var(--so-line); }
+.cp-accounts > li { display: grid; grid-template-columns: minmax(150px, 0.62fr) minmax(0, 1fr); align-items: center; gap: 10px 16px; padding: 10px 14px 10px 16px; border-bottom: 1px solid var(--so-line); }
 .cp-accounts > li:last-child { border-bottom: 0; }
 .cp-account { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cp-account strong { display: block; font-size: 13.5px; font-weight: 600; }
 .cp-account small { display: block; color: var(--so-ink3); font-size: 11.5px; }
 .cp-spots { display: flex; flex-direction: column; gap: 8px; }
-.cp-spot { display: flex; align-items: flex-start; gap: 12px; padding: 10px 8px 10px 10px; border: 1px solid var(--so-line); border-radius: 20px; background: var(--so-card); animation: so-fade 0.35s both; }
+.cp-spot { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px 12px; padding: 10px 8px 10px 10px; border: 1px solid var(--so-line); border-radius: 20px; background: var(--so-card); animation: so-fade 0.35s both; }
 .cp-spot-file { position: relative; flex: none; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 14px; background: none; }
 .cp-spot-file .thumb, .cp-add { width: 52px; height: 52px; border-radius: 14px; }
 .cp-spot-file .thumb-mark { display: none; }
@@ -112,8 +112,10 @@
 .cp-spot-name > input::placeholder { color: var(--so-ink); opacity: 1; }
 .cp-spot-name > input:focus { border-color: var(--so-ink3); }
 .cp-spot-name > input:focus::placeholder { color: var(--so-ink3); }
-.cp-spot small { font-size: 12px; }
-.cp-spot-money { max-width: 230px; margin-top: 4px; }
+.cp-spot small { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; }
+.cp-spot-tools { display: inline-flex; }
+.cp-spot-more { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cp-spot-money { width: 230px; }
 .cp-spot-money .combo { min-height: 36px; }
 .cp-spot-money .combo > input { height: 34px; }
 .cp-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px 10px; max-height: min(52svh, 520px); padding: 2px; overflow: hidden auto; }
@@ -144,11 +146,15 @@ html[data-device='phone'] .cp-accounts > li { grid-template-columns: minmax(0, 1
 html[data-device='phone'] .cp-steps span { font-size: 11.5px; line-height: 1.25; }
 html[data-device='phone'] .cp-steps button { flex-direction: column; align-items: flex-start; gap: 6px; }
 html[data-device='phone'] .cp-spot-name > input { font-size: 16px; }
-html[data-device='phone'] .cp-spot-money { max-width: none; }
+html[data-device='phone'] .cp-spot-more { grid-column: 1 / -1; }
+html[data-device='phone'] .cp-spot-money { flex: 1 1 200px; }
 html[data-device='phone'] .cp-files { grid-template-columns: repeat(3, minmax(0, 1fr)); max-height: none; }
 html[data-device='phone'] .cp-lines > li { flex-wrap: wrap; }
 html[data-device='phone'] .cp-lines .cp-line-tools { flex: 1 1 100%; }
 html[data-device='phone'] .cp-lines .cp-line-tools .btn { flex: 1; order: -1; }
+html[data-device='phone'] .table.is-cards .cp-missing { align-self: flex-start; }
+html[data-device='phone'] .cp-one .table.is-cards tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html[data-device='phone'] .cp-sub { flex-direction: column; align-items: flex-start; gap: 2px; }
 html[data-device='phone'] .cp-one td:last-child { grid-column: 1 / -1; }
 html[data-device='phone'] .cp-one td .cp-line-tools > .btn { flex: 1; }
 html[data-device='phone'] .sheet > footer .btn.is-main { flex: 1 1 auto; }

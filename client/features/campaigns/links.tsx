@@ -199,7 +199,7 @@ function EditLink({ link, close, done }: { link: TrackLink; close: () => void; d
   return (
     <Sheet
       title={t('Edit link')}
-      note={link.code}
+      note={short(link.shortUrl)}
       close={close}
       footer={
         <>

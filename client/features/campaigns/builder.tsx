@@ -23,10 +23,12 @@ const badRoas = (text: string) => {
   return value !== null && !(value >= 0.1 && value <= 100)
 }
 const bodyOf = (plan: Plan) => ({ name: plan.name.trim(), goal: plan.goal, startsOn: plan.startsOn, endsOn: plan.endsOn, budget: plan.budget, targetRoas: readRoas(plan.roas), brief: plan.brief })
-const wrongDays = (plan: Plan) => !!plan.startsOn && !!plan.endsOn && plan.startsOn > plan.endsOn
+/** `first` is the day that counts when no first day was chosen. */
+const wrongDays = (plan: Plan, first: string | null = null) => !!plan.endsOn && (plan.startsOn ?? first ?? '') > plan.endsOn
 
 function PlanFields({ plan, change, tried, all }: { plan: Plan; change: (next: Partial<Plan>) => void; tried: boolean; all?: boolean }) {
   const [more, setMore] = useState(!!all)
+  const first = all ? null : today()
   return (
     <div className="stack loose">
       <TextField label={t('Name')} value={plan.name} maxLength={80} onChange={(name) => change({ name })} placeholder={t('For example: Ramadan without sugar')} autoFocus={!all} wrong={tried && plan.name.trim().length < 2 ? t('Give the campaign a name.') : null} />
@@ -40,7 +42,7 @@ function PlanFields({ plan, change, tried, all }: { plan: Plan; change: (next: P
       </div>
       <div className="cp-two">
         <DayField label={t('First day')} value={plan.startsOn} onChange={(startsOn) => change({ startsOn })} empty={all ? t('Not decided') : t('Today')} />
-        <DayField label={t('Last day')} value={plan.endsOn} onChange={(endsOn) => change({ endsOn })} min={plan.startsOn ?? undefined} empty={t('Open end')} wrong={wrongDays(plan) ? t('The last day is before the first day.') : null} />
+        <DayField label={t('Last day')} value={plan.endsOn} onChange={(endsOn) => change({ endsOn })} min={plan.startsOn ?? first ?? undefined} empty={t('Open end')} wrong={wrongDays(plan, first) ? t('The last day is before the first day.') : null} />
       </div>
       <MoneyField label={t('Budget')} value={plan.budget} onChange={(budget) => change({ budget })} placeholder={t('For example 5 jt')} hint={t('A plan to compare with. Nothing is paid or bought from here.')} />
       {more ? (
@@ -86,7 +88,7 @@ export function Builder({ close }: { close: () => void }) {
     setTried(false)
   }, [step, made])
 
-  const planOk = plan.name.trim().length >= 2 && !wrongDays(plan) && !badRoas(plan.roas)
+  const planOk = plan.name.trim().length >= 2 && !wrongDays(plan, today()) && !badRoas(plan.roas)
   const placeOk = checkPlace(place, places.data).ok
   const [create, busy] = useAction(async (start: boolean) => {
     const page = await send<CampaignPageData>('POST', at('/campaigns'), { ...bodyOf(plan), landing: placeOk ? place : null, links: placeOk ? linksOf(spots) : [], start })

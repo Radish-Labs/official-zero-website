@@ -7,14 +7,14 @@ import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { Button, copyText } from '../../ui/controls.tsx'
 import { Alert, Bone, Empty, Kpis, Meter, Ready, Timeline, ago } from '../../ui/data.tsx'
 import { PeriodPicker, today } from '../../ui/dates.tsx'
-import { Confirm, Menu, Why } from '../../ui/overlay.tsx'
+import { Confirm, Menu, Why, usePhone } from '../../ui/overlay.tsx'
 import { Icon, PlatformIcon, type IconName } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { Funnel } from '../../charts/bars.tsx'
 import { Composer } from '../composer/composer.tsx'
 import { idr, idrShort, num, times } from '../../../shared/money.ts'
-import { dayLabel, isDay, monthName } from '../../../shared/time.ts'
+import { dayLabel, dayOf, isDay, monthName } from '../../../shared/time.ts'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
 import { phaseOf, type CampaignEvent, type CampaignPageData, type CampaignStatus } from '../../../shared/campaigns.ts'
 import { BOARD } from '../../../shared/posts.ts'
@@ -31,6 +31,7 @@ export function One({ id }: { id: string }) {
   const go = useGo()
   const can = useCan()
   const write = useWrite()
+  const phone = usePhone()
   const [query, setQuery] = useQuery()
   const from = query.get('from')
   const to = query.get('to')
@@ -61,13 +62,13 @@ export function One({ id }: { id: string }) {
     <Page
       title={c?.name ?? t('Campaign')}
       name={c?.name}
-      note={c ? `${c.code} · ${dates(c)}` : undefined}
+      note={c ? dates(c) : undefined}
       back={go('/campaigns')}
       actions={
         c && (
           <>
             {write && !c.archived && draft && <Tool icon="play" label={t('Start campaign')} main onClick={() => void status('active')} />}
-            {write && !c.archived && !draft && <Tool icon="plus" label={t('New links')} main onClick={() => setOpen('links')} />}
+            {write && !c.archived && !draft && <Tool icon="plus" label={t('New links')} main only={phone} onClick={() => setOpen('links')} />}
             <button type="button" className="so-tool is-icon" aria-label={t('More')} title={t('More')} aria-haspopup="menu" aria-expanded={!!more} onClick={(e) => setMore(e.currentTarget)}>
               <Icon name="more" />
             </button>
@@ -166,19 +167,21 @@ function Head({ data, fixed, onPeriod }: { data: CampaignPageData; fixed: boolea
   const c = data.campaign
   const left = countdown(c)
   return (
-    <div className="cp-head">
-      <State of={c} />
-      {left && phaseOf(c, today()) !== 'over' && <span className="soft">{left}</span>}
-      <span className="soft cp-dates">{dates(c)}</span>
-      <button type="button" className="pill cp-code" title={t('Copy the code')} aria-label={t('Copy the code {code}', { code: c.code })} onClick={() => void copyText(c.code).then(() => toast(t('Copied')))}>
-        {c.code}
-        <Icon name="copy" size={12} />
-      </button>
-      <span className="faint">{goalName(c.goal)}</span>
-      <span className="push row tight">
-        {fixed && <Button kind="plain" small onClick={() => onPeriod(null)}>{t('Whole campaign')}</Button>}
-        <PeriodPicker value={data.span} onChange={onPeriod} />
-      </span>
+    <div className="stack tight">
+      <div className="cp-head">
+        <State of={c} />
+        {left && phaseOf(c, today()) !== 'over' && <span className="soft">{left}</span>}
+        <span className="soft cp-dates">{dates(c)}</span>
+        <button type="button" className="pill cp-code" title={t('Copy the code')} aria-label={t('Copy the code {code}', { code: c.code })} onClick={() => void copyText(c.code).then(() => toast(t('Copied')))}>
+          {c.code}
+          <Icon name="copy" size={12} />
+        </button>
+        <span className="faint">{goalName(c.goal)}</span>
+        <span className="push row tight">
+          {fixed && <Button kind="plain" small onClick={() => onPeriod(null)}>{t('Whole campaign')}</Button>}
+          <PeriodPicker value={data.span} onChange={onPeriod} />
+        </span>
+      </div>
       {c.brief && <p className="soft cp-brief">{c.brief}</p>}
     </div>
   )
@@ -192,7 +195,7 @@ function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) 
     <>
       <Kpis
         items={[
-          { label: t('Paid orders'), value: <Value of={v.orders} why={reason('orders', about)} />, why: t('Paid website orders that came from a link of this campaign, confirmed by Executive.'), foot: v.cost_per_order != null ? t('{amount} each in ads', { amount: idrShort(v.cost_per_order) }) : undefined },
+          { label: t('Paid orders'), value: <Value of={v.orders} why={reason('orders', about)} />, why: t('Paid website orders that came from a link of this campaign, confirmed by Executive.'), foot: v.cost_per_order ? t('{amount} each in ads', { amount: idrShort(v.cost_per_order) }) : undefined },
           { label: t('Net sales'), value: <Value of={v.net_sales} format={idrShort} why={reason('net_sales', about)} />, why: METRICS.net_sales.about ? t(METRICS.net_sales.about) : undefined, foot: v.aov != null ? t('{amount} per order', { amount: idrShort(v.aov) }) : undefined },
           { label: t('Ad spend'), value: <Value of={v.ad_spend} format={idrShort} why={reason('ad_spend', about)} />, foot: c.budget != null ? t('budget {amount}', { amount: idrShort(c.budget) }) : undefined },
           { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: reached === null ? undefined : reached ? 'mint' : 'amber' },
@@ -311,15 +314,24 @@ function Estimates({ data }: { data: CampaignPageData }) {
 function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
   const go = useGo()
   const l = lang()
+  const phone = usePhone()
+  const [all, setAll] = useState(false)
+  const day = (post: CampaignPageData['posts'][number]) => post.liveAt ?? post.scheduledAt
+  // What is planned and what is newest comes first. A post without a time is still an idea, so it waits at the end.
+  const posts = [...data.posts].sort((a, b) => (day(b) ?? 0) - (day(a) ?? 0))
+  const shown = all || posts.length <= (phone ? 4 : 7) ? posts : posts.slice(0, phone ? 4 : 7)
   return (
     <section className="stack tight" aria-label={t('Posts')}>
       <div className="section-head">
         <h2>{t('Posts')}</h2>
-        {add && <span className="push"><Button small icon="plus" onClick={add}>{t('New post')}</Button></span>}
+        <span className="push row tight">
+          {shown.length < posts.length && <Button kind="plain" small onClick={() => setAll(true)}>{t('Show all {n}', { n: posts.length })}</Button>}
+          {add && <Button small icon="plus" onClick={add}>{t('New post')}</Button>}
+        </span>
       </div>
-      {data.posts.length ? (
+      {shown.length ? (
         <ul className="cp-posts">
-          {data.posts.map((post) => (
+          {shown.map((post) => (
             <li key={post.id}>
               <Link to={go(`/calendar?post=${post.id}`)}>
                 <Thumb media={post.cover} count={post.mediaCount} alt="" />
@@ -327,8 +339,8 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
                 <small>
                   <PlatformIcon platform={post.platform} size={13} />
                   <span className="clip">
-                    {t(BOARD.find((b) => b.id === post.board)!.label)}
-                    {(post.liveAt ?? post.scheduledAt) ? ` · ${dayLabel(new Date((post.liveAt ?? post.scheduledAt)! + 7 * 3600_000).toISOString().slice(0, 10), l, today())}` : ''}
+                    {post.board === 'draft' ? t('Draft') : t(BOARD.find((b) => b.id === post.board)!.label)}
+                    {day(post) ? ` · ${dayLabel(dayOf(day(post)!), l, today())}` : ''}
                   </span>
                 </small>
               </Link>
@@ -342,7 +354,8 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
   )
 }
 
-const KIND = (kind: string): string => ({ ads: t('Ads'), creator: t('Creator'), sample: t('Samples'), print: t('Print'), other: t('Other cost') })[kind] ?? t('Other cost')
+const KIND = (kind: string): string => ({ ads: t('Ads'), tax: t('Tax on ads'), campaign_cost: t('Campaign cost'), deposit: t('Top-up') })[kind] ?? t('Other cost')
+const CHANNEL = (channel: string): string => ({ meta: 'Meta', tiktok: 'TikTok', google: 'Google', shopee: 'Shopee', tokopedia: 'Tokopedia', youtube: 'YouTube', creator: t('Creator') })[channel] ?? ''
 function Costs({ data }: { data: CampaignPageData }) {
   const { costs, campaign: c } = data
   const [all, setAll] = useState(false)
@@ -385,7 +398,7 @@ function Costs({ data }: { data: CampaignPageData }) {
               <small className="mono">{dayLabel(item.day, l, today())}</small>
               <span className="grow">
                 <span className="clip">{item.label || KIND(item.kind)}</span>
-                <small className="clip">{[item.label ? KIND(item.kind) : '', item.channel, item.pending ? t('not paid yet') : !item.counted ? t('not counted') : ''].filter(Boolean).join(' · ')}</small>
+                <small className="clip">{[item.label ? KIND(item.kind) : '', CHANNEL(item.channel), item.pending ? t('not paid yet') : !item.counted ? t('not counted') : ''].filter(Boolean).join(' · ')}</small>
               </span>
               <b className={item.counted ? 'mono' : 'mono faint'}>{idr(item.amount)}</b>
             </li>

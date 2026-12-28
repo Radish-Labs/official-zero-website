@@ -2,7 +2,7 @@ import type { App } from '../../core/app.ts'
 import type { Row } from '../../core/db.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
 import { isLinkCode, ownAddress, shopAddress, readWhatsApp, whatsAppAddress, withFields } from '../../../shared/links.ts'
-import { trackingUrl } from './links.ts'
+import { TOPIC, trackingUrl } from './links.ts'
 
 /**
  * What /go/<code> on a website leads to, for the public feed. `site` is the website that asks. null means that there is no such link
@@ -12,7 +12,7 @@ import { trackingUrl } from './links.ts'
 export function publicLink(app: Pick<App, 'config' | 'db'>, site: string, code: string): { code: string; brand: BrandId; kind: string; url: string } | null {
   if (!isLinkCode(code)) return null
   const link = app.db.get<Row>(
-    `SELECT l.*, p.slug AS page_slug, p.kind AS page_kind, p.live_revision AS page_live, p.archived_at AS page_archived
+    `SELECT l.*, p.slug AS page_slug, p.kind AS page_kind, ${TOPIC} AS page_topic, p.live_revision AS page_live, p.archived_at AS page_archived
      FROM links l LEFT JOIN pages p ON p.id = l.page_id WHERE l.code=? AND l.status='active'`,
     code,
   )

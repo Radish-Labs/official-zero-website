@@ -79,7 +79,7 @@ const LONGEST = 1500
 
 export type Marketplace = { id: 'shopee' | 'tokopedia' | 'tiktok'; name: string; hosts: string[] }
 export const MARKETPLACES: Marketplace[] = [
-  { id: 'shopee', name: 'Shopee', hosts: ['shopee.co.id', 'shp.ee'] },
+  { id: 'shopee', name: 'Shopee', hosts: ['shopee.co.id', 'shp.ee', 'shope.ee'] },
   { id: 'tokopedia', name: 'Tokopedia', hosts: ['tokopedia.com', 'tokopedia.link'] },
   { id: 'tiktok', name: 'TikTok Shop', hosts: ['shop.tiktok.com', 'vt.tiktok.com', 'www.tiktok.com', 'tiktok.com'] },
 ]

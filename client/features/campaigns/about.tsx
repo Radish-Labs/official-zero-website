@@ -22,7 +22,7 @@ export function About({ close }: { close: () => void }) {
           <ul className="cp-cases">
             <Case title={t('They come back later')}>{t('Somebody opens a link today and orders next week by typing the address or through Google. The link still gets the order.')}</Case>
             <Case title={t('They open two campaigns')}>{t('The second link gets the order. An order never counts twice.')}</Case>
-            <Case title={t('They never opened a link')}>{t('The order counts for the brand, but for no campaign. In Profit it stands under “Unassigned”.')}</Case>
+            <Case title={t('They never opened a link')}>{t('The order counts for the brand, but for no campaign. In Profit, somebody can still say where it belongs.')}</Case>
             <Case title={t('They order two brands at once')}>{t('Each brand counts only its own products from that order.')}</Case>
             <Case title={t('They get their money back')}>{t('The refund is taken off the same campaign, on the day it is booked in Executive.')}</Case>
           </ul>

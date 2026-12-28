@@ -30,6 +30,11 @@ before(async () => {
   page('pg_test_live', 'zero', 'kopi-susu', 1)
   page('pg_test_draft', 'zero', 'belum-jadi', null)
   page('pg_test_jg', 'jenang-gemi', 'sarapan', 1)
+  for (const [id, brand] of [['pg_test_article', 'zero'], ['pg_test_artikel', 'jenang-gemi']]) {
+    page(id, brand, 'label-gula', 1)
+    kit.app.db.run("UPDATE pages SET kind='article' WHERE id=?", id)
+    kit.app.db.run("INSERT INTO page_revisions (page_id, revision, brand_id, digest, content, actor, created_at) VALUES (?, 1, ?, '', ?, '{}', ?)", id, brand, JSON.stringify({ topic: 'nutrition' }), kit.now)
+  }
 })
 after(() => {
   kit.app.db.close()
@@ -168,6 +173,11 @@ describe('campaigns', () => {
     const actions = campaigns.getCampaign(ctx, c.id).activity.map((e) => e.action)
     assert.deepEqual(actions, ['campaign.restored', 'campaign.archived', 'campaign.ended', 'campaign.resumed', 'campaign.paused', 'campaign.started', 'campaign.created'])
   })
+  it('starts today when nobody chose a first day', () => {
+    assert.equal(make('Mulai sekarang', { start: true }).campaign.startsOn, today)
+    assert.equal(make('Belum mulai').campaign.startsOn, null)
+    assert.throws(() => make('Sudah lewat', { start: true, endsOn: addDays(today, -1) }), refused(422, 'dates'))
+  })
   it('does not start a campaign whose last day has passed', () => {
     const c = make('Lewat', { startsOn: addDays(today, -9), endsOn: addDays(today, -1) }).campaign
     assert.throws(() => campaigns.setStatus(kit.ctx('zero'), c.id, { version: c.version, status: 'active' }), refused(422, 'dates'))
@@ -182,6 +192,13 @@ describe('campaigns', () => {
     assert.equal(data.values.ad_spend ?? null, null)
     assert.equal(data.campaign.spent, null)
     assert.ok(data.notes.length > 0)
+  })
+  it('takes a missing ad spend for unknown, and an assigned one as it is', () => {
+    const sold = { orders: 4, net_sales: 400_000, ad_spend: 0, campaign_costs: 0, roas: null, cost_per_order: 0 }
+    assert.deepEqual(campaigns.known(sold, undefined), { orders: 4, net_sales: 400_000, ad_spend: null, campaign_costs: null, roas: null, cost_per_order: null, cac: null })
+    assert.equal(campaigns.known(sold, new Set(['ads'])).ad_spend, 0, 'spent earlier, but not in this period')
+    const creator = campaigns.known({ ...sold, campaign_costs: 90_000, cost_per_order: 22_500 }, new Set(['campaign_cost']))
+    assert.deepEqual([creator.ad_spend, creator.campaign_costs, creator.cost_per_order], [null, 90_000, 22_500])
   })
   it('asks for the campaign list to be shared after every change', () => {
     const waiting = () => kit.app.db.get("SELECT count(*) AS n FROM jobs WHERE kind='campaigns.share'")?.n
@@ -212,6 +229,15 @@ describe('links', () => {
     assert.equal(links[3].utm.content, 'kreator-tia')
     assert.equal(links[4].url, `${site}/go/${links[4].code}`, 'a marketplace drops our fields, so the click is counted on our own website')
     assert.equal(links[5].destUrl, 'https://wa.me/6281200000011?text=Halo')
+  })
+  it('knows the address of an article on each website', () => {
+    const lead = (brand: 'zero' | 'jenang-gemi', pageId: string) => campaigns.createCampaign(kit.ctx(brand), { name: 'Artikel', landing: { kind: 'page', pageId }, links: [{ placement: 'email' }] })
+    const zero = lead('zero', 'pg_test_article')
+    assert.equal(zero.links[0].destUrl, `${site}/articles/nutrition/label-gula/`)
+    assert.equal(zero.campaign.landing?.url, zero.links[0].destUrl)
+    assert.equal(zero.pages[0].url, zero.links[0].destUrl)
+    assert.equal(publicLink(kit.app, 'zero', zero.links[0].code)?.url, zero.links[0].url)
+    assert.equal(lead('jenang-gemi', 'pg_test_artikel').links[0].destUrl, 'https://jenanggemi.com/artikel/label-gula/')
   })
   it('needs an account of this brand', () => {
     const c = make().campaign
@@ -295,7 +321,8 @@ describe('who may do what', () => {
     assert.throws(() => campaigns.createCampaign(only(['read']), { name: 'Tanpa izin' }), refused(403, 'no-scope'))
     assert.throws(() => campaigns.listCampaigns(only(['campaigns.write'])), refused(403, 'no-scope'))
     const values = campaigns.getCampaign(only(['read']), c.id).values
-    assert.equal('contribution' in values || 'ad_spend' in values, false)
+    assert.equal('contribution' in values, false)
+    assert.equal(values.ad_spend ?? null, null)
   })
   it('offers tools that match the rules', async () => {
     const tools = kit.app.tools.list.filter((tool) => /^(campaigns|links)_/.test(tool.name))

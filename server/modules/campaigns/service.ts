@@ -6,7 +6,7 @@ import { newId, newLinkCode } from '../../core/ids.ts'
 import { listPosts } from '../posts/service.ts'
 import * as metrics from '../metrics/facade.ts'
 import * as profit from '../profit/facade.ts'
-import { destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
+import { TOPIC, destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
 import { BRANDS } from '../../../shared/brands.ts'
 import { ACCOUNT_PLACEMENTS, GOALS, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
 import { cleanUtm, defaultLabel, isLinkCode, kindOf, ownAddress, placeName, shopAddress, utmFor, whatsAppAddress, type Checked } from '../../../shared/links.ts'
@@ -34,7 +34,7 @@ function current(ctx: Ctx, id: string, version: number): Row {
 
 const LINK = `SELECT l.*, a.handle, c.code AS campaign_code,
   s.title AS asset_title, s.kind AS asset_kind, s.thumb AS asset_thumb,
-  p.title AS page_title, p.kind AS page_kind, p.slug AS page_slug, p.live_revision AS page_live, p.archived_at AS page_archived,
+  p.title AS page_title, p.kind AS page_kind, p.slug AS page_slug, ${TOPIC} AS page_topic, p.live_revision AS page_live, p.archived_at AS page_archived,
   (EXISTS (SELECT 1 FROM site_counts n WHERE n.brand_id=l.brand_id AND n.link_code=l.code)
     OR EXISTS (SELECT 1 FROM posts q WHERE q.link_id=l.id)
     OR EXISTS (SELECT 1 FROM streams r WHERE r.link_id=l.id)
@@ -123,12 +123,32 @@ const NEVER: Note = { text: 'Executive is not connected yet, so paid orders and 
 const NO_SPEND: Note = { text: 'No ad spend is assigned to this campaign in Executive yet.' }
 const NO_SITE: Note = { text: 'The website has not reported any visits yet.' }
 
+/** What somebody assigned in Executive, by campaign id. Without any charge the ad spend of a campaign is unknown, and not zero. */
+function assignedKinds(ctx: Ctx): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  for (const { id, kind } of ctx.db.all<{ id: string; kind: string }>(
+    `SELECT DISTINCT a.campaign_id AS id, s.kind FROM ex_allocations a JOIN ex_spend s ON s.id=a.spend_id
+     WHERE a.brand_id=? AND a.campaign_id IS NOT NULL AND s.gone_at IS NULL AND s.state <> 'void'`,
+    ctx.brand,
+  )) out.set(id, (out.get(id) ?? new Set()).add(kind))
+  return out
+}
+/** The numbers of the profit part, without the zeros that only mean that nobody assigned anything yet. */
+export function known(values: Values, kinds: ReadonlySet<string> | undefined): Values {
+  const out = { ...values }
+  if (!out.ad_spend && !kinds?.has('ads') && !kinds?.has('tax')) out.ad_spend = out.roas = null
+  if (!out.campaign_costs && !kinds?.has('campaign_cost')) out.campaign_costs = null
+  if (out.ad_spend == null && out.campaign_costs == null) out.cost_per_order = out.cac = null
+  return out
+}
+
 /** Puts the counts of the website and the money of Executive together. Unknown stays null; only something that was counted can be 0. */
 function resultsFor(ctx: Ctx, span: Span) {
   const money = profit.moneyByCampaign(ctx, span)
   const byLink = profit.moneyByLink(ctx, span)
   const site = metrics.siteValues(ctx, span)
   const connected = profit.freshness(ctx).state !== 'never'
+  const kinds = assignedKinds(ctx)
   const counted = Object.keys(site.brand).length > 0
   const siteOf = (link: Row): Values => {
     const found = site.byLink.get(link.code) ?? site.byLink.get(link.id)
@@ -146,7 +166,7 @@ function resultsFor(ctx: Ctx, span: Span) {
       const values: Values = {}
       for (const link of links) for (const [key, n] of Object.entries(siteOf(link)) as [MetricKey, number][]) values[key] = (values[key] ?? 0) + n
       const found = money.get(id)
-      const paid: Values = found?.values ?? (connected ? { orders: 0, net_sales: 0 } : {})
+      const paid = known(found?.values ?? (connected ? { orders: 0, net_sales: 0 } : {}), kinds.get(id))
       const notes: Note[] = [...(found?.notes ?? [])]
       if (!connected) notes.push(NEVER)
       else if (paid.ad_spend == null) notes.push(NO_SPEND)
@@ -164,7 +184,8 @@ function spentAll(ctx: Ctx): Map<string, number | null> {
   if (!first?.at) return new Map()
   const made = addDays(dayOf(first.at), -31)
   const money = profit.moneyByCampaign(ctx, { from: first.day && first.day < made ? first.day : made, to: today(ctx) })
-  return new Map([...money].map(([id, m]) => [id, spentIn(m.values)]))
+  const kinds = assignedKinds(ctx)
+  return new Map([...money].map(([id, m]) => [id, spentIn(known(m.values, kinds.get(id)))]))
 }
 
 /* ---- Reading ---- */
@@ -190,7 +211,7 @@ export function listCampaigns(ctx: Ctx, input: CampaignFilter = {}) {
 
 function landingOf(ctx: Ctx, row: Row): CampaignFull['landing'] {
   if (row.page_id) {
-    const page = ctx.db.get('SELECT kind, slug, title, live_revision, archived_at FROM pages WHERE id=? AND brand_id=?', row.page_id, ctx.brand)
+    const page = ctx.db.get(`SELECT p.kind, p.slug, p.title, p.live_revision, p.archived_at, ${TOPIC} AS topic FROM pages p WHERE p.id=? AND p.brand_id=?`, row.page_id, ctx.brand)
     return page ? { kind: 'page', url: pageAddress(ctx.app, ctx.brand, page as any), title: page.title, online: !!page.live_revision && !page.archived_at } : null
   }
   if (!row.landing_url) return null
@@ -234,7 +255,7 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
 function pagesOf(ctx: Ctx, campaignId?: string): CampaignPage[] {
   return ctx.db
     .all(
-      `SELECT p.id, p.kind, p.title, p.slug, p.live_revision, (SELECT count(*) FROM links l WHERE l.page_id=p.id AND l.status='active' AND (? = '' OR l.campaign_id=?)) AS links
+      `SELECT p.id, p.kind, p.title, p.slug, p.live_revision, ${TOPIC} AS topic, (SELECT count(*) FROM links l WHERE l.page_id=p.id AND l.status='active' AND (? = '' OR l.campaign_id=?)) AS links
        FROM pages p WHERE p.brand_id=? AND p.archived_at IS NULL
          AND (? = '' OR p.campaign_id=? OR p.id IN (SELECT page_id FROM links WHERE campaign_id=? AND page_id IS NOT NULL UNION SELECT page_id FROM campaigns WHERE id=? AND page_id IS NOT NULL))
        ORDER BY p.live_revision IS NULL, p.kind DESC, coalesce(p.live_at, p.updated_at) DESC, p.id LIMIT 200`,
@@ -402,6 +423,10 @@ function saveCampaign(ctx: Ctx, row: Row, changes: Row) {
 export function createCampaign(ctx: Ctx, input: CampaignInput & { start?: boolean; links?: NewLink[] }, fixed: Fixed & { links?: Fixed[] } = {}): CampaignPageData {
   guard(ctx, 'create', 'campaigns.write')
   const fields = readCampaign(ctx, input)
+  if (input.start) {
+    fields.starts_on ??= today(ctx)
+    check(!fields.ends_on || fields.ends_on >= today(ctx), 'The last day of this campaign has passed. Choose a later one first.', 422, {}, 'dates')
+  }
   const id = fixed.id ?? newId('ca')
   ctx.db.tx(() => {
     // Campaigns are never deleted, so the highest number so far is always the last one that was given out.
@@ -499,7 +524,7 @@ const pass = (checked: Checked): string => {
 /** Checks a destination and turns it into columns. Nothing else decides where a link of ours may lead. */
 function readDestination(ctx: Ctx, to: Destination): { dest_kind: LinkKind; dest_url: string; page_id: string | null } {
   if (to.kind === 'page') {
-    const page = to.pageId ? ctx.db.get('SELECT * FROM pages WHERE id=? AND brand_id=? AND archived_at IS NULL', to.pageId, ctx.brand) : null
+    const page = to.pageId ? ctx.db.get(`SELECT p.id, p.kind, p.slug, ${TOPIC} AS topic FROM pages p WHERE p.id=? AND p.brand_id=? AND p.archived_at IS NULL`, to.pageId, ctx.brand) : null
     if (!page) throw missing('This page')
     return { dest_kind: 'page', dest_url: pageAddress(ctx.app, ctx.brand, page as any), page_id: page.id }
   }

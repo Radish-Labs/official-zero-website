@@ -4,7 +4,7 @@ import { useCan } from '../../app/session.tsx'
 import { Dot } from '../../ui/data.tsx'
 import { Popover } from '../../ui/overlay.tsx'
 import { today } from '../../ui/dates.tsx'
-import { MISSING, idr, idrShort, num, times } from '../../../shared/money.ts'
+import { MISSING, num } from '../../../shared/money.ts'
 import { dayLabel, daysBetween } from '../../../shared/time.ts'
 import { PLATFORMS, isPlatform } from '../../../shared/platforms.ts'
 import { phaseOf, type CampaignCard, type CampaignPageData, type Goal, type Note, type Phase, type Placement } from '../../../shared/campaigns.ts'
@@ -14,7 +14,7 @@ export const goalName = (goal: Goal): string =>
   ({ sales: t('Sell more'), launch: t('Launch something new'), traffic: t('Bring visitors'), awareness: t('Get known'), retention: t('Bring customers back') })[goal]
 
 export const placementName = (placement: Placement): string =>
-  ({ bio: t('Bio'), post: t('Post'), story: t('Story'), live: t('Live'), ad: t('Ad'), creator: t('Creator'), whatsapp: t('WhatsApp message'), email: t('Email'), print: t('Print'), other: t('Somewhere else') })[placement]
+  ({ bio: t('Bio'), post: t('Post'), story: t('Story'), live: t('Live stream'), ad: t('Ad'), creator: t('Creator'), whatsapp: t('WhatsApp message'), email: t('Email'), print: t('Print'), other: t('Somewhere else') })[placement]
 
 /** 'Instagram story: es kopi', in the order that the language wants. */
 export function linkName({ placement, platform, creative }: { placement: Placement; platform?: string; creative?: string }): string {
@@ -90,8 +90,6 @@ export function Missing({ why }: { why: string }) {
   )
 }
 export const Value = ({ of, format = num, why }: { of: number | null | undefined; format?: (value: number) => string; why: string }): ReactNode => (of == null ? <Missing why={why} /> : format(of))
-
-export const FORMAT: Partial<Record<MetricKey, (value: number) => string>> = { net_sales: idrShort, ad_spend: idrShort, contribution: idrShort, campaign_costs: idrShort, cost_per_order: idr, aov: idr, est_sales: idrShort, roas: times }
 
 /** Whether this person may change campaigns. The server decides again. */
 export const useWrite = () => useCan()('create')

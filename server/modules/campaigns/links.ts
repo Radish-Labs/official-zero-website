@@ -5,15 +5,22 @@ import { withFields } from '../../../shared/links.ts'
 
 type Host = Pick<App, 'config'> & Partial<Pick<App, 'db'>>
 
-/** Where a landing page or article lives on the website of its brand. */
-export const pageAddress = (app: Pick<App, 'config'>, brand: BrandId, page: { kind: string; slug: string }) =>
-  `${app.config.sites[brand]}${page.kind === 'article' ? BRANDS[brand].articlePath : BRANDS[brand].landingPath}${page.slug}/`
+/** The topic of page `p`, as visitors see it or, before it is online, as it is written. For the SELECT list of a query. */
+export const TOPIC = `(SELECT CASE WHEN json_valid(v.content) THEN json_extract(v.content, '$.topic') END
+  FROM page_revisions v WHERE v.page_id=p.id AND v.revision=coalesce(p.live_revision, p.revision))`
+
+/** Where a landing page or article lives on the website of its brand. zerofoods.id has the topic of an article in its address. */
+export function pageAddress(app: Pick<App, 'config'>, brand: BrandId, page: { kind: string; slug: string; topic?: string | null }): string {
+  const { landingPath, articlePath } = BRANDS[brand]
+  const folder = page.kind !== 'article' ? landingPath : page.topic && brand !== 'jenang-gemi' ? `${articlePath}${page.topic}/` : articlePath
+  return `${app.config.sites[brand]}${folder}${page.slug}/`
+}
 
 /** Where people end up, without tracking. A page can get another address later, so its row has the last word. */
 export function destinationOf(app: Host, link: Row): string {
   if (link.dest_kind !== 'page' || !link.page_id) return link.dest_url
-  const page = link.page_slug !== undefined ? { kind: link.page_kind, slug: link.page_slug } : app.db?.get('SELECT kind, slug FROM pages WHERE id=?', link.page_id)
-  return page?.slug ? pageAddress(app, link.brand_id, page as { kind: string; slug: string }) : link.dest_url
+  const page = link.page_slug !== undefined ? { kind: link.page_kind, slug: link.page_slug, topic: link.page_topic } : app.db?.get(`SELECT p.kind, p.slug, ${TOPIC} AS topic FROM pages p WHERE p.id=?`, link.page_id)
+  return page?.slug ? pageAddress(app, link.brand_id, page as { kind: string; slug: string; topic: string | null }) : link.dest_url
 }
 
 /**
