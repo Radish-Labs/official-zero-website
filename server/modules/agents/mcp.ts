@@ -176,10 +176,12 @@ function plainHeader(value: string | undefined): string | undefined {
   return coded ? Buffer.from(coded[1], 'base64').toString('utf8') : value
 }
 
-const serverInfo = (app: App) => ({ name: 'zero-foods-marketing', title: 'Zero Foods Marketing', version: app.config.build })
+const NAME = 'Zero Foods Marketing'
+const serverInfo = (app: App) => ({ name: 'zero-foods-marketing', title: NAME, version: app.config.build })
 
 const GUIDE_URI = 'zfm://guide'
-const GUIDE_ENTRY = { uri: GUIDE_URI, name: 'guide', title: 'How this dashboard works', description: 'Roles, review steps, times, files and what an app can never do here.', mimeType: 'text/markdown' }
+const GUIDE_TITLE = 'How this dashboard works'
+const GUIDE_ENTRY = { uri: GUIDE_URI, name: 'guide', title: GUIDE_TITLE, description: 'Roles, review steps, times, files and what an app can never do here.', mimeType: 'text/markdown' }
 
 async function common(app: App, live: Live, id: Id, method: string, params: Json, version: string): Promise<Done> {
   switch (method) {
