@@ -142,7 +142,7 @@ export async function until(what, ask, { timeout = 8000, every = 150 } = {}) {
   throw new Error(`Waited ${timeout / 1000} s, but not: ${what}`)
 }
 
-/** Fails with what does not fit: a page wider than the screen, a number that is cut, a button off the screen or over the title, and on a phone whatever a thumb would miss. */
+/** Fails with what does not fit: a page wider than the screen, a number or a title that is cut, a column under the edge of its table, a button off the screen or over the title, and on a phone whatever a thumb would miss. */
 export const fits = async (page, what) => {
   await settled(page)
   const wrong = await page.evaluate(misfits)
@@ -159,13 +159,25 @@ function misfits() {
   const moves = (el) => { for (let up = el.parentElement; up; up = up.parentElement) if (['auto', 'scroll'].includes(getComputedStyle(up).overflowX)) return true }
   for (const el of document.querySelectorAll('button, a, input, select')) if (seen(el) && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !moves(el)) say('off the screen', el)
   for (const el of document.querySelectorAll('.kpi strong, .an-tile strong')) if (el.scrollWidth > el.clientWidth + 1) say('cut', el, `${el.clientWidth} of ${el.scrollWidth}`)
+  // The name of the page. One that can be long, such as the name of a campaign, stands on more than one line.
+  for (const el of document.querySelectorAll('.so-title h1:not(:has(> .so-back)), .so-back > .clip')) if (seen(el) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2)) say('cut title', el, `${el.clientWidth} x ${el.clientHeight} of ${el.scrollWidth} x ${el.scrollHeight}`)
+  // On a phone the rows of a table are cards or move under the finger. On a computer everybody sees every column.
+  if (document.documentElement.dataset.device === 'computer' && innerWidth >= 1180) for (const el of document.querySelectorAll('.table-wrap')) if (el.scrollWidth > el.clientWidth + 1) say('under the edge of the table', el.querySelector('thead') ?? el, `${el.clientWidth} of ${el.scrollWidth}`)
   // A field in which nobody can read what stands there.
   for (const el of document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=file]), select, textarea')) {
     const style = getComputedStyle(el)
-    if (el.getClientRects().length && style.position !== 'absolute' && style.visibility !== 'hidden' && el.offsetWidth < 48) say('no room', el, el.id)
+    if (!el.getClientRects().length || style.position === 'absolute' || style.visibility === 'hidden') continue
+    if (el.offsetWidth < 48) say('no room', el, el.id)
+    // A long name may end in dots, but not after two letters.
+    const chosen = el.matches('select') && el.selectedOptions[0]?.text
+    if (!chosen) continue
+    const pen = document.createElement('canvas').getContext('2d')
+    pen.font = style.font
+    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    if (room < Math.min(80, pen.measureText(chosen).width)) out.push(`no room for the choice: ${chosen} ${Math.round(room)}`)
   }
   const title = document.querySelector('.so-title')?.getBoundingClientRect()
-  for (const el of document.querySelectorAll('.so-tools > *')) if (title && seen(el) && el.getBoundingClientRect().left < title.right - 2) say('over the title', el)
+  for (const el of document.querySelectorAll('.so-tools > *')) if (title && seen(el) && el.getBoundingClientRect().left < title.right - 2 && el.getBoundingClientRect().top < title.bottom - 2) say('over the title', el)
   // Whatever a small thing looks like, on a phone it answers over 38 px across its middle. Only a link in a sentence is as high as its line.
   if (document.documentElement.dataset.device === 'phone') {
     const was = [...document.querySelectorAll('*')].filter((el) => el.scrollTop || el.scrollLeft).map((el) => [el, el.scrollLeft, el.scrollTop])

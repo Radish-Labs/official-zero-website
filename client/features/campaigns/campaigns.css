@@ -8,7 +8,7 @@
 .cp-label { color: var(--so-ink2); font-size: 12.5px; font-weight: 600; }
 .cp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .cp-name { overflow-wrap: anywhere; }
-.table .cp-name { display: block; min-width: 168px; }
+.table .cp-name { display: block; min-width: 160px; }
 .cp-filters { align-items: center; }
 .cp-search { flex: 0 1 240px; }
 
@@ -28,6 +28,7 @@
 .cp-notes { margin-top: -6px; }
 .cp-advice { margin-top: -4px; font-size: 13px; line-height: 1.45; }
 .cp-one .section-head { align-items: center; margin-top: 8px; }
+html[data-device='phone'] .cp-one .section-head { flex-wrap: wrap; row-gap: 6px; }
 .cp-sub { margin-top: 10px; }
 .cp-sub h3 { font-size: 13px; font-weight: 600; }
 .cp-facts { display: flex; flex-direction: column; }

@@ -4,8 +4,8 @@ import { navigate } from '../../app/router.tsx'
 import { useAt, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, IconButton, Search, Select, cx } from '../../ui/controls.tsx'
-import { Empty, Ready, TableWrap, Typed } from '../../ui/data.tsx'
-import { Icon, PlatformIcon } from '../../ui/icons.tsx'
+import { Empty, Ready, Sorted, TableWrap, Typed } from '../../ui/data.tsx'
+import { PlatformIcon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { Why, usePhone } from '../../ui/overlay.tsx'
 import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
@@ -35,11 +35,13 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
   const open = (row: ContentRow) => navigate(go(`/analytics/post/${row.id}`))
   const head = (key: string, label: string, why?: string) => (
     <th key={key} className="num" aria-sort={sort === key ? (order === 'down' ? 'descending' : 'ascending') : undefined}>
-      <button type="button" onClick={() => onSort(key, sort === key && order === 'down' ? 'up' : 'down')}>
-        {label}
-        {sort === key && <Icon name={order === 'down' ? 'down' : 'up'} />}
-      </button>
-      {why && <Why label={label}>{why}</Why>}
+      <span className="th">
+        <button type="button" onClick={() => onSort(key, sort === key && order === 'down' ? 'up' : 'down')}>
+          {label}
+          {sort === key && <Sorted down={order === 'down'} />}
+        </button>
+        {why && <Why label={label}>{why}</Why>}
+      </span>
     </th>
   )
   return (

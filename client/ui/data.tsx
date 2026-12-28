@@ -131,6 +131,9 @@ export function TableWrap({ children, className, style }: { children: ReactNode;
   )
 }
 
+/** The arrow of the column that decides the order. The sign in front of it keeps it on the line of the last word. */
+export const Sorted = ({ down }: { down: boolean }) => <>{'\u2060'}<Icon name={down ? 'down' : 'up'} /></>
+
 export type Column<T> = {
   key: string
   label: string
@@ -168,15 +171,17 @@ export function Table<T>({ rows, columns, id, onOpen, start, empty, caption }: {
           <tr>
             {columns.map((c) => (
               <th key={c.key} className={c.num ? 'num' : undefined} style={c.width ? { width: c.width } : undefined} aria-sort={sort?.key === c.key ? (sort.down ? 'descending' : 'ascending') : undefined}>
-                {c.sort ? (
-                  <button type="button" onClick={() => setSort({ key: c.key, down: sort?.key === c.key ? !sort.down : !!c.num })}>
-                    {c.label}
-                    {sort?.key === c.key && <Icon name={sort.down ? 'down' : 'up'} />}
-                  </button>
-                ) : (
-                  c.label
-                )}
-                {c.why && <Why label={c.label}>{c.why}</Why>}
+                <span className="th">
+                  {c.sort ? (
+                    <button type="button" onClick={() => setSort({ key: c.key, down: sort?.key === c.key ? !sort.down : !!c.num })}>
+                      {c.label}
+                      {sort?.key === c.key && <Sorted down={sort.down} />}
+                    </button>
+                  ) : (
+                    c.label
+                  )}
+                  {c.why && <Why label={c.label}>{c.why}</Why>}
+                </span>
               </th>
             ))}
           </tr>

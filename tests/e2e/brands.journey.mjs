@@ -113,6 +113,19 @@ export async function run({ demo, as, phone, picture }) {
     await fits(small, `/zfit${part}`)
   }
   await picture(small, '4-connections')
+  // The longest names and numbers there are, on the smallest phone and on computers of every size. In both languages, because the words decide
+  // how wide a column is.
+  await Promise.all(['en', 'id'].map(async (lang) => {
+    const everything = await as('owner', { lang })
+    for (const path of ['/zero/campaigns', '/zero/campaigns/ca_zero_ramadan', '/zfit/campaigns/ca_zfit_acv', '/jenang-gemi/campaigns', '/zero/pages', '/zero/live', '/zero/analytics', '/zero/profit', '/zfit/profit']) {
+      await everything.goto(path)
+      await everything.waitForLoadState('networkidle')
+      for (const [width, height] of phone ? [[360, 740]] : [[1440, 900], [1366, 768], [1280, 800], [1180, 820]]) {
+        await everything.setViewportSize({ width, height })
+        await fits(everything, `${path} (${lang}) at ${width} px`)
+      }
+    }
+  }))
   // So does what opens on top: chosen pictures, one of them with its tags, and the question that an app asks.
   await small.goto('/zero/library')
   await small.getByRole('button', { name: 'Pilih beberapa' }).click()

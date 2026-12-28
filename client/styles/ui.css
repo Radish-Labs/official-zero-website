@@ -140,6 +140,8 @@ a.card:hover, button.card:hover { transform: translateY(-1px); border-color: var
 .kpi { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; margin: -1px 0 0 -1px; padding: 11px 16px; border: 0 solid var(--so-line); border-width: 1px 0 0 1px; background: transparent; text-align: left; }
 .kpi > span { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 18px; color: var(--so-ink3); font-size: 11.5px; }
 .kpi > strong { overflow: hidden; font: 600 19px/1.25 var(--so-mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+/* A dash that says why the number is missing: the room around it that a thumb needs is not cut off. */
+.kpi > strong:has(> button) { overflow: visible; }
 /* What does not fit beside the first part drops out of sight as a whole, instead of ending in half a word. */
 .kpi > small { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; height: 17px; overflow: hidden; color: var(--so-ink3); font-size: 11.5px; line-height: 17px; white-space: nowrap; }
 button.kpi { transition: background-color 0.25s; }
@@ -150,7 +152,8 @@ button.kpi[aria-pressed='true'] { background: var(--so-card2); }
 /* An amount must never be cut off, so a narrow strip has fewer tiles in a row. */
 @container kpis (780px < width <= 1080px) { .kpi:first-child:nth-last-child(n + 7), .kpi:first-child:nth-last-child(n + 7) ~ .kpi { flex-basis: 22%; } }
 @container kpis (520px < width <= 780px) { .kpi:first-child:nth-last-child(n + 5), .kpi:first-child:nth-last-child(n + 5) ~ .kpi { flex-basis: 30%; } }
-@container kpis (width <= 520px) { .kpi { flex-basis: 40%; } .kpi-title { flex-basis: 100%; } }
+@container kpis (width <= 520px) { .kpi { flex-basis: 40%; } .kpi-title { flex-basis: 100%; } .kpi > strong { font-size: clamp(15px, 5.9cqi, 19px); } }
+@container kpis (width <= 320px) { .kpi { padding-inline: 12px; } }
 .delta { display: inline-flex; align-items: center; gap: 3px; font: 500 11.5px/1.3 var(--so-mono); }
 .delta svg { width: 11px; height: 11px; stroke-width: 2.6; }
 
@@ -162,19 +165,33 @@ button.kpi[aria-pressed='true'] { background: var(--so-card2); }
 .card .table-wrap[data-wide] tr { background: var(--so-card); }
 .table-wrap[data-wide] :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: inherit; }
 .table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.table th { position: sticky; top: -14px; z-index: 2; height: 34px; padding: 0 12px; border-block: 1px solid var(--so-line2); background: var(--so-panel); color: var(--so-ink3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.table th { position: sticky; top: -14px; z-index: 2; height: 34px; padding: 0 12px; border-block: 1px solid var(--so-line2); background: var(--so-panel); color: var(--so-ink3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-align: left; line-height: 1.25; text-transform: uppercase; text-wrap: balance; }
 .card .table th { top: 0; background: var(--so-card); }
 .table td { height: 46px; padding: 6px 12px; border-bottom: 1px solid var(--so-line); vertical-align: middle; }
 .table tbody tr { transition: background-color 0.2s; }
 .table tbody tr:is([data-open], .is-link):hover { background: var(--so-card2); cursor: pointer; }
-.table .num { text-align: right; font-family: var(--so-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table .num { text-align: right; font-family: var(--so-mono); font-variant-numeric: tabular-nums; }
 .table th.num { font-family: var(--so-font); }
+.table td.num { white-space: nowrap; }
 .table td strong { font-weight: 600; }
 .table td small { display: block; color: var(--so-ink3); font: 400 11px/1.4 var(--so-mono); }
-.table th button { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.table .th { display: flex; align-items: center; gap: 3px; }
+.table .num .th { justify-content: flex-end; }
+.table th button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; text-transform: inherit; text-wrap: inherit; }
 .table th button:hover { color: var(--so-ink); }
 .table th svg { width: 11px; height: 11px; }
+.table .th > button:first-child svg { margin-left: 5px; vertical-align: -1px; }
 .table tfoot td { border-bottom: 0; color: var(--so-ink2); font-weight: 600; }
+/* On a computer nothing lies under that soft edge as long as there is another way: a heading takes two lines, a line that ends in dots gives
+   way, and small windows have less room between the columns. Only names break into lines, and a value never does. */
+html[data-device='computer'] .table td:not(:first-child) { white-space: nowrap; }
+html[data-device='computer'] .table td .clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; }
+html[data-device='computer'] .table td:first-child:has(.clip) { min-width: 150px; }
+@media (max-width: 1340px) { .table :is(th, td) { padding-inline: 8px; } }
+@media (max-width: 1240px) {
+  .table th { font-size: 10px; letter-spacing: 0.03em; }
+  html[data-device='computer'] .table .state { white-space: normal; }
+}
 /* Phones: each row is a small card, with the label in front of each value. */
 html[data-device='phone'] .table.is-cards :is(thead, tfoot) { display: none; }
 html[data-device='phone'] .table.is-cards, html[data-device='phone'] .table.is-cards tbody { display: block; }
@@ -330,7 +347,7 @@ html[data-device='phone'] .cal-grid > button { height: 46px; font-size: 14px; }
 .why { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--so-ink3); vertical-align: -4px; }
 .why svg { width: 14px; height: 14px; }
 .why:hover { color: var(--so-ink); }
-.table th .why { height: 14px; margin-block: -4px; margin-left: 3px; vertical-align: -3px; }
+.table th .why { flex: none; width: 14px; height: 14px; margin-block: -4px; }
 /* On phones small things keep their look and get an edge that nobody sees, so that a thumb hits them as easily as everything else. The edge lies
    behind them: a link in the words of a checkbox still opens. */
 html[data-device='phone'] :is(.why, .check, .switch, .tap) { position: relative; isolation: isolate; }
