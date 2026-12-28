@@ -75,7 +75,7 @@ export function liveRoutes(app: App) {
   // What reaches a platform.
   r.post('/api/b/:brand/live/:id/make', 'approve', async (call) => control.makeLive(call.ctx, call.params.id, accept(s.object({ version }, ['version']), await call.body())))
   r.post('/api/b/:brand/live/:id/look', 'view', async (call) => control.lookNow(call.ctx, call.params.id, accept(s.object({ auto: s.bool() }), await call.body())))
-  r.post('/api/b/:brand/live/:id/start', 'approve', async (call) => control.goLive(call.ctx, call.params.id, accept(s.object({ title: s.text(200), accountId: id }, ['title', 'accountId']), await call.body())))
+  r.post('/api/b/:brand/live/:id/start', 'approve', async (call) => control.goLive(call.ctx, call.params.id, accept(s.object({ title: s.text(200), accountId: id, privacy: planFields.privacy }, ['title', 'accountId']), await call.body())))
   r.post('/api/b/:brand/live/:id/end', 'approve', ({ ctx, params }) => control.endLive(ctx, params.id))
   r.post('/api/b/:brand/live/:id/key', 'approve', ({ ctx, params }) => control.revealKey(ctx, params.id))
 }

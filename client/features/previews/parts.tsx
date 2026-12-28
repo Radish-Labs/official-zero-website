@@ -202,15 +202,15 @@ export const Dots = ({ at, count, most = 7 }: { at: number; count: number; most?
 /** Once somebody turns the sound on, the next videos have it too. */
 let loud = false
 
-type ShotProps = { brand: string; item: MediaItem; fit?: 'cover' | 'contain'; /** What fills the room around a file that is not cut. */ blur?: boolean; active?: boolean; onZoom?: () => void; className?: string; style?: CSSProperties; bar?: boolean }
-export function Shot({ brand, item, fit = 'cover', blur = false, active = true, onZoom, className, style, bar = true }: ShotProps) {
+type ShotProps = { brand: string; item: MediaItem; /** What people read above a PDF. What it is called in the library stays here. */ title?: string; fit?: 'cover' | 'contain'; /** What fills the room around a file that is not cut. */ blur?: boolean; active?: boolean; onZoom?: () => void; className?: string; style?: CSSProperties; bar?: boolean }
+export function Shot({ brand, item, title = '', fit = 'cover', blur = false, active = true, onZoom, className, style, bar = true }: ShotProps) {
   const [broken, setBroken] = useState(false)
   useEffect(() => setBroken(false), [item.assetId])
   if (item.kind === 'document')
     return (
       <div className={cx('pv-shot is-paper', className)} style={style}>
         <Icon name="pages" />
-        <strong>{item.title}</strong>
+        {title.trim() ? <strong>{title}</strong> : <span className="pv-hint">{t('There is no title yet.')}</span>}
         <a href={fileUrl(brand, item.assetId)} target="_blank" rel="noreferrer">
           {t('Open the file')}
         </a>

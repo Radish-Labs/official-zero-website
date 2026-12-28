@@ -311,6 +311,7 @@ describe('a live on YouTube', () => {
   })
   it('goes live only for a person who saw the right title and account', async () => {
     await refuses(() => control.goLive(ctx('zero'), live.id, { title: 'Something else', accountId: live.accountId }), 'stale')
+    await refuses(() => control.goLive(ctx('zero'), live.id, { title: live.title, accountId: live.accountId, privacy: 'private' }), 'stale')
     await refuses(() => control.goLive(ctx('zero', 'creator'), live.id, { title: live.title, accountId: live.accountId }), 'no-permission')
     await refuses(() => control.goLive(kit.app.ctx({ type: 'system', id: 'system', name: 'Marketing' }, 'zero'), live.id, { title: live.title, accountId: live.accountId }), 'person-only')
     live = await start(live)

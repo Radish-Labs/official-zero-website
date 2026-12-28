@@ -2,7 +2,7 @@ import type { Ctx } from '../../core/ctx.ts'
 import { check, fail } from '../../core/errors.ts'
 import { digestOf } from '../../core/ids.ts'
 import { json, type Row } from '../../core/db.ts'
-import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
+import { PLATFORMS, formatRule, showsTitle, type Platform } from '../../../shared/platforms.ts'
 import { asRead, asTyped, chooseFormat, linkPlace } from '../../../shared/compose.ts'
 import { tidyOptions } from '../../../shared/publish.ts'
 import type { Media, MediaItem, PostContent } from '../../../shared/posts.ts'
@@ -117,7 +117,7 @@ export function digestContent(ctx: Pick<Ctx, 'db'>, content: PostContent & { pla
   return digestOf({
     account: content.accountId,
     format: content.format,
-    title: rule.title ? content.title : undefined,
+    title: showsTitle(content.platform, content.media) ? content.title : undefined,
     caption: content.caption,
     firstComment: rule.firstComment ? content.firstComment : '',
     link: content.link,

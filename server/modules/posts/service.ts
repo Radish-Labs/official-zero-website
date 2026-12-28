@@ -4,7 +4,7 @@ import { Problem, check, fail, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { accountRow, contentOf, digestContent, mergeContent, readContent, type PostInput } from './content.ts'
-import { blocks, boardStatus, isChanged, issuesOf, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { blocks, boardStatus, isApproved, isChanged, issuesOf, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
 import { autoName } from '../../../shared/compose.ts'
 import { isDay, at, addDays, MINUTE, DAY } from '../../../shared/time.ts'
 import * as delivery from '../publish/facade.ts'
@@ -72,6 +72,12 @@ export function savePost(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, id: string, cha
   touch(ctx, 'posts')
 }
 
+/** Approved, or on hold and approved before. */
+const approved = (post: Row) => isApproved({ status: post.status, holdFrom: post.hold_from })
+/** While an approval stands, only a person who approves decides when a post goes out. Everybody else suggests a time. */
+const mayMove = (ctx: Ctx, post: Row) =>
+  check(!approved(post) || (can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor)), 'This post is approved, so suggest the new time instead.', 403, {}, 'propose')
+
 const note = (value: string | undefined, max = 2000) => {
   const clean = (value ?? '').normalize('NFC').trim()
   check([...clean].length <= max, 'This note is too long. {max} characters is the limit.', 400, { max })
@@ -106,6 +112,7 @@ export function toCard(row: Row): PostCard {
     scheduledAt: row.scheduled_at,
     liveAt: row.live_at,
     ...status,
+    holdFrom: row.hold_from,
     deliveryCode: row.delivery_code,
     board: boardStatus(status),
     changed: isChanged({ revision: row.revision, seenRevision: row.seen_revision, status: row.status }),
@@ -346,7 +353,7 @@ async function revise(ctx: Ctx, id: string, input: Revision) {
   if (asks && issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
   const when = input.scheduledAt === undefined || input.scheduledAt === post.scheduled_at ? post.scheduled_at : readTime(ctx, input.scheduledAt)
   const moved = when !== post.scheduled_at
-  if (moved && post.status === 'approved' && !material) check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved, so suggest the new time instead.', 403, {}, 'propose')
+  if (moved && !material) mayMove(ctx, post)
 
   if (material && post.delivery !== 'none') await delivery.takeBack(ctx, post, 'changed')
   else if (moved && post.delivery !== 'none') await delivery.changeTime(ctx, post, when)
@@ -356,7 +363,7 @@ async function revise(ctx: Ctx, id: string, input: Revision) {
     // Nobody has been asked to look at this version yet, so it is still being written.
     const open = ['draft', 'sent_back'].includes(post.status) && post.revision > post.seen_revision
     const revision = material && !open ? post.revision + 1 : post.revision
-    const lost = material && (post.status === 'approved' || (post.status === 'hold' && post.hold_from === 'approved'))
+    const lost = material && approved(post)
     const title = content.title
     const changes: Row = {
       account_id: content.accountId,
@@ -551,7 +558,7 @@ export async function movePost(ctx: Ctx, id: string, input: Versioned & { schedu
   return inTurn(id, async () => {
     const post = current(ctx, id, input.version)
     check(post.delivery !== 'live', 'This post is already live.', 409)
-    if (post.status === 'approved') check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved, so suggest the new time instead.', 403, {}, 'propose')
+    mayMove(ctx, post)
     const when = readTime(ctx, input.scheduledAt)
     if (when === post.scheduled_at) return getPost(ctx, id)
     if (post.delivery !== 'none' && post.delivery !== 'failed') {
@@ -591,7 +598,7 @@ export function proposeTime(ctx: Ctx, id: string, input: Versioned & { scheduled
   guard(ctx, 'create', 'content.write')
   const post = current(ctx, id, input.version)
   check(post.delivery !== 'live', 'This post is already live.', 409)
-  check(post.status === 'approved', 'This post is not approved yet, so move it directly.', 409, {}, 'move')
+  check(approved(post), 'This post is not approved yet, so move it directly.', 409, {}, 'move')
   const when = readTime(ctx, input.scheduledAt)
   const words = note(input.note, 500)
   ctx.db.tx(() => {
@@ -620,7 +627,7 @@ export async function removePost(ctx: Ctx, id: string, input: Versioned) {
   return inTurn(id, async () => {
     const post = current(ctx, id, input.version)
     check(post.delivery !== 'live', 'This post is live, so it stays in the history.', 409)
-    if (post.status === 'approved') check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved. Only an approver can delete it.', 403)
+    if (approved(post)) check(can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor), 'This post is approved. Only an approver can delete it.', 403)
     if (isAgent(ctx.actor)) check(json<Stamp>(post.created_by, NOBODY).userId === ctx.actor.userId, 'You can only delete posts that this connection wrote.', 403)
     if (post.delivery !== 'none' && post.delivery !== 'failed') await delivery.takeBack(ctx, post, 'deleted')
     ctx.db.tx(() => {

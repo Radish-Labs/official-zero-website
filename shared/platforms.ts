@@ -139,3 +139,5 @@ export const PLATFORMS: Record<Platform, PlatformRule> = {
 export const PLATFORM_IDS = Object.keys(PLATFORMS) as Platform[]
 export const isPlatform = (value: unknown): value is Platform => typeof value === 'string' && Object.hasOwn(PLATFORMS, value)
 export const formatRule = (platform: Platform, format: string) => PLATFORMS[platform]?.formats.find((f) => f.id === format)
+/** Whether everybody can read the title: always on YouTube, and as the name of a PDF. Elsewhere it is only what the team calls the post. */
+export const showsTitle = (platform: Platform, media: { kind: string }[]) => !!PLATFORMS[platform].title || media.some((m) => m.kind === 'document')

@@ -192,8 +192,8 @@ CREATE TABLE ex_gaps (
   seen_at INTEGER NOT NULL
 ) STRICT;
 
--- A person may give an order without a link to a campaign. This survives every sync. An order can hold products of two brands, and
--- each team only decides for its own.
+-- A person may give an order without a link to a campaign. This survives every sync. An order can hold products of two brands, and each
+-- team decides, reads and takes back for itself.
 CREATE TABLE order_credits (
   order_id TEXT NOT NULL,
   brand_id TEXT NOT NULL,

@@ -83,7 +83,7 @@ export function profitPage(ctx: Ctx, input: { from?: string | null; to?: string 
     unassigned: unassignedOf(book),
     committed: committedOf(ctx),
     deposits: totals(book.records.charges.filter((c) => c.kind === 'deposit' && c.brand === ctx.brand && c.state !== 'void').map((c) => c.amount)),
-    company: sees ? companyMonths(ctx) : null,
+    company: companyMonths(ctx),
     executive: resolvePage(ctx.app),
   }
 }
@@ -182,13 +182,14 @@ function committedByCampaign(ctx: Pick<Ctx, 'db'>) {
   return out
 }
 
-/** Profit and Loss of the whole company, newest month first. Salaries, rent and fees are one line; only the owner sees them apart. */
-export function companyMonths(ctx: Ctx, count = 6): CompanyMonth[] {
-  const owner = ctx.actor.type === 'user' && ctx.actor.owner
-  return ctx.db.all('SELECT * FROM ex_months ORDER BY month DESC LIMIT ?', count).map((m) => {
+/**
+ * Profit and Loss of the whole company, newest month first. Only the owner sees it, and only in the dashboard: the profit permission is
+ * given for one brand, and this is about every brand and about salaries.
+ */
+function companyMonths(ctx: Ctx): CompanyMonth[] | null {
+  if (ctx.actor.type !== 'user' || !ctx.actor.owner) return null
+  return ctx.db.all('SELECT * FROM ex_months ORDER BY month DESC LIMIT 6').map((m) => {
     const d = json<Record<string, number | null>>(m.data, {})
-    const parts = [d.payroll, d.operations, d.fees]
-    const shared = parts.some((p) => p == null) ? null : (parts as number[]).reduce((a, b) => a + b, 0)
     return {
       month: m.month,
       complete: !!m.complete,
@@ -199,9 +200,10 @@ export function companyMonths(ctx: Ctx, count = 6): CompanyMonth[] {
       gross_profit: d.gross_profit ?? null,
       ads: d.ads ?? null,
       other_marketing: d.other_marketing ?? null,
-      shared,
+      payroll: d.payroll ?? null,
+      operations: d.operations ?? null,
+      fees: d.fees ?? null,
       net_profit: d.net_profit ?? null,
-      ...(owner ? { parts: { payroll: d.payroll ?? null, operations: d.operations ?? null, fees: d.fees ?? null } } : {}),
     }
   })
 }
@@ -532,7 +534,8 @@ export function campaignProfit(ctx: Ctx, id: string, input: { from?: string | nu
 
 /**
  * For an order that came without a link, for example after a chat or a live. A tracked link always wins over this, because it is a
- * fact. The decision survives every refresh, can be taken back, and stays in the activity log.
+ * fact. The decision survives every refresh, can be taken back, and stays in the activity log. It is the decision of one brand: when an
+ * order also holds products of another one, that team neither reads the reason nor takes it back.
  */
 export function assignOrder(ctx: Ctx, orderId: string, input: { campaignId: string | null; note: string }): OrderRow {
   guard(ctx, 'create', 'campaigns.write')
@@ -637,6 +640,7 @@ const SOURCE_NAMES: Record<string, string> = { website: 'Website, without a camp
 export const EXPORTS = ['campaigns', 'days', 'orders', 'costs'] as const
 export function exportCsv(ctx: Ctx, kind: string, input: { from?: string | null; to?: string | null }): { name: string; text: string } {
   guard(ctx, 'view', 'read')
+  check((EXPORTS as readonly string[]).includes(kind), 'There is no such file.', 404)
   const span = spanOf(input, ctx.now)
   const sees = seesProfit(ctx)
   // An empty cell means that nobody knows. A payment fee that is still to come must not look like an order without a fee.
@@ -644,11 +648,14 @@ export function exportCsv(ctx: Ctx, kind: string, input: { from?: string | null;
   const own = (r: Result) => (sees ? [r.product_cost, r.packing, fee(r.variable_costs, r.unknown_fees)] : [])
   const head = ['Sold', 'Refunds', 'Net sales', ...(sees ? ['Product cost', 'Packing', 'Other costs per order'] : []), 'Ad spend', 'Other campaign costs', ...(sees ? ['Contribution', 'Margin', 'Break-even ROAS'] : []), 'ROAS', 'Website orders', 'New customers', 'Cost per order', 'Cost per new customer', ...(sees ? ['Products without cost', 'Orders without a known payment fee'] : [])]
   const line = (r: Result) => [r.sold, r.refunds, r.net_sales, ...own(r), r.ad_spend, r.campaign_costs, ...(sees ? [r.contribution, r.margin, r.break_even_roas] : []), r.roas, r.orders, r.new_customers, r.cost_per_order, r.cac, ...(sees ? [r.no_cost?.units ?? 0, r.unknown_fees ?? 0] : [])]
-  /** The file leaves the dashboard, so it takes along what somebody has to know about its numbers. */
-  const file = (top: string[], rows: (string | number | null | undefined)[][], remarks: Remark[]) => ({
-    name: `${ctx.brand}-${kind}-${span.from}-${span.to}.csv`,
-    text: csv(top, [...rows, ...(remarks.length ? [[], ['Good to know'], ...remarks.map((r) => [sayFilled(r.text, r.vars)])] : [])]),
-  })
+  /** The file leaves the dashboard, so it takes along what somebody has to know about its numbers, and leaves a line in the activity. */
+  const file = (top: string[], rows: (string | number | null | undefined)[][], remarks: Remark[]) => {
+    audit(ctx, 'profit.exported', { type: 'brand', id: ctx.brand, name: BRANDS[ctx.brand].name }, `${kind} ${span.from} – ${span.to}`)
+    return {
+      name: `${ctx.brand}-${kind}-${span.from}-${span.to}.csv`,
+      text: csv(top, [...rows, ...(remarks.length ? [[], ['Good to know'], ...remarks.map((r) => [sayFilled(r.text, r.vars)])] : [])]),
+    }
+  }
   if (kind === 'campaigns') {
     const page = profitPage(ctx, input)
     return file(['Code', 'Campaign', 'Status', ...head], [
@@ -665,11 +672,8 @@ export function exportCsv(ctx: Ctx, kind: string, input: { from?: string | null;
       o.id, o.day, o.website, o.lines.map((l) => `${l.quantity} × ${l.name}`).join(', '), o.sold, ...(sees ? [o.product_cost, o.packing, o.variable_costs] : []), o.campaign?.code ?? '', o.campaign?.name ?? '', o.credit, o.customer, o.affiliate ? 'yes' : '', o.refunds.reduce((sum, r) => sum + r.amount, 0), o.others.map((x) => `${BRANDS[x.brand].name} ${x.net}`).join(', '),
     ]), remarks)
   }
-  if (kind === 'costs') {
-    const { items, remarks } = listCosts(ctx, input)
-    return file(['Id', 'Day', 'Kind', 'Channel', 'Label', 'Amount', `Carried by ${BRANDS[ctx.brand].name}`, 'Counted', 'Why', 'State', 'Campaigns', 'Without a campaign'], items.map((c) => [
-      c.id, c.day, c.kind, c.channel, c.label, c.amount, c.mine, c.counted ? 'yes' : 'no', c.why, c.state, c.given.map((g) => `${g.code} ${g.amount}`).join(', '), c.counted ? c.left : null,
-    ]), remarks)
-  }
-  return fail(404, 'There is no such file.')
+  const { items, remarks } = listCosts(ctx, input)
+  return file(['Id', 'Day', 'Kind', 'Channel', 'Label', 'Amount', `Carried by ${BRANDS[ctx.brand].name}`, 'Counted', 'Why', 'State', 'Campaigns', 'Without a campaign'], items.map((c) => [
+    c.id, c.day, c.kind, c.channel, c.label, c.amount, c.mine, c.counted ? 'yes' : 'no', c.why, c.state, c.given.map((g) => `${g.code} ${g.amount}`).join(', '), c.counted ? c.left : null,
+  ]), remarks)
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { t, tn } from '../../app/i18n.ts'
 import { refresh, send, useAction } from '../../app/api.ts'
-import { useAt } from '../../app/session.tsx'
+import { useAt, useCan } from '../../app/session.tsx'
 import { Button, CopyButton, IconButton, MoneyField, Select, TextField, copyText, cx } from '../../ui/controls.tsx'
 import { Table, type Column } from '../../ui/data.tsx'
 import { Confirm, MoreMenu, Sheet, usePhone } from '../../ui/overlay.tsx'
@@ -70,6 +70,7 @@ export function CopyLines({ links, campaign }: { links: TrackLink[]; campaign: s
 export function LinkTables({ data, done }: { data: CampaignPageData; done: () => void }) {
   const at = useAt()
   const write = useWrite()
+  const approver = useCan()('approve')
   const phone = usePhone()
   const [qr, setQr] = useState<TrackLink | null>(null)
   const [edit, setEdit] = useState<TrackLink | null>(null)
@@ -121,7 +122,7 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
             { label: t('Copy the short address'), note: short(link.shortUrl), icon: 'link', onClick: () => void copyText(link.shortUrl).then(() => toast(t('Copied'))) },
             write && { label: t('Edit link'), icon: 'edit', onClick: () => setEdit(link) },
             write && 'line',
-            write && { label: link.active ? t('Switch off') : t('Switch on'), icon: link.active ? 'pause' : 'play', onClick: () => void flip(link) },
+            write && { label: link.active ? t('Switch off') : t('Switch on'), icon: link.active ? 'pause' : 'play', onClick: () => void flip(link), ...(link.approved && !approver && { disabled: true, note: t('It is part of something that was approved. Only an approver can do this.') }) },
             write && !link.used && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => setGone(link) },
           ]}
         />
@@ -173,6 +174,7 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
 
 function EditLink({ link, close, done }: { link: TrackLink; close: () => void; done: () => void }) {
   const at = useAt()
+  const mayMove = useCan()('approve') || !(link.opened || link.approved)
   const accounts = useApi<Account[]>(at('/accounts'))
   const [label, setLabel] = useState(link.label)
   const [placement, setPlacement] = useState<Placement>(link.placement)
@@ -233,9 +235,9 @@ function EditLink({ link, close, done }: { link: TrackLink; close: () => void; d
         <div className="setting">
           <div>
             <strong className="clip">{to ? t('New destination chosen') : leadsTo(link)}</strong>
-            <small>{link.used ? t('The full address that you already shared keeps its old page. The short address follows the change.') : t('Where this link leads')}</small>
+            <small>{!mayMove ? t('This link is already in use, so only an approver can change where it leads. You can make a new link instead.') : link.used ? t('The full address that you already shared keeps its old page. The short address follows the change.') : t('Where this link leads')}</small>
           </div>
-          <Button small onClick={() => setOpen('to')}>{t('Change')}</Button>
+          {mayMove && <Button small onClick={() => setOpen('to')}>{t('Change')}</Button>}
         </div>
         <MoneyField label={t('Planned budget')} value={budget} onChange={setBudget} hint={budget == null ? t('Part of the campaign budget. Only a plan.') : idr(budget)} />
         <details className="cp-fields">

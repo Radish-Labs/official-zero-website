@@ -4,7 +4,7 @@ import { Button, IconButton, TextArea } from '../../ui/controls.tsx'
 import { MomentField } from '../../ui/dates.tsx'
 import { Dialog, Popover, Sheet, usePhone } from '../../ui/overlay.tsx'
 import { Empty } from '../../ui/data.tsx'
-import type { PostCard } from '../../../shared/posts.ts'
+import { isApproved, type PostCard } from '../../../shared/posts.ts'
 import { MINUTE, addDays, clockOf, dayOf, type Day } from '../../../shared/time.ts'
 import { aim, isHanded, momentOf, type Aim, type Goal } from './plan.ts'
 import { Cover, Item } from './item.tsx'
@@ -15,12 +15,12 @@ import { fullDay, momentWords } from './words.ts'
 /** Changes the day and time by hand. The same as dragging, for keyboards, screen readers and exact minutes. */
 export function MoveDialog({ post, plan, act, close }: { post: PostCard; plan: Aim; act: (post: PostCard, goal: Goal, note?: string) => void; close: () => void }) {
   const { now, approver, posts } = plan
-  const suggests = post.status === 'approved' && !approver
+  const suggests = isApproved(post) && !approver
   const [value, setValue] = useState<number | null>(() => {
     if (post.scheduledAt !== null && post.scheduledAt > now) return post.scheduledAt
     // Without a time, or when it has passed, it starts with the next moment that fits.
     for (let i = 0; i < 14; i++) {
-      const goal = aim({ ...post, status: 'review' }, addDays(dayOf(now), i), '', plan)
+      const goal = aim({ ...post, status: 'review', holdFrom: null }, addDays(dayOf(now), i), '', plan)
       if (goal.kind === 'move' && goal.at) return goal.at
     }
     return null

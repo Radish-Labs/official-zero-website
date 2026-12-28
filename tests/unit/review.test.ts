@@ -1,11 +1,14 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openSeed, type Seed } from '../../dev/seed/kit.ts'
 import * as posts from '../../server/modules/posts/service.ts'
-import { changeAsset } from '../../server/modules/media/service.ts'
+import { contentOf } from '../../server/modules/posts/content.ts'
+import { postInput } from '../../server/modules/publish/buffer.ts'
+import { addAccount } from '../../server/modules/accounts/service.ts'
+import { addFile, changeAsset } from '../../server/modules/media/service.ts'
 import type { Problem } from '../../server/core/errors.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { arrange, nextToReview, undoable, wayBack } from '../../client/features/review/order.ts'
@@ -110,6 +113,27 @@ test('the name, the campaign and an unchanged save do not touch an approval', as
   assert.equal(posts.getRevision(seed.ctx(zero), done.id, 1).content.title, 'Kopi susu')
 })
 
+test('LinkedIn shows the title of a PDF, so it belongs to what was approved', async () => {
+  const account = addAccount(seed.ctx(zero, 'manager'), { platform: 'linkedin', handle: 'ZERO Foods' })
+  const path = join(home, 'resep.pdf')
+  writeFileSync(path, '%PDF-1.4\n%%EOF\n')
+  const pdf = addFile(seed.ctx(zero), path, 'resep.pdf')
+  const paper = (more: Partial<posts.NewPost> = {}) => write('claude', { accountId: account.id, title: 'Buku resep', media: [{ assetId: pdf.id, alt: '' }], ...more })
+  const sent = (id: string) => (postInput(contentOf(seed.ctx(zero), seed.app.db.get('SELECT * FROM posts WHERE id=?', id)!), { id: 'ch', service: 'linkedin', type: 'page' }, ['f'], null) as any).assets[0].document.title
+
+  const done = approve(paper().id)
+  for (const who of ['claude', 'approver'] as const) {
+    const again = who === 'claude' ? done : approve(done.id)
+    const next = await posts.revisePost(seed.ctx(zero, who), done.id, { version: again.version, title: 'Sembuh dari diabetes, kata ' + who })
+    assert.deepEqual([next.status, next.approved, next.before?.title], ['review', null, again.title], who)
+  }
+  // What it is called in the library never goes out, so somebody who renames the file there changes nothing.
+  const other = approve(paper().id)
+  changeAsset(seed.ctx(zero), pdf.id, { title: 'Sembuh dari diabetes' })
+  assert.deepEqual([read(other.id).status, sent(other.id)], ['approved', 'Buku resep'])
+  assert.throws(() => paper({ title: '' }), refused(422, 'not-ready'), 'somebody has to write a title that everybody reads')
+})
+
 test('an approver may move an approved post, and everybody else suggests', async () => {
   const done = approve(write().id)
   const when = done.scheduledAt! + 3 * HOUR
@@ -163,6 +187,31 @@ test('an approval waits while a post is on hold, but not for other content', asy
   const parked = await posts.holdPost(seed.ctx(zero, 'approver'), third.id, { version: third.version })
   const sent = posts.submitPost(seed.ctx(zero), third.id, { version: parked.version })
   assert.deepEqual([sent.status, sent.approved], ['review', null])
+})
+
+test('while an approved post is on hold, its time is still up to the approvers', async () => {
+  const [done, other] = [approve(write().id), write()]
+  const held = await posts.holdPost(seed.ctx(zero, 'approver'), done.id, { version: done.version, note: 'Tunggu stok' })
+  const wish = done.scheduledAt! + 3 * HOUR
+  for (const who of ['creator', 'claude'] as const) {
+    const ctx = seed.ctx(zero, who)
+    await assert.rejects(posts.movePost(ctx, done.id, { version: held.version, scheduledAt: wish }), refused(403, 'propose'), who)
+    await assert.rejects(posts.movePost(ctx, done.id, { version: held.version, scheduledAt: null }), refused(403, 'propose'), who)
+    await assert.rejects(posts.revisePost(ctx, done.id, { version: held.version, scheduledAt: wish }), refused(403, 'propose'), who)
+    await assert.rejects(posts.swapPosts(ctx, { a: { id: other.id, version: read(other.id).version }, b: { id: done.id, version: held.version } }), refused(403, 'propose'), who)
+    await assert.rejects(posts.removePost(ctx, done.id, { version: held.version }), refused(403), who)
+  }
+  assert.equal(read(other.id).scheduledAt, other.scheduledAt, 'half a trade is taken back')
+  // They can suggest a time, as for any other approved post. It waits for the answer of an approver.
+  const asked = posts.proposeTime(seed.ctx(zero, 'claude'), done.id, { version: held.version, scheduledAt: wish })
+  const free = posts.releasePost(seed.ctx(zero, 'approver'), done.id, { version: asked.version })
+  assert.deepEqual([free.status, free.scheduledAt, free.proposal?.at], ['approved', done.scheduledAt, wish])
+
+  // An approver may move it. And a post that nobody approved yet stays free for its writer.
+  const again = await posts.holdPost(seed.ctx(zero, 'approver'), done.id, { version: free.version })
+  assert.equal((await posts.movePost(seed.ctx(zero, 'approver'), done.id, { version: again.version, scheduledAt: wish })).scheduledAt, wish)
+  const open = await posts.holdPost(seed.ctx(zero, 'approver'), other.id, { version: read(other.id).version })
+  assert.equal((await posts.movePost(seed.ctx(zero), other.id, { version: open.version, scheduledAt: wish })).scheduledAt, wish)
 })
 
 test('two people who change the same queued post at once do not overwrite each other', async () => {

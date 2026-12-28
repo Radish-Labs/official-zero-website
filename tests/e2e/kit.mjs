@@ -35,7 +35,7 @@ export async function startDemo(web, tries = 3) {
   const home = mkdtempSync(join(tmpdir(), 'zfm-e2e-'))
   const url = `http://localhost:${port}`
   let log = ''
-  const child = spawn(process.execPath, [...quiet, 'dev/demo.ts'], { cwd: root, env: { ...process.env, PORT: String(port), APP_HOME: join(home, 'data'), APP_WEB: web, TICK_TOKEN: 'journey-tick-token-0123456789' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [...quiet, 'dev/demo.ts'], { cwd: root, env: { ...process.env, PORT: String(port), APP_HOME: join(home, 'data'), APP_WEB: web, TICK_TOKEN: 'journey-tick-token-0123456789', SETUP_CODE: 'journey setup code' }, stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.on('data', (d) => (log += d))
   child.stderr.on('data', (d) => (log += d))
   for (let i = 0; ; i++) {

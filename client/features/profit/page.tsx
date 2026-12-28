@@ -200,10 +200,16 @@ function Answer({ page, open }: { page: KnownPage; open: Open }) {
         <p className="soft">{thanBefore(page)}</p>
       </div>
       <Kpis items={kpisOf(page, open)} />
-      {!sees && (
+      {!sees ? (
         <p className="soft pf-hint">
           <Icon name="lock" /> {t('You see sales, orders and spend. Product cost, margin and profit are only shown to people whom the owner has chosen.')}
         </p>
+      ) : (
+        !page.company && (
+          <p className="soft pf-hint">
+            <Icon name="info" /> {t('This is what {brand} keeps, not net profit. Salaries, rent and other costs that all brands share are paid afterwards.', { brand: brand.name })}
+          </p>
+        )
       )}
     </section>
   )

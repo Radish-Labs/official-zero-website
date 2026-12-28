@@ -6,6 +6,7 @@ import { Face, ago, nameOf } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { useApi } from '../../app/api.ts'
+import { showsTitle } from '../../../shared/platforms.ts'
 import type { MediaItem, PostContent, PostFull } from '../../../shared/posts.ts'
 import type { Account, Stamp } from '../../../shared/types.ts'
 import { optionTexts } from '../previews/options.ts'
@@ -35,7 +36,7 @@ export const Marked = ({ before, now }: { before: string; now: string }) => (
 
 const SLIDE: Record<SlideChange<MediaItem>['kind'], string> = { same: '', new: 'New', moved: 'Moved', alt: 'New description', gone: 'Removed' }
 
-export type Before = Pick<PostContent, 'accountId' | 'format' | 'title' | 'caption' | 'firstComment' | 'link' | 'media' | 'options'>
+export type Before = Pick<PostContent, 'accountId' | 'format' | 'title' | 'caption' | 'firstComment' | 'link' | 'media' | 'options'> & { scheduledAt?: number | null }
 
 /** The send time before the last decision, when somebody has moved the post since then. */
 export function timeBefore(post: PostFull): number | null | undefined {
@@ -62,7 +63,7 @@ export function Changes({ post, before, live, looking, onLook, onSlide }: Props)
   const at = useAt()
   const accounts = useApi<Account[]>(at('/accounts')).data
   const slides = compareMedia(before.media, post.media)
-  const time = live ? undefined : timeBefore(post)
+  const time = !live ? timeBefore(post) : before.scheduledAt === post.scheduledAt ? undefined : before.scheduledAt
   const by: Stamp | null = post.revisions[0]?.by ?? null
   const answer = !live && post.reply?.text ? post.reply : null
   const account = before.accountId !== post.accountId ? accounts?.find((one) => one.id === before.accountId) : null
@@ -83,7 +84,7 @@ export function Changes({ post, before, live, looking, onLook, onSlide }: Props)
         ))}
       </ul>,
     ])
-  if (before.title !== post.title) rows.push([post.platform === 'youtube' ? t('Title') : t('Working title'), <Marked before={before.title} now={post.title} />])
+  if (before.title !== post.title) rows.push([showsTitle(post.platform, post.media) ? t('Title') : t('Working title'), <Marked before={before.title} now={post.title} />])
   if (before.firstComment !== post.firstComment) rows.push([t('First comment'), <Marked before={before.firstComment} now={post.firstComment} />])
   if (before.link !== post.link) rows.push([t('Link'), <Marked before={before.link} now={post.link} />])
   const arrow = (from: string, to: string) => (

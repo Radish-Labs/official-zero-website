@@ -435,7 +435,7 @@ export function postInput(content: PostContent & { platform: Platform }, channel
     assets: content.media.map((m, i) => {
       const id = files[i]
       if (m.kind === 'video') return { video: { id, ...cover } }
-      if (m.kind === 'document') return { document: { id, title: content.title || m.title } }
+      if (m.kind === 'document') return { document: { id, title: content.title } }
       return { image: { id, ...(m.alt.trim() ? { metadata: { altText: m.alt } } : {}) } }
     }),
     ...(metadata ? { metadata } : {}),

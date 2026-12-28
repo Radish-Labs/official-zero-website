@@ -7,7 +7,7 @@ import { Alert, Dot, Timeline, ago, nameOf } from '../../ui/data.tsx'
 import { useNow } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Why } from '../../ui/overlay.tsx'
-import type { PostFull } from '../../../shared/posts.ts'
+import { isApproved, type PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { optionTexts } from '../previews/options.ts'
 import { rich } from '../previews/parts.tsx'
@@ -50,9 +50,10 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
   const captionShown = compared && compared.caption !== post.caption
   const options = compared && JSON.stringify(compared.options) !== JSON.stringify(post.options) ? [] : optionTexts(post.options)
   const last = post.events.find((event) => ['created', 'submitted', 'revised', 'approved', 'sent_back', 'held', 'released', 'restored', 'undone'].includes(event.kind))
+  const suggests = isApproved(post) && !can.approve
   const date = !settled && can.create && (
-    <Button kind="ghost" small onClick={onDate} aria-label={post.scheduledAt === null ? t('Choose a time') : post.status === 'approved' && !can.approve ? t('Suggest a different time') : t('Change the date')}>
-      {post.scheduledAt === null ? t('Choose') : post.status === 'approved' && !can.approve ? t('Suggest') : t('Change')}
+    <Button kind="ghost" small onClick={onDate} aria-label={post.scheduledAt === null ? t('Choose a time') : suggests ? t('Suggest a different time') : t('Change the date')}>
+      {post.scheduledAt === null ? t('Choose') : suggests ? t('Suggest') : t('Change')}
     </Button>
   )
   return (

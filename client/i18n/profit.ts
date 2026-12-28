@@ -223,6 +223,7 @@ export const profit: Record<string, string> = {
   'Download this period as a table': 'Unduh periode ini sebagai tabel',
 
   // The company
+  'This is what {brand} keeps, not net profit. Salaries, rent and other costs that all brands share are paid afterwards.': 'Ini yang tersisa di {brand}, bukan laba bersih. Gaji, sewa, dan biaya lain milik semua brand baru dibayar setelahnya.',
   'Company result': 'Hasil perusahaan',
   'All brands together, from Profit and Loss in Executive': 'Semua brand sekaligus, dari Laba Rugi di Executive',
   Month: 'Bulan',
@@ -242,8 +243,6 @@ export const profit: Record<string, string> = {
   Salaries: 'Gaji',
   'Operations and tax': 'Operasional dan pajak',
   'Bank and payment fees': 'Biaya bank dan pembayaran',
-  'Shared costs': 'Biaya bersama',
-  'salaries, operations, tax and bank fees': 'gaji, operasional, pajak, dan biaya bank',
   'Net profit': 'Laba bersih',
 
   // Orders

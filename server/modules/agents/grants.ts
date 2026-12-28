@@ -155,6 +155,14 @@ export function endGrant(app: App, row: Row, actor: Actor, action: 'agent.ended'
   })
 }
 
+/** Ends everything that one person connected. What was allowed and never picked up goes without a word. */
+export function endGrants(app: App, userId: string, actor: Actor, why = '') {
+  app.db.tx(() => {
+    app.db.run('DELETE FROM agent_grants WHERE user_id=? AND connected_at IS NULL', userId)
+    for (const row of app.db.all('SELECT * FROM agent_grants WHERE user_id=? AND revoked_at IS NULL AND expires_at > ?', userId, app.now())) endGrant(app, row, actor, 'agent.ended', why)
+  })
+}
+
 export type CallLine = { id: number; at: number; title: string; area: string; reads: boolean; brand: BrandId | null; about: string; ok: boolean; why: { message: string; vars: Record<string, string | number> } | null }
 
 const NAMES = { po: ['posts', 'title', 'id'], as: ['assets', 'title', 'id'], ca: ['campaigns', 'name', 'id'], pg: ['pages', 'title', 'id'], st: ['streams', 'title', 'id'], li: ['links', 'label', 'id'], code: ['campaigns', 'name', 'code'] } as const

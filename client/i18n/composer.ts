@@ -154,7 +154,7 @@ export const composer: Record<string, string> = {
   'The caption is {n} characters too long for {platform}.': 'Caption kelebihan {n} karakter untuk {platform}.',
   'Write a caption.': 'Tulis caption.',
   'There is no caption yet.': 'Belum ada caption.',
-  'Add a title. YouTube shows it in public.': 'Tambahkan judul. YouTube menampilkannya ke semua orang.',
+  'Add a title. {platform} shows it in public.': 'Tambahkan judul. {platform} menampilkannya ke semua orang.',
   'The title is {n} characters too long for {platform}.': 'Judul kelebihan {n} karakter untuk {platform}.',
   '{platform} allows {max} hashtags. This has {n}.': '{platform} membolehkan {max} hashtag. Di sini ada {n}.',
   '{platform} has no first comment, so it is left out.': '{platform} tidak punya komentar pertama, jadi bagian itu tidak ikut.',

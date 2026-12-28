@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import type { PlaceProps } from '../../app/app.tsx'
 import { api, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
 import { t, tn } from '../../app/i18n.ts'
+import { useRead } from '../../app/read.ts'
 import { navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useCan, useMe } from '../../app/session.tsx'
 import { ThemeButton, usePulse } from '../../app/shell.tsx'
@@ -11,7 +12,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { fileUrl } from '../../ui/media.tsx'
 import { Confirm, MoreMenu, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { clearToasts, lastUndo, toast, toastError } from '../../ui/toast.tsx'
-import type { PostContent, PostFull } from '../../../shared/posts.ts'
+import { isApproved, type PostContent, type PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { Composer } from '../composer/composer.tsx'
 import { calm } from '../previews/parts.tsx'
@@ -36,8 +37,8 @@ const keptDevice = (): Device => {
 }
 
 type Shown = Pick<PostContent, 'accountId' | 'format' | 'title' | 'caption' | 'firstComment' | 'link' | 'media' | 'options'>
-/** Everything that people will see. When this differs, a reader has not seen the post as it is now. */
-const print = (post: Shown) => JSON.stringify([post.accountId, post.format, post.title, post.caption, post.firstComment, post.link, post.options, post.media.map((one) => [one.assetId, one.alt])])
+/** Everything that people will see, and when. When this differs, a reader has not seen the post as it is now. */
+const print = (post: PostFull) => JSON.stringify([post.accountId, post.format, post.title, post.caption, post.firstComment, post.link, post.options, post.media.map((one) => [one.assetId, one.alt]), post.scheduledAt])
 
 const STAMPS: Partial<Record<Decision, string>> = { approve: 'Approved', 'send-back': 'Sent back', hold: 'On hold' }
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -77,21 +78,7 @@ export default function Place({ rest }: PlaceProps) {
     if (nextPicture) new Image().src = fileUrl(brand.id, nextPicture)
   }, [nextPicture, brand.id])
 
-  /* ---- What the reader has seen ---- */
-
-  const opened = useRef(0)
-  const [read, setRead] = useState<{ id: string; print: string; content: Shown } | null>(null)
-  const now = post && { id: post.id, print: print(post), content: post }
-  if (now && read?.id !== now.id) {
-    setRead(now)
-    opened.current = Date.now()
-  }
-  const differs = !!now && read?.id === now.id && read.print !== now.print
-  const writer = post?.revisions[0]?.by
-  // Our own edit, or data that was old when the post opened, needs no warning.
-  if (differs && ((writer?.type === 'user' && writer.id === me.id) || Date.now() - opened.current < 1500)) setRead(now)
-  const replaced = differs && read ? read.content : null
-  const seen = () => now && setRead(now)
+  const { before: replaced, seen } = useRead(post, print, ({ events: [last] }) => last?.by.type === 'user' && last.by.id === me.id)
 
   /* ---- On the screen ---- */
 
@@ -232,7 +219,7 @@ export default function Place({ rest }: PlaceProps) {
       setPulled(false)
       // One message at a time. The decision itself can also be taken back in the bar of the post.
       clearToasts()
-      if (kind === 'release' || kind === 'submit') return void toast(kind === 'submit' ? t('Sent for review') : saved.status === 'approved' ? t('Off hold, and approved as before') : t('Off hold'), kind === 'submit' ? {} : { action: { label: t('Undo'), run: () => undo(post.id, saved.version) } })
+      if (kind === 'release' || kind === 'submit') return void toast(kind === 'submit' ? t('Sent for review') : saved.status === 'approved' ? t('Off hold, and approved as before') : t('Off hold'), kind === 'submit' ? {} : { note: saved.delivery === 'none' ? undefined : t('It goes out by itself {when}.', { when: momentOn(saved.scheduledAt) }), action: { label: t('Undo'), run: () => undo(post.id, saved.version) } })
       setTally((old) => ({ ...old, [post.id]: kind }))
       toast(t(STAMPS[kind]!), {
         note: kind === 'approve' ? (saved.delivery === 'none' ? t('Not published yet: {title}', { title: post.title }) : t('It goes out by itself {when}.', { when: momentOn(saved.scheduledAt) })) : post.title,
@@ -415,11 +402,13 @@ export default function Place({ rest }: PlaceProps) {
   const mineToUndo = post && can.approve && doing !== 'done' ? undoable(post, me.id) : null
   const lookNow = look ?? theme
   const settled = post?.delivery === 'live'
+  /** While an approval stands, only approvers decide when it goes out and whether it goes at all. */
+  const theirs = !!post && isApproved(post) && !can.approve
   const full = !!platform && !!shown && isFull(platform, shown.format)
   const menu: (MenuItem | false | null | undefined)[] = post
     ? [
         can.create && !settled && { label: t('Edit'), icon: 'edit', onClick: () => setDialog('edit') },
-        can.create && !settled && { label: post.status === 'approved' && !can.approve ? t('Suggest a different time') : t('Change the date'), icon: 'calendar', onClick: () => setDialog('date') },
+        can.create && !settled && { label: theirs ? t('Suggest a different time') : t('Change the date'), icon: 'calendar', onClick: () => setDialog('date') },
         can.create && { label: t('Copy to other accounts'), icon: 'copy', onClick: () => setDialog('copy') },
         { label: t('History'), icon: 'history', onClick: () => go('rv-history') },
         !!post.caption.trim() && {
@@ -437,8 +426,8 @@ export default function Place({ rest }: PlaceProps) {
         full && { label: guides ? t('Hide the safe area') : t('Show the safe area'), icon: 'grid', onClick: () => setGuides(!guides) },
         !full && { label: lookNow === 'dark' ? t('Show the post in light mode') : t('Show the post in dark mode'), icon: lookNow === 'dark' ? 'sun' : 'moon', onClick: () => setLook(lookNow === 'dark' ? 'light' : 'dark') },
         !phone && { label: t('Shortcuts'), icon: 'info', onClick: () => setDialog('keys') },
-        can.create && !settled && (post.status !== 'approved' || can.approve) && 'line',
-        can.create && !settled && (post.status !== 'approved' || can.approve) && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => setDialog('delete') },
+        can.create && !settled && !theirs && 'line',
+        can.create && !settled && !theirs && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => setDialog('delete') },
       ]
     : []
   const scope = filter.board === 'review' ? 'review' : 'all'
@@ -665,7 +654,7 @@ export default function Place({ rest }: PlaceProps) {
         <DateDialog
           post={post}
           slots={account?.slots ?? []}
-          suggest={post.status === 'approved' && !can.approve}
+          suggest={theirs}
           close={() => setDialog(null)}
           onSaved={settle}
           onFailed={() => void loaded.reload()}

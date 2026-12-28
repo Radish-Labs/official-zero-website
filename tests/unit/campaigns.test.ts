@@ -8,6 +8,8 @@ import { LINK_CODE, PLANS, linkId, seed as seedCampaigns } from '../../dev/seed/
 import { booksOf } from './books.kit.ts'
 import * as campaigns from '../../server/modules/campaigns/service.ts'
 import * as posts from '../../server/modules/posts/service.ts'
+import * as pages from '../../server/modules/pages/service.ts'
+import * as live from '../../server/modules/live/service.ts'
 import { publicLink } from '../../server/modules/campaigns/facade.ts'
 import { trackingUrl } from '../../server/modules/campaigns/links.ts'
 import { campaignAttention } from '../../server/modules/campaigns/attention.ts'
@@ -17,7 +19,9 @@ import { Problem } from '../../server/core/errors.ts'
 import { validate } from '../../shared/schema.ts'
 import { LINK_LETTERS, cleanPhone, cleanUtm, isLinkCode, ownAddress, shopAddress, utmFor, whatsAppAddress, withFields } from '../../shared/links.ts'
 import { DAY, addDays, dayOf } from '../../shared/time.ts'
-import { LONGEST, phaseOf } from '../../shared/campaigns.ts'
+import { LONGEST, phaseOf, type TrackLink } from '../../shared/campaigns.ts'
+import { newBlock, newButton, type PageFull } from '../../shared/pages.ts'
+import type { BrandId } from '../../shared/brands.ts'
 import { indonesian } from '../../client/i18n/index.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'zfm-campaigns-'))
@@ -390,6 +394,103 @@ describe('links', () => {
     assert.equal(publicLink(kit.app, 'zero', shop.code)?.url, 'https://shopee.co.id/contoh')
     kit.app.db.run("UPDATE links SET dest_url='https://jahat.example/' WHERE id=?", shop.id)
     assert.equal(publicLink(kit.app, 'zero', shop.code), null, 'a damaged row leads nowhere')
+  })
+})
+
+describe('a link that people already use', () => {
+  const shop = { kind: 'marketplace' as const, url: 'https://shopee.co.id/contoh' }
+  const away = { kind: 'whatsapp' as const, phone: '0899 1111 2222', message: 'Halo' }
+  const fresh = (n = 1) => make('Dipakai', { links: Array.from({ length: n }, () => ({ placement: 'other', to: shop })) }).links
+  const now = (link: TrackLink) => campaigns.listLinks(kit.ctx('zero'), { q: link.code, off: true }).items[0]
+  const change = (who: 'creator' | 'claude' | 'approver', link: TrackLink, what: Omit<campaigns.LinkChange, 'version'>) => campaigns.changeLink(kit.ctx('zero', who), link.id, { version: now(link).version, ...what })
+  /** Neither a creator nor an app gets it to another place. An approver does, and puts it back. */
+  const belongsToApprovers = (link: TrackLink, also: { switch: boolean }, what: string) => {
+    for (const who of ['creator', 'claude'] as const) {
+      assert.throws(() => change(who, link, { to: away }), refused(403, 'approver-only'), `${what}: ${who}`)
+      if (also.switch) assert.throws(() => change(who, link, { active: false }), refused(403, 'approver-only'), `${what}: ${who}`)
+      assert.equal(change(who, link, { label: `Nama dari ${who} ${link.code}`, to: shop, active: true }).destUrl, shop.url, 'the rest stays free')
+    }
+    assert.equal(publicLink(kit.app, 'zero', link.code)?.url, shop.url, what)
+    assert.match(change('approver', link, { to: away }).destUrl, /^https:\/\/wa\.me\//)
+    change('approver', link, { to: shop })
+  }
+  const free = (link: TrackLink) => {
+    assert.match(change('claude', link, { to: away, active: false }).destUrl, /^https:\/\/wa\.me\//)
+    change('creator', link, { to: shop, active: true })
+  }
+  const page = (brand: BrandId, button: TrackLink | null, words: string) =>
+    pages.createPage(kit.ctx(brand), {
+      kind: 'landing', title: `Halaman ${words}`, summary: 'Ringkasan halaman ini.',
+      blocks: [
+        newBlock('hero', { title: 'Kopi susu', image: { assetId: kit.asset(brand, brand === 'zero' ? 'zero-coffee' : 'zfit-acvs-1'), alt: 'Foto' }, buttons: [button ? newButton('link', button.id, 'Pesan') : newButton('product', 'syrup', 'Beli')] }),
+        newBlock('text', { text: words }),
+      ],
+    } as any)
+  const publish = (brand: BrandId, draft: PageFull) => {
+    const asked = pages.submitPage(kit.ctx(brand), draft.id, { version: draft.version })
+    const approved = pages.approvePage(kit.ctx(brand, 'approver'), draft.id, { version: asked.version, revision: asked.revision })
+    return pages.publishPage(kit.ctx(brand, 'approver'), draft.id, { version: approved.version, revision: approved.revision })
+  }
+
+  it('stays where a reviewer saw it on a page, from the question on', () => {
+    const [button, text, other] = fresh(3)
+    const draft = page('zero', button, `Pesan di [sini](/go/${text.code}) ya.`)
+    for (const link of [button, text]) {
+      free(link)
+      assert.throws(() => campaigns.removeLink(kit.ctx('zero'), link.id, { version: now(link).version }), refused(409, 'used'), 'the button would lead nowhere')
+    }
+    const asked = pages.submitPage(kit.ctx('zero'), draft.id, { version: draft.version })
+    for (const link of [button, text]) belongsToApprovers(link, { switch: true }, 'waits for approval')
+    pages.approvePage(kit.ctx('zero', 'approver'), draft.id, { version: asked.version, revision: asked.revision })
+    for (const link of [button, text]) belongsToApprovers(link, { switch: true }, 'approved')
+    const ready = pages.getPage(kit.ctx('zero'), draft.id)
+    const online = pages.publishPage(kit.ctx('zero', 'approver'), draft.id, { version: ready.version, revision: ready.revision })
+    // A new version without the links changes nothing for the one that people see.
+    const next = pages.savePage(kit.ctx('zero', 'claude'), draft.id, { version: online.version, blocks: [newBlock('text', { text: `Lihat [ini](/go/${other.code}).` })] as any })
+    assert.equal(next.status, 'draft')
+    for (const link of [button, text]) belongsToApprovers(link, { switch: true }, 'online')
+    free(other)
+  })
+  it('knows pages of the other brand on the same website once they are online, and not before', () => {
+    const [link] = fresh()
+    const draft = page('zfit', null, `Juga di [ZERO](/go/${link.code}).`)
+    pages.submitPage(kit.ctx('zfit'), draft.id, { version: draft.version })
+    free(link)
+    campaigns.removeLink(kit.ctx('zero'), fresh()[0].id, { version: 1 })
+    const second = page('zfit', null, `Sekali lagi di [ZERO](/go/${link.code}).`)
+    publish('zfit', second)
+    belongsToApprovers(link, { switch: true }, 'online at ZFIT')
+  })
+  it('stays where it was in an approved post, also while that is on hold, and in a live', async () => {
+    const [field, caption, stream] = fresh(3)
+    const ctx = kit.ctx('zero')
+    const { ids } = posts.createPosts(ctx, {
+      posts: [
+        { accountId: kit.account('zero', 'facebook'), title: 'Kolom', caption: 'Coba', link: field.shortUrl, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: 'Kopi' }] },
+        { accountId: kit.account('zero', 'instagram'), title: 'Teks', caption: `Pesan di zerofoods.id/go/${caption.code}`, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: 'Kopi' }] },
+      ],
+    })
+    for (const link of [field, caption]) free(link)
+    for (const [i, link] of [field, caption].entries()) {
+      const asked = posts.submitPost(ctx, ids[i], { version: posts.getPost(ctx, ids[i]).version })
+      belongsToApprovers(link, { switch: true }, 'waits for approval')
+      const approved = posts.approvePost(kit.ctx('zero', 'approver'), ids[i], { version: asked.version, revision: asked.revision })
+      belongsToApprovers(link, { switch: true }, 'approved')
+      const held = await posts.holdPost(kit.ctx('zero', 'approver'), ids[i], { version: approved.version })
+      belongsToApprovers(link, { switch: true }, 'on hold')
+      await posts.removePost(kit.ctx('zero', 'approver'), ids[i], { version: held.version })
+      free(link)
+    }
+    const planned = live.planLive(ctx, { accountId: kit.account('zero', 'tiktok'), title: 'Live kopi', startsAt: kit.now + 86_400_000, linkId: stream.id } as any)
+    free(stream)
+    kit.app.db.run("UPDATE streams SET state='live' WHERE id=?", planned.id)
+    belongsToApprovers(stream, { switch: true }, 'live')
+  })
+  it('leads to the same place for everybody who has opened it before', () => {
+    const [link] = fresh()
+    kit.app.db.run("INSERT INTO site_counts (brand_id, day, link_code, event, page_id, n) VALUES ('zero', ?, ?, 'handoff', '', 1)", today, link.code)
+    belongsToApprovers(link, { switch: false }, 'opened')
+    assert.equal(change('creator', link, { active: false }).active, false, 'visitors then land on the home page')
   })
 })
 
