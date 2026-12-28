@@ -107,7 +107,9 @@ export function Kpis({ items }: { items: Kpi[] }) {
 export function TableWrap({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
   const box = useRef<HTMLDivElement>(null)
   const look = () => {
-    const el = box.current!
+    const el = box.current
+    // The size changes once more while the table goes away.
+    if (!el) return
     el.toggleAttribute('data-wide', el.scrollWidth > el.clientWidth + 1)
     el.toggleAttribute('data-more', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
   }

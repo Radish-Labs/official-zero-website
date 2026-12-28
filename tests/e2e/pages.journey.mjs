@@ -80,6 +80,8 @@ export async function run({ demo, as, phone, picture }) {
   await claude.call('pages_submit', { brand: 'zero', page_id: id, version: again.version ?? again.page?.version, note: 'Pembuka baru.' })
 
   // Sari still has the page open. The new words arrive by themselves, and she cannot approve them before she looked at them.
+  // What arrives in the first moment after opening counts as loaded late, so this waits as long as somebody who reads.
+  await sari.waitForTimeout(1600)
   await sari.evaluate(() => window.dispatchEvent(new Event('focus')))
   await sari.getByText('This page changed while you were looking at it.').first().waitFor()
   check((await button('Approve').count()) === 0, 'nobody approves words that came while they were reading others')
