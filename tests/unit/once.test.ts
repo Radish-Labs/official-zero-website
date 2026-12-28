@@ -225,6 +225,15 @@ test('the page keeps the key until an answer comes, also over a reload, and take
     await press(() => send('POST', '/api/b/zero/profit/credit/undo', { order: 'O-1' }))
     assert.notEqual(await press(credit), given)
 
+    // A page saves itself while somebody writes, and that says nothing about the copy of it that they asked for.
+    const copy = () => make('/api/b/zero/pages', { kind: 'landing', from: 'pg_1', title: 'Teh (copy)' })
+    const copied = await press(copy, 'loses the answer')
+    await press(() => send('PATCH', '/api/b/zero/pages/pg_1', { version: 7, title: 'Teh lemon' }))
+    assert.equal(await press(copy, 'loses the answer'), copied)
+    // It was there after all, and somebody deleted it.
+    await press(() => send('DELETE', '/api/b/zero/pages/pg_2?version=1'))
+    assert.notEqual(await press(copy), copied)
+
     const change = () => send('PATCH', '/api/b/zero/posts/po_1', { version: 4, caption: 'Teh' })
     assert.equal(await press(change, 'loses the answer'), await press(change))
     assert.equal(await press(() => send('POST', '/api/b/zero/accounts/ac_1/auto-publish', { on: false }), 'loses the answer'), null, 'a switch may be pressed twice')

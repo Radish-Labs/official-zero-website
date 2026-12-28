@@ -50,11 +50,13 @@ export function keyFor(verb: string, path: string, content: string, thing?: stri
 
 /**
  * An answer came, so whoever sends the same again means it again. That also goes for what was tried at this address or above it before:
- * somebody who took an order away from a campaign and gives it back means it. A draft that waits in this browser has nothing to do with
- * the changes of other posts. It only goes with its own answer, or when something was deleted, because that may have been this very post.
+ * somebody who took an order away from a campaign and gives it back means it. A page that saves itself while somebody writes only answers
+ * for itself, and not for the copy that they asked for. A draft that waits in this browser has nothing to do with the changes of other
+ * posts. It only goes with its own answer, or when something was deleted, because that may have been this very post.
  */
 export function answered(verb: string, path: string, thing?: string) {
   const open = read()
-  const left = open.filter((one) => !plain(path).startsWith(one.path) || (one.thing && one.thing !== thing && verb !== 'DELETE'))
+  const reaches = (one: Open) => (verb === 'PATCH' ? plain(path) === one.path : plain(path).startsWith(one.path))
+  const left = open.filter((one) => !reaches(one) || (one.thing && one.thing !== thing && verb !== 'DELETE'))
   if (left.length < open.length) write(left)
 }
