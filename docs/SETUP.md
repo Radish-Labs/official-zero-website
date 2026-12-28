@@ -51,7 +51,9 @@ Hostinger stops the app when nobody uses it. This wakes it, so that posts, remin
 
 **Previews.** Website → More actions → switch off previews for pull requests. They would use the same data folder.
 
-**The owner.** Open the address, enter the setup code, choose name and password. Then remove `SETUP_CODE`. Invite the teams in Settings → Team: each person gets a link that works once. Somebody can be in several brands with a different role in each.
+**The owner.** Open the address, enter the setup code, choose name and password. The code works once; remove `SETUP_CODE` anyway. If the owner ever forgets the password: put a new `SETUP_CODE` on the host (one that was never used), start the app again, and on the sign-in page choose *Forgot the password?*, *I am the owner*. That signs out every device and every connected app of the owner. Everybody else gets a link from the manager of the brand.
+
+**The team.** Invite the teams in Settings → Team: each person gets a link that works once. Somebody can be in several brands with a different role in each.
 
 | Role | Can |
 |---|---|

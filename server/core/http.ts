@@ -123,7 +123,14 @@ const TYPES: Record<string, string> = {
 export function clientIp(req: IncomingMessage): string {
   // Hostinger's proxy adds the visitor's address as the last entry. Anything before it can be made up by the visitor.
   const last = String(req.headers['x-forwarded-for'] || '').split(',').at(-1)?.trim() || ''
-  return isIP(last) ? last : req.socket?.remoteAddress || 'unknown'
+  return oneVisitor(isIP(last) ? last : req.socket?.remoteAddress || 'unknown')
+}
+/** With IPv6, every home and every phone has a whole block of addresses. All that count attempts count the block, which is its first half. */
+function oneVisitor(ip: string): string {
+  if (isIP(ip) !== 6 || /^::ffff:[\d.]+$/i.test(ip)) return ip
+  const [left, right] = ip.split('::').map((half) => (half ? half.split(':') : []))
+  const parts = right ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left
+  return parts.slice(0, 4).map((part) => part.replace(/^0+(?=.)/, '').toLowerCase()).join(':')
 }
 
 function security(app: App, res: ServerResponse, path: string) {
