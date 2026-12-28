@@ -9,7 +9,7 @@ import { toast, toastError } from '../../ui/toast.tsx'
 import { GROUPS, STRIP_MAX, isProfitKey, type Cell, type CustomMetric, type Report } from '../../../shared/analytics.ts'
 import { METRICS, isMetric, type MetricKey, type Unit } from '../../../shared/metrics.ts'
 import { decimal } from '../../../shared/money.ts'
-import { amountOf, partsOf, writeAmount } from '../../../shared/formula.ts'
+import { amountOf, partsOf, shownAs, usesTime, writeAmount } from '../../../shared/formula.ts'
 import { Behind, Change, inWords, say, wordOf, type Filters } from './bits.tsx'
 
 /** Our own formulas with their value for this period. */
@@ -173,7 +173,7 @@ function Editor({ metric, filters, close, saved }: { metric: CustomMetric | null
             <p className="faint">{t('The result shows here with the real numbers of this period.')}</p>
           ) : result ? (
             <>
-              <strong className="mono">{say(result.value, unit)}</strong>
+              <strong className="mono">{say(shownAs(unit, result.value), unit)}</strong>
               <div>
                 {result.parts.map((p) => (
                   <span key={p.key}>
@@ -188,6 +188,7 @@ function Editor({ metric, filters, close, saved }: { metric: CustomMetric | null
             <p className="faint">{t('Working it out…')}</p>
           )}
         </div>
+        {!!tokens.length && usesTime(tokens, unit) && <p className="faint">{t('Times count in minutes here. For a number per hour, multiply by 60.')}</p>}
         {result?.notes.map((n) => <Alert key={n} tone="amber" title={t(n)} />)}
         <div className="an-form">
           <TextField label={t('Name')} value={name} onChange={setName} maxLength={60} placeholder={t('Saves per 1.000 views')} />

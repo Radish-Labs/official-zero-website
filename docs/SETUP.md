@@ -84,7 +84,7 @@ Branch `claude/vigilant-goodall-2lg0lf` of `jenang-gemi-executive-dashboard`. Pu
 
 **Before you trust a profit:** Connections → Executive names every shop with orders whose wallet was never imported, and every month that is not complete. Ads that were paid from such a wallet are missing in the costs. Two things are known today: ZFIT's Shopee wallet is not among the accounts that Executive imports, and TikTok ads that are paid from the shop balance are never imported, so somebody has to book them in Accounting. Also look at PHP's `memory_limit` for Executive (hPanel → PHP Configuration). Its accounting summary reads all wallet rows at once: a test with 66,600 of them failed with 128 MB. Choose 256 MB or more.
 
-From then on Accounting asks for the campaign on every ad cost, and Finance → *Ads without a campaign* lists older ones. To stop Accounting from asking again, empty its table `marketing_campaigns`; taking the tokens away only cuts the connection.
+From then on Accounting asks for the campaign on every ad cost, and Finance → *Ads without a campaign* lists older ones. Until a campaign has its first cost there, the dashboard says that nobody knows what it costs. To stop Accounting from asking again, empty its table `marketing_campaigns`; taking the tokens away only cuts the connection.
 
 ## 3. The websites
 
@@ -116,7 +116,7 @@ A post says “Scheduled” only after Buffer confirmed it, and “Live” only 
 **Results of ads** need no key, and Buffer does not have them. Agree on two habits with whoever runs the ads:
 
 1. Put the code of our campaign into the name of the campaign in the ads manager, for example `ZERO-0012 | Ramadan`. Then its results find our campaign by themselves.
-2. Once a week, export one row **for each day** and bring the file in: Marketing → Analytics → Add numbers → Results of ads → **Import**. Meta: Breakdown, By time, Day, then Export table data. TikTok: a custom report with Campaign name and By Day. Google Ads: Campaigns, Segment, Time, Day. Shopee Ads: one single day for each file.
+2. Once a week, export one row **for each day** and bring the file in: Marketing → Analytics → Add numbers → Results of ads → **Import**. Meta: Breakdown, By time, Day, then Export table data. TikTok: a custom report with Campaign name and By Day. Google Ads: Campaigns, Segment, Time, Day. Shopee Ads: one single day for each file. **One file has to hold all ads of these days on this network.** A second one is not added to it, it takes its place; the page names the file whose numbers would go before you save.
 
 What the ads cost still comes from Executive. The same file can be brought in again; it changes nothing.
 

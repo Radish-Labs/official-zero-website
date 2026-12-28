@@ -160,7 +160,8 @@ describe('every definition gives the number that is shown', () => {
         for (let i = 0; i < keys.length; i += 8) compare(`${where} for Claude`, valuesIn(ask(ctx, { ...span, measures: keys.slice(i, i + 8) }).rows[0].values), own, keys)
       }
   })
-  it('for each campaign, on its page, on the page Profit and for Claude', () => {
+  it('for each campaign, on its page, on the page Profit, in Analytics and for Claude', () => {
+    const bare = new Set<string>()
     for (const brand of BRAND_IDS)
       for (const span of SPANS) {
         const ctx = kit.ctx(brand, 'manager')
@@ -168,11 +169,20 @@ describe('every definition gives the number that is shown', () => {
         const profit = new Map(profitPage(ctx, span).campaigns.map((c) => [c.id, c.result]))
         for (const { id } of all('SELECT id FROM campaigns WHERE brand_id=?', brand)) {
           const own = worked({ brand, campaign: id }, span)
-          compare(`${id} ${span.from} on its page`, getCampaign(ctx, id, span).values, own, keys)
-          compare(`${id} ${span.from} on the page Profit`, (profit.get(id) ?? {}) as Record<string, any>, own, keys)
-          compare(`${id} ${span.from} for Claude`, valuesIn(rows.get(id)?.values ?? {}), own, keys)
+          const places: Record<string, Record<string, any>> = {
+            'on its page': getCampaign(ctx, id, span).values,
+            'on the page Profit': profit.get(id) ?? {},
+            'in Analytics': valuesIn(report(ctx, { ...span, campaign: id }).totals),
+            'for Claude': valuesIn(rows.get(id)?.values ?? {}),
+          }
+          for (const [where, values] of Object.entries(places)) compare(`${id} ${span.from} ${where}`, values, own, keys)
+          // Nobody has given it a cost yet, so nobody can say what it costs. That is not zero, on any page.
+          if (all("SELECT 1 FROM ex_allocations a JOIN ex_spend s ON s.id=a.spend_id WHERE a.campaign_id=? AND s.gone_at IS NULL AND s.state<>'void'", id).length) continue
+          bare.add(id)
+          for (const [where, values] of Object.entries(places)) for (const key of ['ad_spend', 'campaign_costs', 'roas', 'cost_per_order', 'cac']) assert.equal(values[key] ?? null, null, `${key} of ${id} ${where}, without any cost`)
         }
       }
+    assert.ok(bare.size >= 2, 'the demo has campaigns without any cost')
   })
   it('for each account, through its own links', () => {
     for (const brand of BRAND_IDS)

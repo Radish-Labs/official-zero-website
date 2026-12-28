@@ -3,16 +3,18 @@ import { stampOf } from '../../core/actor.ts'
 import { check, fail, Problem } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
-import { FormulaError, formulaNotes, namesIn, needsProfit, parseFormula, runFormula, type Node } from '../../../shared/formula.ts'
-import { METRICS, withRatios, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
+import { FormulaError, formulaNotes, namesIn, needsProfit, parseFormula, runFormula, shownAs, type Node } from '../../../shared/formula.ts'
+import { METRICS, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, SITE_KEYS, cutTo, emptyCell, isStreamKey, lengthOf, type Cell, type CustomMetric, type Period } from '../../../shared/analytics.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { closedOn, gridFor, loadGrid, once, pairSums, together, typedIn, type Grid } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
-import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandNumbers, type Scope } from './scope.ts'
+import { MONEY_RATES, belongsToBrand, brandOver, readScope, seesProfit, withMoneyRates, type Ask, type BrandNumbers, type Scope } from './scope.ts'
+import { spentOf } from '../../../shared/profit.ts'
 import { livePair, streamValues, streamsOf, type OnAir } from './streams.ts'
 import { cut } from '../../../shared/text.ts'
+import { daysFrom } from '../../../shared/time.ts'
 
 /** A formula that cannot be read is told in words, never as a code. */
 export function readFormula(text: string): Node {
@@ -26,9 +28,10 @@ export function readFormula(text: string): Node {
 
 /**
  * The numbers that a formula needs, split by where they come from. Rates are taken apart, so that they are worked out from sums. Rates
- * over money arrive ready: only the profit part knows which orders belong to which sales. `view` gives the grid that it works on.
+ * over money arrive ready: only the profit part knows which orders belong to which sales. `view` gives the grid that it works on, and
+ * `unit` is how the result is shown.
  */
-export function valuesOf(formula: string): { platform: MetricKey[]; brand: MetricKey[]; live: MetricKey[]; view: (grid: Grid) => Grid; run: (values: Values) => number | null } {
+export function valuesOf(formula: string, unit: Unit = 'number'): { platform: MetricKey[]; brand: MetricKey[]; live: MetricKey[]; view: (grid: Grid) => Grid; run: (values: Values) => number | null } {
   const node = readFormula(formula)
   const names = namesIn(node)
   const base = new Set<MetricKey>()
@@ -40,12 +43,12 @@ export function valuesOf(formula: string): { platform: MetricKey[]; brand: Metri
   names.forEach(open)
   const all = [...base]
   const rate = names.includes('ctr') && !names.includes('clicks')
-  return { platform: all.filter((k) => !belongsToBrand(k) && !isStreamKey(k)), brand: all.filter(belongsToBrand), live: all.filter(isStreamKey), view: (grid) => (rate ? gridFor(grid, 'ctr') : grid), run: (values) => runFormula(node, complete(values)) }
+  return { platform: all.filter((k) => !belongsToBrand(k) && !isStreamKey(k)), brand: all.filter(belongsToBrand), live: all.filter(isStreamKey), view: (grid) => (rate ? gridFor(grid, 'ctr') : grid), run: (values) => shownAs(unit, runFormula(node, withMoneyRates(values))) }
 }
 /** The same for a formula that was saved, or null when nobody can read it any more. */
-export function readable(formula: string): ReturnType<typeof valuesOf> | null {
+export function readable(formula: string, unit?: Unit): ReturnType<typeof valuesOf> | null {
   try {
-    return valuesOf(formula)
+    return valuesOf(formula, unit)
   } catch {
     return null
   }
@@ -58,7 +61,10 @@ export const mixesChannels = (names: MetricKey[]) => names.some((k) => COUNTED_H
 const MIXED = 'Visits, orders and customers are only known for our own website. So the sales in this formula are also only those of the website. Ad spend holds every channel.'
 
 /** The values for a formula: the sales of the website alone when it is mixed with what only the website counts. */
-export function ownPart(names: MetricKey[], values: Values, website: Values | undefined): Values {
+export function ownPart(names: MetricKey[], given: Values, website: Values | undefined): Values {
+  // Together they are known as soon as one kind of costs was assigned to a campaign, exactly as in its cost per order.
+  const both = names.includes('ad_spend') && names.includes('campaign_costs') && spentOf(given) !== null
+  const values = both ? { ...given, ad_spend: given.ad_spend ?? 0, campaign_costs: given.campaign_costs ?? 0 } : given
   if (!website || !mixesChannels(names)) return values
   const marketing = (values.ad_spend ?? 0) + (values.campaign_costs ?? 0)
   const own: Values = { ...values, ...Object.fromEntries(EVERY_CHANNEL.map((k) => [k, website[k] ?? null])) }
@@ -67,16 +73,15 @@ export function ownPart(names: MetricKey[], values: Values, website: Values | un
   return own
 }
 
-const complete = (values: Values): Values => ({ ...withRatios(values), ...Object.fromEntries(MONEY_RATES.filter((k) => values[k] !== undefined).map((k) => [k, values[k]])) })
-
 /** The numbers of the accounts for some days, each period read once. */
 export type Grids = (days: Period) => Grid
-export function gridsOf(ctx: Ctx, scope: Scope): Grids {
+export function gridsOf(ctx: Ctx, scope: Scope, keys: MetricKey[] = ACCOUNT_KEYS): Grids {
   const read = new Map<string, Grid>()
-  return (days) => once(read, `${days.from} ${days.to}`, () => loadGrid(ctx, days, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache))
+  return (days) => once(read, `${days.from} ${days.to}`, () => loadGrid(ctx, days, scope.accounts, keys, scope.choice, scope.cache))
 }
 
-type Loaded = { scope: Scope; grid: Grids; brand: BrandNumbers }
+export type Own = Pick<CustomMetric, 'formula' | 'unit'>
+type Loaded = { scope: Scope; grid: Grids; brand: Pick<BrandNumbers, 'over'> }
 
 /**
  * A formula for a period: every name is added up first, over the same accounts and days, and the formula runs once. When networks and our
@@ -84,9 +89,9 @@ type Loaded = { scope: Scope; grid: Grids; brand: BrandNumbers }
  * divided by the views of 26. Numbers of lives come from the lives of the same days that know all of them, and together with numbers of
  * an account only accounts count that have both. `parts` are the numbers as they were used.
  */
-export function workOut(ctx: Ctx, formula: string, { scope, grid: all, brand }: Loaded): { cell: Cell; parts: Values } {
+export function workOut(ctx: Ctx, { formula, unit }: Own, { scope, grid: all, brand }: Loaded): { cell: Cell; parts: Values } {
   const cell = emptyCell('ratio')
-  const names = readable(formula)
+  const names = readable(formula, unit)
   if (!names) return { cell, parts: {} }
   const grid = (days: Period) => names.view(all(days))
   const { period, before } = scope
@@ -134,6 +139,20 @@ export function workOut(ctx: Ctx, formula: string, { scope, grid: all, brand }: 
   return { cell, parts }
 }
 const NO_LIVES: OnAir = { values: {}, from: [], typed: [] }
+
+/**
+ * A formula with numbers of lives, day by day. Only a day with a live that knows all of them has a value. Each of these days is worked out
+ * on its own, over the accounts of its own lives, so that it is the same in every period: another live on another day changes nothing.
+ */
+export function daysOnAir(ctx: Ctx, own: Own, scope: Scope, period: Period): (number | null)[] {
+  const { live, platform } = valuesOf(own.formula)
+  const aired = new Set(streamsOf(ctx, scope, period).filter((s) => live.every((k) => s.values[k] != null)).map((s) => s.day))
+  return daysFrom(period.from, period.to).map((day) => {
+    if (!aired.has(day)) return null
+    const alone: Scope = { ...scope, period: { from: day, to: day }, before: null }
+    return workOut(ctx, own, { scope: alone, grid: gridsOf(ctx, alone, platform), brand: { over: brandOver(ctx, alone) } }).cell.value
+  })
+}
 
 const ownSales = (formula: string) => mixesChannels(valuesOf(formula).brand)
 const notesOn = (node: Node, formula: string) => [...formulaNotes(node), ...(ownSales(formula) ? [MIXED] : [])]
@@ -213,15 +232,15 @@ export type Tested = {
   profit: boolean
 }
 /** Tries a formula on the real numbers of a period, before anybody saves it. */
-export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested {
+export function testFormula(ctx: Ctx, input: Ask & { formula: string; unit?: Unit }): Tested {
   guard(ctx, 'view', 'read')
   const node = readFormula(input.formula)
   check(!needsProfit(node) || seesProfit(ctx), 'This formula uses profit numbers, and you cannot see those for this brand.', 403)
   const scope = readScope(ctx, input)
   const names = valuesOf(input.formula)
   const grid = gridsOf(ctx, scope)
-  const { cell, parts } = workOut(ctx, input.formula, { scope, grid, brand: brandCells(ctx, scope) })
-  const all = complete(parts)
+  const { cell, parts } = workOut(ctx, { formula: input.formula, unit: input.unit ?? 'number' }, { scope, grid, brand: { over: brandOver(ctx, scope) } })
+  const all = withMoneyRates(parts)
   const now = names.view(grid(scope.period))
   const lacks = (id: string) => [...names.platform, ...names.live].filter((k) => {
     if (isStreamKey(k)) return !streamsOf(ctx, scope).some((s) => s.account === id && s.values[k] != null)

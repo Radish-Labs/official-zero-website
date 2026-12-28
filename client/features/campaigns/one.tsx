@@ -386,7 +386,8 @@ function Costs({ data }: { data: CampaignPageData }) {
   const l = lang()
   const never = data.fresh.state === 'never'
   const planned = data.links.reduce((sum, link) => sum + (link.budget ?? 0), 0)
-  const missing = costs.unassigned != null && costs.unassigned > 0
+  // Before the first day of a campaign nothing is missing in it yet, whatever the brand spends meanwhile.
+  const missing = costs.unassigned != null && costs.unassigned > 0 && !(c.startsOn && c.startsOn > today())
   const items = all ? costs.items : costs.items.slice(0, 6)
   return (
     <section className="card">
@@ -409,7 +410,7 @@ function Costs({ data }: { data: CampaignPageData }) {
       <ul className="cp-facts">
         {planned > 0 && <Fact label={t('Planned for single links')} value={idr(planned)} />}
         {costs.pending > 0 && <Fact label={t('Waiting in Executive, not paid yet')} value={idr(costs.pending)} />}
-        {!never && <Fact label={t('Costs of this time without a campaign')} value={costs.unassigned == null ? '–' : idr(costs.unassigned)} tone={missing ? 't-amber' : undefined} />}
+        {!never && <Fact label={t('Costs of this period without a campaign')} value={costs.unassigned == null ? '–' : idr(costs.unassigned)} tone={missing ? 't-amber' : undefined} />}
       </ul>
       {missing && <p className="soft cp-small">{t('Part of it may belong here. Until somebody assigns it, this campaign looks cheaper than it is.')}</p>}
       {costs.gaps.map((gap) => (

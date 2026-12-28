@@ -1,8 +1,12 @@
-import { METRICS, isMetric, type MetricKey, type Values } from './metrics.ts'
+import { METRICS, isMetric, type MetricKey, type Unit, type Values } from './metrics.ts'
+import { MINUTE } from './time.ts'
 
 /**
  * Custom metrics are small formulas such as `(shares + saves) / views * 1000`. This reads them without ever running them as code.
  * Each name is added up for the whole period first and the formula runs once on the totals, so a rate is never an average of rates.
+ *
+ * Every number of the dashboard keeps a time in milliseconds, but nobody thinks in them. Inside a formula a time counts in minutes, so that
+ * `est_sales / live_minutes * 60` is what a live sells in an hour.
  */
 export type Node = { kind: 'number'; value: number } | { kind: 'name'; key: MetricKey } | { kind: 'op'; op: '+' | '-' | '*' | '/'; left: Node; right: Node } | { kind: 'minus'; of: Node }
 
@@ -85,10 +89,18 @@ export function namesIn(node: Node): MetricKey[] {
   return node.kind === 'minus' ? namesIn(node.of) : []
 }
 
+const isTime = (key: MetricKey) => METRICS[key].unit === 'ms'
+/** A number as a formula counts it. */
+export const counted = (key: MetricKey, value: number | null): number | null => (value !== null && isTime(key) ? value / MINUTE : value)
+/** The result of a formula that is shown as a time. It was worked out in minutes and goes back to what every other time is kept in. */
+export const shownAs = (unit: Unit, result: number | null): number | null => (result !== null && unit === 'ms' ? result * MINUTE : result)
+/** Does a formula with these parts have to do with a time? Then people should know how it counts. */
+export const usesTime = (parts: string[], unit: Unit) => unit === 'ms' || parts.some((part) => isMetric(part) && isTime(part))
+
 /** Null when a part is missing or something is divided by zero. A missing part never counts as zero. */
 export function runFormula(node: Node, values: Values): number | null {
   if (node.kind === 'number') return node.value
-  if (node.kind === 'name') return values[node.key] ?? null
+  if (node.kind === 'name') return counted(node.key, values[node.key] ?? null)
   if (node.kind === 'minus') {
     const of = runFormula(node.of, values)
     return of === null ? null : -of

@@ -2,11 +2,11 @@ import type { Ctx } from '../../core/ctx.ts'
 import { guard } from '../../core/ctx.ts'
 import { BRAND_IDS } from '../../../shared/brands.ts'
 import type { Values } from '../../../shared/metrics.ts'
-import type { Remark, Result } from '../../../shared/profit.ts'
+import type { CampaignSum, Remark, Result } from '../../../shared/profit.ts'
 import { NO_CAMPAIGN, WEBSITE, wordVars } from '../../../shared/profit.ts'
-import type { Day } from '../../../shared/time.ts'
-import { add, advise, adviseWithoutProfit, blindSpend, entriesOf, group, type Entry } from './contribution.ts'
-import { load, soldForOthers } from './records.ts'
+import { daysFrom, type Day } from '../../../shared/time.ts'
+import { add, advise, adviseWithoutProfit, blindSpend, entriesOf, group, ofCampaign, type Entry } from './contribution.ts'
+import { assignedKinds, load, soldForOthers } from './records.ts'
 import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit, unassignedOf, withoutCost } from './service.ts'
 import { comparable, freshnessOf, knownDays } from './sync.ts'
 
@@ -45,7 +45,7 @@ export type Money = {
 }
 export type Freshness = { at: number | null; state: 'ok' | 'part' | 'failed' | 'never'; note: string }
 
-function valuesOf(r: Result, sees: boolean): Values {
+function valuesOf(r: CampaignSum, sees: boolean): Values {
   return {
     orders: r.orders,
     new_customers: r.new_customers,
@@ -112,7 +112,8 @@ const leftAnyway = (r: Result): Result =>
 
 /**
  * Every campaign of the brand by its id, and under NO_CAMPAIGN what belongs to none, so that all of them together are the whole brand. On
- * known days a campaign without an order or a cost has zeros; when no day is known it has no values.
+ * known days a campaign without an order has zeros, and its costs are null until somebody assigns one to it. When no day is known it has no
+ * values.
  */
 export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
   guard(ctx, 'view', 'read')
@@ -122,9 +123,10 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
   const days = notesOf(dayRemarks(ctx, span))
   const parts = group(mine, (e) => e.campaignId ?? NO_CAMPAIGN)
   const crossed = known ? soldForOthers(ctx.db, known, ctx.brand) : null
+  const kinds = assignedKinds(ctx.db, ctx.brand)
   const money = (id: string, status: string, goal: number | null): Money => {
     const entries = parts.get(id) ?? []
-    const result = id === NO_CAMPAIGN ? brandResult(entries) : add(entries)
+    const result = id === NO_CAMPAIGN ? brandResult(entries) : ofCampaign(entries, kinds.get(id))
     const cost = sees && result.no_cost!.units ? withoutCost(result.no_cost!) : null
     const notes = cost ? [...days, { ...cost, vars: wordVars(cost.vars) }] : days
     const out: Money = { values: known ? valuesOf(result, sees) : {}, known, until, complete: !notes.length, notes }
@@ -139,6 +141,12 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
   return new Map([...campaigns.map((c) => [c.id, money(c.id, c.archived_at ? 'ended' : c.status, c.target_roas)] as const), [NO_CAMPAIGN, money(NO_CAMPAIGN, '', null)]])
 }
 
+/** The link that something came through. Only what counts for the campaign of the link: products of another brand are shown with the campaign, as an extra. */
+const linkOf = (e: Entry) => (e.place === 'campaign' && e.source !== 'charge' ? e.linkId : null)
+const soldThrough = (entries: Entry[]): Values => {
+  const r = add(entries)
+  return { orders: r.orders, net_sales: r.net_sales, new_customers: r.new_customers, repeat_customers: r.repeat_customers, refunds: r.refunds, aov: r.aov }
+}
 /**
  * By link id: orders and their sales. Costs belong to campaigns, not to single links. A link to our own website that brought nothing has
  * zeros. What is bought behind a link to a marketplace or a chat is never known, so such a link is not in the map.
@@ -147,13 +155,17 @@ export function moneyByLink(ctx: Ctx, span: Span): Map<string, Values> {
   guard(ctx, 'view', 'read')
   const { known, mine } = bookOf(ctx, span)
   if (!known) return new Map()
-  // Only what counts for the campaign of the link. Products of another brand are shown with the campaign, as an extra.
-  const parts = group(mine, (e) => (e.place === 'campaign' && e.source !== 'charge' ? e.linkId : null))
+  const parts = group(mine, linkOf)
   const own = ctx.db.all<{ id: string }>("SELECT id FROM links WHERE brand_id=? AND dest_kind IN ('page', 'url')", ctx.brand).map((l) => l.id)
-  return new Map([...new Set([...own, ...parts.keys()])].map((id) => {
-    const r = add(parts.get(id) ?? [])
-    return [id, { orders: r.orders, net_sales: r.net_sales, new_customers: r.new_customers, repeat_customers: r.repeat_customers, refunds: r.refunds, aov: r.aov }]
-  }))
+  return new Map([...new Set([...own, ...parts.keys()])].map((id) => [id, soldThrough(parts.get(id) ?? [])]))
+}
+/** The same for some links together, one value per day. Days that were never read from Executive are not in the list. */
+export function linksByDay(ctx: Ctx, span: Span, links: ReadonlySet<string>): { day: Day; values: Values }[] {
+  guard(ctx, 'view', 'read')
+  const { known, mine } = bookOf(ctx, span)
+  if (!known) return []
+  const days = group(mine.filter((e) => links.has(linkOf(e) ?? '')), (e) => e.day)
+  return daysFrom(known.from, known.to).map((day) => ({ day, values: soldThrough(days.get(day) ?? []) }))
 }
 
 /** One value per day, for charts, also for one campaign or for NO_CAMPAIGN. Days that were never read from Executive are not in the list. */

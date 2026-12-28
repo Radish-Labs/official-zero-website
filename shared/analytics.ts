@@ -97,6 +97,8 @@ export type Cell = {
   posts?: boolean
   /** Accounts of which somebody typed at least one of the numbers in it. */
   typed?: string[]
+  /** It has no value because nobody assigned a cost to the chosen campaign in Executive yet. */
+  unassigned?: string
 }
 export const emptyCell = (how: How = 'sum'): Cell => ({ value: null, how, before: null, fair: null, days: 0, of: 0, from: [], silent: [] })
 

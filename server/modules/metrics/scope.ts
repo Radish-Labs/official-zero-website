@@ -2,12 +2,12 @@ import type { Ctx } from '../../core/ctx.ts'
 import { can } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
 import { readPeriod } from '../../core/period.ts'
-import { ratio, METRICS, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { ratio, withRatios, METRICS, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { comparison, emptyCell, lengthOf, MONEY_KEYS, SITE_KEYS, type Cell, type Compare, type Note, type Period } from '../../../shared/analytics.ts'
 import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { dayOf, daysBetween, daysFrom, type Day } from '../../../shared/time.ts'
 import { campaignRow } from '../campaigns/facade.ts'
-import { moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../profit/facade.ts'
+import { linksByDay, moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../profit/facade.ts'
 import { once, type Cache, type Choice } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
 import { EVENTS, countedSince } from './site.ts'
@@ -155,25 +155,32 @@ export function moneyFor(ctx: Ctx, period: Period, scope: Scope, links: { id: st
   } else if (scope.campaign) {
     money = once(scope.cache, `campaigns ${span}`, () => moneyByCampaign(ctx, period)).get(scope.campaign.id)!
     // Orders need a link to be found at all, so without one it is not known that nothing was sold.
-    if (links?.length === 0 && ![...COSTS, 'orders' as const].some((k) => money.values[k])) money = { ...money, values: Object.fromEntries(COSTS.filter((k) => money.values[k] != null).map((k) => [k, 0])) }
+    if (links?.length === 0 && ![...COSTS, 'orders' as const].some((k) => money.values[k])) money = { ...money, values: Object.fromEntries(COSTS.filter((k) => money.values[k] !== undefined).map((k) => [k, money.values[k]])) }
   } else money = wholeBrand(ctx, period, scope)
   return { ...money, values: allowed(ctx, money.values), ...(money.website ? { website: allowed(ctx, money.website) } : {}) }
 }
 export const allowed = (ctx: Pick<Ctx, 'actor' | 'brand'>, values: Values): Values => (seesProfit(ctx) ? values : Object.fromEntries(Object.entries(values).filter(([k]) => !METRICS[k as MetricKey]?.profit)))
 
+/** The same money on each day, so that the days of an account or a campaign add up to its total. null: no day is known. */
 export function moneyDays(ctx: Ctx, period: Period, scope: Scope): Record<string, (number | null)[]> | null {
-  if (scope.formats.length || scope.filtered) return null
-  const rows = new Map(moneyByDay(ctx, period, scope.campaign?.id).map((r) => [r.day, allowed(ctx, r.values)]))
-  if (!rows.size) return null
+  if (scope.formats.length) return null
+  const links = linksOf(ctx, scope)
+  const read = scope.filtered ? linksByDay(ctx, period, new Set(links!.map((l) => l.id))) : moneyByDay(ctx, period, scope.campaign?.id)
+  if (!read.length) return null
+  const rows = new Map(read.map((r) => [r.day, allowed(ctx, r.values)]))
+  // What nobody can know about the whole period, because there is no link that could bring it, is not a zero on its days either.
+  const whole = links && moneyFor(ctx, period, scope, links).values
   const days = daysFrom(period.from, period.to)
-  const known = MONEY_RATES.filter((k) => [...rows.values()].some((v) => v[k] !== undefined))
-  return Object.fromEntries([...MONEY_KEYS, ...known].map((k) => [k, days.map((d) => rows.get(d)?.[k] ?? null)]))
+  const rates = MONEY_RATES.filter((k) => [...rows.values()].some((v) => v[k] !== undefined))
+  return Object.fromEntries([...MONEY_KEYS, ...rates].map((k) => [k, days.map((d) => (whole && whole[k] === undefined && !rates.includes(k) ? null : (rows.get(d)?.[k] ?? null)))]))
 }
 /** The website's part of the money on each day, for formulas that mix sales with visits, orders or customers. */
 export function websiteDays(ctx: Ctx, period: Period, scope: Scope): (Values | null)[] {
   return daysFrom(period.from, period.to).map((day) => (day > scope.today ? null : (moneyFor(ctx, { from: day, to: day }, scope, null).website ?? null)))
 }
 export const MONEY_RATES: MetricKey[] = ['cost_per_order', 'cac', 'roas', 'aov', 'margin']
+/** Every rate of these numbers. The ones over money stay as the profit part gave them, also when it says that they are not known. */
+export const withMoneyRates = (values: Values): Values => ({ ...withRatios(values), ...Object.fromEntries(MONEY_RATES.filter((k) => values[k] !== undefined).map((k) => [k, values[k]])) })
 /** Rates over money are worked out where the orders are, because sales hold every channel and orders only those of the website. */
 export const rateOf = (key: MetricKey, values: Values): number | null => (values[key] !== undefined ? values[key]! : METRICS[key].sum === 'ratio' ? ratio(key, values) : null)
 
@@ -191,12 +198,23 @@ export function brandValues(ctx: Ctx, period: Period, scope: Scope): BrandValues
   return { ...money, values }
 }
 
+/** For a chosen campaign: which cost did nobody assign to it, when that is the reason why this number is missing? */
+function unassigned(key: MetricKey, { ad_spend, campaign_costs }: Values): string | undefined {
+  const [ads, others] = [ad_spend === null, campaign_costs === null]
+  if (!(key === 'ad_spend' || key === 'roas' ? ads : key === 'campaign_costs' ? others : (key === 'cost_per_order' || key === 'cac') && ads && others)) return undefined
+  if (ads && others) return 'What a campaign costs is unknown until somebody assigns a cost to it in Executive.'
+  return ads ? 'No ad spend is assigned to this campaign in Executive yet.' : 'Besides ads, no cost is assigned to this campaign in Executive yet.'
+}
+
 /** The numbers of the website and of Executive with their change, and `over`, which gives all of them for some other days. */
 export type BrandNumbers = { cells: Record<string, Cell>; over: (days: Period) => BrandValues }
+export function brandOver(ctx: Ctx, scope: Scope): BrandNumbers['over'] {
+  const read = new Map<string, BrandValues>()
+  return (days) => once(read, `${days.from} ${days.to}`, () => brandValues(ctx, days, scope))
+}
 export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
   const { period, before, cache } = scope
-  const read = new Map<string, BrandValues>()
-  const over = (days: Period) => once(read, `${days.from} ${days.to}`, () => brandValues(ctx, days, scope))
+  const over = brandOver(ctx, scope)
   const size = lengthOf(period)
   const cells: Record<string, Cell> = {}
   for (const key of BRAND_NUMBERS) {
@@ -206,6 +224,7 @@ export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
     const pair = before && once(cache, `pair ${sources} ${period.from} ${period.to} ${before.from} ${before.to}`, () => pairFor(ctx, sources, period, before))
     const of = (some: Period | null | undefined) => (some ? rateOf(key, over(some).values) : null)
     const [value, a, b] = [of(days), of(pair?.now), of(pair?.before)]
+    const why = days && value === null ? unassigned(key, over(days).values) : undefined
     cells[key] = {
       ...emptyCell(METRICS[key].sum === 'ratio' ? 'ratio' : 'sum'),
       value,
@@ -213,6 +232,7 @@ export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
       fair: a !== null && b !== null ? { now: a, before: b, days: lengthOf(pair!.now), all: pair!.all } : null,
       days: value === null ? 0 : lengthOf(days!),
       of: size,
+      ...(why ? { unassigned: why } : {}),
     }
   }
   return { cells, over }

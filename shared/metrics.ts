@@ -111,6 +111,21 @@ export function withRatios(values: Values): Values {
   return out
 }
 
+/**
+ * Every ratio over several sets of numbers, such as the days of each ad network. A set only counts when it has all the parts of a ratio:
+ * otherwise the clicks of one network would be divided by the impressions of another.
+ */
+export function ratiosOver(sets: Values[]): Values {
+  const out: Values = {}
+  for (const key of METRIC_KEYS) {
+    const parts = METRICS[key].parts && [...METRICS[key].parts.top, METRICS[key].parts.bottom]
+    if (!parts) continue
+    const whole = sets.filter((set) => parts.every((k) => set[k] != null))
+    out[key] = whole.length ? ratio(key, Object.fromEntries(parts.map((k) => [k, whole.reduce((sum, set) => sum + set[k]!, 0)]))) : null
+  }
+  return out
+}
+
 /** Which numbers each network can report at all. Everything else is “not reported by …”, never zero. */
 export const REPORTED: Record<string, MetricKey[]> = {
   instagram: ['views', 'reach', 'likes', 'comments', 'shares', 'saves', 'interactions', 'watch_ms', 'followers', 'follows', 'unfollows', 'growth', 'profile_visits', 'clicks'],

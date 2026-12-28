@@ -53,14 +53,29 @@ export function ordersById(db: Db, ids: string[]): Map<string, OrderRecord> {
 }
 
 /**
+ * What somebody assigned to each campaign in Executive, by campaign id and whatever the period: `ads`, `tax`, `campaign_cost`. A campaign
+ * that is not in it has costs that nobody knows. A bill that nobody paid yet is not a cost, and neither is a charge that still waits for
+ * somebody in Executive or that Executive does not count, so they are not in it either: see `counts`.
+ */
+export function assignedKinds(db: Db, brand: BrandId): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  const rows = db.all<{ id: string; kind: string }>(
+    "SELECT DISTINCT a.campaign_id AS id, s.kind FROM ex_allocations a JOIN ex_spend s ON s.id=a.spend_id WHERE a.brand_id=? AND a.campaign_id IS NOT NULL AND s.gone_at IS NULL AND s.state='posted' AND s.counted=1",
+    brand,
+  )
+  for (const { id, kind } of rows) out.set(id, (out.get(id) ?? new Set()).add(kind))
+  return out
+}
+
+/**
  * What people bought from other brands after a click on a campaign of this one, by campaign. An order can hold nothing of this brand at
- * all, and then it is in none of its records, so these are read on their own.
+ * all, and then it is in none of its records, so these are read on their own. A product whose brand nobody knows is not one of them.
  */
 export function soldForOthers(db: Db, span: Span, brand: BrandId): Map<string, { sold: number; orders: number }> {
   const rows = db.all<{ id: string; sold: number; orders: number }>(
     `SELECT o.campaign_id AS id, sum(l.net) AS sold, count(DISTINCT o.order_id) AS orders FROM ex_orders o
        JOIN campaigns c ON c.id = o.campaign_id JOIN ex_lines l ON l.order_id = o.order_id
-     WHERE c.brand_id = ? AND l.brand_id <> ? AND l.net <> 0 AND o.gone_at IS NULL AND o.day >= ? AND o.day <= ? GROUP BY o.campaign_id`,
+     WHERE c.brand_id = ? AND l.brand_id NOT IN (?, '') AND l.net <> 0 AND o.gone_at IS NULL AND o.day >= ? AND o.day <= ? GROUP BY o.campaign_id`,
     brand, brand, span.from, span.to,
   )
   return new Map(rows.map(({ id, sold, orders }) => [id, { sold, orders }]))

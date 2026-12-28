@@ -107,7 +107,7 @@ function Split({ view, filters, set }: { view: 'campaigns' | 'formats'; filters:
       num: true,
       why: t(METRICS[key].about),
       sort: (r) => r.values[key]?.value,
-      render: (r) => (r.values[key]?.value == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : <>{say(r.values[key].value, METRICS[key].unit)}{r.values[key].typed && <Typed />}</>),
+      render: (r) => (r.values[key]?.value == null ? <span className="faint" title={t(r.values[key]?.about ?? 'Not reported')}>{MISSING}</span> : <>{say(r.values[key].value, METRICS[key].unit)}{r.values[key].typed && <Typed />}</>),
     })),
     ...(campaigns ? [{ key: 'open', label: '', render: (r: Answer['rows'][number]) => r.key !== NO_CAMPAIGN && <MoreMenu small bare label={t('More for {name}', { name: r.label })} items={[{ label: t('Only this campaign'), icon: 'filter', onClick: () => set({ campaign: r.key }) }, { label: t('Open campaign'), icon: 'campaigns', to: go(`/campaigns/${r.key}`) }]} />, width: 44, hidePhone: true }] : []),
   ]

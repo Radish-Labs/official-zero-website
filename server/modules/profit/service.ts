@@ -7,15 +7,15 @@ import { readPeriod } from '../../core/period.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import {
   CHANNELS, NO_CAMPAIGN, WEBSITE, executiveWords, wordVars,
-  type CampaignResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
+  type CampaignResult, type CampaignSum, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
 } from '../../../shared/profit.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import { fill } from '../../../shared/text.ts'
 import { addDays, dayOf, daysFrom, monthOf, type Day } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { campaignRow } from '../campaigns/facade.ts'
-import { add, advise, adviseWithoutProfit, blindSpend, chargeParts, counts, entriesOf, group, inSpan, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
-import { load, ordersById, soldForOthers } from './records.ts'
+import { add, advise, adviseWithoutProfit, blindSpend, chargeParts, counts, entriesOf, group, inSpan, ofCampaign, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
+import { assignedKinds, load, ordersById, soldForOthers } from './records.ts'
 import { STALE, TOGETHER, comparable, coverage, creditOrders, freshnessOf, knownDays, syncExecutive, PART_IDS } from './sync.ts'
 import { linkOf, resolvePage } from './executive.ts'
 
@@ -59,7 +59,7 @@ export function brandResult(entries: Entry[]): Result {
   return { ...result, cac: add(entries.filter((e) => e.place === 'campaign')).cac }
 }
 
-const cut = (result: Result, sees: boolean) => (sees ? result : withoutCosts(result))
+const cut = <T extends CampaignSum>(result: T, sees: boolean): T => (sees ? result : withoutCosts(result))
 
 /* ---- The page ---- */
 
@@ -99,13 +99,15 @@ export function campaignResults(ctx: Ctx, span: Span, book: Book, pair: Pair | n
   const until = missingAfter(ctx, span, book.known)
   const promised = committedByCampaign(ctx)
   const crossed = soldForOthers(ctx.db, book.known, ctx.brand)
+  const kinds = assignedKinds(ctx.db, ctx.brand)
   const rows = ctx.db.all('SELECT id, code, name, status, target_roas, archived_at FROM campaigns WHERE brand_id=?', ctx.brand)
   return rows
     .filter((c) => now.has(c.id) || both?.before.has(c.id) || crossed.has(c.id) || promised.has(c.code))
     .map((c) => {
       const status = c.archived_at ? 'ended' : c.status
       const entries = now.get(c.id) ?? []
-      const result = add(entries)
+      const sum = (list: Entry[] | undefined) => ofCampaign(list ?? [], kinds.get(c.id))
+      const result = sum(entries)
       const others = crossed.get(c.id) ?? { sold: 0, orders: 0 }
       const about = { status, blind: blindSpend(entries), until, others: others.sold }
       return {
@@ -114,7 +116,7 @@ export function campaignResults(ctx: Ctx, span: Span, book: Book, pair: Pair | n
         name: c.name,
         status,
         result: cut(result, sees),
-        compared: both && { now: cut(add(both.now.get(c.id) ?? []), sees), before: cut(add(both.before.get(c.id) ?? []), sees) },
+        compared: both && { now: cut(sum(both.now.get(c.id)), sees), before: cut(sum(both.before.get(c.id)), sees) },
         others,
         committed: promised.get(c.code) ?? 0,
         advice: sees ? advise(result, about) : adviseWithoutProfit(result, about, c.target_roas),
@@ -140,8 +142,10 @@ export function unassignedOf(book: Book): Unassigned {
   const back = (list: Entry[]) => ({ count: distinct(list), amount: list.reduce((sum, e) => sum + e.refunds, 0) })
   const of = (list: Entry[], source: Entry['source']) => list.filter((e) => e.source === source)
   const unknown = book.nobody.filter((e) => e.source === 'order' || e.source === 'sales')
+  const open = of(book.mine, 'charge').filter((e) => e.open)
   return {
-    spend: spent(of(book.mine, 'charge').filter((e) => e.open)),
+    spend: spent(open),
+    ads: open.reduce((sum, e) => sum + e.ad_spend, 0),
     orders: sold(of(book.mine, 'order').filter((e) => e.open)),
     refunds: back(of(book.mine, 'refund').filter((e) => e.open)),
     others: sold(of(book.mine, 'order').filter((e) => e.place === 'cross')),
@@ -512,7 +516,9 @@ export function profitDays(ctx: Ctx, input: { from?: string | null; to?: string 
   const { known, mine } = bookOf(ctx, spanOf(input, ctx.now))
   if (!known) return []
   const days = group(campaign ? mine.filter((e) => (e.campaignId ?? NO_CAMPAIGN) === campaign) : mine, (e) => e.day)
-  return daysFrom(known.from, known.to).map((day) => ({ day, result: cut(campaign ? add(days.get(day) ?? []) : brandResult(days.get(day) ?? []), sees) }))
+  const kinds = campaign && campaign !== NO_CAMPAIGN ? assignedKinds(ctx.db, ctx.brand).get(campaign) : undefined
+  const sum = (list: Entry[]) => (!campaign ? brandResult(list) : campaign === NO_CAMPAIGN ? add(list) : ofCampaign(list, kinds))
+  return daysFrom(known.from, known.to).map((day) => ({ day, result: cut(sum(days.get(day) ?? []), sees) }))
 }
 
 export function campaignProfit(ctx: Ctx, id: string, input: { from?: string | null; to?: string | null }) {
@@ -520,7 +526,8 @@ export function campaignProfit(ctx: Ctx, id: string, input: { from?: string | nu
   const page = profitPage(ctx, input)
   const row = campaignRow(ctx, id)
   const about = { id: row.id as string, code: row.code as string, name: row.name as string, status: (row.archived_at ? 'ended' : row.status) as string }
-  const nothing = cut(add([]), page.sees)
+  const none = ofCampaign([], assignedKinds(ctx.db, ctx.brand).get(row.id))
+  const nothing = cut(none, page.sees)
   return {
     span: page.span,
     sees: page.sees,
@@ -530,7 +537,7 @@ export function campaignProfit(ctx: Ctx, id: string, input: { from?: string | nu
     budget: row.budget as number | null,
     targetRoas: row.target_roas as number | null,
     // null: no day of this period is known, so nobody can say that it sold nothing.
-    campaign: !page.known ? null : (page.campaigns.find((c) => c.id === row.id) ?? ({ ...about, result: nothing, compared: page.compared && { now: nothing, before: nothing }, others: { sold: 0, orders: 0 }, committed: 0, advice: page.sees ? advise(add([]), { status: about.status, until: missingAfter(ctx, page.span, page.known) }) : null } satisfies CampaignResult)),
+    campaign: !page.known ? null : (page.campaigns.find((c) => c.id === row.id) ?? ({ ...about, result: nothing, compared: page.compared && { now: nothing, before: nothing }, others: { sold: 0, orders: 0 }, committed: 0, advice: page.sees ? advise(none, { status: about.status, until: missingAfter(ctx, page.span, page.known) }) : null } satisfies CampaignResult)),
   }
 }
 
@@ -645,9 +652,9 @@ export function exportCsv(ctx: Ctx, kind: string, input: { from?: string | null;
   const sees = seesProfit(ctx)
   // An empty cell means that nobody knows. A payment fee that is still to come must not look like an order without a fee.
   const fee = (value: number | null | undefined, unknown: number | undefined) => (unknown && !value ? null : value)
-  const own = (r: Result) => (sees ? [r.product_cost, r.packing, fee(r.variable_costs, r.unknown_fees)] : [])
+  const own = (r: CampaignSum) => (sees ? [r.product_cost, r.packing, fee(r.variable_costs, r.unknown_fees)] : [])
   const head = ['Sold', 'Refunds', 'Net sales', ...(sees ? ['Product cost', 'Packing', 'Other costs per order'] : []), 'Ad spend', 'Other campaign costs', ...(sees ? ['Contribution', 'Margin', 'Break-even ROAS'] : []), 'ROAS', 'Website orders', 'New customers', 'Cost per order', 'Cost per new customer', ...(sees ? ['Products without cost', 'Orders without a known payment fee'] : [])]
-  const line = (r: Result) => [r.sold, r.refunds, r.net_sales, ...own(r), r.ad_spend, r.campaign_costs, ...(sees ? [r.contribution, r.margin, r.break_even_roas] : []), r.roas, r.orders, r.new_customers, r.cost_per_order, r.cac, ...(sees ? [r.no_cost?.units ?? 0, r.unknown_fees ?? 0] : [])]
+  const line = (r: CampaignSum) => [r.sold, r.refunds, r.net_sales, ...own(r), r.ad_spend, r.campaign_costs, ...(sees ? [r.contribution, r.margin, r.break_even_roas] : []), r.roas, r.orders, r.new_customers, r.cost_per_order, r.cac, ...(sees ? [r.no_cost?.units ?? 0, r.unknown_fees ?? 0] : [])]
   /** The file leaves the dashboard, so it takes along what somebody has to know about its numbers, and leaves a line in the activity. */
   const file = (top: string[], rows: (string | number | null | undefined)[][], remarks: Remark[]) => {
     audit(ctx, 'profit.exported', { type: 'brand', id: ctx.brand, name: BRANDS[ctx.brand].name }, `${kind} ${span.from} – ${span.to}`)

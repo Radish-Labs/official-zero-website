@@ -106,6 +106,22 @@ export async function run({ demo, as, phone, picture }) {
   const told = (await page.api(`/api/b/zero/campaigns/${id}`)).body
   check(told.estimates.ads.est_orders === 3 && !told.values.orders && told.estimates.typedAds.join() === 'est_orders,impressions', 'two networks are added up, and none of it is a paid order', [told.estimates, told.values.orders])
   await claims.getByText('They claim more orders than we really got from these links. Meta Ads, TikTok Ads · ').waitFor()
+  // In Analytics somebody says that the file is about ads. So it is read as one, also when it names no campaign and could be about an account.
+  await page.goto('/zero/analytics')
+  await page.getByRole('button', { name: 'Add numbers' }).click()
+  await page.getByRole('dialog', { name: 'Where the numbers come from' }).getByRole('button', { name: 'Import numbers' }).click()
+  const whole = page.getByRole('dialog', { name: 'Import numbers' })
+  await whole.getByRole('button', { name: 'Ads', exact: true }).click()
+  await whole.locator('input[type=file]').setInputFiles({ name: 'Laporan iklan TikTok.csv', mimeType: 'text/csv', buffer: Buffer.from(`Tanggal,Biaya,Impresi,Klik (tujuan),Konversi\n${after.span.to},150000,21000,310,9\nTotal dari 1 hasil,150000,21000,310,9`) })
+  await whole.getByLabel('Our campaign for The whole file').selectOption({ label: `${campaign.code} ${campaign.name}` })
+  await whole.getByText(/^2 numbers replace older ones: what Putri .*typed in for /).waitFor()
+  await whole.getByText('One file has to hold all TikTok Ads of these days.').waitFor()
+  await whole.getByText('1 row is the sum of the others, so it is left out.').waitFor()
+  await picture(page, '7-whole-file')
+  await whole.getByRole('button', { name: 'Save 3 numbers' }).click()
+  const { ads: now } = await until('the file is saved', async () => { const read = await estimates(); return read.ads.impressions === 22_200 && read })
+  check(now.est_orders === 11, 'the file takes the place of what was typed, and Meta still counts', now)
+  await page.goto(`/zero/campaigns/${id}`)
 
   // Two people change the campaign at the same time, each another part of it. Both changes stay.
   await page.getByRole('button', { name: 'More', exact: true }).last().click()

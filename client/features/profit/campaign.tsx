@@ -6,7 +6,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Sheet } from '../../ui/overlay.tsx'
 import { periodLabel } from '../../ui/dates.tsx'
 import { Bridge } from '../../charts/bars.tsx'
-import type { CampaignResult, Remark, Span } from '../../../shared/profit.ts'
+import { spentOf, type CampaignResult, type Remark, type Span } from '../../../shared/profit.ts'
 import { MISSING, idr, idrShort, num, percent, times } from '../../../shared/money.ts'
 import { AdviceLine, bridgeOf, statusName, type Open } from './page.tsx'
 import { Unknown } from './words.tsx'
@@ -55,7 +55,7 @@ function Detail({ found, campaign: c, open }: { found: Found; campaign: Campaign
   const r = c.result
   const change = (key: 'net_sales' | 'roas' | 'orders' | 'cost_per_order', good: 'up' | 'down') => <Delta now={c.compared?.now[key]} before={c.compared?.before[key]} good={good} />
   const margin = c.compared?.before.margin
-  const spent = r.ad_spend + r.campaign_costs
+  const spent = spentOf(r)
   const need = r.break_even_roas
   const kpis: Kpi[] = [
     {
@@ -99,7 +99,7 @@ function Detail({ found, campaign: c, open }: { found: Found; campaign: Campaign
               {idrShort(spent)} / {idrShort(budget)}
             </b>
           </div>
-          <Meter value={spent} max={budget} tone={spent > budget ? 'red' : undefined} label={t('Budget')} />
+          <Meter value={spent ?? 0} max={budget} tone={spent != null && spent > budget ? 'red' : undefined} label={t('Budget')} />
           {c.committed > 0 && <small className="faint">{t('Another {amount} is on bills that nobody paid yet.', { amount: idr(c.committed) })}</small>}
         </div>
       )}
