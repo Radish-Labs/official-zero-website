@@ -145,7 +145,8 @@ Order = { order_id, platform: 'zero_website' | 'jenang_gemi_website', created_at
           affiliate: boolean, attribution: { link, campaign, source, medium, content, term, landing, referrer, at, first_link, first_at } | null, returned_units,
           lines: { brand: Brand | '', sku, name, quantity, net, cost: number | null, packing: number | null, variable: number | null }[] }
 Spend = { id: 'txn:123' | 'billpay:45' | 'wallet:…', brand: Brand | '', day, month, kind: 'ads' | 'campaign_cost' | 'deposit' | 'tax', channel, label, amount,
-          counted: boolean, why, state: 'posted' | 'void' | 'pending', source: 'accounting' | 'wallet' | 'import', allocations: { campaign: 'ZERO-0012', brand, amount }[] }
+          counted: boolean, why, state: 'posted' | 'void' | 'pending', source: 'accounting' | 'wallet' | 'import', allocations: { campaign: 'ZERO-0012', brand, amount }[],
+          no_campaign: boolean } // no_campaign: somebody decided that it belongs to no campaign
 ```
 
 - `net` is what the seller receives for the products: after discounts, vouchers and marketplace fees, without shipping. The lines add up to the order.

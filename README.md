@@ -61,7 +61,7 @@ npm test
 npm run e2e
 ```
 
-`e2e` clicks through the dashboard in a real browser at desktop and phone size.
+`e2e` clicks through the dashboard in a real browser at desktop and phone size. `npm run e2e -- --at "2027-01-01 00:30"` does the same as if it were that moment in Jakarta, to find errors that only show at night or when a month ends.
 
 ```bash
 npm run world:journey

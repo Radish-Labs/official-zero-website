@@ -36,9 +36,10 @@ export async function run({ demo, as, phone, picture }) {
   check(after.length === 1 && after[0].id === before[0].id && after[0].status === 'sent', 'the second attempt sent the same post, not another one', after)
 
   // 2. Buffer takes a post, and its answer gets lost on the way. The screen does not claim anything before it has looked.
-  // Any approved post that nobody scheduled yet. Not one of today, because its hour may have passed.
+  // Any approved post that nobody scheduled yet. Not one of today, because its hour may have passed, and not a story, which has no words
+  // to find it by.
   const waiting = (await dimas.api('/api/b/zero/posts?board=approved&limit=200')).body.items
-  const post = waiting.find((p) => p.platform === 'instagram' && p.delivery === 'none' && p.scheduledAt > Date.now() + 86_400_000)
+  const post = waiting.find((p) => p.platform === 'instagram' && p.format === 'feed' && p.delivery === 'none' && p.scheduledAt > Date.now() + 86_400_000)
   check(post, 'the demo has an approved post that waits to be scheduled', waiting.map((p) => [p.title, p.platform, p.delivery]))
   const words = post.excerpt.slice(0, 24)
   await dimas.goto(`/zero/review/${post.id}?from=calendar`)

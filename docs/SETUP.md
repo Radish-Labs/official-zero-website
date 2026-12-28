@@ -76,7 +76,7 @@ Branch `claude/vigilant-goodall-2lg0lf` of `jenang-gemi-executive-dashboard`. Pu
 ```
 
 3. In the marketing dashboard: `EXECUTIVE_URL` (for example `https://admin.jenanggemi.com`), `EXECUTIVE_READ_TOKEN`, `EXECUTIVE_WRITE_TOKEN`.
-4. Connections → Executive → **Check now**. It shows what was read and up to which day.
+4. Connections → Executive → **Refresh now**. It shows what was read and up to which day.
 
 From then on Accounting asks for the campaign on every ad cost, and Finance → *Ads without a campaign* lists older ones. To stop Accounting from asking again, empty its table `marketing_campaigns`; taking the tokens away only cuts the connection.
 

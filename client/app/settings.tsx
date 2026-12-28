@@ -17,13 +17,15 @@ export type SettingsTab = 'look' | 'language' | 'team' | 'agents' | 'account'
 
 export function Settings({ start, close }: { start: SettingsTab; close: () => void }) {
   const can = useCan()
+  const brand = useBrand()
+  const me = useMe()
   const [tab, setTab] = useState(start)
-  const tabs: { id: SettingsTab; label: string; icon: IconName; title: string }[] = [
-    { id: 'look', label: t('Theme'), icon: 'moon', title: t('Theme') },
-    { id: 'language', label: t('Language'), icon: 'globe', title: t('Language') },
-    { id: 'team', label: t('Team'), icon: 'team', title: t('Team') },
-    { id: 'agents', label: 'Claude & ChatGPT', icon: 'bot', title: 'Claude & ChatGPT' },
-    { id: 'account', label: t('Your account'), icon: 'person', title: t('Your account') },
+  const tabs: { id: SettingsTab; label: string; note: string; icon: IconName; about?: string }[] = [
+    { id: 'look', label: t('Theme'), note: t('Light or dark'), icon: 'moon', about: t('How the dashboard looks on this device.') },
+    { id: 'language', label: t('Language'), note: t('English or Indonesian'), icon: 'globe', about: t('Your choice, on all your devices.') },
+    { id: 'team', label: t('Team'), note: brand.name, icon: 'team' },
+    { id: 'agents', label: 'Claude & ChatGPT', note: t('Apps that help you'), icon: 'bot', about: t('What Claude and ChatGPT may do here, and what they did.') },
+    { id: 'account', label: t('Your account'), note: me.name, icon: 'person', about: t('Your name, password and devices.') },
   ]
   const index = tabs.findIndex((one) => one.id === tab)
   const rail = useRef<HTMLElement>(null)
@@ -36,7 +38,15 @@ export function Settings({ start, close }: { start: SettingsTab; close: () => vo
   return (
     <Frame close={close}>
       <aside ref={rail}>
-        <h2>{t('Settings')}</h2>
+        <div className="settings-brand">
+          <i>
+            <Icon name="settings" />
+          </i>
+          <span>
+            <strong>{t('Settings')}</strong>
+            <small>Zero Foods Marketing</small>
+          </span>
+        </div>
         <span className="settings-rail" style={{ transform: `translateY(${top}px)` }} />
         <nav role="tablist" aria-label={t('Settings')} aria-orientation="vertical">
           {tabs.map((one, i) => (
@@ -59,15 +69,21 @@ export function Settings({ start, close }: { start: SettingsTab; close: () => vo
               <i>
                 <Icon name={one.icon} />
               </i>
-              {one.label}
+              <span>
+                <strong>{one.label}</strong>
+                <small>{one.note}</small>
+              </span>
               <Icon name="next" />
             </button>
           ))}
         </nav>
       </aside>
-      <section key={tab} role="tabpanel" aria-label={tabs[index].title}>
+      <section key={tab} role="tabpanel" aria-label={tabs[index].label}>
         <header>
-          <h3>{tabs[index].title}</h3>
+          <div>
+            <h3>{tabs[index].label}</h3>
+            {tabs[index].about && <p>{tabs[index].about}</p>}
+          </div>
           <IconButton icon="close" label={t('Close')} onClick={close} />
         </header>
         <div>
