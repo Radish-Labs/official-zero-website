@@ -9,6 +9,7 @@ import { membershipsOf } from '../../core/sessions.ts'
 import { BRANDS, BRAND_IDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import { ROLES, type Memberships, type Role } from '../../../shared/access.ts'
 import { DAY } from '../../../shared/time.ts'
+import type { Invitation } from '../../../shared/types.ts'
 
 type User = { id: string; login: string; name: string; password: string | null; is_owner: number; lang: string; created_at: number; seen_at: number | null; disabled_at: number | null }
 
@@ -263,11 +264,11 @@ const openInvite = (app: App, token: string) => {
   return row ?? fail(410, 'This link has been used or is too old. Ask for a new one.', {}, 'link-gone')
 }
 
-export function readInvite(app: App, ip: string, token: string) {
+export function readInvite(app: App, ip: string, token: string): Invitation {
   limit(app.db, app.now(), 'invite', ip, 40, 15 * 60_000)
   const row = openInvite(app, token)
-  const brands = Object.keys(membershipsOf(app, row.user_id)).filter(isBrand)
-  return { kind: row.kind as 'join' | 'reset', login: row.login as string, name: row.name as string, brands: brands.map((b) => BRANDS[b].name) }
+  const theirs = membershipsOf(app, row.user_id)
+  return { kind: row.kind, login: row.login, name: row.name, brands: BRAND_IDS.flatMap((id) => (theirs[id] ? [{ id, role: theirs[id].role }] : [])) }
 }
 
 export async function useInvite(app: App, ip: string, token: string, input: { name?: unknown; password?: unknown }): Promise<string> {

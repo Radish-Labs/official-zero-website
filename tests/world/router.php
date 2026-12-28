@@ -92,6 +92,8 @@ if ($settings !== '' && in_array($type, ['php', 'html'], true)) {
     ob_start(static function (string $html) use ($settings, $type): string {
         $isPage = $type === 'html';
         foreach (headers_list() as $line) if (stripos($line, 'Content-Type: text/html') === 0) $isPage = true;
+        // Landing pages allow no script inside the page. Only this copy adds one, so only this copy drops that rule.
+        if ($isPage) header_remove('Content-Security-Policy');
         return $isPage ? (string) preg_replace('~<head[^>]*>~i', '$0<script>' . str_replace(['\\', '$'], ['\\\\', '\$'], $settings) . '</script>', $html, 1) : $html;
     });
 }

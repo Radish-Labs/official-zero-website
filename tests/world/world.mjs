@@ -134,7 +134,7 @@ export async function startWorld({ home = process.env.WORLD_HOME || join(tmpdir(
         child.once('exit', (code) => (code ? failed(new Error(`${name} could not be built, see ${join(home, 'log', `${name}-build.log`)}`)) : done()))
       })
       const dist = join(to, 'dist')
-      for (const file of execFileSync('grep', ['-rlE', 'https://(admin\\.)?jenanggemi\\.com', dist, '--include=*.js'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) {
+      for (const file of execFileSync('grep', ['-rlE', 'https://(admin\\.)?jenanggemi\\.com', dist, '--include=*.js', '--include=*.php'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) {
         writeFileSync(file, readFileSync(file, 'utf8').replaceAll('https://admin.jenanggemi.com', url.executive).replaceAll('https://jenanggemi.com/analytics.php', `${url.jg}/analytics.php`))
       }
       return dist

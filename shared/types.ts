@@ -61,3 +61,11 @@ export type Attention = {
   /** Only for people with this permission. */
   need?: import('./access.ts').Need
 }
+
+/** What a page may show to somebody who opened an invitation or a link for a new password, before they are signed in. */
+export type Invitation = {
+  kind: 'join' | 'reset'
+  login: string
+  name: string
+  brands: { id: import('./brands.ts').BrandId; role: import('./access.ts').Role }[]
+}

@@ -7,7 +7,7 @@ import { Icon } from '../ui/icons.tsx'
 import { Ready } from '../ui/data.tsx'
 import { BRANDS } from '../../shared/brands.ts'
 import { ROLE, ThemeButton } from './shell.tsx'
-import type { Role } from '../../shared/access.ts'
+import type { Invitation } from '../../shared/types.ts'
 
 export const Mark = () => (
   <span className="so-mark" aria-hidden="true">
@@ -100,7 +100,7 @@ export function SetUp({ build, done }: { build: string; done: () => void }) {
 }
 
 export function Join({ token, build, done }: { token: string; build: string; done: () => void }) {
-  const invite = useApi<{ name: string; login: string; kind: 'join' | 'reset'; brands: { id: keyof typeof BRANDS; role: Role }[] }>(`/api/join/${token}`)
+  const invite = useApi<Invitation>(`/api/join/${token}`)
   const [password, setPassword] = useState('')
   const [wrong, setWrong] = useState('')
   const [run, busy] = useAction(
