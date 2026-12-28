@@ -113,7 +113,6 @@ export async function signIn(app: App, ip: string, input: { login?: unknown; pas
   const ok = await verifyPassword(password, user?.password)
   if (!ok || !user || user.disabled_at) throw new Problem(401, 'That username or password is not right.', {}, 'wrong')
   clearLimit(app.db, count, key)
-  app.db.run('UPDATE users SET seen_at=? WHERE id=?', now, user.id)
   return user.id
 }
 

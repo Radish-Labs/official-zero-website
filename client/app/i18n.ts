@@ -1,4 +1,5 @@
 import { indonesian } from '../i18n/index.ts'
+import { fill } from '../../shared/text.ts'
 import { dayLabel, dayOf, isDay, type Lang } from '../../shared/time.ts'
 
 /**
@@ -15,7 +16,7 @@ const word = (value: string | number) => (typeof value === 'string' && isDay(val
 export function t(text: string, vars?: Vars): string {
   const found = lang() === 'id' ? indonesian[text] : undefined
   const line = found ?? text
-  return vars ? line.replace(/\{(\w+)\}/g, (whole, key) => (vars[key] === undefined ? whole : word(vars[key]))) : line
+  return vars ? fill(line, vars, word) : line
 }
 
 /** English needs a separate word for one; Indonesian does not. */

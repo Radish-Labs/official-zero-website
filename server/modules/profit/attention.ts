@@ -36,7 +36,7 @@ export function profitAttention(ctx: Ctx): Attention[] {
   for (const c of losing)
     out.push({ key: `campaign-loss:${c.id}`, level: c.status === 'active' ? 'red' : 'amber', title: '“{name}” loses money: {loss} in 4 weeks.', vars: { name: c.name, ...wordVars({ loss: -(c.result.contribution ?? -(c.result.ad_spend + c.result.campaign_costs)) }) }, to: `/profit?campaign=${c.id}`, action: 'Look', need: 'profit' })
   const missing = brandResult(book.mine).no_cost!
-  if (missing.units) out.push({ key: 'no-cost', level: 'amber', title: '{units} sold products have no product cost in Executive, so the profit looks too good.', vars: wordVars({ units: missing.units }), to: '/profit?open=products', action: 'Look', need: 'profit' })
+  if (missing.units) out.push({ key: 'no-cost', level: 'amber', title: missing.units === 1 ? 'One sold product has no product cost in Executive, so the profit looks too good.' : '{units} sold products have no product cost in Executive, so the profit looks too good.', vars: wordVars({ units: missing.units }), to: '/profit?open=products', action: 'Look', need: 'profit' })
   for (const g of ctx.db.all("SELECT * FROM ex_gaps WHERE id LIKE 'wallet:%' AND brand_id IN (?, '') AND month >= ? ORDER BY month", ctx.brand, monthOf(addDays(today, -60)))) {
     const title = gapSentence(g.id, { source: g.source, month: g.month, note: g.note })
     const said = executiveWords(g.note)

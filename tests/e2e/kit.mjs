@@ -45,7 +45,7 @@ export async function startDemo(web, tries = 3) {
       if (tries > 1 && log.includes('EADDRINUSE')) return startDemo(web, tries - 1)
       throw new Error('The demo did not start:\n' + log)
     }
-    // The address alone says little: another demo can have taken the port. This one says so itself when it is ready.
+    // It says so itself. The port alone could be answered by the demo of another run that started in the same moment.
     if (log.includes(url) && (await fetch(url + '/health').then((r) => r.ok, () => false))) break
     await new Promise((r) => setTimeout(r, 125))
   }
@@ -153,6 +153,11 @@ export const misfits = (page) => page.evaluate(() => {
   const moves = (el) => { for (let up = el.parentElement; up; up = up.parentElement) if (['auto', 'scroll'].includes(getComputedStyle(up).overflowX)) return true }
   for (const el of document.querySelectorAll('button, a, input, select')) if (seen(el) && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !moves(el)) say('off the screen', el)
   for (const el of document.querySelectorAll('.kpi strong, .an-tile strong')) if (el.scrollWidth > el.clientWidth + 1) say('cut', el, `${el.clientWidth} of ${el.scrollWidth}`)
+  // A field in which nobody can read what stands there.
+  for (const el of document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=file]), select, textarea')) {
+    const style = getComputedStyle(el)
+    if (el.getClientRects().length && style.position !== 'absolute' && style.visibility !== 'hidden' && el.offsetWidth < 48) say('no room', el, el.id)
+  }
   const title = document.querySelector('.so-title')?.getBoundingClientRect()
   for (const el of document.querySelectorAll('.so-tools > *')) if (title && seen(el) && el.getBoundingClientRect().left < title.right - 2) say('over the title', el)
   return out

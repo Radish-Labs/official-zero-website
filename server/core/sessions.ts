@@ -35,6 +35,7 @@ export function openSession(app: App, req: IncomingMessage, userId: string): str
     now,
     now + LIFE,
   )
+  app.db.run('UPDATE users SET seen_at=? WHERE id=?', now, userId)
   const before = knownBrowser(app, req)
   const known: KnownBrowser = { id: before?.id ?? newId('br'), users: [userId, ...(before?.users ?? []).filter((id) => id !== userId)].slice(0, 5) }
   return [cookie(app, '', token, LIFE / 1000), cookie(app, KNOWN, seal(app.config.key, JSON.stringify(known), KNOWN), KNOWN_LIFE / 1000)]
