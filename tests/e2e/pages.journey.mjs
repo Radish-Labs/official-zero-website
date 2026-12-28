@@ -1,4 +1,4 @@
-import { app, check } from './kit.mjs'
+import { app, check, misfits } from './kit.mjs'
 
 /**
  * A landing page that Claude writes and people decide about. The website only ever sees the version that a person published, and an
@@ -114,5 +114,23 @@ export async function run({ demo, as, phone, picture }) {
   const page = (await sari.api(`/api/b/zero/pages/${id}`)).body
   const off = await sari.api(`/api/b/zero/pages/${id}/offline`, 'POST', { version: page.version })
   check(off.status === 200 && (await feed()).status === 410, 'an offline page is gone for the website', [off.status, (await feed()).status])
+
+  // A page by hand. Its address comes from the title, and Putri sees it and chooses another one, also on a phone.
+  const putri = await as('putri')
+  await putri.goto('/zero/pages')
+  await putri.getByRole('button', { name: 'New page' }).first().click()
+  const fresh = putri.getByRole('dialog', { name: 'New page' })
+  await fresh.getByRole('radio', { name: /^Promo/ }).click()
+  await fresh.getByLabel('Title').fill('Paket hemat untuk kantor')
+  const address = fresh.getByLabel('Address', { exact: true })
+  check((await address.inputValue()) === 'paket-hemat-untuk-kantor', 'the title gives the address', await address.inputValue())
+  await address.scrollIntoViewIfNeeded()
+  await picture(putri, '6-address')
+  check(!(await misfits(putri)).length, 'every field has room', await misfits(putri))
+  await address.fill('paket kantor')
+  await fresh.getByRole('button', { name: 'Create and open' }).click()
+  await putri.waitForURL(/\/editor\//)
+  const own = (await putri.api(`/api/b/zero/pages/${putri.url().match(/editor\/([^/?]+)/)[1]}`)).body
+  check(own.doc.slug === 'paket-kantor' && own.title === 'Paket hemat untuk kantor', 'the page has the address that was typed', [own.doc.slug, own.title])
   await claude.leave()
 }

@@ -42,13 +42,14 @@ html[data-device='phone'] .pg-templates strong { font-size: 15px; }
 .pg-address .combo > span { flex: none; max-width: 62%; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; direction: rtl; unicode-bidi: plaintext; }
 .pg-address .combo > input { padding-left: 0; font-weight: 600; }
 .pg-address .combo { gap: 0; }
-.pg-address .combo > .ic { flex: none; width: 15px; height: 15px; }
+.pg-address .combo > .ic { flex: none; width: 15px; height: 15px; margin-left: 8px; }
 .pg-address .combo.is-wrong { border-color: var(--so-red); }
 .pg-address output { padding: 11px 16px; border: 1px solid var(--so-line); border-radius: 22px; color: var(--so-ink3); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .pg-address output b { color: var(--so-ink); font-weight: 600; }
 html[data-device='phone'] .pg-address .combo { flex-wrap: wrap; padding-block: 8px 2px; border-radius: 24px; }
 html[data-device='phone'] .pg-address .combo > span { flex: 1 1 100%; max-width: 100%; }
-html[data-device='phone'] .pg-address .combo > input { height: 34px; }
+/* Without a width to begin with, the field would still fit on the full first row, with nothing left for it. */
+html[data-device='phone'] .pg-address .combo > input { flex-basis: 60%; height: 36px; }
 
 /* ---- The editor: a bar, the blocks and the page beside them ---- */
 .pg-editor { background: var(--so-frame); }
