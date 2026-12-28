@@ -1,11 +1,12 @@
 import type { App } from '../../core/app.ts'
 import { nameOfStamp } from '../../core/actor.ts'
+import { wib } from '../../core/tools.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
 import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
 import { decimal } from '../../../shared/money.ts'
 import { fill } from '../../../shared/text.ts'
-import { clockOf, dayOf } from '../../../shared/time.ts'
+import { dayOf } from '../../../shared/time.ts'
 import { formatName, content, lives, works } from './content.ts'
 import { GROUP_BY, ask, definitions, type AnswerCell } from './question.ts'
 import { nameOf, report } from './service.ts'
@@ -63,7 +64,7 @@ export function metricTools(app: App) {
             }
           }),
           not_reported: METRIC_KEYS.filter((k) => shown.totals[k] && shown.totals[k].value === null).map((k) => METRICS[k].label),
-          accounts: shown.accounts.map((a) => ({ id: a.id, name: name(a.id), days_with_numbers: `${a.known} of ${a.of}`, newest_day: a.newest, last_read: a.readAt ? `${dayOf(a.readAt)} ${clockOf(a.readAt)}` : null, posts: a.posts })),
+          accounts: shown.accounts.map((a) => ({ id: a.id, name: name(a.id), days_with_numbers: `${a.known} of ${a.of}`, newest_day: a.newest, last_read: wib(a.readAt), posts: a.posts })),
           best_posts: top.rows.map((r) => ({ id: r.id, title: r.title, account: `${nameOf(r.platform)} ${r.handle}`, format: formatName(r.platform, r.format), live: dayOf(r.liveAt), views: r.values.views ?? null, interactions: r.values.interactions ?? null, compared_with_usual: r.usual ? `${decimal(r.usual.times, 1)}× the usual post of this account and format after ${r.usual.age} days (n=${r.usual.n})` : null })),
           what_works: {
             posts: best.posts,
@@ -73,7 +74,7 @@ export function metricTools(app: App) {
           },
           lives: { count: live.rows.length, most_viewers_at_once: live.totals.live_peak ?? null, platform_orders_not_confirmed: live.totals.est_orders ?? null },
           warnings: [...shown.notes, ...shown.money.notes].map((n) => fill(n.text, n.vars)),
-          money_from_executive: shown.money.at ? `${dayOf(shown.money.at)} ${clockOf(shown.money.at)}` : 'not connected yet',
+          money_from_executive: wib(shown.money.at) ?? 'not connected yet',
         }
       },
     },
@@ -96,12 +97,12 @@ export function metricTools(app: App) {
             caption: r.excerpt,
             account: `${nameOf(r.platform)} ${r.handle}`,
             format: formatName(r.platform, r.format),
-            live: `${dayOf(r.liveAt)} ${clockOf(r.liveAt)}`,
+            live: wib(r.liveAt),
             url: r.liveUrl,
             campaign: r.campaign?.code ?? null,
             values: Object.fromEntries(Object.entries(r.values).filter(([k]) => !isProfitKey(k)).map(([k, v]) => [k, { value: v, text: say(k, v), ...(r.typed[k] ? { typed_by: nameOfStamp(r.typed[k]) } : {}) }])),
             usual: r.usual ? { times: Math.round(r.usual.times * 100) / 100, after_days: r.usual.age, compared_with_posts: r.usual.n } : null,
-            numbers_read: r.readAt ? `${dayOf(r.readAt)} ${clockOf(r.readAt)}` : null,
+            numbers_read: wib(r.readAt),
           })),
           note: 'Values are totals since the post went live. Older posts had more time. A value with typed_by was typed by somebody; the network did not report it.',
         }

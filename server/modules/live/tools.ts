@@ -77,7 +77,7 @@ const words = {
   startsAt: when,
   minutes: s.int(5, 720, 'Planned length in minutes'),
   host: s.text(80, 'Who presents'),
-  campaignId: s.orNull(s.text(40, 'Campaign id from campaigns_list')),
+  campaignId: s.orNull(s.text(40, 'The id or the code of a campaign, for example ZERO-0012')),
   rundown: s.list(s.object({ minute: s.int(0, 719, 'Minutes after the start'), what: s.text(200, 'What happens'), product: s.text(40, 'Product code, when one is shown') }, ['minute', 'what']), 60, 'The whole rundown in order. It replaces the old one'),
   checks: s.list(s.text(120), 30, 'The whole personal checklist, one short point each. Points with the same words keep their tick'),
 }

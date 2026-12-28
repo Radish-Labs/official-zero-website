@@ -1,11 +1,12 @@
 import type { Ctx } from '../../core/ctx.ts'
 import { can } from '../../core/actor.ts'
-import { check, fail } from '../../core/errors.ts'
+import { check } from '../../core/errors.ts'
 import { readPeriod } from '../../core/period.ts'
 import { ratio, METRICS, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { comparison, emptyCell, lengthOf, MONEY_KEYS, SITE_KEYS, type Cell, type Compare, type Note, type Period } from '../../../shared/analytics.ts'
 import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { dayOf, daysBetween, daysFrom, type Day } from '../../../shared/time.ts'
+import { campaignRow } from '../campaigns/facade.ts'
 import { moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../profit/facade.ts'
 import { once, type Cache, type Choice } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
@@ -43,6 +44,11 @@ export function accountsOf(ctx: Pick<Ctx, 'db' | 'brand'>): AccountRow[] {
     .map((a, place) => ({ ...a, place }))
 }
 
+function oneCampaign(ctx: Ctx, asked: string): Scope['campaign'] {
+  const { id, code, name } = campaignRow(ctx, asked)
+  return { id, code, name }
+}
+
 export function readScope(ctx: Ctx, ask: Ask, cache: Cache = new Map()): Scope {
   const period = readPeriod(ask, ctx.now)
   const accounts = accountsOf(ctx)
@@ -53,7 +59,7 @@ export function readScope(ctx: Ctx, ask: Ask, cache: Cache = new Map()): Scope {
   const campaign = ask.campaign === NO_CAMPAIGN
     ? { id: NO_CAMPAIGN, code: '', name: 'Without a campaign' }
     : ask.campaign
-    ? (ctx.db.get<{ id: string; code: string; name: string }>('SELECT id, code, name FROM campaigns WHERE (id=? OR code=?) AND brand_id=?', ask.campaign, ask.campaign.toUpperCase(), ctx.brand) ?? fail(404, 'This campaign is not here any more.', {}, 'missing'))
+    ? oneCampaign(ctx, ask.campaign)
     : null
   const formats = [...new Set(ask.formats ?? [])]
   const chosen = asked.size ? all.filter((a) => asked.has(a.id)) : all

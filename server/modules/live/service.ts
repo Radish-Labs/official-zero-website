@@ -5,6 +5,7 @@ import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { unseal } from '../../core/seal.ts'
 import { assetRow } from '../media/service.ts'
+import { campaignRow } from '../campaigns/facade.ts'
 import { shortUrl } from '../campaigns/links.ts'
 import { isPlatform, PLATFORMS } from '../../../shared/platforms.ts'
 import {
@@ -325,8 +326,7 @@ function cleaned(ctx: Ctx, platform: LivePlatform, input: Partial<PlanInput>, be
     out.privacy = privacy
   }
   if (input.campaignId !== undefined) {
-    if (input.campaignId) check(ctx.db.get('SELECT 1 FROM campaigns WHERE id=? AND brand_id=?', input.campaignId, ctx.brand), 'This campaign does not belong to this brand.', 404, {}, 'missing')
-    out.campaign_id = input.campaignId || null
+    out.campaign_id = input.campaignId ? campaignRow(ctx, input.campaignId).id : null
   }
   if (input.linkId !== undefined) {
     if (input.linkId) check(ctx.db.get('SELECT 1 FROM links WHERE id=? AND brand_id=?', input.linkId, ctx.brand), 'This link does not belong to this brand.', 404, {}, 'missing')

@@ -26,6 +26,7 @@ import {
   type PageLead,
 } from '../../../shared/pages.ts'
 import { templateBlocks } from '../../../shared/page-templates.ts'
+import { campaignRow } from '../campaigns/facade.ts'
 import { leads } from '../campaigns/leads.ts'
 import { addressOf, digestPage, docAt, docOf, issuesFor, KNOWN, marks, mediaFor, mergeDoc, pageRow, revisionRow } from './content.ts'
 
@@ -288,12 +289,7 @@ function ownSlug(ctx: Ctx, kind: PageKind, slug: string, id = '') {
   if (taken(ctx, kind, slug, id) || retired(ctx, kind, slug)) throw new Problem(409, 'This address is already used on this website. Choose another one.', {}, 'address-taken')
 }
 
-function campaignFor(ctx: Ctx, id: string | null | undefined): string | null {
-  if (!id) return null
-  const row = ctx.db.get('SELECT id FROM campaigns WHERE (id=? OR code=?) AND brand_id=?', id, id.toUpperCase(), ctx.brand)
-  if (!row) throw missing('This campaign')
-  return row.id
-}
+const campaignFor = (ctx: Ctx, id: string | null | undefined): string | null => (id ? campaignRow(ctx, id).id : null)
 
 export type NewPage = { kind: PageKind; template?: string; from?: string; revision?: number; campaignId?: string | null; submit?: boolean; note?: string } & PageInput
 

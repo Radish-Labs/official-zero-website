@@ -1,10 +1,11 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
+import { wib } from '../../core/tools.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { GOALS, PLACEMENTS, type CampaignCard, type CampaignPageData, type Note, type TrackLink } from '../../../shared/campaigns.ts'
 import { PLATFORM_IDS } from '../../../shared/platforms.ts'
 import * as campaigns from './service.ts'
-import { campaignRow } from './service.ts'
+import { campaignRow } from './facade.ts'
 import { sayFilled } from '../profit/facade.ts'
 
 const campaign = s.text(60, 'The id or the code of the campaign, for example ZERO-0012')
@@ -66,10 +67,12 @@ const brief = (link: TrackLink) => ({
 })
 const said = (notes: Note[] = []) => notes.map((n) => sayFilled(n.text, n.vars))
 const recommended = (advice: CampaignCard['advice']) => (advice ? { recommendation: sayFilled(advice.text, advice.vars) } : {})
+const dated = <T extends { updatedAt: number }>(c: T) => ({ ...c, updatedAt: wib(c.updatedAt) })
 const whole = (data: CampaignPageData) => ({
-  ...data.campaign,
+  ...dated(data.campaign),
+  createdAt: wib(data.campaign.createdAt),
   links: data.links.map(brief),
-  posts: data.posts.map((p) => ({ id: p.id, title: p.title, platform: p.platform, status: p.board, scheduledAt: p.scheduledAt, liveAt: p.liveAt })),
+  posts: data.posts.map((p) => ({ id: p.id, title: p.title, platform: p.platform, status: p.board, scheduledAt: wib(p.scheduledAt), liveAt: wib(p.liveAt) })),
   pages: data.pages,
   period: data.span,
   confirmed_results: data.values,
@@ -97,7 +100,7 @@ export function campaignTools(app: App) {
       input: s.object({ from: s.day(), to: s.day(), status: s.pick(['draft', 'active', 'paused', 'ended']), q: s.text(80, 'Part of the name or code'), archived: s.bool('Show archived campaigns instead') }),
       run: (ctx: Ctx, args) => {
         const list = campaigns.listCampaigns(ctx, args)
-        return { ...list, items: list.items.map(({ advice, ...c }) => ({ ...c, notes: said(c.notes), ...recommended(advice) })), notes: said(list.notes) }
+        return { ...list, items: list.items.map(({ advice, ...c }) => ({ ...dated(c), notes: said(c.notes), ...recommended(advice) })), notes: said(list.notes), fresh: { ...list.fresh, at: wib(list.fresh.at) } }
       },
     },
     {

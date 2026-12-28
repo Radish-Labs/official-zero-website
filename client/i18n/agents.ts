@@ -369,7 +369,6 @@ export const agents: Record<string, string> = {
   'This link does not lead to the open internet.': 'Link ini tidak mengarah ke internet umum.',
   'This link did not answer. Try again in a minute, or send the file with assets_upload_link.': 'Link ini tidak menjawab. Coba lagi sebentar lagi, atau kirim file dengan assets_upload_link.',
   'Nothing matches. Try fewer words, or ask the person to add the file.': 'Tidak ada yang cocok. Coba lebih sedikit kata, atau minta orangnya menambahkan file.',
-  'This brand has no such campaign.': 'Brand ini tidak punya kampanye itu.',
   'What the reviewer asks to change in this post.': 'Yang diminta peninjau untuk diubah di posting ini.',
   'Nothing matches. Try without a filter, or another status.': 'Tidak ada yang cocok. Coba tanpa filter, atau status lain.',
   'This page is approved, and this change would take the approval away before it was published. Nothing was saved. Ask the person first. If they want it, repeat this with give_up_approval: true.': 'Halaman ini sudah disetujui, dan perubahan ini akan membatalkan persetujuannya sebelum halaman diterbitkan. Tidak ada yang disimpan. Tanyakan dulu ke orangnya. Jika setuju, ulangi dengan give_up_approval: true.',
