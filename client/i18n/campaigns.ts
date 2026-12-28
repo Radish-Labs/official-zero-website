@@ -306,6 +306,7 @@ export const campaigns: Record<string, string> = {
   'Ordered, but not paid yet': 'Sudah memesan, belum dibayar',
   'Executive, {time}': 'Executive, {time}',
   'Confirmed by Executive': 'Dipastikan oleh Executive',
+  'Connections': 'Koneksi',
   'Executive is not connected yet': 'Executive belum terhubung',
   'No numbers yet': 'Belum ada angka',
   'Links and visits already work. Paid orders, sales and costs appear here as soon as it is connected.': 'Link dan kunjungan sudah berfungsi. Pesanan lunas, penjualan, dan biaya muncul di sini begitu Executive terhubung.',
