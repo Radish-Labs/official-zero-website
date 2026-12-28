@@ -464,7 +464,6 @@ const steps = {
     },
 
     async 'everything with the keyboard'() {
-        if (device === 'phone') return;
         const { page, close } = await visit();
         await openCheckout(page);
         const press = (key) => page.keyboard.press(key);
@@ -629,7 +628,7 @@ const steps = {
         const only = process.argv[2] || '';
         for (device of Object.keys(DEVICES)) {
             for (const [name, step] of Object.entries(steps)) {
-                if (!`${device}: ${name}`.includes(only)) continue;
+                if (!`${device}: ${name}`.includes(only) || (device === 'phone' && name.includes('keyboard'))) continue;
                 const startedAt = Date.now();
                 await step().catch((error) => { throw new Error(`${device}: ${name}`, { cause: error }); });
                 console.log(`ok  ${device}: ${name} (${((Date.now() - startedAt) / 1000).toFixed(1)} s)`);
