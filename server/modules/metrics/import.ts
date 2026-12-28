@@ -34,17 +34,19 @@ const livePosts = (ctx: Ctx, account: AccountRow): Known[] =>
 /** What was read: `points` are its numbers, `days` the days that an account has answered for. */
 export type Ready = ImportPreview & { points: Point[]; days: Day[] }
 
-/** Reads a file. Its `points` are then only the numbers that are new or different, and `old` are the rows that they replace. */
-function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings>): Ready & { old: Row[] } {
+/** Reads a file. `fresh` are the numbers in it that are new or different, and `old` the rows that stand in the places of all of them. */
+function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings>): Ready & { fresh: Point[]; old: Row[] } {
   const table = tableOf(bytes, wish.sheet ?? '')
   check(table.rows.length > 1, 'There are no rows in this file.')
   const stored = storedNumbers(ctx)
   const ready = (wish.kind ? wish.kind === 'ads' : aboutAds(table.rows)) ? readAds(ctx, table, name, wish, stored) : readNumbers(ctx, table, name, wish, stored)
   const old = ready.points.map(stored.placeOf)
-  const same = (p: Point, i: number) => !!old[i] && Math.abs(old[i].value - p.value) < 1e-6
-  const replaced = old.filter((row, i): row is Row => !!row && !same(ready.points[i], i))
-  return { ...ready, points: ready.points.filter((p, i) => !same(p, i)), old: replaced, counts: { ...ready.counts, replaced: replaced.length, same: ready.points.filter(same).length } }
+  const fresh = ready.points.filter((p, i) => !old[i] || !alike(old[i], p))
+  const same = ready.points.length - fresh.length
+  const there = old.filter((row) => !!row)
+  return { ...ready, fresh, old: there, counts: { ...ready.counts, replaced: there.length - same, same } }
 }
+const alike = (a: Row, b: Row | Point) => Math.abs(a.value - b.value) < 1e-6
 
 /** One row for each day of an account, or one for each of its posts. */
 function readNumbers(ctx: Ctx, table: Table, name: string, wish: Partial<ImportSettings>, stored: Stored): Ready {
@@ -211,25 +213,26 @@ function guessPlatform(name: string, rows: string[][], accounts: AccountRow[]): 
 
 export function previewImport(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSettings> = {}): ImportPreview {
   guard(ctx, 'create', 'metrics.write')
-  const { points: _points, old: _old, days: _days, ...preview } = work(ctx, bytes, name.slice(0, 120), wish)
+  const { points: _points, fresh: _fresh, old: _old, days: _days, ...preview } = work(ctx, bytes, name.slice(0, 120), wish)
   return preview
 }
 
 export function saveImport(ctx: Ctx, bytes: Buffer, name: string, settings: ImportSettings): ImportResult {
   guard(ctx, 'create', 'metrics.write')
   const ready = work(ctx, bytes, name.slice(0, 120), settings)
-  const { counts, span, points, settings: { kind, accountId, network } } = ready
+  const { counts, span, points, fresh, settings: { kind, accountId, network } } = ready
   check(kind !== 'ads' || network, 'Choose where these ads ran.')
   check(kind === 'ads' || accountId, 'Choose the account that these numbers belong to.')
   check(counts.values, 'There is nothing to import in this file.')
-  check(points.length, 'All of these numbers are already here.')
-  const campaigns = [...new Set(points.filter((p) => p.subject === 'campaign').map((p) => p.subjectId))]
+  check(fresh.length, 'All of these numbers are already here.')
+  // The list and the history speak about what is new. The equal numbers come along, so that they stay when somebody takes the older file back.
+  const campaigns = [...new Set(fresh.filter((p) => p.subject === 'campaign').map((p) => p.subjectId))]
   const scope = network ? placeOfAds(network) : accountId
   const run = ctx.db.tx(() => {
-    for (const target of targetsOf(ctx, scope, campaigns)) audit(ctx, 'metrics.imported', target, ready.file.name, { values: points.filter((p) => p.subject !== 'campaign' || p.subjectId === target.id).length, replaced: counts.replaced })
-    return bringIn(ctx, 'file', { scope, name: ready.file.name, part: counts.left > 0, about: { rows: counts.ready, left: counts.left, kind, ...(campaigns.length ? { campaigns } : {}), ...span }, points, old: ready.old, days: ready.days })
+    for (const target of targetsOf(ctx, scope, campaigns)) audit(ctx, 'metrics.imported', target, ready.file.name, { values: fresh.filter((p) => p.subject !== 'campaign' || p.subjectId === target.id).length, replaced: counts.replaced })
+    return bringIn(ctx, 'file', { scope, name: ready.file.name, part: counts.left > 0, about: { values: fresh.length, replaced: counts.replaced, rows: counts.ready, left: counts.left, kind, ...(campaigns.length ? { campaigns } : {}), ...span }, points, old: ready.old, days: ready.days })
   })
-  return { run, values: points.length, replaced: counts.replaced, rows: counts.ready, span }
+  return { run, values: fresh.length, replaced: counts.replaced, rows: counts.ready, span }
 }
 
 /** The results of ads belong to campaigns and not to an account. Where an account would stand, there is the network of the ads. */
@@ -246,7 +249,11 @@ const targetsOf = (ctx: Ctx, scope: string, campaigns: string[]): { type: string
 
 /* ---- What came by hand: files and typed numbers ---- */
 
-/** A file, or the numbers that somebody typed at once, stay together with who gave them and what they replaced, so they can be taken back as one. */
+/**
+ * A file, or the numbers that somebody typed at once, stay together with who gave them and with what was there before, so they can be
+ * taken back as one. `old` are the rows in all their places, also the ones with the same value: what a newer file says too must not go
+ * when the older one is taken back.
+ */
 export function bringIn(ctx: Ctx, kind: 'file' | 'typed', set: { scope: string; name: string; part?: boolean; about: object; points: Point[]; old: Row[]; days: Day[] }): number {
   ctx.db.run(
     'INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, note, counts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -260,49 +267,68 @@ export function bringIn(ctx: Ctx, kind: 'file' | 'typed', set: { scope: string; 
   return run
 }
 
-/* What they replaced is kept for 90 days, so that undoing them brings the older numbers back. */
+/** The newest files and typed sets of a brand, as many of each as the list shows. */
+const LISTED = "SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY source ORDER BY id DESC) AS place FROM sync_runs WHERE source IN ('file','typed') AND brand_id=?) WHERE place<=30"
+
+/* What was there before each of them is kept for 90 days, and as long as they are in the list. So taking them back brings it back. */
 const memory = (run: number) => `undo:${run}`
+const memories = (ctx: Ctx) => ctx.db.all<{ name: string; value: string }>("SELECT name, value FROM settings WHERE brand_id=? AND name GLOB 'undo:*'", ctx.brand).map((m) => ({ name: m.name, rows: json<Row[]>(m.value, []) }))
 const remember = (ctx: Ctx, run: number, rows: Row[]) => {
-  ctx.db.run("DELETE FROM settings WHERE brand_id=? AND name GLOB 'undo:*' AND updated_at<?", ctx.brand, ctx.now - 90 * 86_400_000)
+  ctx.db.run(`DELETE FROM settings WHERE brand_id=? AND name GLOB 'undo:*' AND updated_at<? AND name NOT IN (SELECT 'undo:' || id FROM (${LISTED}))`, ctx.brand, ctx.now - 90 * 86_400_000, ctx.brand)
   if (rows.length) ctx.db.run('INSERT INTO settings (brand_id, name, value, updated_at) VALUES (?, ?, ?, ?)', ctx.brand, memory(run), JSON.stringify(rows), ctx.now)
 }
 
-/** The last files and typed numbers, so that a mistake is easy to find and to take back. */
+/**
+ * The last files and typed numbers, so that a mistake is easy to find and to take back. `left` is how many numbers each of them still
+ * holds: the ones that count, and the ones under a newer file or typed set, which return when that one is taken back.
+ */
 export function listImports(ctx: Ctx) {
   guard(ctx, 'view', 'read')
+  const under = new Map<number, number>()
+  for (const { rows } of memories(ctx)) for (const { run } of rows) under.set(run, (under.get(run) ?? 0) + 1)
   return ctx.db
     .all<Row>(
-      `SELECT r.*, a.platform, a.handle, (SELECT count(*) FROM metric_points p WHERE p.run=r.id AND p.brand_id=r.brand_id) AS left
-       FROM (SELECT *, row_number() OVER (PARTITION BY source ORDER BY id DESC) AS place FROM sync_runs WHERE source IN ('file','typed') AND brand_id=?) r
-       LEFT JOIN accounts a ON a.id=r.scope WHERE r.place<=30 ORDER BY r.id DESC`,
+      `SELECT r.*, a.platform, a.handle, (SELECT count(*) FROM metric_points p WHERE p.run=r.id AND p.brand_id=r.brand_id) AS top
+       FROM (${LISTED}) r LEFT JOIN accounts a ON a.id=r.scope ORDER BY r.id DESC`,
       ctx.brand,
     )
-    .map((r) => ({ id: r.id as number, typed: r.source === 'typed', name: r.note as string, at: r.started_at as number, platform: r.platform as string | null, handle: r.handle as string | null, ads: adsIn(r.scope), ...json<{ values?: number; replaced?: number; from?: Day; to?: Day; by?: Stamp; kind?: string; undone?: number }>(r.counts, {}), left: r.left as number }))
+    .map((r) => ({ id: r.id as number, typed: r.source === 'typed', name: r.note as string, at: r.started_at as number, platform: r.platform as string | null, handle: r.handle as string | null, ads: adsIn(r.scope), ...json<{ values?: number; replaced?: number; from?: Day; to?: Day; by?: Stamp; kind?: string; undone?: number }>(r.counts, {}), left: r.top + (under.get(r.id) ?? 0) }))
 }
 
-/** Takes back a file or typed numbers. What they replaced returns, unless something newer was read or typed since then. */
+/**
+ * Takes back a file or typed numbers. What was there before returns, unless something newer was read or typed since then. The answer counts
+ * the numbers that are different now, and how many of them have their older value again.
+ */
 export function undoImport(ctx: Ctx, id: number): { removed: number; restored: number } {
   guard(ctx, 'create', 'metrics.write')
   const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source IN ('file','typed') AND brand_id=?", id, ctx.brand) ?? fail(404, 'This import is not here any more.', {}, 'missing')
   const spot = (r: Row) => [r.subject, r.subject_id, r.metric, r.kind, r.day].join(' ')
+  const campaigns = new Set(json<{ campaigns?: string[] }>(run.counts, {}).campaigns)
   let removed = 0
   let restored = 0
   ctx.db.tx(() => {
-    const all = ctx.db.all<{ name: string; value: string }>("SELECT name, value FROM settings WHERE brand_id=? AND name GLOB 'undo:*'", ctx.brand)
-    const mine = json<Row[]>(all.find((m) => m.name === memory(id))?.value, [])
-    removed = ctx.db.run('DELETE FROM metric_points WHERE brand_id=? AND run=?', ctx.brand, id)
-    for (const r of mine)
-      restored += ctx.db.run('INSERT OR IGNORE INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, run, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ctx.brand, r.subject, r.subject_id, r.account_id, r.metric, r.kind, r.day, r.value, r.source, r.run, r.read_at)
+    const all = memories(ctx)
+    const before = new Map(all.find((m) => m.name === memory(id))?.rows.map((r) => [spot(r), r]))
+    const mine = ctx.db.all<Row>('SELECT * FROM metric_points WHERE brand_id=? AND run=?', ctx.brand, id)
+    ctx.db.run('DELETE FROM metric_points WHERE brand_id=? AND run=?', ctx.brand, id)
+    for (const r of mine) {
+      const back = before.get(spot(r))
+      if (back) ctx.db.run('INSERT INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, run, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ctx.brand, back.subject, back.subject_id, back.account_id, back.metric, back.kind, back.day, back.value, back.source, back.run, back.read_at)
+      if (back && alike(back, r)) continue
+      removed++
+      if (back) restored++
+      if (r.subject === 'campaign') campaigns.add(r.subject_id)
+    }
     ctx.db.run('DELETE FROM settings WHERE brand_id=? AND name=?', ctx.brand, memory(id))
-    // A later file may have replaced numbers of this one. When that file is undone too, the numbers from before both have to return.
+    // A later file may have taken over numbers of this one. When that file is undone too, the numbers from before both have to return.
     for (const m of all) {
-      if (m.name === memory(id) || !m.value.includes(`"run":${id},`)) continue
-      const rows = json<Row[]>(m.value, []).flatMap((r) => (r.run === id ? mine.filter((x) => spot(x) === spot(r)) : [r]))
+      if (m.name === memory(id) || !m.rows.some((r) => r.run === id)) continue
+      const rows = m.rows.flatMap((r) => (r.run === id ? (before.get(spot(r)) ?? []) : [r]))
       ctx.db.run('UPDATE settings SET value=? WHERE brand_id=? AND name=?', JSON.stringify(rows), ctx.brand, m.name)
     }
     ctx.db.run('DELETE FROM metric_coverage WHERE brand_id=? AND source=?', ctx.brand, `${run.source}:${id}`)
     ctx.db.run('UPDATE sync_runs SET counts=? WHERE id=?', JSON.stringify({ ...json(run.counts, {}), undone: ctx.now }), id)
-    for (const target of targetsOf(ctx, run.scope, json<{ campaigns?: string[] }>(run.counts, {}).campaigns ?? []))
+    for (const target of targetsOf(ctx, run.scope, [...campaigns]))
       audit(ctx, run.source === 'typed' ? 'metrics.typed_undone' : 'metrics.import_undone', target, run.source === 'typed' ? '' : run.note, { removed, restored })
     touch(ctx, 'metrics')
   })

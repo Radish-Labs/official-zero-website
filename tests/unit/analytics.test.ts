@@ -825,6 +825,81 @@ describe('importing', () => {
     assert.equal(listImports(ctx()).length, 3)
     assert.equal(listImports(ctx('zfit')).length, 0)
   })
+  it('can be taken back in any order: what the files that stay say is there, also when they say the same', () => {
+    const rows = { satu: ['1;1000', '2;2000'], dua: ['1;1000', '2;2500', '3;3000'], tiga: ['2;2500', '3;3000', '4;4000'] }
+    const said = { satu: [1000, 2000, null, null], dua: [1000, 2500, 3000, null], tiga: [null, 2500, 3000, 4000] }
+    const names = ['satu', 'dua', 'tiga'] as const
+    const read = () => ['01', '02', '03', '04'].map((day) => point('account', ZERO.tt, 'views', `2026-12-${day}`))
+    for (const order of ['satu dua tiga', 'satu tiga dua', 'dua satu tiga', 'dua tiga satu', 'tiga satu dua', 'tiga dua satu'].map((o) => o.split(' ') as (typeof names)[number][])) {
+      const run = Object.fromEntries(names.map((name) => [name, bring(file('Tanggal;Tayangan', ...rows[name].map((r) => `0${r[0]}/12/2026${r.slice(1)}`)), `${name}.csv`, { accountId: ZERO.tt }).run]))
+      const stay = new Set<(typeof names)[number]>(names)
+      for (const name of order) {
+        // Every file that was not taken back yet still has its way back, also when a newer one says all of its numbers too.
+        assert.deepEqual(listImports(ctx()).filter((x) => x.left).map((x) => x.name).reverse(), [...stay].map((n) => `${n}.csv`), order.join())
+        undoImport(ctx(), run[name])
+        stay.delete(name)
+        assert.deepEqual(read(), [0, 1, 2, 3].map((i) => [...stay].reduce<number | null>((value, n) => said[n][i] ?? value, null)), `${order.join()}: without ${name}`)
+      }
+    }
+    assert.equal(db().get<{ n: number }>("SELECT count(*) AS n FROM settings WHERE name LIKE 'undo:%'")!.n, 0)
+  })
+  it('remembers what was there before as long as the file is in the list', () => {
+    const week = (name: string, ...rows: string[]) => bring(file('Tanggal;Tayangan', ...rows), name, { accountId: ZERO.tt }).run
+    week('satu.csv', '01/12/2026;1000')
+    const second = week('dua.csv', '01/12/2026;1000', '02/12/2026;2000')
+    db().run("UPDATE settings SET updated_at=? WHERE name LIKE 'undo:%'", NOW - 200 * DAY)
+    week('tiga.csv', '02/12/2026;2500')
+    undoImport(ctx(), second)
+    assert.deepEqual(['2026-12-01', '2026-12-02'].map((day) => point('account', ZERO.tt, 'views', day)), [1000, 2500])
+    // What nobody finds in the list any more does not fill the database for ever, but it stays for 90 days.
+    const kept = () => db().all<{ name: string }>("SELECT name FROM settings WHERE name LIKE 'undo:%'").map((r) => r.name)
+    const fourth = `undo:${week('empat.csv', '02/12/2026;2600')}`
+    for (let i = 0; i < 31; i++) week(`${i}.csv`, `03/12/2026;${i}`)
+    assert.ok(kept().includes(fourth))
+    db().run("UPDATE settings SET updated_at=? WHERE name LIKE 'undo:%'", NOW - 200 * DAY)
+    week('akhir.csv', '03/12/2026;99')
+    assert.deepEqual([listImports(ctx()).length, kept().length, kept().includes(fourth)], [30, 30, false])
+  })
+  it('keeps what stays through many files, typed numbers and ways back, for accounts, posts and results of ads', () => {
+    const [reel, kopi] = [post({ live: at('2026-11-25', '10:00'), url: 'https://www.instagram.com/reel/DAbc_123/' }), campaign('Kopi susu', 'ZERO-0002')]
+    const places = [
+      { id: ZERO.tt, keys: ['views', 'likes'], file: (rows: string[]) => bring(file('Date,Views,Likes', ...rows), 'tiktok.csv', { accountId: ZERO.tt }), row: (day: Day) => day, type: (day: Day, value: number) => addNumbers(ctx(), { accountId: ZERO.tt, day, values: { views: value } }) },
+      { id: reel, keys: ['views', 'likes'], file: (rows: string[]) => bring(file('Permalink,Date,Views,Likes', ...rows), 'posts.csv', { accountId: ZERO.ig }), row: (day: Day) => `https://www.instagram.com/p/DAbc_123/,${day}`, type: (day: Day, value: number) => addNumbers(ctx(), { postId: reel, day, values: { views: value } }) },
+      { id: kopi, keys: ['impressions:meta', 'clicks:meta'], file: (rows: string[]) => bring(file('Campaign name,Day,Impressions,Link clicks', ...rows), 'Meta.csv'), row: (day: Day) => `ZERO-0002,${day}`, type: (day: Day, value: number) => addNumbers(ctx(), { campaignId: kopi, network: 'meta', day, values: { impressions: value } }) },
+    ]
+    // The same steps every time. They use only two values, because two files about the same days mostly say the same.
+    let seed = 5
+    const dice = (n: number) => Math.floor((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 65_536) % n
+    for (const place of places) {
+      const sets: { run: number; says: Map<string, number>; undone: boolean }[] = []
+      let steps = ''
+      for (let step = 0; step < 90; step++) {
+        const what = dice(10)
+        const open = sets.filter((s) => !s.undone)
+        const day = () => addDays('2026-12-01', dice(4))
+        if (what < 5 || !open.length) {
+          const says = new Map<string, number>()
+          const rows = [...new Set([day(), day(), day()])].map((d) => [place.row(d), ...place.keys.map((key) => (says.set(`${key} ${d}`, 1 + dice(2)), says.get(`${key} ${d}`)))].join())
+          steps += ` file ${[...says.values()].join('')}`
+          const here = [...says].every(([spot, value]) => point(place.id === ZERO.tt ? 'account' : place.id === reel ? 'post' : 'campaign', place.id, ...(spot.split(' ') as [string, Day])) === value)
+          if (here) refuses(() => place.file(rows), /already here/)
+          else sets.push({ run: place.file(rows).run, says, undone: false })
+        } else if (what < 7) {
+          const [d, value] = [day(), 1 + dice(2)]
+          steps += ` typed ${d.slice(-2)}=${value}`
+          sets.push({ run: place.type(d, value).run, says: new Map([[`${place.keys[0]} ${d}`, value]]), undone: false })
+        } else {
+          const one = open[dice(open.length)]
+          steps += ` undo ${sets.indexOf(one)}`
+          undoImport(ctx(), one.run)
+          one.undone = true
+        }
+        const should = new Map(sets.filter((s) => !s.undone).flatMap((s) => [...s.says]))
+        const is = db().all<{ metric: string; day: Day; value: number }>('SELECT metric, day, value FROM metric_points WHERE subject_id=?', place.id).map((p): [string, number] => [`${p.metric} ${p.day}`, p.value])
+        assert.deepEqual(is.sort(), [...should].sort(), steps)
+      }
+    }
+  })
   it('reads the files of Meta: UTF-16, a table per number under each other', () => {
     const text = ['sep=,', '"Views"', '"Date","Primary"', '"2026-12-01T00:00:00","1200"', '"2026-12-02T00:00:00","1300"', '', '"Reach"', '"Date","Primary"', '"2026-12-01T00:00:00","800"', '"2026-12-02T00:00:00","900"', ''].join('\r\n')
     const bytes = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])
@@ -1194,7 +1269,8 @@ describe('results of ads', () => {
     const first = bring(file('Day,Campaign name,Impressions', '2026-12-01,ZERO-0002,100', '2026-12-01,ZERO-0003,70'), 'Meta satu.csv')
     const second = bring(file('Day,Campaign name,Impressions', '2026-12-01,ZERO-0002,120', '2026-12-01,ZERO-0003,70'), 'Meta dua.csv')
     assert.deepEqual([second.values, second.replaced, claims(kopi).ads.impressions], [1, 1, 120])
-    assert.deepEqual(listImports(ctx()).map((x) => [x.name, x.ads, x.left, x.kind]), [['Meta dua.csv', 'meta', 1, 'ads'], ['Meta satu.csv', 'meta', 1, 'ads']])
+    // Both files hold both numbers: the second one said one of them again, and the first one returns when the second one goes.
+    assert.deepEqual(listImports(ctx()).map((x) => [x.name, x.ads, x.values, x.left, x.kind]), [['Meta dua.csv', 'meta', 1, 2, 'ads'], ['Meta satu.csv', 'meta', 2, 2, 'ads']])
     assert.deepEqual(undoImport(ctx(), second.run), { removed: 1, restored: 1 })
     assert.deepEqual([claims(kopi).ads.impressions, claims(segar).ads.impressions], [100, 70])
     undoImport(ctx(), first.run)
@@ -1203,6 +1279,27 @@ describe('results of ads', () => {
     assert.deepEqual(told(kopi), [['metrics.import_undone', 'Meta satu.csv'], ['metrics.import_undone', 'Meta dua.csv'], ['metrics.imported', 'Meta dua.csv'], ['metrics.imported', 'Meta satu.csv']])
     // The second file said nothing new about this one.
     assert.deepEqual(told(segar), [['metrics.import_undone', 'Meta satu.csv'], ['metrics.imported', 'Meta satu.csv']])
+  })
+  it('keeps what the newer file says when the older one or a typed set is taken back', () => {
+    const [kopi, segar, baru] = [campaign('Kopi susu', 'ZERO-0002'), campaign('Segar', 'ZERO-0003'), campaign('Baru', 'ZERO-0004')]
+    // Somebody typed a day and then brought the file with the same day in it.
+    const typed = addNumbers(ctx(), { campaignId: kopi, network: 'meta', day: '2026-12-21', values: { impressions: 5000, clicks: 60, est_orders: 2, est_sales: 250_000 } })
+    bring(meta('2026-12-21,ZERO-0002,A,1,,5000,,60,2,250000,,,', '2026-12-22,ZERO-0002,A,1,,5001,,61,2,250000,,,'), 'Meta.csv')
+    undoImport(ctx(), typed.run)
+    assert.deepEqual([four(kopi, '2026-12-21'), claims(kopi).ads.impressions, claims(kopi).typedAds], [[5000, 60, 2, 250_000], 10_001, []])
+    // A name was given to the wrong campaign. The file is brought again with the right one, and the first try goes.
+    const bytes = file('Campaign,Day,Impr.,Clicks', 'ZERO-0003 segar,2026-12-21,700,7', 'Iklan lama,2026-12-21,90,9')
+    const give = (id: string) => {
+      const look = previewImport(ctx(), bytes, 'Campaign report.csv')
+      return saveImport(ctx(), bytes, 'Campaign report.csv', { ...look.settings, chosen: { [look.ads!.groups[0].key]: id } })
+    }
+    const [wrong, right] = [give(kopi), give(baru)]
+    assert.deepEqual([wrong.values, right.values, right.replaced], [4, 2, 0])
+    undoImport(ctx(), wrong.run)
+    assert.deepEqual([segar, kopi, baru].map((id) => four(id, '2026-12-21', 'google').slice(0, 2)), [[700, 7], [null, null], [90, 9]])
+    // When the second one goes too, the history of every campaign that loses its numbers says so.
+    undoImport(ctx(), right.run)
+    assert.deepEqual([claims(segar).networks, page(segar).activity.map((e) => e.action)], [[], ['metrics.import_undone', 'metrics.import_undone', 'metrics.imported']])
   })
   it('can be typed for a campaign and a day, by a person and through an app, and nobody types over what the network said', () => {
     const id = campaign('Kopi susu', 'ZERO-0002')
@@ -1225,6 +1322,8 @@ describe('results of ads', () => {
     refuses(() => addNumbers(ctx(), { campaignId: id, network: 'meta', day: '2026-12-21', values: { clicks: 5 } }), /reported this itself/)
     const look = previewImport(ctx(), file('Day,Campaign name,Impressions,Link clicks', '2026-12-21,ZERO-0002,700,5'), 'Meta.csv')
     assert.deepEqual([look.counts.values, look.problems[0].vars], [1, { column: 'Link clicks', platform: 'Meta Ads' }])
+    // Each day of ads stands on its own, so what it said about one day leaves the next one free.
+    assert.equal(addNumbers(ctx(), { campaignId: id, network: 'meta', day: '2026-12-22', values: { clicks: 5 } }).saved, 1)
     undoImport(ctx(), typed.run)
     assert.deepEqual(four(id, '2026-12-20', 'tiktok'), [null, null, null, null])
   })

@@ -133,7 +133,7 @@ export function storedNumbers(ctx: Pick<Ctx, 'db' | 'brand'>) {
     isReported(p: Point): boolean {
       const line = lineOf(p)
       if (line.byDay.get(p.day)?.run === null) return true
-      const level = p.kind === 'total' || p.metric.includes(':')
+      const level = p.kind === 'total' || p.metric.startsWith('reach:')
       return level && !!line.first && p.day > line.first && p.day <= addDays(line.last, 7)
     },
   }
