@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react'
+import { api, useAction, useApi } from '../../app/api.ts'
+import { lang, t } from '../../app/i18n.ts'
+import { Link } from '../../app/router.tsx'
+import { useAt, useBrand, useGo } from '../../app/session.tsx'
+import { Button, Segmented, Select } from '../../ui/controls.tsx'
+import { Empty, Ready } from '../../ui/data.tsx'
+import { today } from '../../ui/dates.tsx'
+import { Icon } from '../../ui/icons.tsx'
+import { toastError } from '../../ui/toast.tsx'
+import { addDays, clockOf, dayLabel, dayOf } from '../../../shared/time.ts'
+import { sayDone } from './words.ts'
+
+type Line = { id: number; at: number; by: { type: 'user' | 'agent' | 'system'; name: string; person: string | null }; action: string; target: { type: string; id: string; name: string }; note: string }
+type Page = { items: Line[]; more: boolean; all: boolean; people: { id: string; name: string }[] }
+
+/** What people and apps did in this brand. */
+export function Activity() {
+  const at = useAt()
+  const brand = useBrand()
+  const [who, setWho] = useState('')
+  const [person, setPerson] = useState('')
+  const address = at(`/activity?${new URLSearchParams({ ...(who ? { who } : {}), ...(person ? { person } : {}) })}`)
+  const first = useApi<Page>(address, { keep: true })
+  const [older, setOlder] = useState<Line[]>([])
+  const [more, setMore] = useState<boolean | null>(null)
+  useEffect(() => (setOlder([]), setMore(null)), [address])
+  const [next, busy] = useAction(async (before: number) => {
+    const page = await api<Page>(`${address}&before=${before}`)
+    setOlder((old) => [...old, ...page.items])
+    setMore(page.more)
+  }, toastError)
+  return (
+    <div className="stack">
+      <p className="soft">{first.data?.all === false ? t('What you and your apps did in {brand}.', { brand: brand.name }) : t('What people and apps did in {brand}.', { brand: brand.name })}</p>
+      <div className="row wrap ag-filter">
+        <Segmented
+          label={t('Who?')}
+          value={who}
+          onChange={setWho}
+          options={[
+            { value: '', label: t('Everything') },
+            { value: 'user', label: t('People') },
+            { value: 'agent', label: t('Apps') },
+          ]}
+        />
+        {first.data?.all && first.data.people.length > 1 && <Select small value={person} onChange={setPerson} empty={t('Everybody')} options={first.data.people.map((p) => ({ value: p.id, label: p.name }))} aria-label={t('Person')} />}
+      </div>
+      <Ready of={first}>
+        {(data) => {
+          const all = [...data.items, ...older.filter((one) => one.id < (data.items.at(-1)?.id ?? Infinity))]
+          if (!all.length) return <Empty icon="history" title={who || person ? t('Nothing with this filter') : t('Nothing happened yet')} />
+          const days = [...new Set(all.map((one) => dayOf(one.at)))]
+          return (
+            <div className="stack loose">
+              {days.map((day) => (
+                <section key={day} className="ag-part">
+                  <h4>{day === today() ? t('Today') : day === addDays(today(), -1) ? t('Yesterday') : dayLabel(day, lang(), today(), true)}</h4>
+                  <ol className="ag-lines">
+                    {all.filter((one) => dayOf(one.at) === day).map((one) => <Entry key={one.id} line={one} />)}
+                  </ol>
+                </section>
+              ))}
+              {(more ?? data.more) && <Button busy={busy} onClick={() => void next(all.at(-1)!.id)}>{t('Show older')}</Button>}
+            </div>
+          )
+        }}
+      </Ready>
+    </div>
+  )
+}
+
+function Entry({ line }: { line: Line }) {
+  const go = useGo()
+  const { icon, text } = sayDone(line.action, t)
+  const { by, target } = line
+  const who = by.type === 'agent' ? (by.person ? t('{agent} for {person}', { agent: by.name, person: by.person }) : by.name) : by.type === 'system' ? t('By itself') : by.name
+  const to = target.type === 'post' && line.action !== 'post.deleted' ? go(`/review/${target.id}`) : null
+  return (
+    <li>
+      <i className={by.type === 'agent' ? 'is-app' : undefined}><Icon name={icon} /></i>
+      <div>
+        <strong>{text}</strong>
+        {target.name && (to ? <Link to={to}>{target.name}</Link> : <span>{target.name}</span>)}
+        {line.note && <q>{line.note}</q>}
+        <small>{who}</small>
+      </div>
+      <time>{clockOf(line.at)}</time>
+    </li>
+  )
+}

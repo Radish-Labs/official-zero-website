@@ -1,4 +1,5 @@
+import { agents } from './agents.ts'
 import { shell } from './shell.ts'
 
 /** Each part of the dashboard has its own file, so that two people never edit the same one. */
-export const indonesian: Record<string, string> = Object.assign({}, shell)
+export const indonesian: Record<string, string> = Object.assign({}, shell, agents)
