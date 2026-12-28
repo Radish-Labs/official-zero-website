@@ -226,7 +226,7 @@ const fetchZeroCatalog = async () => {
                 headers: { Accept: 'application/json' },
                 credentials: 'omit',
                 cache: 'no-store',
-                signal: AbortSignal.timeout(10000),
+                signal: AbortSignal.timeout?.(10000), // Phones from before 2022 do not have it. They wait longer.
             });
             if (!response.ok) throw new Error(`Inventory API ${response.status}`);
             const payload = await response.json();

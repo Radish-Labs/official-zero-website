@@ -1,4 +1,7 @@
-const ANALYTICS_ENDPOINT = import.meta.env.VITE_ZERO_ANALYTICS_ENDPOINT || window.ZERO_ANALYTICS_ENDPOINT || 'https://jenanggemi.com/analytics.php';
+const WANTED_ENDPOINT = import.meta.env.VITE_ZERO_ANALYTICS_ENDPOINT || window.ZERO_ANALYTICS_ENDPOINT || 'https://jenanggemi.com/analytics.php';
+// A copy of the website on somebody's own computer must not add its visits to the live numbers.
+const isOwnComputer = (host) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host);
+const ANALYTICS_ENDPOINT = isOwnComputer(window.location.hostname) && !isOwnComputer(new URL(WANTED_ENDPOINT, window.location.href).hostname) ? '' : WANTED_ENDPOINT;
 const DEVICE_COOKIE = 'jg_analytics_device_id';
 const DEVICE_MAX_AGE = 60 * 60 * 24 * 365 * 2;
 const EVENT_QUEUE_KEY = 'zero_analytics_event_queue';
