@@ -4,6 +4,7 @@ The Marketing app publishes landing pages, articles and campaign links for ZERO 
 Prices, stock, cart and checkout always stay with this website.
 
 Nothing happens until one private setting exists. Without it, every new address answers 404 and this website asks nobody anything new.
+Only the browser of a visitor asks this website itself for one small file, `/mk/site.json`. It then says `{"ok":false}`, and nothing is counted.
 
 ## Switch it on
 
@@ -26,7 +27,7 @@ The setting is a PHP file next to the web root, in a folder of its own. A releas
 
 Check it after you save the file:
 
-1. `https://zerofoods.id/mk/site.json` answers `{"ok":true,…}`.
+1. `https://zerofoods.id/mk/site.json` answers `{"ok":true,…}`. A browser that was here before can still say `false` for 5 minutes.
 2. Open a published page, `https://zerofoods.id/p/<slug>/`. Add a product to the cart. The price is the same as in the catalog.
 3. Open a campaign link, `https://zerofoods.id/go/<code>`. It leads to the right page.
 4. `https://zerofoods.id/articles/` still shows the old articles.
@@ -48,6 +49,7 @@ name zerofoods.id as their real address, so search engines do not list the stagi
 ## Switch it off (rollback)
 
 Change the line to an empty value, or rename the folder `zero-marketing`. It works at once and needs no release.
+Only browser tabs that are open at that moment keep reporting their visit until they are closed.
 
 ```php
 <?php return ['MARKETING_URL' => ''];
@@ -71,11 +73,11 @@ To go back to an older version of the website, release the older commit. Leave `
 | Address | What it does |
 | --- | --- |
 | `/p/<slug>/` | Landing page. 404: no such page. 410: taken offline. 503: Marketing does not answer and there is no copy. |
-| `/p/preview/?token=…` | Page or article that is not published yet. Never kept, never counted, not for search engines. |
+| `/p/preview/?token=…` | Page or article that is not published yet. Never kept, never counted, not for search engines. Nobody can order there. |
 | `/go/<code>` | Campaign link. Sends the visitor on (302). An unknown code leads to the home page. Only `https://` targets are used. |
 | `/articles/…` | Articles from Executive and Marketing together. If both have the same topic and slug, the one from Executive is shown. |
 | `/sitemap-landing.xml` | Landing pages that search engines may show. `/sitemap.xml` names it while the setting exists. |
-| `/mk/site.json` | Tells the browser where to report a visit. |
+| `/mk/site.json` | Tells the browser where to report a visit. Every tab asks for it once, in the background. |
 
 The slug `preview` is reserved. Articles from Marketing need one of the four topics of this website:
 `healthy-eating`, `keeping-fit`, `losing-weight`, `diabetes-remission`. Articles with another topic are not shown.
@@ -84,7 +86,11 @@ The slug `preview` is reserved. Articles from Marketing need one of the four top
 
 - A page is asked for again after 60 seconds, a campaign link after 5 minutes.
 - If Marketing does not answer, visitors see the last good copy: up to 7 days for pages and articles, up to 30 days for links.
-- A request stops after 3 seconds. After that nobody waits for Marketing for 10 seconds.
+- Only an answer with what was asked for replaces a copy. An error page, an empty answer, more than 4 MB or a page with code in it does not.
+- A campaign link without a copy leads to the home page. Its code goes along (`/?mk=<code>`), so the order still knows its campaign.
+  The same happens when Marketing names an address that this website does not accept.
+- A request stops after 3 seconds. After that nobody waits for Marketing for 10 seconds. For the next 5 minutes, a visitor who can
+  see a copy waits for one second at most.
 - An answer of 410 removes the copy at once. An outage does not bring it back.
 - Articles from Executive and from Marketing do not depend on each other. Each source has its own copy.
   The copy of Executive's articles is only kept while the setting exists.
@@ -99,25 +105,29 @@ The field is left out when there was no campaign link. A name, an address, a pho
 ## What is counted
 
 The browser reports to Marketing: a visit (once per tab), a product that was opened, a cart (once per visit) and a checkout (only with an order number).
+Every visitor counts, with or without a campaign link.
 The report has the campaign link, the page, the brand and a random number for this visit. It has nothing about the person and no order number.
 Fiber Syrup and ACVS count for ZFIT, everything else for ZERO. An order with both brands counts once for each.
+So does a visit: somebody who comes for ZERO and then opens or buys something of ZFIT is a visit of both brands.
+A visit belongs to the page where it starts. Everything after it belongs to the landing page or article that was opened last in the same tab.
 `/go/` reports when somebody leaves for a marketplace or WhatsApp. Search robots and link previews are not counted.
-
-Who is not counted: visitors who never opened a campaign link, a landing page or an article from Marketing. The shop does not ask Marketing anything for them.
+The browser reports the buttons of a landing page or article that lead there directly.
 
 ## Files
 
 | File | Job |
 | --- | --- |
 | `public/marketing-feed.php` | Setting, requests and copies. The only file that talks to Marketing. |
+| `public/marketing-clean.php` | Which tags and addresses a page may have. A new kind of block can need a change here. |
 | `public/landing.php`, `public/landing-delivery.php`, `landing.html`, `landing.css`, `landing.js` | Landing pages and previews. `landing.css` holds the look of every `mk-` block. |
 | `public/go.php`, `public/go-delivery.php` | Campaign links. |
 | `public/marketing-articles.php` | Adds the articles from Marketing to `public/articles.php` and `public/sitemap-articles.php`. |
 | `public/sitemap-landing.php`, `public/marketing-site.php` | Sitemap and `/mk/site.json`. |
 | `zero-attribution.js` | Campaign of an order, and the reports. |
 
-Marketing cleans the HTML of a page before it is published. This website refuses a page that still contains a script, and landing pages are sent with a
-`Content-Security-Policy` that only allows script files of this website. So do not add inline scripts to `landing.html`.
+Marketing cleans the HTML of a page before it is published. This website refuses a page that still contains a script, and leaves out forms, styles,
+ids and frames from elsewhere. Landing pages and articles from Marketing are sent with a `Content-Security-Policy` that only allows script files of this website.
+So do not add inline scripts to `landing.html` or `articles.html`.
 
 ## Tests
 

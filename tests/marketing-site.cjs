@@ -30,7 +30,7 @@ const buildSite = async (name, commerce) => {
 };
 
 /** A web root like the one on the host, with an optional private folder next to it. */
-const startSite = async (name, build, { executive, marketing }) => {
+const startSite = async (name, build, { executive, marketing, php = [] }) => {
   const home = path.join(work, name);
   const web = path.join(home, 'public_html');
   fs.mkdirSync(web, { recursive: true });
@@ -50,12 +50,15 @@ const startSite = async (name, build, { executive, marketing }) => {
   const code = fs.readFileSync(delivery, 'utf8');
   assert.equal(code.split(EXECUTIVE).length, 2, 'The address of the live article feed must be replaced for this test.');
   fs.writeFileSync(delivery, code.replace(EXECUTIVE, executive));
+  const config = path.join(home, 'zero-marketing/config.php');
   if (marketing) {
-    fs.mkdirSync(path.join(home, 'zero-marketing'));
-    fs.writeFileSync(path.join(home, 'zero-marketing/config.php'), `<?php\nreturn ['MARKETING_URL' => '${marketing}'];\n`);
+    fs.mkdirSync(path.dirname(config));
+    fs.writeFileSync(config, `<?php\nreturn ['MARKETING_URL' => '${marketing}'];\n`);
+    // Written yesterday, so PHP keeps it in memory where it can.
+    fs.utimesSync(config, Date.now() / 1000 - 86400, Date.now() / 1000 - 86400);
   }
   const port = await freePort();
-  const server = spawn('php', ['-d', 'log_errors=1', '-d', `error_log=${path.join(home, 'php.log')}`, '-S', `127.0.0.1:${port}`, '-t', web, path.join(__dirname, 'router.php')],
+  const server = spawn('php', ['-d', 'log_errors=1', '-d', `error_log=${path.join(home, 'php.log')}`, ...php, '-S', `127.0.0.1:${port}`, '-t', web, path.join(__dirname, 'router.php')],
     { env: { ...environment, PHP_CLI_SERVER_WORKERS: '4' }, stdio: 'ignore', detached: true });
   stops.push(() => { try { process.kill(-server.pid); } catch { /* already gone */ } });
   const base = `http://127.0.0.1:${port}`;
@@ -64,7 +67,7 @@ const startSite = async (name, build, { executive, marketing }) => {
   }
   const cache = path.join(home, 'zero-marketing/cache');
   return {
-    base, home, cache,
+    base, home, cache, config,
     get: async (address, options = {}) => {
       const started = Date.now();
       const response = await fetch(base + address, { redirect: 'manual', ...options, headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile', ...options.headers } });
@@ -75,9 +78,11 @@ const startSite = async (name, build, { executive, marketing }) => {
     age: (checked, good = checked) => {
       fs.rmSync(path.join(cache, 'pause'), { force: true });
       for (const file of fs.readdirSync(cache)) {
-        const copy = JSON.parse(fs.readFileSync(path.join(cache, file), 'utf8'));
         const now = Math.floor(Date.now() / 1000);
-        fs.writeFileSync(path.join(cache, file), JSON.stringify({ ...copy, checked: now - checked, at: now - good }));
+        if (file.endsWith('.json')) {
+          const copy = JSON.parse(fs.readFileSync(path.join(cache, file), 'utf8'));
+          fs.writeFileSync(path.join(cache, file), JSON.stringify({ ...copy, checked: now - checked, at: now - good }));
+        }
         fs.utimesSync(path.join(cache, file), now - checked, now - checked);
       }
     },
@@ -105,7 +110,7 @@ const startRefusingProxy = () => new Promise((resolve) => {
 /** A browser profile of one visitor. Orders are answered here and every address outside this machine is blocked. */
 const openBrowser = async (browser, options = {}) => {
   const context = await browser.newContext({ locale: 'id-ID', timezoneId: 'Asia/Jakarta', reducedMotion: 'reduce', viewport: { width: 1440, height: 900 }, ...options });
-  const visitor = { context, orders: [], outside: [], errors: [] };
+  const visitor = { context, orders: [], outside: [], errors: [], failed: [] };
   await context.addInitScript(() => {
     window.ZERO_ORDER_API_URL = '/api/test-orders';
     window.ZERO_COMMERCE_API_URL = '/api/test-commerce';
@@ -135,6 +140,7 @@ const openBrowser = async (browser, options = {}) => {
   visitor.page = await context.newPage();
   visitor.page.on('pageerror', (error) => visitor.errors.push(error.message));
   visitor.page.on('console', (message) => { if (/Content Security Policy/i.test(message.text())) visitor.errors.push(message.text()); });
+  visitor.page.on('response', (response) => { if (response.status() >= 400) visitor.failed.push(response.url()); });
   return visitor;
 };
 
@@ -145,7 +151,7 @@ const addToCart = async (page, trigger, option) => {
   await page.locator('.quick-add-close').click();
 };
 
-const checkOut = async (page, duitku = false) => {
+const checkOut = async (page, { duitku = false, preview = false } = {}) => {
   await page.locator('#syrup-cart-bubble').click();
   await page.waitForFunction(() => document.querySelector('#zero-cart-refresh-status')?.textContent === '');
   await page.locator('#zero-cart-checkout').click();
@@ -164,11 +170,12 @@ const checkOut = async (page, duitku = false) => {
     await rate.check();
   }
   // WhatsApp and the payment page open in a window of their own, or the payment page takes the place of the shop.
-  const opened = Promise.any([page.waitForFunction(() => window.testCheckout, null, { timeout: 15000 }), page.waitForRequest(PAYMENT_PAGE, { timeout: 15000 })]);
+  const opened = preview ? page.getByText('Ini pratinjau. Tombol ini belum mengirim pesanan.').waitFor({ timeout: 15000 })
+    : Promise.any([page.waitForFunction(() => window.testCheckout, null, { timeout: 15000 }), page.waitForRequest(PAYMENT_PAGE, { timeout: 15000 })]);
   // The button moves down when the total appears above it, so it is pressed with the keyboard.
   await page.locator('#zero-checkout-form button[type=submit]').press('Enter');
   await opened.catch(async () => {
-    assert.fail(`The checkout did not open. The dialog says: ${await page.locator('#zero-checkout-dialog').innerText()}`);
+    assert.fail(`The checkout did not ${preview ? 'say that this is a preview' : 'open'}. The dialog says: ${await page.locator('#zero-checkout-dialog').innerText()}`);
   });
 };
 
@@ -181,6 +188,7 @@ const eventually = async (check, message) => {
 };
 
 const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`))?.[1];
+const inWords = ({ event, brand, page }) => `${event} ${brand} ${page}`;
 
 (async () => {
   const { startFakeMarketing, PREVIEW_TOKEN } = await import('./fake-marketing.mjs');
@@ -193,9 +201,11 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
 
   // 1. Switched off: every new address is a 404, as today, and Marketing is never asked.
   const off = await startSite('off', whatsapp, { executive });
-  for (const address of ['/p/', landing, `/p/preview/?token=${PREVIEW_TOKEN}`, '/go/k7m2qd', '/mk/site.json', '/sitemap-landing.xml', '/landing.html']) {
+  for (const address of ['/p/', landing, `/p/preview/?token=${PREVIEW_TOKEN}`, '/go/k7m2qd', '/sitemap-landing.xml', '/landing.html']) {
     assert.equal((await off.get(address)).status, 404, `${address} must not exist without the setting.`);
   }
+  const collector = await off.get('/mk/site.json');
+  assert.deepEqual([collector.status, collector.body], [200, '{"ok":false}'], 'Every browser tab asks for this, so "off" may not be an error in the console of every visitor.');
   assert.equal((await off.get('/sitemap.xml')).body, fs.readFileSync(path.join(root, 'public/sitemap.xml'), 'utf8'), 'The sitemap stays as it was built.');
   const offList = (await off.get('/articles/')).body;
   assert.match(offList, /Versi Executive/);
@@ -222,17 +232,30 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   assert.equal((await site.get('/p/serat-harian/')).headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
   for (const address of ['/p/', '/p/tidak-ada/', '/p/es-kopi-susu/', '/p/Kopi-Tanpa-Gula/', '/p/kopi-tanpa-gula/lagi/']) assert.equal((await site.get(address)).status, 404, address);
   assert.equal((await site.get('/p/berbahaya/')).status, 503, 'A page with a script is refused.');
-  for (const file of ['marketing-feed.php', 'marketing-articles.php', 'landing-delivery.php', 'go-delivery.php', 'article-delivery.php']) assert.equal((await site.get(`/${file}`)).status, 403, file);
+  for (const folder of ['/p/', '/articles/healthy-eating/']) {
+    for (const slug of ['gambar-jahat', 'bingkai-jahat', 'rincian-jahat']) {
+      answer = await site.get(`${folder}${slug}/`);
+      assert.equal(answer.status, 503, `Code that hides behind an attribute is refused too: ${folder}${slug}/`);
+      assert.doesNotMatch(answer.body, /broken = 1/);
+    }
+    answer = await site.get(`${folder}barang-asing/`);
+    assert.equal(answer.status, 200);
+    assert.match(answer.body, /<p>Atribut onclick= dan javascript: hanya teks di sini\.<\/p>Bayar/, 'The text of a page stays.');
+    assert.doesNotMatch(answer.body, /evil\.test|kartu|body \{ display|position: fixed/, 'Forms, styles and frames from elsewhere are left out.');
+    assert.match(answer.headers.get('content-security-policy'), /script-src 'self'/, 'Only script files of this website may run, whatever a page contains.');
+  }
+  for (const file of ['marketing-feed.php', 'marketing-clean.php', 'marketing-articles.php', 'landing-delivery.php', 'go-delivery.php', 'article-delivery.php']) assert.equal((await site.get(`/${file}`)).status, 403, file);
   let asked = fake.requests.length;
   await site.get(landing);
   assert.equal(fake.requests.length, asked, 'A fresh copy is used for a minute.');
   done('landing pages');
 
   // 3. Outages, and pages that are taken offline.
-  for (const mode of ['down', 'broken']) {
+  for (const mode of ['down', 'broken', 'empty', 'huge']) {
     fake.mode = mode;
     site.age(61);
-    assert.equal((await site.get(landing)).status, 200, `The last good copy is shown while Marketing is ${mode}.`);
+    answer = await site.get(landing);
+    assert.ok(answer.status === 200 && answer.body.includes('mk-hero'), `The last good copy is shown while the answer of Marketing is ${mode}.`);
     answer = await site.get('/p/belum-pernah-dibuka/');
     assert.deepEqual([answer.status, answer.headers.get('retry-after')], [503, '60']);
   }
@@ -242,6 +265,9 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   assert.ok(answer.status === 200 && answer.ms > 2500 && answer.ms < 4500, `A slow answer is given up after 3 seconds (${answer.ms} ms).`);
   answer = await site.get('/p/belum-pernah-dibuka/');
   assert.ok(answer.status === 503 && answer.ms < 1000, 'The next visitors do not wait again.');
+  site.age(61);
+  answer = await site.get(landing);
+  assert.ok(answer.status === 200 && answer.ms < 1900, `From then on, a visitor who can see a copy waits for a second at most (${answer.ms} ms).`);
   site.age(61);
   await fake.sleep();
   assert.equal((await site.get('/p/belum-pernah-dibuka/')).status, 503, 'Marketing is starting, so nobody can tell whether the page exists.');
@@ -288,7 +314,7 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   // 5. Short links.
   const targets = {
     '/go/k7m2qd': 'https://shopee.co.id/zerofoods?af_sub=k7m2qd', '/go/K7M2QD/': 'https://shopee.co.id/zerofoods?af_sub=k7m2qd', '/go/w4x5yz': 'https://wa.me/6285842833973?text=Halo%20ZFIT',
-    '/go/p2p2p2': 'https://zerofoods.id/p/kopi-tanpa-gula/?mk=p2p2p2&utm_campaign=ZERO-0012', '/go/': '/', '/go/zzzzzz': '/', '/go/bad234': '/', '/go/bad345': '/', '/go/xyzgo2': '/',
+    '/go/p2p2p2': 'https://zerofoods.id/p/kopi-tanpa-gula/?mk=p2p2p2&utm_campaign=ZERO-0012', '/go/': '/', '/go/zzzzzz': '/', '/go/bad234': '/?mk=bad234', '/go/bad345': '/?mk=bad345', '/go/xyzgo2': '/',
     '/go/k7m2qd?url=https://evil.test': 'https://shopee.co.id/zerofoods?af_sub=k7m2qd', '/go//evil.test': '/', '/go/https://evil.test': '/',
   };
   fake.events.length = 0;
@@ -305,8 +331,15 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   fake.mode = 'down';
   site.age(301, 20 * 86400);
   assert.equal((await site.get('/go/k7m2qd')).target, targets['/go/k7m2qd'], 'Links keep working for 30 days without Marketing.');
+  for (const mode of ['empty', 'huge']) {
+    fake.mode = mode;
+    site.age(301, 20 * 86400);
+    assert.equal((await site.get('/go/k7m2qd')).target, targets['/go/k7m2qd'], `An answer that is ${mode} takes no link away.`);
+  }
+  fake.mode = 'down';
   site.age(301, 31 * 86400);
-  assert.equal((await site.get('/go/k7m2qd')).target, '/');
+  assert.deepEqual([(await site.get('/go/k7m2qd')).target, (await site.get('/go/H3H3H3/')).target], ['/?mk=k7m2qd', '/?mk=h3h3h3'], 'Without a copy the campaign still travels along.');
+  assert.equal((await site.get('/go/https://evil.test')).target, '/');
   fake.mode = 'ok';
   done('short links');
 
@@ -357,6 +390,9 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   answer = await site.get('/sitemap-landing.xml');
   assert.match(answer.body, /<loc>https:\/\/zerofoods\.id\/p\/kopi-tanpa-gula\/<\/loc><lastmod>/);
   assert.doesNotMatch(answer.body, /serat-harian/);
+  fake.mode = 'empty';
+  site.age(61);
+  assert.equal((await site.get('/sitemap-landing.xml')).body, answer.body, 'An answer without a list takes no page out of the sitemap.');
   fake.mode = 'down';
   site.age(61, 8 * 86400);
   assert.equal((await site.get('/sitemap-landing.xml')).status, 503);
@@ -392,8 +428,8 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   assert.deepEqual(attribution, { link: 'k7m2qd', campaign: 'ZERO-0012', source: 'tiktok', medium: 'video', content: '', term: '', landing, referrer: '', first_link: 'k7m2qd' });
   assert.ok(Math.abs(Date.now() - at) < 60000 && firstAt === at);
   await eventually(() => fake.events.filter(({ event }) => event === 'checkout').length === 2, 'The checkout is counted for both brands.');
-  const seen = fake.events.map(({ event, brand, page: from }) => `${event} ${brand} ${from}`);
-  assert.deepEqual(seen.filter((line) => line.startsWith('visit')), ['visit zero landing/kopi-tanpa-gula'], 'One visit per tab.');
+  const seen = fake.events.map(inWords);
+  assert.deepEqual(seen.filter((line) => line.startsWith('visit')), ['visit zero landing/kopi-tanpa-gula', 'visit zfit '], 'One visit per tab and brand. It belongs to the page where it starts.');
   assert.deepEqual(seen.filter((line) => line.startsWith('cart')), ['cart zero landing/kopi-tanpa-gula', 'cart zfit landing/serat-harian']);
   assert.deepEqual(seen.filter((line) => line.startsWith('checkout')), ['checkout zero landing/serat-harian', 'checkout zfit landing/serat-harian']);
   assert.ok(fake.events.every(({ link, mark }) => link === 'k7m2qd' && mark === fake.events[0].mark));
@@ -403,16 +439,35 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   await visitor.context.close();
   done('a visitor buys through a campaign link');
 
-  // 9. The same shop without a campaign link, and with Marketing switched off.
-  visitor = await openBrowser(browser, PHONE);
-  await visitor.page.goto(`${off.base}/catalog/`);
-  await addToCart(visitor.page, '[data-product="syrup"]', 'plain');
-  await checkOut(visitor.page);
-  assert.deepEqual(Object.keys(visitor.orders[0]), ['platform', 'idempotency_key', 'customer', 'voucher_code', 'items'], 'The order looks exactly like before.');
-  assert.equal(await visitor.page.evaluate(() => Object.keys({ ...localStorage, ...sessionStorage }).filter((key) => key.startsWith('mk_')).length), 0);
-  assert.deepEqual(visitor.errors, []);
+  // The way to a marketplace or to WhatsApp counts once: the browser counts direct links, the server the ones under /go/.
+  visitor = await openBrowser(browser);
+  fake.events.length = 0;
+  for (const place of ['tokopedia', 'whatsapp', 'shopee']) {
+    await visitor.page.goto(site.base + landing);
+    await visitor.page.locator(`a[data-mk-handoff="${place}"]`).first().click();
+    await eventually(() => fake.events.filter(({ event }) => event === 'handoff').length === ['tokopedia', 'whatsapp', 'shopee'].indexOf(place) + 1, `The button to ${place} is counted.`);
+  }
+  assert.deepEqual(fake.events.filter(({ event }) => event !== 'visit').map((event) => `${event.link} ${inWords(event)}`), [' handoff zero landing/kopi-tanpa-gula', ' handoff zero landing/kopi-tanpa-gula', 'k7m2qd handoff zero landing/kopi-tanpa-gula']);
   await visitor.context.close();
-  done('without a campaign link the order is unchanged');
+  done('buttons to a marketplace or to WhatsApp are counted');
+
+  // 9. The same shop without a campaign link. The visit counts too, but only while Marketing is switched on.
+  for (const [shop, counted] of [[off, []], [site, ['cart zero ', 'checkout zero ', 'product zero ', 'visit zero ']]]) {
+    visitor = await openBrowser(browser, PHONE);
+    fake.events.length = 0;
+    await visitor.page.goto(`${shop.base}/catalog/`);
+    await addToCart(visitor.page, '[data-product="syrup"]', 'plain');
+    for (const address of ['/articles/', '/catalog/']) await visitor.page.goto(shop.base + address);
+    await checkOut(visitor.page);
+    assert.deepEqual(Object.keys(visitor.orders[0]), ['platform', 'idempotency_key', 'customer', 'voucher_code', 'items'], 'The order looks exactly like before.');
+    await visitor.page.waitForTimeout(300);
+    assert.deepEqual(fake.events.map(inWords).sort(), counted);
+    assert.ok(fake.events.every(({ link }) => link === ''));
+    assert.deepEqual(await visitor.page.evaluate(() => Object.keys({ ...localStorage, ...sessionStorage }).filter((key) => key.startsWith('mk_'))), counted.length ? ['mk_visit_v1'] : []);
+    assert.deepEqual([visitor.errors, visitor.failed], [[], []]);
+    await visitor.context.close();
+  }
+  done('without a campaign link the order is unchanged, and the visit counts');
 
   // 10. The Duitku payment carries the same field.
   const paid = await startSite('duitku', duitku, { executive, marketing: fake.base });
@@ -420,13 +475,41 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   fake.events.length = 0;
   await visitor.page.goto(`${paid.base}/catalog/?mk=w4x5yz&utm_campaign=ZFIT-0003`);
   await addToCart(visitor.page, '[data-product="syrup"]', 'plain');
-  await checkOut(visitor.page, true);
+  await checkOut(visitor.page, { duitku: true });
   assert.equal(visitor.orders[0].quote_token, 'QUOTE-1');
   assert.deepEqual([visitor.orders[0].attribution.link, visitor.orders[0].attribution.campaign, visitor.orders[0].attribution.landing], ['w4x5yz', 'ZFIT-0003', '/catalog/']);
   await eventually(() => fake.events.some(({ event, link, brand }) => `${event} ${link} ${brand}` === 'checkout w4x5yz zero'), 'The payment is counted.');
   assert.deepEqual(visitor.errors, []);
   await visitor.context.close();
   done('the Duitku payment carries the campaign link');
+
+  // A preview can be tried out to the end, but it orders nothing.
+  for (const [shop, online] of [[site, false], [paid, true]]) {
+    visitor = await openBrowser(browser, PHONE);
+    await visitor.page.goto(`${shop.base}/p/preview/?token=${PREVIEW_TOKEN}`);
+    await addToCart(visitor.page, '.mk-product button[data-product="syrup"]', 'plain');
+    await checkOut(visitor.page, { duitku: online, preview: true });
+    assert.deepEqual([visitor.orders, await visitor.page.evaluate(() => window.testCheckout || '')], [[], '']);
+    await visitor.context.close();
+  }
+  done('a preview orders nothing');
+
+  // Phones from before 2022 know fewer words of JavaScript.
+  visitor = await openBrowser(browser, PHONE);
+  await visitor.context.addInitScript(() => { delete Object.hasOwn; delete Array.prototype.at; delete String.prototype.at; delete AbortSignal.timeout; });
+  await visitor.page.goto(`${site.base}${landing}?mk=k7m2qd`);
+  await addToCart(visitor.page, '.mk-hero button[data-product="syrup"]', 'plain');
+  assert.equal(await visitor.page.locator('.mk-product').count(), 3);
+  assert.deepEqual(visitor.errors, []);
+  await visitor.context.close();
+  done('older phones show the products');
+
+  // Switching off works at once, even where PHP keeps its files in memory for a minute.
+  const remembering = await startSite('memory', whatsapp, { executive, marketing: fake.base, php: ['-d', 'opcache.enable=1', '-d', 'opcache.enable_cli=1', '-d', 'opcache.revalidate_freq=60'] });
+  assert.equal((await remembering.get(landing)).status, 200);
+  fs.writeFileSync(remembering.config, "<?php\nreturn ['MARKETING_URL' => ''];\n");
+  assert.equal((await remembering.get(landing)).status, 404);
+  done('switching off works at once');
 
   // 11. Previews are looked at, not counted. Every block fits on every screen.
   for (const options of [{}, PHONE, { viewport: { width: 820, height: 1180 } }]) {
