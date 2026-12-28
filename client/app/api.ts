@@ -44,11 +44,11 @@ export const send = <T = any>(method: string, path: string, body?: unknown) => a
 
 /* ---- A small cache, so going back to a page shows it at once ---- */
 
-type Entry = { data: unknown; at: number; error: ApiError | null; loading: Promise<void> | null; listeners: Set<() => void>; version: number }
+type Entry = { data: unknown; at: number; error: ApiError | null; loading: Promise<void> | null; /** Something changed while the answer was on its way. */ late: boolean; listeners: Set<() => void>; version: number }
 const cache = new Map<string, Entry>()
 const entryOf = (key: string): Entry => {
   let entry = cache.get(key)
-  if (!entry) cache.set(key, (entry = { data: undefined, at: 0, error: null, loading: null, listeners: new Set(), version: 0 }))
+  if (!entry) cache.set(key, (entry = { data: undefined, at: 0, error: null, loading: null, late: false, listeners: new Set(), version: 0 }))
   return entry
 }
 const tell = (entry: Entry) => {
@@ -59,26 +59,28 @@ const tell = (entry: Entry) => {
 function load(key: string): Promise<void> {
   const entry = entryOf(key)
   if (entry.loading) return entry.loading
-  entry.loading = api(key)
-    .then(
-      (data) => {
-        entry.data = data
-        entry.error = null
-        entry.at = Date.now()
-      },
-      (error) => {
-        entry.error = error instanceof ApiError ? error : new ApiError(t('Something went wrong. Try again in a moment.'), 0)
-      },
-    )
-    .finally(() => {
-      entry.loading = null
-      tell(entry)
-    })
+  const ask = async (): Promise<void> => {
+    entry.late = false
+    try {
+      const data = await api(key)
+      if (entry.late) return ask()
+      entry.data = data
+      entry.error = null
+      entry.at = Date.now()
+    } catch (error) {
+      if (entry.late) return ask()
+      entry.error = error instanceof ApiError ? error : new ApiError(t('Something went wrong. Try again in a moment.'), 0)
+    }
+  }
+  entry.loading = ask().finally(() => {
+    entry.loading = null
+    tell(entry)
+  })
   tell(entry)
   return entry.loading
 }
 
-export type Loaded<T> = { data: T | undefined; error: ApiError | null; loading: boolean; reload: () => Promise<void>; set: (change: T | ((old: T | undefined) => T)) => void }
+export type Loaded<T> = { data: T | undefined; error: ApiError | null; loading: boolean; reload: () => Promise<void>; /** Changes what is on screen before the server is asked again. */ set: (change: T | ((old: T) => T)) => void }
 
 /** Reads an address and keeps it fresh. Pass null to wait. The last answer stays on screen while a new one loads. */
 export function useApi<T = any>(path: string | null, { keep = false }: { keep?: boolean } = {}): Loaded<T> {
@@ -109,8 +111,11 @@ export function useApi<T = any>(path: string | null, { keep = false }: { keep?: 
     reload: () => (path ? load(path) : Promise.resolve()),
     set: (change) => {
       const target = entryOf(key)
-      target.data = typeof change === 'function' ? (change as (old: T | undefined) => T)(target.data as T | undefined) : change
-      target.at = Date.now()
+      if (typeof change !== 'function') target.data = change
+      else if (target.data !== undefined) target.data = (change as (old: T) => T)(target.data as T)
+      // This address has no answer yet, so the page still shows the one before. That one changes, and the answer brings the rest.
+      else if (last.current !== undefined) last.current = (change as (old: T) => T)(last.current)
+      if (target.data !== undefined) target.at = Date.now()
       tell(target)
     },
   }
@@ -121,6 +126,8 @@ export function refresh(prefix: string) {
   for (const [key, entry] of cache) {
     if (!key.startsWith(prefix)) continue
     entry.at = 0
+    // An answer that is already on its way may be older than the change, so it does not count.
+    entry.late = !!entry.loading
     if (entry.listeners.size) void load(key)
   }
 }
