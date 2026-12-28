@@ -141,10 +141,18 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
 .is-desk .pl-do .btn { flex: 1 1 auto; min-height: 42px; padding-inline: 13px; }
 
+.icb.pl-fold { color: var(--so-ink3); }
+.icb.pl-fold svg { width: 16px; height: 16px; }
+.pl-lead .pl-head { position: relative; }
+.pl-lead .pl-fold { position: absolute; top: -1px; right: -6px; }
+.pl-lead .pl-head h2 { padding-right: 30px; }
+
 /* In a narrow window the same things go above the weeks. */
-.pl.is-narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.pl:is(.is-narrow, .is-folded) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .pl-band { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-width: 0; padding: 14px 16px 12px 24px; border-bottom: 1px solid var(--so-line); }
-.pl-band .pl-head { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.pl-band .pl-head { display: flex; flex: 1 1 100%; align-items: center; gap: 7px; }
+.pl-band .pl-head > div:not(.pl-do) { flex: 1 1 auto; min-width: 0; }
+.pl-band .pl-fold { margin-left: -8px; }
 .pl-band .pl-do { flex: none; flex-wrap: nowrap; margin: 0; }
 .pl-band .pl-alert { flex: 0 1 auto; width: auto; max-width: 100%; min-height: 34px; margin: 0; padding: 0 9px 0 11px; border-radius: 999px; font-size: 12.5px; }
 .pl-band .pl-chips { flex: 1 1 340px; gap: 6px; min-width: 0; margin: 0 -16px 0 0; padding: 0 16px 0 0; scrollbar-width: none; }
@@ -155,6 +163,19 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-band:not(:has(.pl-alert)) .pl-undated { order: 3; }
 .pl-undated.is-over { border: 1px solid var(--so-ink); background: var(--so-raise); color: var(--so-ink); }
 .pl-band-wait { display: block; width: 100%; height: 88px; }
+/* Only the calendar: one line above it says what waits. In a narrow window, what is wrong and what has no date yet get a second one. */
+.is-folded .pl-band { gap: 8px 10px; padding: 9px 16px 9px 14px; }
+.is-folded .pl-band-wait { height: 40px; }
+.is-folded .pl-fold { margin-left: 0; }
+.is-folded .pl-head h2 { font-size: 17px; }
+.is-folded .pl-head p { display: none; }
+.is-desk.is-folded .pl-do .btn { min-height: 36px; }
+.is-folded .pl-alert > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl.is-folded:not(.is-narrow) .pl-band { flex-wrap: nowrap; }
+.pl.is-folded:not(.is-narrow) .pl-head { display: contents; }
+.pl.is-folded:not(.is-narrow) .pl-head > div:not(.pl-do) { flex: 1 0 auto; }
+.pl.is-folded:not(.is-narrow) .pl-undated { order: 3; margin-left: 0; }
+.pl.is-folded:not(.is-narrow) .pl-do { order: 4; }
 
 .pl-states { display: flex; flex-direction: column; gap: 10px; }
 .pl-states h3, .pl-wait h3, .pl-tray h3 { display: flex; align-items: center; gap: 7px; min-height: 22px; color: var(--so-ink3); font-size: 12px; font-weight: 500; }
@@ -210,29 +231,24 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-month:hover { background: var(--so-card); }
 .pl-month h2 { font-size: 16.5px; font-weight: 650; letter-spacing: -0.02em; white-space: nowrap; }
 .pl-month svg { width: 14px; height: 14px; color: var(--so-ink3); }
-.pl-filters { flex: 0 1 auto; justify-content: flex-end; }
-.pl-filters .field { flex: 0 0 auto; }
-.pl-filters .select { width: 128px; min-height: 34px; padding: 0 28px 0 13px; background-position: right 9px center; border-color: var(--so-line2); }
+/* What somebody chose can have a long name. Then the lists get narrower, and so they do while somebody types. Nothing covers anything. */
+.pl-filters { flex: 0 1 auto; }
+.pl-filters .field { flex: 0 1 auto; min-width: 96px; }
+.pl-filters:has(.combo:focus-within) .field { flex-shrink: 100; }
+.pl-filters .select { width: 128px; min-height: 34px; padding: 0 25px 0 12px; background-position: right 8px center; border-color: var(--so-line2); }
 @supports (field-sizing: content) {
   .pl-filters .select { field-sizing: content; width: auto; max-width: 158px; }
 }
 .pl-filters .field.is-set .select { border-color: var(--so-ink2); font-weight: 600; }
-.pl-filters .combo { flex: 1 1 88px; min-width: 88px; max-width: 170px; }
-/* While somebody types, the field opens over its neighbour. */
-@container board (min-width: 861px) {
-  .pl-filters .combo { transition: margin-left 0.3s var(--so-ease), border-color 0.25s; }
-  .pl-filters .combo:focus-within { z-index: 2; max-width: none; margin-left: -124px; background: var(--so-panel); }
-}
+.pl-filters .combo { flex: 1 1 88px; min-width: 88px; max-width: 170px; transition: flex-basis 0.3s var(--so-ease), border-color 0.25s, box-shadow 0.25s; }
+.pl-filters .combo:focus-within { flex-basis: 170px; }
 .pl-filters .seg > button { padding: 0 12px; }
 .pl-filters .combo .icb { width: 26px; height: 26px; margin-right: -2px; }
 .pl-filters .combo input::-webkit-search-cancel-button { display: none; }
 @container board (max-width: 860px) {
   .pl-bar { flex-wrap: wrap; }
-  .pl-filters { flex: 1 1 100%; justify-content: flex-start; }
+  .pl-filters { flex: 1 1 100%; }
   .pl-filters .combo { max-width: none; }
-}
-@container board (max-width: 600px) {
-  .pl-filters { flex-wrap: wrap; }
 }
 
 .pl-found { display: flex; align-items: center; gap: 12px; flex: none; min-height: 44px; padding: 5px 16px 5px 20px; border-top: 1px solid var(--so-line); background: var(--so-card); font-size: 13px; }

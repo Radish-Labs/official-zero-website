@@ -30,6 +30,7 @@ export const calendar: Record<string, string> = {
   'Look through them': 'Lihat semuanya',
   'New post': 'Posting baru',
   'Show only': 'Tampilkan hanya',
+  'Show only the calendar': 'Tampilkan kalender saja',
   'Approval': 'Persetujuan',
   'Publishing': 'Penayangan',
   'Approved and published are two things': 'Disetujui dan ditayangkan itu dua hal',

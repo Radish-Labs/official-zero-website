@@ -37,7 +37,7 @@ export type PostTools = {
 /** What somebody does first here: a writer changes what was sent back, an approver reviews. */
 export const startWords = ({ back, approver }: { back: PostCard[]; approver: boolean }) => (back.length ? t('See what to change') : approver ? t('Start reviewing') : t('Look through them'))
 
-export function Headline({ todo, back, posts, open, filtered, tools, onNew, onStart }: { todo: PostCard[]; back: PostCard[]; posts: PostCard[]; open: Unscheduled; filtered: boolean; tools: PostTools; onNew: () => void; onStart: () => void }) {
+export function Headline({ todo, back, posts, open, filtered, tools, onNew, onStart, fold }: { todo: PostCard[]; back: PostCard[]; posts: PostCard[]; open: Unscheduled; filtered: boolean; tools: PostTools; onNew: () => void; onStart: () => void; /** The button that leaves only the calendar. Phones have none. */ fold?: ReactNode }) {
   const can = useCan()
   const approver = can('approve')
   const start = back.length > 0 || todo.length > 0
@@ -46,6 +46,7 @@ export function Headline({ todo, back, posts, open, filtered, tools, onNew, onSt
   const main = back.length > 0 || (approver && start) || ready.length > 0
   return (
     <div className="pl-head">
+      {fold}
       <div>
         <h2>{back.length ? tn(back.length, '1 post was sent back', '{n} posts were sent back') : todo.length ? tn(todo.length, '{n} post to review', '{n} posts to review') : t('Nothing to review')}</h2>
         <p>{back.length ? backWords(back, tools.now) : waitingWords(todo, posts, tools.now, approver, filtered)}</p>
