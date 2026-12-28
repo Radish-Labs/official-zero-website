@@ -7,7 +7,7 @@ import { Alert, Bone, Empty, Ready, TableWrap, ago, nameOf as whoIs } from '../.
 import { DayField, today } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { DropZone } from '../../ui/media.tsx'
-import { Dialog, Sheet } from '../../ui/overlay.tsx'
+import { Dialog, Sheet, usePhone } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { ADS, AD_KEYS, AD_NETWORKS, type AdNetwork } from '../../../shared/ads.ts'
 import { ACCOUNT_KEYS, GROUPS, POST_KEYS, type Report, type ReportAccount } from '../../../shared/analytics.ts'
@@ -59,6 +59,7 @@ const AD_ICONS: Record<AdNetwork, Platform[]> = { meta: ['instagram', 'facebook'
  */
 export function ImportDialog({ accounts, campaigns = [], account, campaign, ads = !!campaign, onType, close }: { accounts: Account[]; campaigns?: Campaign[]; account?: string; campaign?: Campaign; ads?: boolean; onType: () => void; close: () => void }) {
   const at = useAt()
+  const phone = usePhone()
   const after = useAfter()
   const undo = useUndo()
   const [file, setFile] = useState<File | null>(null)
@@ -124,7 +125,7 @@ export function ImportDialog({ accounts, campaigns = [], account, campaign, ads 
           {wrong && <Alert tone="red" title={wrong.message} />}
           <DropZone className="an-drop" accept=".csv,.tsv,.txt,.xlsx" multiple={false} onFiles={choose} label={t('Choose a file')}>
             <Icon name="upload" />
-            <strong>{file && reading ? t('Reading {name}…', { name: file.name }) : t('Drop a file here')}</strong>
+            {file && reading ? <strong>{t('Reading {name}…', { name: file.name })}</strong> : !phone && <strong>{t('Drop a file here')}</strong>}
           </DropZone>
           {!campaign && <Segmented value={about} onChange={setAbout} label={t('What the file is about')} options={[{ value: 'accounts', label: t('Accounts and posts') }, { value: 'ads', label: t('Ads') }]} />}
           <ul className="an-places">
@@ -168,7 +169,7 @@ function Template({ accounts, account }: { accounts: Account[]; account?: string
     <div className="an-template">
       <div>
         <strong>{t('No export at hand?')}</strong>
-        <small>{t('Download a table with the right columns, fill it in and drop it above.')}</small>
+        <small>{t('Download a table with the right columns, fill it in and choose it above.')}</small>
       </div>
       <Select small aria-label={t('Account')} value={id} onChange={setId} options={options} />
       <Segmented value={kind} onChange={setKind} label={t('Rows')} options={[{ value: 'days', label: t('By day') }, { value: 'posts', label: t('By post') }]} />

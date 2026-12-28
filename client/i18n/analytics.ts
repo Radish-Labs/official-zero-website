@@ -271,7 +271,7 @@ export const analytics: Record<string, string> = {
   'TikTok Studio on a computer: Analytics, then Download data.': 'TikTok Studio di komputer: Analitik, lalu Unduh data.',
   'YouTube Studio on a computer: Analytics, Advanced mode, then the download arrow.': 'YouTube Studio di komputer: Analytics, Mode lanjutan, lalu panah unduh.',
   'No export at hand?': 'Belum punya file ekspor?',
-  'Download a table with the right columns, fill it in and drop it above.': 'Unduh tabel dengan kolom yang sesuai, isi, lalu letakkan di atas.',
+  'Download a table with the right columns, fill it in and choose it above.': 'Unduh tabel dengan kolom yang sesuai, isi, lalu pilih di atas.',
   Rows: 'Baris',
   'By day': 'Per hari',
   'By post': 'Per posting',
