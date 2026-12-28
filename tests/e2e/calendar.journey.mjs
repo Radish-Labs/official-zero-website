@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { monthWeek } from '../../client/features/calendar/plan.ts'
 import { addDays, dayLabel, dayOf, weekStart } from '../../shared/time.ts'
-import { check, root, settled, until } from './kit.mjs'
+import { check, drop, root, settled, until } from './kit.mjs'
 
 /**
  * The calendar in every size: each post names its account and has its whole status, the arrows arrive where they say, nothing in the
@@ -229,15 +229,6 @@ export async function run({ as, demo, device, phone, picture }) {
     writeFileSync(path, Buffer.concat([readFileSync(join(root, 'dev/media', name + '.jpg')), Buffer.from('new')]))
     return path
   })
-  const hand = await page.context().newCDPSession(page)
-  const drop = async (target, paths, look) => {
-    const { x, y, width, height } = await target.boundingBox()
-    const at = (type) => hand.send('Input.dispatchDragEvent', { type, x: x + width / 2, y: y + height / 2, data: { items: [], files: paths, dragOperationsMask: 1 } })
-    await at('dragEnter')
-    await at('dragOver')
-    await look?.()
-    await at('drop')
-  }
   const form = page.getByRole('dialog', { name: 'New post' })
   const holds = async (n, day) => {
     await until(`${n} of the files are in one new post`, async () => (await form.locator('.cmp-tile img').count()) === n)
@@ -253,7 +244,7 @@ export async function run({ as, demo, device, phone, picture }) {
   const soon = addDays(weekStart(today), 8)
   const cell = page.locator(`.pl-day[data-day="${soon}"]`)
   await cell.waitFor()
-  await drop(cell, [first, second], async () => {
+  await drop(page, cell, [first, second], async () => {
     await page.getByText(/^Drop to start a new post on /).waitFor()
     check((await page.locator('.pl-day.is-over').getAttribute('data-day')) === soon && (await page.locator('.is-no').count()) === 0, 'the day shows that it takes the files, and nothing looks like a mistake')
     await picture(page, 'files-over')
@@ -261,7 +252,7 @@ export async function run({ as, demo, device, phone, picture }) {
   await holds(2, dayLabel(soon, 'en', today, true))
   await picture(page, 'files-form')
   await close()
-  await drop(page.locator('.pl-month h2'), [first], async () => {
+  await drop(page, page.locator('.pl-month h2'), [first], async () => {
     await page.getByText('Drop to start a new post', { exact: true }).waitFor()
     check((await page.locator('.pl-day.is-over').count()) === 0, 'beside the days no day takes it')
   })
@@ -269,7 +260,7 @@ export async function run({ as, demo, device, phone, picture }) {
   await close()
   await page.goto('/zero/campaigns')
   await page.getByRole('heading', { name: 'Campaigns', exact: true }).waitFor()
-  await drop(page.locator('main'), [first])
+  await drop(page, page.locator('main'), [first])
   await wait(400)
   check(new URL(page.url()).pathname === '/zero/campaigns' && page.context().pages().length === 1 && (await form.count()) === 0, 'a page that takes no files stays where it is', page.context().pages().map((one) => one.url()))
 
@@ -277,7 +268,7 @@ export async function run({ as, demo, device, phone, picture }) {
   const tiles = page.locator('.lib-tile')
   await tiles.first().waitFor()
   const had = await tiles.count()
-  await drop(page.locator('main'), [third], () => page.getByText('Drop to upload').waitFor())
+  await drop(page, page.locator('main'), [third], () => page.getByText('Drop to upload').waitFor())
   await until('the library takes a file from anywhere on its page', async () => (await tiles.count()) > had)
 
   // A post still moves to another day by dragging.
