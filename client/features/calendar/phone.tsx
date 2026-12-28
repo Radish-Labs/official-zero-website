@@ -44,11 +44,13 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
   const strip = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
   const [cover, setCover] = useState(112)
+  /** With another width the days get another height, so the page is drawn again and keeps its day on top. */
+  const [, setWidth] = useState(0)
   const [away, setAway] = useState(false)
   c.scroller.current = () => null
 
   useLayoutEffect(() => {
-    const measure = () => strip.current && setCover(strip.current.offsetHeight)
+    const measure = () => strip.current && (setCover(strip.current.offsetHeight), setWidth(strip.current.offsetWidth))
     measure()
     const watcher = new ResizeObserver(measure)
     if (strip.current) watcher.observe(strip.current)

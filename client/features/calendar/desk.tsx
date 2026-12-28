@@ -21,17 +21,18 @@ const NAMES = 30
 
 /** Below this width of the panel, what waits goes above the weeks instead of beside them, so that the days keep their room. */
 const BESIDE = 960
-function useNarrow(root: React.RefObject<HTMLElement | null>): boolean {
-  const [narrow, setNarrow] = useState(innerWidth < BESIDE + 258)
+/** The width of the panel. With another width the days get another height, so the page is drawn again and keeps its week on top. */
+function useWidth(root: React.RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(innerWidth - 258)
   useLayoutEffect(() => {
     const el = root.current!
-    const measure = () => setNarrow(el.clientWidth < BESIDE)
+    const measure = () => setWidth(el.clientWidth)
     measure()
     const watcher = new ResizeObserver(measure)
     watcher.observe(el)
     return () => watcher.disconnect()
   }, [root])
-  return narrow
+  return width
 }
 
 const FOLD = 'zfm-calendar'
@@ -53,7 +54,7 @@ function useFold(root: React.RefObject<HTMLElement | null>): [boolean, () => voi
 
 export function Desk({ calendar: c }: { calendar: Calendar }) {
   const { today, filters, setFilters, tools } = c
-  const narrow = useNarrow(c.root)
+  const narrow = useWidth(c.root) < BESIDE
   const [folded, turn] = useFold(c.root)
   const [lists, setLists] = useState(false)
   const closeLists = useCallback(() => setLists(false), [])

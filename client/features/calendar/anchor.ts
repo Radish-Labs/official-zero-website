@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
-/** The place that somebody looks at: a marked week or day, how far it is from the top, and how far the page was scrolled then. */
-export type Anchor = { key: string; top: number; scroll?: number }
+/** The place that somebody looks at: a marked week or day and how far it is from the top, how far the page was scrolled then, and how wide it was. */
+export type Anchor = { key: string; top: number; scroll?: number; wide?: number }
 /** On the way to a week or day: when it began, how long it takes, the part that was left at the last step, and how far the page was scrolled by it. */
 type Way = { key: string; smooth: boolean; since: number; time: number; left: number; put: number }
 
@@ -34,25 +34,41 @@ export function useAnchor({ area, start, inset, onSeen, loose }: {
   }
   const base = () => (isPage() ? 0 : area()!.getBoundingClientRect().top)
   const height = () => (isPage() ? innerHeight : area()!.clientHeight)
+  const width = () => area()?.clientWidth
   const scrolled = () => (isPage() ? scrollY : area()!.scrollTop)
   const by = (delta: number) => (isPage() ? window : area()!).scrollBy({ top: delta, behavior: 'instant' })
   const goalIn = (list: HTMLElement[]) => list.find((el) => el.dataset.mark === way.current?.key)
   const away = (el: HTMLElement) => el.getBoundingClientRect().top - base() - inset
 
+  /** Puts the place that somebody looks at back where it would be if nothing had changed but their own scrolling. */
+  const hold = (list: HTMLElement[]) => {
+    const { key, top, scroll = 0, wide } = anchor.current
+    const here = list.find((el) => el.dataset.mark === key)
+    if (!here || (loose && begun.current && scrollY < 8)) return
+    const before = scrolled()
+    // With another width all days have another height, and the page moves by itself. That was nobody's scrolling.
+    const expected = wide === width() ? top - (before - scroll) : top
+    const delta = here.getBoundingClientRect().top - base() - expected
+    if (Math.abs(delta) > 1) by(delta)
+    if (way.current) way.current.put += scrolled() - before
+    anchor.current = { key, top: expected, scroll: scrolled(), wide: width() }
+  }
+
   /** Remembers what is on top now. */
-  const note = useCallback(() => {
+  const note = () => {
     const list = marks()
+    if (anchor.current.wide !== width()) hold(list)
     const zero = base()
     const first = list.find((el) => el.getBoundingClientRect().bottom - zero > inset + 24)
     if (!first) return
-    anchor.current = { key: first.dataset.mark!, top: first.getBoundingClientRect().top - zero, scroll: scrolled() }
+    anchor.current = { key: first.dataset.mark!, top: first.getBoundingClientRect().top - zero, scroll: scrolled(), wide: width() }
     // On the way it is the goal that counts already: for the name of the month, and for whoever presses the arrow once more.
     const goal = way.current ? goalIn(list) : first
     if (!goal) return
     const end = zero + height() - 60 + (way.current ? away(goal) : 0)
     const last = list.filter((el) => el.getBoundingClientRect().top < end).at(-1) ?? goal
     seen.current(goal.dataset.mark!, last.dataset.mark!)
-  }, [inset])
+  }
 
   /** One step of the way. The rest of it is measured again each time, because weeks can arrive above meanwhile. */
   const step = () => {
@@ -84,16 +100,7 @@ export function useAnchor({ area, start, inset, onSeen, loose }: {
   useLayoutEffect(() => {
     const list = marks()
     if (!list.length) return
-    const { key, top, scroll } = anchor.current
-    const here = list.find((el) => el.dataset.mark === key)
-    if (here && !(loose && begun.current && scrollY < 8)) {
-      // Where it would be if nothing had changed but the scrolling of the person.
-      const before = scrolled()
-      const expected = scroll === undefined ? top : top - (before - scroll)
-      const delta = here.getBoundingClientRect().top - base() - expected
-      if (Math.abs(delta) > 1) by(delta)
-      if (way.current) way.current.put += scrolled() - before
-    }
+    hold(list)
     begun.current = true
     step()
   })
