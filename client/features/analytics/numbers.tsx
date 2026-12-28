@@ -3,7 +3,7 @@ import { api, refresh, send, useAction, useApi, type ApiError } from '../../app/
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { Button, Segmented, Select, TextField, cx, type Option } from '../../ui/controls.tsx'
-import { Alert, Bone, Empty, Ready, ago } from '../../ui/data.tsx'
+import { Alert, Bone, Empty, Ready, TableWrap, ago } from '../../ui/data.tsx'
 import { DayField, today } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { DropZone } from '../../ui/media.tsx'
@@ -185,7 +185,7 @@ function Mapping({ look, report, change }: { look: ImportPreview; report: Report
       {!!used.length && !!look.rows.length && (
         <div className="stack tight">
           <span className="an-label">{t('First rows')}</span>
-          <div className="table-wrap">
+          <TableWrap>
             <table className="table an-look">
               <thead>
                 <tr>
@@ -205,7 +205,7 @@ function Mapping({ look, report, change }: { look: ImportPreview; report: Report
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         </div>
       )}
       <div className="stack tight">

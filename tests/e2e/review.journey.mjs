@@ -1,4 +1,4 @@
-import { app, check, until } from './kit.mjs'
+import { app, check, misfits, until } from './kit.mjs'
 
 /**
  * The way of a post: the calendar, the review, back with a note, a revision by Claude, the review again, approved, scheduled at
@@ -29,11 +29,42 @@ export async function run({ demo, as, phone, picture }) {
   await page.goto('/zero/calendar')
   const { items } = (await page.api('/api/b/zero/posts?board=review&limit=100')).body
   await page.getByRole('heading', { name: `${items.length} posts to review` }).waitFor()
+
+  // The big button goes through exactly these. The page says for which brand, and how many are left.
+  await page.getByRole('button', { name: 'Start reviewing' }).first().click()
+  const about = page.locator(phone ? '.rv-steps' : '.rv-title')
+  await about.getByText(`ZERO · ${items.length} left to review`).waitFor()
+  await page.locator('.rv-steps').getByText(`1 of ${items.length}`, { exact: true }).waitFor()
+  await page.locator('.rv-acts').getByRole('button', { name: /^Approve/ }).waitFor()
+  if (!phone) {
+    // On a tablet that stands upright, the last button is on the screen too.
+    await page.setViewportSize({ width: 768, height: 1024 })
+    const wrong = await misfits(page)
+    check(!wrong.length, 'the review fits on a tablet', wrong)
+    await page.setViewportSize({ width: 1440, height: 900 })
+  }
+  await page.getByRole('button', { name: 'Close' }).first().click()
+  await page.waitForURL(/\/zero\/calendar/)
+
   const post = items.find((p) => p.title === 'Kopi susu untuk yang lembur')
   check(post, 'the demo has the post for this journey')
   const waits = await inCalendar(post.id)
   await picture(page, '1-calendar')
-  await waits.locator('.pl-open').click()
+  if (!phone) {
+    // Whoever works with the keyboard comes back to the post that was open, not to the top of the page.
+    await waits.locator('.pl-open').focus()
+    await page.keyboard.press('Enter')
+    await page.waitForURL(new RegExp(`/zero/review/${post.id}`))
+    await page.locator('.rv-acts').getByRole('button', { name: /^Approve/ }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.waitForURL(/\/zero\/calendar/)
+    const day = new Date(post.scheduledAt + 7 * 3600_000).toISOString().slice(0, 10)
+    await until('the post has the focus again, or the button of its day', () => page.evaluate(([id, day]) => {
+      const on = document.activeElement
+      return on.closest('[data-post]')?.dataset.post === id || (on.matches('.pl-rest') && on.closest('[data-day]').dataset.day === day)
+    }, [post.id, day]))
+  }
+  await (await inCalendar(post.id)).locator('.pl-open').click()
 
   // Review: what people will see, where and when it goes, and the decision.
   await page.waitForURL(new RegExp(`/zero/review/${post.id}`))

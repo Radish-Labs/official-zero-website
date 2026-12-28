@@ -4,7 +4,7 @@ import { navigate } from '../../app/router.tsx'
 import { useAt, useGo } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, IconButton, Search, Select, cx } from '../../ui/controls.tsx'
-import { Empty, Ready } from '../../ui/data.tsx'
+import { Empty, Ready, TableWrap } from '../../ui/data.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
 import { Why, usePhone } from '../../ui/overlay.tsx'
@@ -68,7 +68,7 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
             )
           ) : (
             <>
-              <div className={cx('table-wrap', list.loading && 'is-old')}>
+              <TableWrap className={list.loading ? 'is-old' : undefined}>
                 <table className="table an-posts">
                   <caption className="sr">{t('Posts')}</caption>
                   <thead>
@@ -87,7 +87,7 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
                             <span className="grow">
                               <strong className="clip">{row.title}</strong>
                               <span className="an-post-of">
-                                <PlatformIcon platform={row.platform} size={13} />
+                                <PlatformIcon platform={row.platform} size={13} named />
                                 <span className="clip">
                                   {formatName(row.format)} · {plainDay(dayOf(row.liveAt))}
                                   {row.campaign && <> · {row.campaign.name}</>}
@@ -108,7 +108,7 @@ export function Content({ filters, sort, order, onSort }: { filters: Filters; so
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableWrap>
               {data.total > FIRST && (
                 <footer className="an-more">
                   <Button small kind="plain" onClick={() => setAll(!all)}>

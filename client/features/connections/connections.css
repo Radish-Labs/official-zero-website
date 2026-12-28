@@ -47,7 +47,7 @@
 .cn-group { display: flex; flex-direction: column; gap: 8px; }
 .cn-group h3 { padding-left: 4px; color: var(--so-ink3); font-size: 12px; font-weight: 500; }
 .cn-group .setting { padding-inline: 14px 12px; }
-.cn-service small { display: flex; align-items: baseline; gap: 7px; }
+.cn-service small { display: flex; align-items: baseline; gap: 7px; white-space: normal; }
 
 /* Deliveries */
 .cn-deliveries { display: grid; /* The first and the last column hold the padding of a row too. */ grid-template-columns: 58px minmax(150px, 1.5fr) minmax(112px, 0.6fr) 96px minmax(190px, 1.6fr) minmax(142px, auto); column-gap: 16px; border: 1px solid var(--so-line); border-radius: 22px; background: var(--so-card); overflow: hidden; }
@@ -128,8 +128,8 @@
   html[data-device='computer'] .cn-deliveries { grid-template-columns: 58px minmax(130px, 1.3fr) minmax(118px, 0.6fr) minmax(150px, 1.5fr) minmax(136px, auto); column-gap: 12px; }
   html[data-device='computer'] .cn-delivery .cn-steps { display: none; }
   /* The usual times and the last post move to a second line, so that names stay whole. */
-  html[data-device='computer'] .cn-accounts { --cn-cols: 40px minmax(130px, 1fr) minmax(172px, 1.3fr) 104px 30px; }
-  html[data-device='computer'] .cn-accounts.is-short { --cn-cols: 40px minmax(130px, 1fr) minmax(172px, 1.6fr) 30px; }
+  html[data-device='computer'] .cn-accounts { --cn-cols: 40px minmax(0, 1fr) minmax(0, 1.3fr) 104px 30px; }
+  html[data-device='computer'] .cn-accounts.is-short { --cn-cols: 40px minmax(0, 1fr) minmax(0, 1.6fr) 30px; }
   html[data-device='computer'] :is(.cn-heads, .cn-account) { column-gap: 12px; }
   html[data-device='computer'] .cn-heads .is-extra { display: none; }
   html[data-device='computer'] .cn-account { grid-template-areas: 'mark who mode send more' 'slots slots last last last'; row-gap: 8px; }
@@ -144,7 +144,7 @@
   html[data-device='computer'] .cn-delivery > .cn-when { display: none; }
   html[data-device='computer'] .cn-state .cn-when { display: block; }
   html[data-device='computer'] .cn-state small { -webkit-line-clamp: 4; }
-  html[data-device='computer'] .cn-accounts { --cn-cols: 40px minmax(130px, 1fr) minmax(160px, 1.32fr) 84px 30px; }
+  html[data-device='computer'] .cn-accounts { --cn-cols: 40px minmax(0, 1fr) minmax(0, 1.32fr) 84px 30px; }
   html[data-device='computer'] :is(.cn-heads, .cn-account) { column-gap: 10px; }
   html[data-device='computer'] .cn-invite { flex-direction: column; align-items: flex-start; gap: 18px; }
 }

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { refresh, send, useAction } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
@@ -14,7 +14,7 @@ export function Strip({ report, filters, chosen, onChoose, old }: { report: Repo
   const [open, setOpen] = useState(false)
   return (
     <>
-      <div className={cx('an-strip', old && 'is-old')} style={{ '--n': report.strip.length } as CSSProperties} role="group" aria-label={t('The most important numbers')}>
+      <div className={cx('an-strip', old && 'is-old')} role="group" aria-label={t('The most important numbers')}>
         {report.strip.map((key) => (
           <Tile key={key} id={key} report={report} filters={filters} pressed={key === chosen} onChoose={() => onChoose(key)} />
         ))}
