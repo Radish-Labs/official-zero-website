@@ -1,5 +1,5 @@
 import './connections.css'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Page, Tool } from '../../app/shell.tsx'
 import type { PlaceProps } from '../../app/app.tsx'
 import { api, refresh, send, useAction, useApi } from '../../app/api.ts'
@@ -235,13 +235,6 @@ function RemoveAccount({ account, close, done }: { account: AccountView; close: 
 }
 
 /* ---- Services ---- */
-
-const Group = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div className="cn-group">
-    <h3>{title}</h3>
-    {children}
-  </div>
-)
 
 function Services({ page, open, done }: { page: ConnectionsPage; open: (what: Open) => void; done: () => void }) {
   return (

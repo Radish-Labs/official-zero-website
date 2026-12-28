@@ -83,7 +83,7 @@ function Assistants() {
   const found = useApi<{ connections: { state: string }[] }>('/api/agents').data?.connections.filter((one) => one.state === 'on' || one.state === 'paused')
   return (
     <>
-      <Line icon="spark" name="Claude & ChatGPT" tone={found?.length ? 'mint' : undefined} state={!found ? ' ' : found.length ? tn(found.length, '1 app is connected', '{n} apps are connected') : t('Not connected')} onOpen={() => setOpen(true)} />
+      <Line icon="bot" name="Claude & ChatGPT" tone={found?.length ? 'mint' : undefined} state={!found ? ' ' : found.length ? tn(found.length, '1 app is connected', '{n} apps are connected') : t('Not connected')} onOpen={() => setOpen(true)} />
       {open && <Settings start="agents" close={() => setOpen(false)} />}
     </>
   )
