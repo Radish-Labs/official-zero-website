@@ -1,0 +1,166 @@
+import { useState } from 'react'
+import { useApi } from '../../app/api.ts'
+import { useAt, useCan, useGo } from '../../app/session.tsx'
+import { t } from '../../app/i18n.ts'
+import { Button, Segmented, cx } from '../../ui/controls.tsx'
+import { Empty, Ready, Table, ago, type Column } from '../../ui/data.tsx'
+import { PlatformIcon } from '../../ui/icons.tsx'
+import { MoreMenu } from '../../ui/overlay.tsx'
+import { navigate } from '../../app/router.tsx'
+import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
+import { type Cell, type LiveRow, type Report, type ReportAccount } from '../../../shared/analytics.ts'
+import { MISSING } from '../../../shared/money.ts'
+import { dayOf } from '../../../shared/time.ts'
+import { Change, askText, colourOf, formatName, num, plainDay, platformName, say, signed, wordOf, type Filters } from './bits.tsx'
+
+type Answer = { rows: { key: string; label: string; posts?: number; values: Record<string, { value: number | null; change?: number | null; about?: string }> }[] }
+type View = 'accounts' | 'campaigns' | 'formats'
+
+const ACCOUNT_COLUMNS: MetricKey[] = ['views', 'reach', 'interactions', 'engagement', 'followers', 'growth']
+
+/** The same numbers side by side: by account, by campaign or by format. A press goes one level deeper. */
+export function SideBySide({ report, filters, set, openSources }: { report: Report; filters: Filters; set: (next: Partial<Filters>) => void; openSources: () => void }) {
+  const [view, setView] = useState<View>('accounts')
+  const options: { value: View; label: string }[] = [
+    { value: 'accounts', label: t('Accounts') },
+    ...(report.options.campaigns.length ? [{ value: 'campaigns' as const, label: t('Campaigns') }] : []),
+    ...(report.options.formats.length > 1 ? [{ value: 'formats' as const, label: t('Formats') }] : []),
+  ]
+  return (
+    <section className="card" aria-label={t('Side by side')}>
+      <header className="card-head an-side-head">
+        <h2 className="grow">{t('Side by side')}</h2>
+        {options.length > 1 && <Segmented value={view} onChange={setView} options={options} label={t('Side by side')} />}
+      </header>
+      {view === 'accounts' ? <Accounts report={report} set={set} openSources={openSources} /> : <Split view={view} filters={filters} set={set} />}
+    </section>
+  )
+}
+
+function Accounts({ report, set, openSources }: { report: Report; set: (next: Partial<Filters>) => void; openSources: () => void }) {
+  const shown = report.accounts.filter((a) => a.known > 0 || !a.archived)
+  const cell = (a: ReportAccount, key: MetricKey) => {
+    const c = a.cells[key]
+    if (!c || c.value == null) return <span className="faint" title={t('Not reported by {names}.', { names: platformName(a.platform) })}>{MISSING}</span>
+    return (
+      <>
+        <span>
+          {c.how === 'best' && <span className="faint">≥ </span>}
+          {signed(key, c.value, METRICS[key].unit)}
+        </span>
+        {key !== 'growth' && key !== 'followers' && c.fair ? <Small cell={c} id={key} /> : null}
+      </>
+    )
+  }
+  const columns: Column<ReportAccount>[] = [
+    {
+      key: 'account',
+      label: t('Account'),
+      first: true,
+      sort: (a) => a.place,
+      render: (a) => (
+        <span className="an-account">
+          <i className="an-dot" style={{ background: colourOf(a) }} />
+          <PlatformIcon platform={a.platform} />
+          <strong className="clip" title={platformName(a.platform)}>{a.handle}</strong>
+        </span>
+      ),
+    },
+    { key: 'posts', label: t('Posts'), num: true, render: (a) => num(a.posts), sort: (a) => a.posts },
+    ...ACCOUNT_COLUMNS.map((key): Column<ReportAccount> => ({ key, label: t(METRICS[key].label), num: true, why: t(METRICS[key].about), sort: (a) => a.cells[key]?.value, render: (a) => cell(a, key), hidePhone: key === 'engagement' })),
+    {
+      key: 'days',
+      label: t('Days'),
+      why: t('Days of the period with numbers. A press shows where they come from.'),
+      num: true,
+      sort: (a) => a.known,
+      render: (a) => (
+        <button type="button" className={cx('an-days', a.known < a.of && 't-amber')} onClick={openSources} title={a.readAt ? t('Last read {when}', { when: ago(a.readAt) }) : t('Never read')}>
+          {a.known ? t('{n} of {of}', { n: a.known, of: a.of }) : t('none')}
+        </button>
+      ),
+    },
+  ]
+  return <Table rows={shown} columns={columns} id={(a) => a.id} caption={t('Accounts')} onOpen={(a) => set({ accounts: [a.id] })} />
+}
+const Small = ({ cell, id }: { cell: Cell; id: string }) => <small className="an-change"><Change cell={cell} word={wordOf(id)} /></small>
+
+function Split({ view, filters, set }: { view: 'campaigns' | 'formats'; filters: Filters; set: (next: Partial<Filters>) => void }) {
+  const at = useAt()
+  const can = useCan()
+  const go = useGo()
+  const keys: MetricKey[] = view === 'campaigns' ? ['views', 'interactions', 'visits', 'orders', 'net_sales', 'ad_spend', 'cost_per_order', ...(can('profit') ? (['contribution'] as MetricKey[]) : [])] : ['views', 'reach', 'interactions', 'engagement', 'shares', 'saves']
+  const table = useApi<Answer>(at(`/analytics/table${askText(filters, { by: view === 'campaigns' ? 'campaign' : 'format', measures: keys.join(',') })}`), { keep: true })
+  const columns: Column<Answer['rows'][number]>[] = [
+    { key: 'name', label: view === 'campaigns' ? t('Campaign') : t('Format'), first: true, render: (r) => <strong>{view === 'formats' ? formatName(r.key) : r.label}</strong>, sort: (r) => r.label },
+    { key: 'posts', label: t('Posts'), num: true, render: (r) => (r.posts == null ? MISSING : num(r.posts)), sort: (r) => r.posts },
+    ...keys.map((key): Column<Answer['rows'][number]> => ({
+      key,
+      label: t(METRICS[key].label),
+      num: true,
+      why: t(METRICS[key].about),
+      sort: (r) => r.values[key]?.value,
+      render: (r) => (r.values[key]?.value == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : say(r.values[key].value, METRICS[key].unit)),
+    })),
+    ...(view === 'campaigns' ? [{ key: 'open', label: '', render: (r: Answer['rows'][number]) => <MoreMenu small bare label={t('More for {name}', { name: r.label })} items={[{ label: t('Only this campaign'), icon: 'filter', onClick: () => set({ campaign: r.key }) }, { label: t('Open campaign'), icon: 'campaigns', to: go(`/campaigns/${r.key}`) }]} />, width: 44, hidePhone: true }] : []),
+  ]
+  return (
+    <Ready of={table}>
+      {(data) =>
+        data.rows.length ? (
+          <Table key={view} rows={data.rows} columns={columns} id={(r) => r.key} caption={t('Side by side')} start={{ key: 'views' }} onOpen={(r) => set(view === 'campaigns' ? { campaign: r.key } : { formats: [r.key] })} />
+        ) : (
+          <Empty small icon="campaigns" title={t('Nothing in this period')} />
+        )
+      }
+    </Ready>
+  )
+}
+
+/** Live results from the platforms, with visits and paid orders through the link of the live where we have them. */
+export function Lives({ filters }: { filters: Filters }) {
+  const at = useAt()
+  const go = useGo()
+  const lives = useApi<{ rows: LiveRow[] } | LiveRow[]>(at(`/analytics/lives${askText(filters)}`), { keep: true })
+  const rows = Array.isArray(lives.data) ? lives.data : lives.data?.rows
+  if (!rows?.length) return null
+  const number = (row: LiveRow, key: MetricKey) => (row.values[key] == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : say(row.values[key], METRICS[key].unit))
+  const metric = (key: MetricKey): Column<LiveRow> => ({ key, label: t(METRICS[key].label), num: true, why: t(METRICS[key].about), sort: (r) => r.values[key], render: (r) => number(r, key) })
+  const columns: Column<LiveRow>[] = [
+    {
+      key: 'live',
+      label: t('Live stream'),
+      first: true,
+      sort: (r) => r.startedAt,
+      render: (r) => (
+        <span className="an-account">
+          <PlatformIcon platform={r.platform} />
+          <span className="grow">
+            <strong className="clip">{r.title}</strong>
+            <small>{plainDay(dayOf(r.startedAt), true)}{r.host ? ` · ${r.host}` : ''}</small>
+          </span>
+        </span>
+      ),
+    },
+    { key: 'minutes', label: t('Minutes'), num: true, hidePhone: true, sort: (r) => r.minutes, render: (r) => (r.minutes == null ? MISSING : num(r.minutes)) },
+    { ...metric('live_viewers'), label: t('Viewers') },
+    { ...metric('live_peak'), label: t('Most at once') },
+    { ...metric('comments'), hidePhone: true },
+    { ...metric('follows'), hidePhone: true },
+    { key: 'visits', label: t('Visits'), num: true, sort: (r) => r.visits, why: t('Through the link of this live.'), render: (r) => (r.visits == null ? MISSING : num(r.visits)) },
+    { key: 'orders', label: t('Paid orders'), num: true, sort: (r) => r.orders, why: t('Through the link of this live, confirmed by Executive.'), render: (r) => (r.orders == null ? MISSING : num(r.orders)) },
+    { key: 'est', label: t('Platform’s orders'), num: true, hidePhone: true, why: t(METRICS.est_orders.about), sort: (r) => r.values.est_orders, render: (r) => number(r, 'est_orders') },
+  ]
+  return (
+    <section className="card" aria-label={t('Live streams')}>
+      <header className="card-head">
+        <div className="grow">
+          <h2>{t('Live streams')}</h2>
+          <p>{t('Viewers of two lives are never added, because the same person can be in both')}</p>
+        </div>
+        <Button small kind="plain" to={go('/live')}>{t('All lives')}</Button>
+      </header>
+      <Table rows={rows} columns={columns} id={(r) => r.id} caption={t('Live streams')} start={{ key: 'live' }} onOpen={(r) => navigate(go(`/live/${r.id}`))} />
+    </section>
+  )
+}

@@ -9,7 +9,7 @@ import type { Lang } from '../../../shared/time.ts'
 import * as service from './service.ts'
 import { addCustom, changeCustom, listCustom, testFormula } from './custom.ts'
 import { content, lives, postReport, works } from './content.ts'
-import { definitions } from './question.ts'
+import { GROUP_BY, ask, definitions, type GroupBy } from './question.ts'
 import { EXPORTS, exportCsv, type ExportWhat } from './export.ts'
 import { LARGEST, listImports, previewImport, saveImport, template, undoImport } from './import.ts'
 import { addNumbers } from './manual.ts'
@@ -56,6 +56,11 @@ export function metricRoutes(app: App) {
   r.get(`${a}/content`, 'view', ({ ctx, query }) =>
     content(ctx, { ...askOf(query), sort: query.get('sort') ?? 'views', order: query.get('order') === 'up' ? 'up' : 'down', q: query.get('q') ?? undefined, limit: Number(query.get('limit')) || undefined }),
   )
+  // Several numbers side by side, for example by campaign.
+  r.get(`${a}/table`, 'view', ({ ctx, query }) => {
+    const by = query.get('by') as GroupBy
+    return ask(ctx, { ...askOf(query), measures: list(query.get('measures')) ?? ['views'], by: GROUP_BY.includes(by) ? by : 'account' })
+  })
   r.get(`${a}/works`, 'view', ({ ctx, query }) => works(ctx, { ...askOf(query), metric: query.get('metric') ?? undefined }))
   r.get(`${a}/lives`, 'view', ({ ctx, query }) => lives(ctx, askOf(query)))
   r.get(`${a}/post/:id`, 'view', ({ ctx, params }) => postReport(ctx, params.id))

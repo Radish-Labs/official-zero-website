@@ -58,6 +58,7 @@ export function metricTools(app: App) {
           numbers: keys.map((key) => {
             const c = shown.totals[key]
             const own = shown.custom.find((m) => m.id === key)
+            const people = c.best && c.how === 'best' ? `At least this many people: best single day ${c.best.day} on ${name(c.best.account)}.` : c.best && c.how === 'period' ? `People counted by ${name(c.best.account)} for the whole period.` : ''
             return {
               key,
               label: own?.name ?? METRICS[key as MetricKey].label,
@@ -66,7 +67,7 @@ export function metricTools(app: App) {
               before: c.before,
               change: c.fair && c.fair.before ? percent((c.fair.now - c.fair.before) / Math.abs(c.fair.before), 1) : null,
               ...(c.of ? { days_with_numbers: `${c.days} of ${c.of}` } : {}),
-              ...(c.how === 'best' && c.best ? { note: `At least this many people: best single day ${c.best.day} on ${name(c.best.account)}.` } : c.how === 'period' && c.best ? { note: `People counted by ${name(c.best.account)} for the whole period.` } : {}),
+              ...(people ? { note: people } : {}),
             }
           }),
           not_reported: METRIC_KEYS.filter((k) => shown.totals[k] && shown.totals[k].value === null).map((k) => METRICS[k].label),

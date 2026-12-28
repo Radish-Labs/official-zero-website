@@ -22,13 +22,13 @@ export function attention(ctx: Ctx): Attention[] {
     const run = ctx.db.get<Row>("SELECT source, state, counts, started_at FROM sync_runs WHERE scope=? AND brand_id=? AND source NOT IN ('file','buffer') ORDER BY id DESC LIMIT 1", a.id, ctx.brand)
     const why = run?.state === 'failed' ? json<{ why?: string }>(run.counts, {}).why : ''
     if (why === 'key' || why === 'rights') {
-      out.push({ key: `metrics-key:${a.id}`, level: 'amber', title: why === 'key' ? '{account}: the connection has ended, so no new numbers arrive' : '{account}: the connection may not read numbers', vars: { account: name(a) }, to: '/analytics?panel=sources', action: 'Look', at: run!.started_at, need: 'manage' })
+      out.push({ key: `metrics-key:${a.id}`, level: 'amber', title: why === 'key' ? '{account}: the connection has ended, so no new numbers arrive' : '{account}: the connection may not read numbers', vars: { account: name(a) }, to: '/analytics?panel=sources', action: 'Open', at: run!.started_at, need: 'manage' })
       continue
     }
     const newest = ctx.db.get<{ day: Day | null; at: number | null }>('SELECT max(day) AS day, max(read_at) AS at FROM metric_coverage WHERE account_id=? AND brand_id=?', a.id, ctx.brand)
     // An account that never had numbers is a matter of setting up, which the page itself explains.
     const days = newest?.day ? daysBetween(newest.day, today) : 0
-    if (days > QUIET) out.push({ key: `metrics-old:${a.id}`, level: 'amber', title: '{account}: no new numbers for {n} days', vars: { account: name(a), n: days }, note: 'Totals of these days miss this account.', to: '/analytics?panel=sources', action: 'Look', at: newest!.at ?? undefined })
+    if (days > QUIET) out.push({ key: `metrics-old:${a.id}`, level: 'amber', title: '{account}: no new numbers for {n} days', vars: { account: name(a), n: days }, note: 'Totals of these days miss this account.', to: '/analytics?panel=sources', action: 'Open', at: newest!.at ?? undefined })
   }
 
   // The last seven days that are over, so that an unfinished day never looks like a loss.
@@ -39,7 +39,7 @@ export function attention(ctx: Ctx): Attention[] {
     const size = grid.lines.get(a.id)?.get('followers')?.last ?? null
     if (!growth || growth.sum === null || growth.sum >= 0 || growth.covered.filter(Boolean).length < 5) continue
     if (-growth.sum < Math.max(15, (size ?? 0) * 0.005)) continue
-    out.push({ key: `followers:${a.id}:${period.to.slice(0, 7)}`, level: 'amber', title: '{account} lost {n} followers in a week', vars: { account: name(a), n: Math.round(-growth.sum) }, to: `/analytics?metric=growth&accounts=${a.id}`, action: 'Look' })
+    out.push({ key: `followers:${a.id}:${period.to.slice(0, 7)}`, level: 'amber', title: '{account} lost {n} followers in a week', vars: { account: name(a), n: Math.round(-growth.sum) }, to: `/analytics?metric=growth&accounts=${a.id}`, action: 'Open' })
   }
 
   const young = ctx.db.all<{ id: string; title: string; platform: string; live_at: number }>(
@@ -53,7 +53,7 @@ export function attention(ctx: Ctx): Attention[] {
       .filter((x) => x.usual && x.usual.times >= FAR)
       .sort((a, b) => b.usual!.times - a.usual!.times)
       .slice(0, 2)
-      .forEach(({ p, usual }) => out.push({ key: `metrics-great:${p.id}`, level: 'info', title: '“{title}” does {times}× better than usual', vars: { title: p.title, times: decimal(usual!.times, 1) }, note: 'Do more of this.', to: `/analytics/post/${p.id}`, action: 'Look', at: p.live_at }))
+      .forEach(({ p, usual }) => out.push({ key: `metrics-great:${p.id}`, level: 'info', title: '“{title}” does {times}× better than usual', vars: { title: p.title, times: decimal(usual!.times, 1) }, note: 'Do more of this.', to: `/analytics/post/${p.id}`, action: 'Open', at: p.live_at }))
   }
   return out
 }

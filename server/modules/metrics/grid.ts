@@ -349,8 +349,10 @@ function peopleCell(cell: Cell, key: MetricKey, now: Grid, before: Grid | null, 
     if (line) (cell.days += count(line.covered)), cell.from.push(id)
     else if (now.best.get(id)?.has(key)) cell.from.push(id)
   }
-  const how: How = key === 'reach' && now.people.size ? 'period' : 'best'
-  const found = pick(now, how) ?? (how === 'period' ? pick(now, 'best') : null)
+  // The network's own number for the whole period when there is one. Without it, the best single day; the two are never compared.
+  const whole = key === 'reach' ? pick(now, 'period') : null
+  const how: How = whole ? 'period' : 'best'
+  const found = whole ?? pick(now, 'best')
   if (!found) return cell
   cell.how = how
   cell.value = found.value

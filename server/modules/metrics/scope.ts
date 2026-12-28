@@ -21,6 +21,8 @@ export type Scope = {
   campaign: { id: string; code: string; name: string } | null
   /** Set when a format or a campaign was chosen: only these posts count. */
   posts: string[] | null
+  /** The accounts that have such posts. The others have nothing to report here, which is not a gap. */
+  owners: Set<string> | null
   filtered: boolean
 }
 
@@ -57,13 +59,15 @@ export function readScope(ctx: Ctx, ask: Ask, longest = 400): Scope {
   const formats = [...new Set(ask.formats ?? [])]
   const chosen = asked.size ? all.filter((a) => asked.has(a.id)) : all
   let posts: string[] | null = null
+  let owners: Scope['owners'] = null
   if (formats.length || campaign) {
-    posts = ctx.db
+    const rows = ctx.db
       .all<{ id: string; format: string; campaign_id: string | null; account_id: string }>("SELECT id, format, campaign_id, account_id FROM posts WHERE brand_id=? AND delivery='live' AND deleted_at IS NULL", ctx.brand)
       .filter((p) => (!formats.length || formats.includes(p.format)) && (!campaign || p.campaign_id === campaign.id) && chosen.some((a) => a.id === p.account_id))
-      .map((p) => p.id)
+    posts = rows.map((p) => p.id)
+    owners = new Set(rows.map((p) => p.account_id))
   }
-  return { period, before: comparison(period, ask.compare ?? 'before'), today, all, accounts: chosen, formats, campaign, posts, filtered: asked.size > 0 && chosen.length < all.length }
+  return { period, before: comparison(period, ask.compare ?? 'before'), today, all, accounts: chosen, formats, campaign, posts, owners, filtered: asked.size > 0 && chosen.length < all.length }
 }
 
 /* ---- Website and money ---- */

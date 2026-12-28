@@ -100,7 +100,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     const { rows } = lives(ctx, ask)
     const keys = LIVE_KEYS.filter((k) => rows.some((r) => r.values[k] != null))
     keys.forEach((k) => used.add(k))
-    table.push([w('Live'), w('Account'), w('Network'), w('Day'), w('Time'), w('Host'), w('Campaign'), ...keys.map(head), w(METRICS.visits.label), w(METRICS.orders.label)])
+    table.push([w('Live stream'), w('Account'), w('Network'), w('Day'), w('Time'), w('Host'), w('Campaign'), ...keys.map(head), w(METRICS.visits.label), w(METRICS.orders.label)])
     for (const r of rows) table.push([r.title, r.handle, nameOf(r.platform), dayOf(r.startedAt), clockOf(r.startedAt), r.host, r.campaign ? `${r.campaign.code} ${r.campaign.name}` : '', ...keys.map((k) => val(k, r.values[k])), r.visits, r.orders])
   }
 

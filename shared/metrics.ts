@@ -72,7 +72,7 @@ const defs = {
   engagement: { label: 'Interaction rate', about: 'Interactions divided by views.', unit: 'percent', sum: 'ratio', good: 'up', from: 'derived', parts: { top: ['interactions'], bottom: 'views' } },
   ctr: { label: 'Click rate', about: 'Link clicks divided by impressions. Of all the times it was shown, how often somebody clicked.', unit: 'percent', sum: 'ratio', good: 'up', from: 'derived', parts: { top: ['clicks'], bottom: 'impressions' } },
   avg_watch_ms: { label: 'Average watch time', about: 'Watch time divided by plays.', unit: 'ms', sum: 'ratio', good: 'up', from: 'derived', parts: { top: ['watch_ms'], bottom: 'plays' } },
-  completion: { label: 'Watched to the end', about: 'The share of plays that reached the end.', unit: 'percent', sum: 'ratio', good: 'up', from: 'derived', parts: { top: ['completions'], bottom: 'plays' } },
+  completion: { label: 'Share watched to the end', about: 'The share of plays that reached the end.', unit: 'percent', sum: 'ratio', good: 'up', from: 'derived', parts: { top: ['completions'], bottom: 'plays' } },
   cart_rate: { label: 'Visit to cart', about: 'The share of visits in which something went into the cart.', unit: 'percent', sum: 'ratio', good: 'up', from: 'derived', parts: { top: ['carts'], bottom: 'visits' } },
   order_rate: { label: 'Visit to paid order', about: 'Paid orders divided by visits.', unit: 'percent', sum: 'ratio', good: 'up', from: 'derived', parts: { top: ['orders'], bottom: 'visits' } },
   cost_per_order: { label: 'Cost per order', about: 'Ad spend and other campaign costs divided by paid orders.', unit: 'idr', sum: 'ratio', good: 'down', from: 'derived', parts: { top: ['ad_spend', 'campaign_costs'], bottom: 'orders' } },

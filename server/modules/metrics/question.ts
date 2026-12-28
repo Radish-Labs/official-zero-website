@@ -83,11 +83,12 @@ export function ask(ctx: Ctx, question: Question): Answer {
         }]
       }),
     )
+  const withPosts = (part: Scope) => part.accounts.filter((a) => part.owners!.has(a.id))
   const plain = (values: Values): Record<string, AnswerCell> => Object.fromEntries(keys.map((key) => [key, { value: values[key as MetricKey] ?? null }]))
   const accountOnly = keys.filter((k) => !isMetric(k) || belongsToBrand(k))
   let rows: Answer['rows'] = []
 
-  if (by === 'none') rows = [{ key: 'all', label: 'Everything together', values: tell(totalsFor(ctx, scope).totals) }]
+  if (by === 'none') rows = [{ key: 'all', label: 'Everything together', values: tell(totalsFor(ctx, scope).totals, scope.owners ? withPosts(scope) : scope.accounts) }]
   else if (by === 'account' || by === 'platform') {
     const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.posts)
     const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.posts)
@@ -118,7 +119,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     rows = optionsOf(ctx).formats.filter((f) => !scope.formats.length || scope.formats.includes(f)).map((format) => {
       const part = readScope(ctx, { ...question, formats: [format] })
       const platform = ctx.db.get<{ platform: string }>('SELECT a.platform FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.brand_id=? AND p.format=? LIMIT 1', ctx.brand, format)?.platform ?? 'instagram'
-      return { key: format, label: formatName(platform, format), posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals) }
+      return { key: format, label: formatName(platform, format), posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
     })
     if (accountOnly.length) warnings.push({ text: 'Visits, orders and money cannot be split by format.' })
   } else if (by === 'campaign') {
@@ -126,7 +127,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     rows = list
       .map((c) => {
         const part = readScope(ctx, { ...question, campaign: c.id })
-        return { key: c.id, label: `${c.code} ${c.name}`, posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals) }
+        return { key: c.id, label: `${c.code} ${c.name}`, posts: part.posts!.length, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
       })
       .filter((r) => r.posts > 0 || Object.values(r.values).some((v) => v.value))
   } else {

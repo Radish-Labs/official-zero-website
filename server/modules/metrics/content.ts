@@ -84,10 +84,18 @@ export class History {
     this.tracks.set(key, found)
     return found
   }
-  has = (post: { id: string }, key: MetricKey) => this.of(key).has(post.id)
+  has = (post: { id: string }, key: MetricKey): boolean => this.of(key).has(post.id) || (key === 'interactions' && this.of('likes').has(post.id))
+  /** Numbers that follow from others: rates, and interactions when the network only gives likes, comments, shares and saves. */
+  private derived(post: { id: string }, key: MetricKey, read: (key: MetricKey) => number | null): number | null | undefined {
+    if (METRICS[key].parts) return ratio(key, Object.fromEntries(basics(key).map((k) => [k, read(k)])))
+    if (key !== 'interactions' || this.of(key).has(post.id)) return undefined
+    const parts = (['likes', 'comments', 'shares', 'saves'] as MetricKey[]).filter((k) => this.of(k).has(post.id)).map(read)
+    return parts.length < 2 || !this.of('likes').has(post.id) || parts.includes(null) ? null : parts.reduce<number>((s, v) => s + v!, 0)
+  }
   /** The value n days after the day of posting. Between two readings it is estimated; after the newest one it is unknown. */
   at(post: { id: string; start: number }, key: MetricKey, age: number): number | null {
-    if (METRICS[key].parts) return ratio(key, Object.fromEntries(basics(key).map((k) => [k, this.at(post, k, age)])))
+    const derived = this.derived(post, key, (k) => this.at(post, k, age))
+    if (derived !== undefined) return derived
     const track = this.of(key).get(post.id)
     const day = post.start + age
     if (!track || track.days.at(-1)! < day) return null
@@ -105,8 +113,8 @@ export class History {
     return gap > 8 ? null : value + ((track.values[low] - value) * (day - before)) / gap
   }
   newest(post: { id: string }, key: MetricKey): number | null {
-    if (METRICS[key].parts) return ratio(key, Object.fromEntries(basics(key).map((k) => [k, this.newest(post, k)])))
-    return this.of(key).get(post.id)?.values.at(-1) ?? null
+    const derived = this.derived(post, key, (k) => this.newest(post, k))
+    return derived !== undefined ? derived : (this.of(key).get(post.id)?.values.at(-1) ?? null)
   }
 }
 /** Days as whole numbers, because comparing thousands of dates as texts is slow. */

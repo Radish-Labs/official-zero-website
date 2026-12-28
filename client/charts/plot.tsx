@@ -14,6 +14,8 @@ export type Series = {
   color?: string
   /** For the period before: thin and gray, behind the others. */
   before?: boolean
+  /** When this line has its own first step that can still change. */
+  openFrom?: number
 }
 export type Reference = { value: number; label: string }
 type Format = (value: number) => string
@@ -167,12 +169,17 @@ export function LineChart(props: PlotProps) {
       draw={({ x, y, right }) => {
         // Behind first: the period before.
         const order = [...series].sort((a, b) => Number(!!b.before) - Number(!!a.before))
-        const ends = named.map((s) => ({ s, i: s.values.findLastIndex((v) => v != null) })).filter((e) => e.i >= 0)
+        // The value that is written out is the newest one that will not change any more.
+        const lastOf = (s: Series) => {
+          const closed = s.values.findLastIndex((v, i) => v != null && i < (s.openFrom ?? openFrom ?? Infinity))
+          return closed >= 0 ? closed : s.values.findLastIndex((v) => v != null)
+        }
+        const ends = named.map((s) => ({ s, i: lastOf(s) })).filter((e) => e.i >= 0)
         const clear = ends.every((a) => ends.every((b) => a === b || Math.abs(y(a.s.values[a.i]!) - y(b.s.values[b.i]!)) > 15))
         return (
           <>
             {order.map((s) => (
-              <Lines key={s.key} values={s.values} x={x} y={y} color={colorOf(series, s)} thin={!!s.before} openFrom={openFrom} />
+              <Lines key={s.key} values={s.values} x={x} y={y} color={colorOf(series, s)} thin={!!s.before} openFrom={s.openFrom ?? openFrom} />
             ))}
             {ends.map(({ s, i }) => (
               <g key={s.key}>

@@ -241,7 +241,7 @@ export const GROUPS: { id: string; label: string; keys: MetricKey[] }[] = [
   { id: 'people', label: 'People', keys: ['reach', 'followers', 'growth', 'follows', 'unfollows', 'profile_visits'] },
   { id: 'content', label: 'Content', keys: ['views', 'impressions', 'interactions', 'engagement', 'likes', 'comments', 'shares', 'saves', 'clicks', 'ctr'] },
   { id: 'video', label: 'Video', keys: ['watch_ms', 'avg_watch_ms', 'plays', 'completion', 'completions', 'retention'] },
-  { id: 'live', label: 'Live', keys: ['live_viewers', 'live_peak', 'live_minutes', 'est_orders', 'est_sales'] },
+  { id: 'live', label: 'Live streams', keys: ['live_viewers', 'live_peak', 'live_minutes', 'est_orders', 'est_sales'] },
   { id: 'site', label: 'Website', keys: ['visits', 'carts', 'checkouts', 'handoffs', 'cart_rate', 'order_rate'] },
   { id: 'money', label: 'Orders and money', keys: ['orders', 'new_customers', 'repeat_customers', 'net_sales', 'aov', 'refunds', 'ad_spend', 'campaign_costs', 'cost_per_order', 'cac', 'roas', 'product_cost', 'packing', 'variable_costs', 'contribution', 'margin'] },
 ]
