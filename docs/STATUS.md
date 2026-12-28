@@ -54,4 +54,4 @@ The commands for these tests are in the [README](../README.md#checks).
 3. **Affiliates:** an order can belong to a campaign and to an affiliate. Both see it, and it is never added twice. Is that what you want to pay for?
 4. **The result of the whole company,** with salaries, is only shown to the owner. One line in `server/modules/profit/service.ts` changes that.
 5. **Privacy:** neither website has a privacy page. They now remember the last campaign link of a visitor for 30 days and count visits without a name.
-6. **Habits in Finance:** the campaign on every ad cost, and the order number on every refund. Without these they stay under Unassigned. An order that came by WhatsApp counts for the brand and never for a campaign, because Executive has no place for one.
+6. **Habits in Finance:** the campaign on every ad cost, and the order number on every refund. Without these they stay “without a campaign”. An order that came by WhatsApp counts for the brand and never for a campaign, because Executive has no place for one.
