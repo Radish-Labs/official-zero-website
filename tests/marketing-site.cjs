@@ -88,6 +88,8 @@ const row = (slug, option, name, size, price) => ({ item_key: `${slug}:${option}
 const catalog = [row('syrup', 'plain', 'Plain', '250ml', 39000), row('syrup', 'hazelnut', 'Hazelnut', '550ml', 69000), row('drops', 'plain', 'Plain', '30ml', 49000),
   row('fiber-syrup', 'unflavored', 'Unflavored', '250ml', 129000)];
 
+const PAYMENT_PAGE = 'https://payment.example.test/1';
+
 /** Playwright cannot stop a beacon that a page sends while it closes. The browser therefore gets a proxy
     on this machine that refuses everything, so test visits can never reach the live analytics. */
 const startRefusingProxy = () => new Promise((resolve) => {
@@ -123,7 +125,7 @@ const openBrowser = async (browser, options = {}) => {
       return route.fulfill({ json: { ok: true, ...{
         areas: { areas: [{ id: 'AREA-1', name: 'Sleman, Yogyakarta', postal_code: '55500' }] },
         rates: { items_subtotal: 39000, total_weight_grams: 400, rates: [{ courier_name: 'JNE', courier_service_name: 'REG', shipping_price: 10000, payment_total: 49000, quote_token: 'QUOTE-1' }] },
-        checkout: { checkout: { order_id: 'TEST-DUITKU-001', payment_url: 'https://payment.example.test/1' } },
+        checkout: { checkout: { order_id: 'TEST-DUITKU-001', payment_url: PAYMENT_PAGE } },
       }[action] } });
     }
     if (url.hostname === '127.0.0.1') return route.continue();
@@ -155,12 +157,17 @@ const checkOut = async (page, duitku = false) => {
     await page.locator('#zero-cart-email').fill('uji@example.test');
     await page.locator('#zero-cart-area-search').fill('Sleman');
     await page.getByRole('option', { name: 'Sleman, Yogyakarta' }).click();
-    await page.locator('#zero-cart-get-rates').click();
-    await page.locator('input[name="zero-shipping-rate"]').check();
+    // The checkout may ask for the shipping prices by itself, or wait for this button.
+    const [ask, rate] = [page.locator('#zero-cart-get-rates'), page.locator('input[name="zero-shipping-rate"]').first()];
+    await ask.or(rate).filter({ visible: true }).first().waitFor();
+    if (await ask.isVisible()) await ask.click();
+    await rate.check();
   }
+  // WhatsApp and the payment page open in a window of their own, or the payment page takes the place of the shop.
+  const opened = Promise.any([page.waitForFunction(() => window.testCheckout, null, { timeout: 15000 }), page.waitForRequest(PAYMENT_PAGE, { timeout: 15000 })]);
   // The button moves down when the total appears above it, so it is pressed with the keyboard.
   await page.locator('#zero-checkout-form button[type=submit]').press('Enter');
-  await page.waitForFunction(() => window.testCheckout, null, { timeout: 15000 }).catch(async () => {
+  await opened.catch(async () => {
     assert.fail(`The checkout did not open. The dialog says: ${await page.locator('#zero-checkout-dialog').innerText()}`);
   });
 };
