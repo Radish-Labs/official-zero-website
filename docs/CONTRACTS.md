@@ -173,6 +173,7 @@ Spend = { id: 'txn:123' | 'billpay:45' | 'wallet:…', brand: Brand | '', day, m
 - A bill counts once, through its payments (`billpay:…`). The payment transaction itself never appears.
 - Topping up an ad wallet is `kind: 'deposit'`, `counted: false`. A void stays in the feed with `state: 'void'`, `counted: false`.
 - What the allocations leave over is unassigned and stays visible.
+- A campaign that no allocation ever named has costs that nobody knows. Marketing shows and answers `null` for them, never 0.
 
 `POST <executive>/api/marketing/?action=campaigns` with the **write token**, body `{ "campaigns": [{ code, brand, name, status, starts_on, ends_on, budget, version }] }` → `{ ok, saved, versions: { "ZERO-0012": 7 } }`.
 Executive keeps this list, so its campaign picker also works while Marketing is down. A lower version never overwrites a higher one.

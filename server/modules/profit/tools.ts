@@ -56,7 +56,7 @@ export function profitTools(app: App) {
     {
       name: 'profit_campaigns',
       title: 'Result of each campaign',
-      description: `Every campaign of a brand with orders or costs in a period: net sales, refunds, ad spend, other campaign costs, contribution, ROAS and break-even ROAS, cost per order, new customers, and one plain recommendation. A campaign gets the credit for an order when its link was the last one clicked in the 30 days before, and only for products of its own brand. \`others\` is what people bought from another brand after such a click; that brand already counts it. New and repeat customers are mostly matched by name, so the cost per new customer is an estimate. ${DAYS} ${RULES}`,
+      description: `Every campaign of a brand with orders or costs in a period: net sales, refunds, ad spend, other campaign costs, contribution, ROAS and break-even ROAS, cost per order, new customers and a recommendation. A campaign gets an order when its link was the last one clicked in the 30 days before, and only for products of its own brand. \`others\` is what people bought from other brands after such a click and counts there. New customers are mostly matched by name, so their cost is an estimate. A null cost is unknown, not free: nobody assigned it in Executive yet. ${DAYS} ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',

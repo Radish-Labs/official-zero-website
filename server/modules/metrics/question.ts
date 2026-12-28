@@ -71,7 +71,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
   check(measures.length >= 1 && measures.length <= 8, 'Ask for 1 to 8 numbers at once.')
   const keys = measures.map((m) => m.key)
   const own = custom.filter((m) => keys.includes(m.id))
-  const formulas = new Map(own.map((m) => [m.id, readable(m.formula)]))
+  const formulas = new Map(own.map((m) => [m.id, readable(m.formula, m.unit)]))
   /** The number itself, or the ones that an own formula is made of. */
   const partsIn = (key: string): MetricKey[] => {
     if (isMetric(key)) return [key]
@@ -109,7 +109,8 @@ export function ask(ctx: Ctx, question: Question): Answer {
   const narrow = by === 'account' || by === 'platform' || scope.filtered
   const missing = (key: string, cell: Cell | undefined): string =>
     narrow && (COST_KEYS as string[]).includes(key) ? 'Costs belong to campaigns and not to an account.'
-      : cell?.lives && !cell.lives.all ? 'There was no live in this period that could have it.'
+      : cell?.unassigned ? 'What a campaign costs is unknown until somebody assigns a cost to it in Executive.'
+      : cell?.lives && !cell.lives.all ? 'There was no live in this period that could have this number.'
       : cell && cell.silent.length && !cell.of ? 'The network does not report this.'
       : 'Nobody reported this for the period, so it is unknown and not zero.'
   const ofBrand = keys.some((k) => partsIn(k).some(belongsToBrand))

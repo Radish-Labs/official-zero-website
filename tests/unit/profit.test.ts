@@ -64,6 +64,7 @@ describe('credit for an order', () => {
     assert.equal(placeOf('zero', { id: 'ca_kopi', brand: 'zero' }), 'campaign')
     assert.equal(placeOf('zfit', { id: 'ca_kopi', brand: 'zero' }), 'cross')
     assert.equal(placeOf('zero', null), 'none')
+    assert.equal(placeOf('', { id: 'ca_kopi', brand: 'zero' }), 'none', 'a product without a brand is not one of another brand')
   })
 })
 
@@ -443,6 +444,21 @@ describe('the copy of Executive', () => {
     assert.deepEqual(pageOf(kit.ctx('zfit', 'manager'), week).unassigned!.others, { count: 1, sold: 118_000 })
     const money = moneyByCampaign(kit.ctx('zero', 'manager'), week).get(campaign.id)!
     assert.deepEqual([money.advice!.text, money.others], [campaign.advice!.text, campaign.others])
+  })
+  it('never takes a product without a brand for one of another brand', async () => {
+    const world = smallWorld()
+    world.orders = [
+      feedOrder('Z-1', addDays(TODAY, -3), [feedLine('zero', 90_000), feedLine('zfit', 180_000)], 'k7m2qd'),
+      feedOrder('Z-2', addDays(TODAY, -2), [feedLine('zero', 100_000), feedLine('', 310_000)], 'k7m2qd'),
+    ]
+    world.refunds = []
+    const { kit, sync } = await room(world)
+    await sync(true)
+    const { campaigns: [campaign], unassigned } = pageOf(kit.ctx('zero', 'manager'), week)
+    assert.deepEqual([campaign.result.sold, campaign.others], [190_000, { sold: 180_000, orders: 1 }])
+    assert.deepEqual(moneyByCampaign(kit.ctx('zero', 'manager'), week).get(campaign.id)!.others, { sold: 180_000, orders: 1 })
+    // Somebody has to give it a brand in Executive first. Until then it stands where nobody has it.
+    assert.deepEqual(unassigned!.nobody.products, { units: 1, sold: 310_000 })
   })
   it('changes nothing when Executive says the same again', async () => {
     const { sync } = await room()

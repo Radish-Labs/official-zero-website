@@ -150,6 +150,7 @@ export function whyNone(key: string, filters: Filters, report: Report): { short:
       : { short: t('no live'), long: t('There was no live in this period that could have this number.') }
   }
   if (filters.accounts.length && COST_KEYS.includes(key)) return { short: t('not by account'), long: t('Costs belong to campaigns and not to an account.') }
+  if (report.totals[key]?.unassigned) return { short: t('not assigned yet'), long: t('What a campaign costs is unknown until somebody assigns a cost to it in Executive.') }
   const wide = isBrandWide(key)
   const none = wide
     ? report.chosen.links === 0 && { short: t('no links yet'), long: t('Visits and orders are only counted through links, and this choice has none yet.') }

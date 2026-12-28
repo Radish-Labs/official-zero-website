@@ -68,6 +68,14 @@ export type Result = {
   /** Sold products for which Executive has no product cost. */
   no_cost?: { units: number; net: number }
 }
+/**
+ * The same for one campaign, or for one day of it. Until somebody assigns a cost to a campaign in Executive nobody knows what it cost, so
+ * here both costs can be null, and with them the rates that need them. In a sum over campaigns or over a brand they never are.
+ */
+export type CampaignSum = Omit<Result, 'ad_spend' | 'campaign_costs'> & { ad_spend: number | null; campaign_costs: number | null }
+/** Both kinds of costs together. null: nobody assigned any. */
+export const spentOf = ({ ad_spend, campaign_costs }: Partial<Pick<CampaignSum, 'ad_spend' | 'campaign_costs'>>): number | null =>
+  ad_spend == null && campaign_costs == null ? null : (ad_spend ?? 0) + (campaign_costs ?? 0)
 
 /** Something to know about the numbers. `level` missing: the result is not complete because of it. */
 export type Remark = { key: string; level: 'missing' | 'note'; text: string; vars?: Record<string, string | number>; open?: 'products' | 'costs' | 'orders' | 'refunds' | 'connection' }
@@ -126,8 +134,8 @@ export type CampaignResult = {
   code: string
   name: string
   status: string
-  result: Result
-  compared: Pick<Compared, 'now' | 'before'> | null
+  result: CampaignSum
+  compared: { now: CampaignSum; before: CampaignSum } | null
   /** Products of other brands that people bought after a click on this campaign. They belong to the other brand's result. */
   others: { sold: number; orders: number }
   /** Given to this campaign in Executive, but not paid yet. */
@@ -283,7 +291,7 @@ export type RefundRow = {
   campaign: { id: string; name: string } | null
 }
 export type ProductRow = { key: string; name: string; sku: string; channel: string; units: number; net: number; cost?: number | null; missing: number; before_marketing?: number | null }
-export type DayRow = { day: Day; result: Result }
+export type DayRow = { day: Day; result: CampaignSum }
 
 export type ExecutiveState = Fresh & {
   /** Hidden from everybody: the tokens. This only says whether they are there. */

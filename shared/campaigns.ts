@@ -129,7 +129,7 @@ export type CampaignPageData = {
     items: CampaignCost[]
     /** Bills in Executive that nobody paid yet, and charges that wait for approval. They are among the items, but not in the results. */
     pending: number
-    /** Costs of this brand in the time of the campaign that belong to no campaign yet, as on the profit page. null: not known. */
+    /** Costs of this brand in the period of the page that belong to no campaign yet: the amount of the profit page. null: not known. */
     unassigned: number | null
     gaps: { month: string; source: string; note: string }[]
   }

@@ -35,7 +35,7 @@ Not counted as a sale:
 
 ### Several brands in one order
 
-A campaign gets credit only for products of **its own brand**. When a ZERO campaign brings an order with one ZERO and one ZFIT product, the ZERO product counts for the campaign, and the ZFIT product counts for ZFIT. The campaign page mentions it as “also sold for other brands”.
+A campaign gets credit only for products of **its own brand**. When a ZERO campaign brings an order with one ZERO and one ZFIT product, the ZERO product counts for the campaign, and the ZFIT product counts for ZFIT. The campaign page mentions it as “also sold for other brands”. A product whose brand Executive does not know is not one of them: it counts for no brand and no campaign until somebody gives it a brand there.
 
 On the page of all brands such an order counts for both brands, and once in the total. That is why nobody should add up the orders of the brands by hand, and connected apps are told so. Sales and costs that belong to no brand have a column of their own there, so every row adds up.
 
@@ -77,6 +77,8 @@ Executive recognises customers by phone number when there is one. The older chec
 
 **Contribution is not company profit.** Salaries, rent, software and everything else that all brands share comes afterwards. The owner sees both on the Profit page, one below the other, and the last line is the net profit of Executive's Profit and Loss. Everybody else, also with the profit permission, only sees the numbers of the own brand, and so do connected apps.
 
+**What a campaign costs is unknown until somebody assigns a cost to it in Executive.** Until then its ad spend, campaign costs, ROAS, cost per order and cost per new customer are “–” on every page, for every single day, empty in a file and unknown for connected apps, never 0. What it sold and what is left after the known costs are shown. A campaign with a cost in another period did cost 0 in this one, and that is known. A bill that nobody has paid yet is not a cost.
+
 Product cost and packing follow Executive's Profit and Loss, so the totals can be compared. Products without a cost in Executive are counted as sold and listed with their amount; the result says that it looks better than it is.
 
 ### Does a campaign lose money?
@@ -84,6 +86,7 @@ Product cost and packing follow Executive's Profit and Loss, so the totals can b
 The overview, the reminders, the Profit page and connected apps give the same answer, in the same words.
 
 - It takes 5 paid orders, or Rp250.000 of costs without an order. Before that it is too early to say.
+- While no cost was ever assigned to a campaign there is no verdict, also when it is over: “Sells Rp1 jt. No cost has been assigned to it yet.” It is not listed under what worked.
 - A loss is a loss, also when a cost is still missing. A gain is not promised while the product cost of more than a fifth of the sales is missing.
 - Nothing is judged while days are missing. A campaign whose money mostly went into marketplace ads is not called a loss, because the orders they bring cannot be traced.
 - A campaign that is over is looked back on: nobody is told to stop it.
@@ -96,7 +99,7 @@ The overview, the reminders, the Profit page and connected apps give the same an
 - **Topping up an ad wallet is not ad spend** as such. It is shown as a deposit and is not in the result, unless your books treat that top-up as the ad cost itself. What the platform then took from the wallet is the spend.
 - The tax on ads counts as ad spend, because it is paid for them.
 - A void stays visible and counts as 0.
-- One charge can be divided over several campaigns and brands in Executive. The parts add up to the charge. Whatever is left over stays under Unassigned until somebody gives it to a campaign or says that it belongs to none.
+- One charge can be divided over several campaigns and brands in Executive. The parts add up to the charge. Whatever is left over stays under Unassigned until somebody gives it to a campaign or says that it belongs to none. The page of a campaign names this amount too, for the period that it shows, so it is the one of the page Profit.
 - When a wallet month was not imported completely, the page says so instead of showing a result that is too good.
 
 ## Payments through DOKU
@@ -116,12 +119,13 @@ The overview, the reminders, the Profit page and connected apps give the same an
 - When a file or a typed number only gives some days of an account, those days count as given. All others stay as they were, from what the platform reported or from the posts of the account. No day counts twice.
 - **A rate is known as soon as both of its parts are known**, also on a network that does not report the rate itself. It only uses the days and accounts that have both parts, and its explanation lists them. So a click on Instagram is never divided by an impression on YouTube.
 - **Click rate** is link clicks ÷ impressions. YouTube Studio gives something else: how often people opened a video after they saw its picture. That counts in the click rate, and never as a click on a link.
-- **By account**, visits, carts, checkouts, orders and sales are those that came through the links of that account. They do not add up to the whole brand, and costs belong to campaigns, so an account has none.
-- **Numbers of lives** (viewers, most viewers at once, time on air, claimed orders and sales) come from the lives of the period, each on the day on which it was. For viewers the highest live counts, the others are added up. The answer says how many of the lives have the number.
+- **By account**, visits, carts, checkouts, orders and sales are those that came through the links of that account. They do not add up to the whole brand, and costs belong to campaigns, so an account has none. Each of them is on the day on which it happened, so the days add up to the total of the account.
+- **Numbers of lives** (viewers, most viewers at once, time on air, claimed orders and sales) come from the lives of the period, each on the day on which it was. For viewers the highest live counts, the others are added up. The answer says how many of the lives have the number. In an own formula each day only counts the lives that know every such number in it, and the views of their accounts, so a day has the same value in every period.
 - The orders through the link of a live count for the day of the live and the six days after it, or until the next live that uses the same link. When a post or a bio uses the link too, the page says that it is an upper limit.
 - **What a platform reported stays.** People, files and connected apps only fill gaps. A number that the platform read in the last week cannot be typed over, and a later reading of the platform takes the place of a typed number. The same goes for what follows from its numbers: all interactions of a day with likes and another kind, and the growth of a day for which it gave who came and who left, or the followers before and after. The results of a live are the one exception: a person can correct them there, and the number of the platform stays beside it and comes back when the field is emptied.
 - **Typed numbers carry a pencil** on every page, in the exports and in the answers for connected apps, with the name of the person, or of the app and the person it works for. They can be taken back under Analytics, Where the numbers come from, just like an imported file. An app never writes over what a person gave.
 - Your own formulas divide sums by sums. The average of percentages would be wrong when posts have different sizes.
+- **A time counts in minutes in your own formulas**: claimed sales ÷ time on air × 60 is what the lives sell in an hour, and a formula that is shown as a time has to give minutes.
 
 ## Results of ads
 
@@ -132,6 +136,6 @@ What an ad account says about its ads comes in as a file of Meta Ads Manager, Ti
 - **One file has to hold all ads of these days on this network.** A second one is not added to it, it takes its place: for the same campaign, network and day the newest file or typed number counts. Before anything is saved, the page names the file or the typed numbers that would go. Whoever types the results of a day types all ads there on this day, added up.
 - The sum that an ads manager writes among its rows is left out, also in a file about one single day, and the page says how many rows these were.
 - **Taken over:** impressions, clicks (on the link, when the file has them), claimed orders and claimed sales in rupiah. **Not taken over:** reach, because it cannot be added up, sales in another currency, and the amount spent. What ads cost comes from Executive.
-- They stay with their campaign, under “What the platforms say”, and are kept apart for each ad network, so a new file of Meta never replaces what TikTok said. They are never in the paid orders, in the sales, or in the impressions and clicks of an account.
+- They stay with their campaign, under “What the platforms say”, and are kept apart for each ad network, so a new file of Meta never replaces what TikTok said. They are never in the paid orders, in the sales, or in the impressions and clicks of an account. The click rate that connected apps read only uses the days of a network that have both clicks and impressions.
 - The page of a campaign begins with its first day. When there are older results of its ads, it begins with those, so nobody saves something that the page does not show.
 - The same file twice changes nothing, and a number that the platform reported is never typed over. Every file and every typed set can be taken back under Analytics, *Where the numbers come from*, in any order: what the others say stays.
