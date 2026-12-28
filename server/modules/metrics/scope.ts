@@ -53,7 +53,7 @@ export function readScope(ctx: Ctx, ask: Ask, cache: Cache = new Map()): Scope {
   const campaign = ask.campaign === NO_CAMPAIGN
     ? { id: NO_CAMPAIGN, code: '', name: 'Without a campaign' }
     : ask.campaign
-    ? (ctx.db.get<{ id: string; code: string; name: string }>('SELECT id, code, name FROM campaigns WHERE (id=? OR code=?) AND brand_id=?', ask.campaign, ask.campaign.toUpperCase(), ctx.brand) ?? fail(404, '{what} is not here any more.', { what: 'This campaign' }, 'missing'))
+    ? (ctx.db.get<{ id: string; code: string; name: string }>('SELECT id, code, name FROM campaigns WHERE (id=? OR code=?) AND brand_id=?', ask.campaign, ask.campaign.toUpperCase(), ctx.brand) ?? fail(404, 'This campaign is not here any more.', {}, 'missing'))
     : null
   const formats = [...new Set(ask.formats ?? [])]
   const chosen = asked.size ? all.filter((a) => asked.has(a.id)) : all

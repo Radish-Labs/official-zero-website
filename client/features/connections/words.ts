@@ -1,6 +1,7 @@
 import { lang, t } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
-import { DELIVERY_EVENTS, NEEDS_PERSON, deliveryWords, type AccountView, type DeliveryStep, type DeliveryView } from '../../../shared/publish.ts'
+import type { Platform } from '../../../shared/platforms.ts'
+import { DELIVERY_EVENTS, NEEDS_PERSON, deliverySentence, deliveryWords, foreignWords, type AccountView, type DeliveryStep, type DeliveryView } from '../../../shared/publish.ts'
 import { DAY, clockOf, dayLabel, dayOf } from '../../../shared/time.ts'
 
 export type Tone = 'red' | 'amber' | 'mint' | 'cyan' | undefined
@@ -29,9 +30,20 @@ export function modeWords(account: AccountView): { label: string; tone: Tone; no
   }
 }
 
+/** Why a post waits or did not go out, and what helps. */
+export function noteWords(note: string, code: string, platform: Platform): string {
+  const { text, vars } = deliverySentence(note, code, platform)
+  return t(text, vars)
+}
+/** The same note word for word, for the places where somebody looks for the exact reason. */
+export function exactWords(note: string, code: string, platform: Platform): string {
+  const theirs = foreignWords(note, code, platform)
+  return theirs ? t('{name} says: “{words}”', theirs) : t(note)
+}
+
 /** One or two words for the state, and a sentence when there is something to know. */
 export function stateWords(d: DeliveryView): { label: string; tone: Tone; note: string } {
-  const words = d.said && ['post', 'network', 'file', 'limit'].includes(d.code) ? d.said : t(deliveryWords(d.code))
+  const words = d.said && ['post', 'network', 'file', 'limit'].includes(d.code) ? noteWords(d.said, d.code, d.platform) : t(deliveryWords(d.code))
   switch (d.state) {
     case 'sent':
       return { label: t('Published'), tone: d.code ? 'amber' : 'mint', note: words }

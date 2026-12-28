@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 // @ts-expect-error a plain script without types
 import { words } from '../../scripts/words.mjs'
+import { missing as gone } from '../../server/core/errors.ts'
 
 const { found, missing, broken } = await words()
 
@@ -45,4 +46,11 @@ test('one thing is one thing, on the page and for an assistant', async () => {
   assert.deepEqual([1, '1', 2, '1.000'].map((n) => fill(line, { n, loss: 'Rp5 rb' })), ['1 order', '1 order', '2 orders', '1.000 orders'].map((said) => `Too early to say: ${said} so far, Rp5 rb short.`))
   assert.equal(fill('missing for {n} sold products', { n: 1 }), 'missing for 1 sold product')
   assert.equal(fill('Question {n} has no answer. {who} asks.', { n: 1 }), 'Question 1 has no answer. {who} asks.')
+})
+
+test('what is gone is one whole sentence, so no English word stands in the middle of an Indonesian one', async () => {
+  Object.assign(globalThis, { document: { documentElement: { lang: 'id' } } })
+  const { t } = await import('../../client/app/i18n.ts')
+  const { message, vars } = gone('This campaign')
+  assert.equal(t(message, vars), 'Kampanye ini sudah tidak ada.')
 })

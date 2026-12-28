@@ -137,7 +137,7 @@ export function listCustom(ctx: Ctx): CustomMetric[] {
   guard(ctx, 'view', 'read')
   return ctx.db.all('SELECT * FROM custom_metrics WHERE brand_id=? ORDER BY archived_at IS NOT NULL, created_at, id', ctx.brand).map(toCustom).filter((m) => !m.profit || seesProfit(ctx))
 }
-const one = (ctx: Ctx, id: string) => listCustom(ctx).find((m) => m.id === id) ?? fail(404, '{what} is not here any more.', { what: 'This number' }, 'missing')
+const one = (ctx: Ctx, id: string) => listCustom(ctx).find((m) => m.id === id) ?? fail(404, 'This number is not here any more.', {}, 'missing')
 
 export type CustomInput = { name: string; formula: string; unit?: Unit; good?: 'up' | 'down' | ''; note?: string }
 

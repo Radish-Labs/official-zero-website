@@ -17,6 +17,7 @@ import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { NEEDS_PERSON } from '../../../shared/publish.ts'
 import type { Account } from '../../../shared/types.ts'
 import { Composer } from '../composer/composer.tsx'
+import { noteWords } from '../connections/words.ts'
 import { calm } from '../previews/parts.tsx'
 import { PostPreview, isFull, slidesIn, togglePlay, useTheme } from '../previews/preview.tsx'
 import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type Decision, type Which } from './bar.tsx'
@@ -509,7 +510,7 @@ export default function Place({ rest }: PlaceProps) {
   const onward = !unsent
     ? null
     : {
-        say: waits ? t(post.deliveryNote) : post.delivery === 'failed' ? t('It did not go out') : t('Approved, not published yet'),
+        say: waits ? noteWords(post.deliveryNote, post.deliveryCode, post.platform) : post.delivery === 'failed' ? t('It did not go out') : t('Approved, not published yet'),
         busy: doing === 'schedule',
         ...(canSchedule(post, Date.now()) ? { label: t('Schedule'), run: () => void publish('schedule') } : { label: t('Publishing'), run: () => go('rv-publishing') }),
       }

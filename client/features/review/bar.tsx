@@ -200,7 +200,7 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
         takeBack &&
         line(
           <>
-            {eventWords(undo!.event).title}, {ago(undo!.event.at)}
+            {eventWords(undo!.event, post.platform).title}, {ago(undo!.event.at)}
             {takeBack}
           </>,
         )}

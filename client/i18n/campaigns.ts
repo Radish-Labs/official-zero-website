@@ -347,7 +347,6 @@ export const campaigns: Record<string, string> = {
   'Waiting in Executive, not paid yet': 'Menunggu di Executive, belum dibayar',
   'Costs of this time without a campaign': 'Biaya periode ini tanpa kampanye',
   'Part of it may belong here. Until somebody assigns it, this campaign looks cheaper than it is.': 'Sebagian mungkin milik kampanye ini. Selama belum dipasangkan, kampanye ini terlihat lebih murah dari sebenarnya.',
-  '{month}: {note}': '{month}: {note}',
   'a part is missing': 'ada bagian yang belum masuk',
   'not paid yet': 'belum dibayar',
   'not counted': 'tidak dihitung',

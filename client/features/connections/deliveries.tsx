@@ -9,8 +9,9 @@ import { refresh, send, useAction } from '../../app/api.ts'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
+import type { PostFull } from '../../../shared/posts.ts'
 import { deliveryWords, type DeliveryView } from '../../../shared/publish.ts'
-import { momentWords, stateWords, stepWords } from './words.ts'
+import { exactWords, momentWords, noteWords, stateWords, stepWords } from './words.ts'
 
 type Act = 'retry' | 'take-back' | 'publish-now' | 'let-go'
 
@@ -20,13 +21,14 @@ function useActs(d: DeliveryView) {
   const again = () => refresh(at('/'))
   const [run, busy] = useAction(
     async (act: Act) => {
-      const post = await send<{ delivery: string; deliveryNote: string }>('POST', at(`/posts/${d.postId}/${act}`), { version: d.version })
+      const post = await send<PostFull>('POST', at(`/posts/${d.postId}/${act}`), { version: d.version })
+      const note = noteWords(post.deliveryNote, post.deliveryCode, post.platform)
       again()
       if (act === 'take-back' || act === 'let-go') toast(t('It does not go out any more'), { note: t('The post stays approved. You can schedule it again.') })
-      else if (post.delivery === 'failed') toast(t('It did not work'), { tone: 'error', note: t(post.deliveryNote) })
+      else if (post.delivery === 'failed') toast(t('It did not work'), { tone: 'error', note })
       else if (post.delivery === 'live') toast(t('It is live'))
       else if (post.delivery === 'scheduled') toast(act === 'publish-now' ? t('Buffer is publishing it now.') : t('Buffer has it'))
-      else toast(t('It is on its way to Buffer'), { tone: 'info', note: post.deliveryNote ? t(post.deliveryNote) : undefined })
+      else toast(t('It is on its way to Buffer'), { tone: 'info', note })
     },
     (error) => {
       toastError(error)
@@ -164,6 +166,9 @@ function DeliverySheet({ d, close }: { d: DeliveryView; close: () => void }) {
   const act = (name: Act | 'mark') => (name === 'mark' ? setMarking(true) : void run(name))
   const menu: MenuItem[] = more.filter((m) => m !== 'take-back' || main).map((m) => ({ label: t(LABEL[m]), onClick: () => act(m), icon: m === 'mark' ? 'check' : m === 'take-back' ? 'undo' : m === 'publish-now' ? 'send' : 'refresh' }))
   const other = !main && more.includes('take-back') ? ('take-back' as const) : null
+  // Our sentence says what helps. Below it stands what was really written, or what our sentence for the code adds to that.
+  const exact = exactWords(d.said, d.code, d.platform)
+  const below = exact !== state.note ? exact : d.state === 'failed' ? t(deliveryWords(d.code)) : ''
   return (
     <Sheet
       title={d.title}
@@ -185,8 +190,7 @@ function DeliverySheet({ d, close }: { d: DeliveryView; close: () => void }) {
           <div>
             <strong className={state.tone && `t-${state.tone}`}>{state.label}</strong>
             {state.note && <p>{state.note}</p>}
-            {d.said && d.said !== state.note && <p className="faint">{t('Buffer says: {words}', { words: d.said })}</p>}
-            {d.state === 'failed' && d.said && d.said === state.note && <p className="faint">{t(deliveryWords(d.code))}</p>}
+            {below && below !== state.note && <p className="faint">{below}</p>}
           </div>
         </div>
         <ol className="cn-path">

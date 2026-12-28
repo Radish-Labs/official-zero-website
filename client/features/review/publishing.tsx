@@ -5,6 +5,7 @@ import { Dot } from '../../ui/data.tsx'
 import { MomentField, useNow } from '../../ui/dates.tsx'
 import { Confirm, Dialog } from '../../ui/overlay.tsx'
 import type { PostFull } from '../../../shared/posts.ts'
+import { noteWords } from '../connections/words.ts'
 import { away, momentIn, momentOn, networkName } from './words.ts'
 
 /** What a person asks for after the approval. The page sends it and shows the answer. */
@@ -27,7 +28,7 @@ export function Publishing({ post, may, doing, onStep, onDate }: Props) {
   const now = useNow()
   const [asking, setAsking] = useState<'now' | 'mark' | null>(null)
   const network = networkName(post.platform)
-  const note = post.deliveryNote ? t(post.deliveryNote) : ''
+  const note = noteWords(post.deliveryNote, post.deliveryCode, post.platform)
   const ahead = post.scheduledAt !== null && post.scheduledAt > now + 60_000
   const busy = !!doing
   const step = (name: Step, label: string, main = false, act: () => void = () => onStep(name)) => (

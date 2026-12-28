@@ -5,6 +5,7 @@ import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.
 import type { BoardStatus, PostContent, PostEvent } from '../../../shared/posts.ts'
 import { deliveryWords } from '../../../shared/publish.ts'
 import { HOUR, MINUTE, addDays, clockOf, dayLabel, dayOf, daysBetween } from '../../../shared/time.ts'
+import { exactWords } from '../connections/words.ts'
 
 type Tone = 'amber' | 'orange' | 'mint' | 'cyan' | 'red'
 /** The first four say what people decided, the others what happened to the post afterwards. */
@@ -87,15 +88,15 @@ const EVENTS: Record<string, [icon: IconName, words: string]> = {
   corrected: ['edit', 'Link or time corrected'],
   unmarked: ['undo', 'Not online after all'],
 }
-export function eventWords(event: PostEvent): { icon: IconName; title: string; note: string } {
-  const { to, why } = event.data ?? {}
+export function eventWords(event: PostEvent, platform: Platform): { icon: IconName; title: string; note: string } {
+  const { to, why, code } = event.data ?? {}
   if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentIn(to) }) : t('Date taken away'), note: event.note }
   if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentIn(to) }) : t('Suggested another time'), note: event.note }
   // It waited here, so there was nothing to take back.
   if (why === 'auto-off') return { icon: 'undo', title: t('Taken out of the line'), note: t(deliveryWords(why)) }
   const [icon, words] = EVENTS[event.kind] ?? ['info', 'Updated']
-  // People write notes in their own words. What went wrong has a sentence of ours, or one of Buffer’s.
-  return { icon, title: t(words), note: event.kind === 'failed' ? t(event.note) : event.note }
+  // People write notes in their own words. What went wrong has a sentence of ours, or the words of Buffer or the network.
+  return { icon, title: t(words), note: event.kind === 'failed' ? exactWords(event.note, String(code), platform) : event.note }
 }
 
 /** 'Dimas, Sari and Branda' */

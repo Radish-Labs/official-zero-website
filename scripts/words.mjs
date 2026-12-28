@@ -56,17 +56,27 @@ function args(call) {
 /** Texts of an expression: a literal, or both sides of a choice. Comparisons such as x === 'live' do not count. */
 const literals = (expression) => [...expression.replace(/[=!]==?\s*(?:'[^']*'|"[^"]*")/g, '').matchAll(new RegExp(STRING, 'g'))].map((m) => text(m)).filter((x) => x && /[a-z]/i.test(x))
 
+/** A table such as `const ABOUT = {…}`, and the place where somebody takes a text out of it: `t(ABOUT[role])`. */
+const TABLE = /^(export )?const ([A-Z][A-Z0-9_]*)\b.*? = (\{[^]*?)\n(?=\S)/gm
+const TAKEN = /(?<![\w.$])([A-Z][A-Z0-9_]*)\[(?:[^[\]]|\[[^\]]*\])*\](?!\s*[.[])/g
+
 export async function words() {
   const found = new Map()
   const add = (value, file) => value && !found.has(value) && found.set(value, file)
-  for (const file of [...files('client'), ...files('server'), ...files('shared')]) {
-    if (file.startsWith(join('client', 'i18n'))) continue
-    const source = readFileSync(join(root, file), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')
+  const sources = [...files('client'), ...files('server'), ...files('shared')]
+    .filter((file) => !file.startsWith(join('client', 'i18n')))
+    .map((file) => [file, readFileSync(join(root, file), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')])
+  const tables = new Map()
+  for (const [file, source] of sources)
+    for (const [, shared, name, body] of source.matchAll(TABLE)) for (const key of [file + name, ...(shared ? [name] : [])]) tables.set(key, literals(body.replace(/'[^'\n]*'(?=:)/g, '')))
+  for (const [file, source] of sources) {
+    const texts = (expression) => [...literals(expression), ...[...expression.matchAll(TAKEN)].flatMap(([, name]) => tables.get(file + name) ?? tables.get(name) ?? [])]
     if (file.startsWith('client')) {
-      for (const call of calls(source, 't')) for (const x of literals(args(call)[0])) add(x, file)
-      for (const call of calls(source, 'tn')) for (const x of args(call).slice(1, 3).flatMap(literals)) add(x, file)
+      // `say` and `rich` are the same as `t`, for a sentence with amounts and days or with bold words in it.
+      for (const call of ['t', 'say', 'sayMoney', 'rich'].flatMap((name) => calls(source, name))) for (const x of texts(args(call)[0])) add(x, file)
+      for (const call of calls(source, 'tn')) for (const x of args(call).slice(1, 3).flatMap(texts)) add(x, file)
     } else {
-      for (const call of [...calls(source, 'fail'), ...calls(source, 'check'), ...calls(source, 'Problem')]) for (const x of args(call).slice(1, 2).flatMap(literals)) add(x, file)
+      for (const call of [...calls(source, 'fail'), ...calls(source, 'check'), ...calls(source, 'Problem')]) for (const x of args(call).slice(1, 2).flatMap(texts)) add(x, file)
       for (const call of calls(source, 'issue')) for (const x of literals(args(call)[0])) add(x, file)
       for (const call of calls(source, 'missing')) for (const x of literals(args(call)[0])) add(`${x} is not here any more.`, file)
       // Things that the page translates when it shows them: labels, notes and sentences inside objects.

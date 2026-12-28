@@ -54,7 +54,7 @@ test('a person of one brand gets nothing from another brand', async () => {
       const res = await ask(route.method, filled(route.pattern, brand), { ...own, Cookie: cookie })
       const answer = await res.text()
       // Exactly the answer for a brand that does not exist, so nobody can find out which brands there are.
-      assert.deepEqual([res.status, JSON.parse(answer).vars], [404, { what: 'This brand' }], `${route.method} ${route.pattern} for ${brand} answered ${res.status} ${answer.slice(0, 200)}`)
+      assert.deepEqual([res.status, JSON.parse(answer)], [404, { error: 'This brand is not here any more.', vars: {}, code: 'missing' }], `${route.method} ${route.pattern} for ${brand} answered ${res.status} ${answer.slice(0, 200)}`)
     }
   }
 })

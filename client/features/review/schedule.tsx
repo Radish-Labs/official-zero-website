@@ -4,6 +4,7 @@ import { useAt } from '../../app/session.tsx'
 import { Button } from '../../ui/controls.tsx'
 import { clearToasts, toast, toastError } from '../../ui/toast.tsx'
 import type { PostCard, PostFull } from '../../../shared/posts.ts'
+import { noteWords } from '../connections/words.ts'
 
 type Answer = { posts: PostFull[]; refused: { id: string; error: string; vars: Record<string, string | number> }[] }
 
@@ -23,7 +24,7 @@ export function ScheduleAll({ posts, onDone, small, tall, main }: { posts: PostC
       const onWay = saved.length - failed.length - there.length
       if (there.length) toast(tn(there.length, '{n} post is scheduled', '{n} posts are scheduled'), { note: t('Buffer sends each one at its time.') })
       if (onWay) toast(tn(onWay, '{n} post is on its way to Buffer', '{n} posts are on their way to Buffer'), { tone: 'info', note: t('This usually takes less than a minute. You can go on with something else.') })
-      const problems = [...refused.map((one) => ({ id: one.id, why: t(one.error, one.vars) })), ...failed.map((post) => ({ id: post.id, why: t(post.deliveryNote || 'Buffer did not say why.') }))]
+      const problems = [...refused.map((one) => ({ id: one.id, why: t(one.error, one.vars) })), ...failed.map((post) => ({ id: post.id, why: noteWords(post.deliveryNote, post.deliveryCode, post.platform) || t('Buffer did not say why.') }))]
       if (problems.length)
         toast(tn(problems.length, '{n} post was not scheduled', '{n} posts were not scheduled'), { tone: 'error', note: `“${posts.find((post) => post.id === problems[0].id)?.title ?? ''}”: ${problems[0].why}` })
     },

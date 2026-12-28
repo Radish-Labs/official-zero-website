@@ -7,6 +7,7 @@ import { Thumb } from '../../ui/media.tsx'
 import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { clockOf } from '../../../shared/time.ts'
+import { noteWords } from '../connections/words.ts'
 import { isHanded, isLate, isSettled, momentOf } from './plan.ts'
 import { STATUS, formatWords, momentWords, shortMoment, statusWords, whenWords } from './words.ts'
 
@@ -142,7 +143,7 @@ export function Tip({ post, now, box }: { post: PostCard; now: number; box: DOMR
       </span>
       <Status board={post.board}>{post.changed && <span className="tag">{t('Changed')}</span>}</Status>
       {post.board === 'approved' && !isHanded(post) && <small>{t('Approved, but not scheduled yet.')}</small>}
-      {post.remark && <small>{post.board === 'failed' ? t(post.remark) : `“${post.remark}”`}</small>}
+      {post.remark && <small>{post.board === 'failed' ? noteWords(post.remark, post.deliveryCode, post.platform) : `“${post.remark}”`}</small>}
       {post.proposal && <small>{t('{name} suggests {when}.', { name: post.proposal.by.name, when: whenWords(post.proposal.at) })}</small>}
       {post.campaign && (
         <small>

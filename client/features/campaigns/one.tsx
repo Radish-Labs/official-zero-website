@@ -13,8 +13,9 @@ import { Thumb } from '../../ui/media.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { Funnel } from '../../charts/bars.tsx'
 import { Composer } from '../composer/composer.tsx'
+import { say as sayMoney } from '../profit/words.tsx'
 import { idr, idrShort, num, times } from '../../../shared/money.ts'
-import { dayLabel, dayOf, monthName } from '../../../shared/time.ts'
+import { dayLabel, dayOf } from '../../../shared/time.ts'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
 import { LONGEST, phaseOf, type CampaignEvent, type CampaignPageData, type CampaignStatus } from '../../../shared/campaigns.ts'
 import { BOARD } from '../../../shared/posts.ts'
@@ -396,7 +397,7 @@ function Costs({ data }: { data: CampaignPageData }) {
       </ul>
       {missing && <p className="soft cp-small">{t('Part of it may belong here. Until somebody assigns it, this campaign looks cheaper than it is.')}</p>}
       {costs.gaps.map((gap) => (
-        <p key={gap.month + gap.source} className="t-amber cp-small">{t('{month}: {note}', { month: `${monthName(gap.month + '-01', l)} ${gap.month.slice(0, 4)}`, note: gap.note || t('a part is missing') })}</p>
+        <p key={gap.month + gap.source} className="t-amber cp-small">{sayMoney('{source}, {month}: {note}', { ...gap, note: gap.note || t('a part is missing') })}</p>
       ))}
       {items.length > 0 ? (
         <ul className="cp-costs">

@@ -237,7 +237,7 @@ const CURVE_DAYS = 60
 /** One post from the day it went live, against the usual post of the same account and format. */
 export function postReport(ctx: Ctx, id: string): PostReport {
   guard(ctx, 'view', 'read')
-  const row = ctx.db.get(POSTS + ' AND p.id=?', ctx.brand, id) ?? fail(404, '{what} is not here any more.', { what: 'This post' }, 'missing')
+  const row = ctx.db.get(POSTS + ' AND p.id=?', ctx.brand, id) ?? fail(404, 'This post is not here any more.', {}, 'missing')
   const history = new History(ctx, { from: row.live_at, to: row.live_at, account: row.account_id })
   const results = postResults(ctx, [id]).get(id)
   const values = results?.values ?? {}
