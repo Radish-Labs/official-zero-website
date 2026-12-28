@@ -5,7 +5,8 @@ const WHATSAPP_PHONE = '6285842833973';
 const CONFIGURED_INVENTORY_API_BASE_URL = (import.meta.env.VITE_ZERO_INVENTORY_API_BASE_URL || '').replace(/\/$/, '');
 const CONFIGURED_ORDER_API_URL = (import.meta.env.VITE_ZERO_ORDER_API_URL || '').trim();
 const CONFIGURED_VOUCHER_API_URL = (import.meta.env.VITE_ZERO_VOUCHER_API_URL || '').trim();
-const COMMERCE_CHECKOUT_ENABLED = String(import.meta.env.VITE_ZERO_COMMERCE_ENABLED || '').toLowerCase() === 'true';
+// Written so that the build can see the answer: without online payment, visitors do not load any of its code.
+const COMMERCE_CHECKOUT_ENABLED = import.meta.env.VITE_ZERO_COMMERCE_ENABLED === 'true';
 const currency = new Intl.NumberFormat('id-ID');
 const DROPS_FRUIT_5ML_START_ISO = '2026-06-15T00:00:00+07:00';
 

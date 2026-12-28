@@ -575,6 +575,10 @@ const steps = {
         assert.deepEqual(await page.locator('#zero-checkout-form :is(input, textarea, button)').evaluateAll((all) => all.map((element) => element.id || element.textContent.trim())),
             ['zero-checkout-close', 'zero-cart-full-name', 'zero-cart-address', 'zero-checkout-cancel', 'Continue to WhatsApp']);
         await picture(page, 'whatsapp-checkout');
+        const code = await page.evaluate(async () => (await Promise.all([...document.querySelectorAll('script[src], link[rel=modulepreload]')]
+            .map(async (element) => (await fetch(element.src || element.href)).text()))).join(''));
+        assert.match(code, /zero-checkout-cancel/);
+        assert.doesNotMatch(code, /zero-online-pay/, 'visitors do not load the online checkout');
         await page.getByRole('button', { name: 'Continue to WhatsApp' }).click();
         assert.equal(await text(page, '#zero-cart-customer-error'), 'Please add your full name and delivery address before checkout.');
         await page.locator('#zero-cart-full-name').fill(CUSTOMER.name);
@@ -616,7 +620,9 @@ const steps = {
             servers.push(running);
             await new Promise((resolve, reject) => running.once('error', reject).listen(number, '127.0.0.1', resolve));
         }
-        browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox'] });
+        // A page can still send something while it closes, and visit() cannot stop that. This way it reaches nobody.
+        const nowhere = { server: 'http://127.0.0.1:1', bypass: '127.0.0.1' };
+        browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox'], proxy: nowhere });
         const only = process.argv[2] || '';
         for (device of Object.keys(DEVICES)) {
             for (const [name, step] of Object.entries(steps)) {
