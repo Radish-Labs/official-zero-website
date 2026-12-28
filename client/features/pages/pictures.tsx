@@ -67,7 +67,7 @@ export function PicturePicker({ many, most = 1, done, close }: { many?: boolean;
   return (
     <Dialog
       size="huge"
-      className="pg-picker"
+      className="is-long pg-picker"
       title={many ? t('Choose pictures') : t('Choose a picture')}
       close={close}
       footer={

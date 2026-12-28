@@ -744,11 +744,12 @@ function markDeleted(ctx: Ctx, post: Row, next?: string) {
   audit(ctx, 'post.deleted', { type: 'post', id: post.id, name: post.title }, '', next ? { next } : undefined)
 }
 
-/** Undo for a deletion: the post comes back as it was. Its approval only comes back through somebody who may approve. */
+/** Undo for a deletion: the post comes back as it was. Its approval only comes back through somebody who may approve. When somebody else was faster, it is here already. */
 export function restorePost(ctx: Ctx, id: string) {
   guard(ctx, 'create', 'content.write')
-  const post = ctx.db.get('SELECT * FROM posts WHERE id=? AND brand_id=? AND deleted_at IS NOT NULL', id, ctx.brand)
+  const post = ctx.db.get('SELECT * FROM posts WHERE id=? AND brand_id=?', id, ctx.brand)
   if (!post) throw missing('This post')
+  if (!post.deleted_at) return getPost(ctx, id)
   accountRow(ctx, post.account_id)
   const last = ctx.db.get("SELECT data FROM post_events WHERE post_id=? AND kind='deleted' ORDER BY id DESC LIMIT 1", id)
   const before = json<{ was?: Row } | null>(last?.data, null)?.was

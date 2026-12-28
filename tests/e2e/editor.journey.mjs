@@ -118,6 +118,23 @@ export const scenes = {
     await putri.getByRole('button', { name: 'New link' }).click()
     await write('Satu sachet satu menit, cukup untuk segelas besar.')
     check((await putri.read(id)).previewUrl !== link, 'the preview has a new link')
+    // It was submitted, and nobody told her. She writes more into the note and presses again.
+    if (phone) await putri.keyboard.press('Escape')
+    putri.expect(/^409 POST/)
+    await putri.lose(`**/api/b/zero/pages/${id}/submit`, 'POST')
+    const submit = async (note) => {
+      await putri.waitForTimeout(500)
+      await putri.getByRole('button', { name: 'Submit for review' }).click()
+      const dialog = putri.getByRole('dialog', { name: 'Submit for review' })
+      await dialog.getByRole('textbox').fill(note)
+      await dialog.getByRole('button', { name: 'Submit', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+    }
+    await submit('Tolong lihat harganya.')
+    await submit('Tolong lihat harganya, dan fotonya.')
+    await putri.getByText('Submitted for review.').waitFor()
+    const now = await putri.has(id, 'the newer note', ({ reply }) => reply?.text.endsWith('dan fotonya.'))
+    check(now.status === 'review' && now.events.filter(({ kind }) => kind === 'submitted').length === 1, 'and it was submitted once', now.events)
   },
 
   /** In a lift. She goes on writing, leaves over the arrow and over the browser's Back, and finds every word again. */
@@ -148,7 +165,7 @@ export const scenes = {
     check(!(await putri.getByRole('dialog', { name: 'Submit for review' }).count()), 'nothing goes to a reviewer without her last words')
     await putri.getByRole('button', { name: 'To all pages' }).click()
     await putri.waitForURL(/\/zero\/pages/)
-    await putri.getByText('They wait on this device until you open this page again.').waitFor()
+    await putri.getByText('They wait on this device until you open “Di dalam lift” again.').waitFor()
     await putri.getByText('Not saved').first().waitFor()
     await picture(putri, '6-left')
     await line(true)
@@ -163,6 +180,82 @@ export const scenes = {
     await line(true)
     await open()
     await putri.has(id, 'the words before the browser went back', ({ doc }) => doc.summary === 'Kalimat ketiga.')
+  },
+
+  /** She came over a link from a chat, so nothing else of the dashboard was open before. Without a connection she still gets out of the page. */
+  async 'over a link'({ putri, page, phone, picture }) {
+    const id = await page('Dari obrolan')
+    await putri.goto(`/zero/editor/${id}`)
+    await putri.write('Name and description')
+    await putri.waitForLoadState('networkidle')
+    await putri.context().setOffline(true)
+    await putri.getByLabel('Short description').fill('Kalimat dari kereta.')
+    await putri.leave()
+    await putri.getByRole('button', { name: 'New page' }).first().waitFor()
+    await putri.getByText('No connection. Check your internet and try again.').waitFor()
+    // Campaigns were never open on this device.
+    putri.expect(/dynamically imported module/)
+    await putri.getByRole('link', { name: 'Campaigns' }).filter({ visible: true }).first().click()
+    await putri.getByText('This page opens by itself as soon as the connection is back.').waitFor()
+    await fits(putri, 'a page that could not come')
+    await picture(putri, '11-no-connection')
+    await putri.goBack()
+    await putri.getByRole('button', { name: 'New page' }).first().waitFor()
+    await putri.context().setOffline(false)
+    await putri.getByText('Dari obrolan').first().waitFor()
+    await putri.getByText('Not saved').first().waitFor()
+    await putri.context().setOffline(true)
+    await putri.getByRole('link', { name: 'Campaigns' }).filter({ visible: true }).first().click()
+    await putri.getByText('This page opens by itself as soon as the connection is back.').waitFor()
+    await putri.context().setOffline(false)
+    await putri.getByRole('button', { name: 'New campaign' }).first().waitFor()
+    await putri.goto(`/zero/editor/${id}`)
+    await putri.has(id, 'her words from the train', ({ doc }) => doc.summary === 'Kalimat dari kereta.')
+  },
+
+  /** On a bad line a save needs longer than she does. What is still on its way never lands on top of what she wrote since then. */
+  async 'a late save'({ putri, page }) {
+    const id = await page('Jaringan jelek')
+    const address = `**/api/b/zero/pages/${id}`
+    const open = async () => {
+      await putri.getByText('Jaringan jelek').first().click()
+      await putri.waitForURL(new RegExp(id))
+      await putri.write('Name and description')
+    }
+    const about = putri.getByLabel('Short description')
+    const quiet = async () => check(!(await putri.getByRole('button', { name: 'Keep mine' }).count()) && !(await putri.getByText(/saved a new version/).count()), 'nobody asks her about her own words')
+    putri.expect(/^409 PATCH/)
+    await putri.goto('/zero/pages')
+    await open()
+    await putri.context().setOffline(true)
+    await about.fill('Harga promo 99 ribu.')
+    await until('she sees that it is not saved', async () => /No connection|Not saved/.test(await putri.locator('.pg-saved').first().innerText()))
+    const late = await putri.hold(address, 'PATCH', 5000)
+    await putri.context().setOffline(false)
+    await putri.leave()
+    await open()
+    await putri.has(id, 'her words, saved from the page that she opened again', ({ doc }) => doc.summary === 'Harga promo 99 ribu.', 4000)
+    await about.fill('Ringkasan.')
+    await putri.has(id, 'she took the sentence back', ({ doc }) => doc.summary === 'Ringkasan.')
+    check((await late.answer) === 409, 'the first try arrives, and it is too late')
+    await putri.waitForTimeout(900)
+    const now = await putri.read(id)
+    check(now.doc.summary === 'Ringkasan.' && (await about.inputValue()) === 'Ringkasan.', 'the sentence stays away', now.doc.summary)
+    await quiet()
+
+    // This time there are more words behind the one that is on its way, and it arrives after she is back.
+    const slow = await putri.hold(address, 'PATCH', 6500)
+    await about.fill('Satu.')
+    await slow.sent
+    await about.fill('Satu. Dua.')
+    const next = await putri.hold(address, 'PATCH', 3000)
+    await putri.leave()
+    await open()
+    check((await about.inputValue()) === 'Satu. Dua.', 'all her words are there', await about.inputValue())
+    check((await slow.answer) === 200 && (await next.answer) === 409, 'the first half arrives now, and just before the rest')
+    await putri.has(id, 'and the rest', ({ doc }) => doc.summary === 'Satu. Dua.')
+    await until('the page says so', async () => (await putri.locator('.pg-saved').first().innerText()) === 'Saved')
+    await quiet()
   },
 
   /** She is signed out in another tab. After signing in again she goes on where she was. */
@@ -206,10 +299,13 @@ export const scenes = {
     await putri.getByText('Saved', { exact: true }).first().waitFor()
     check((await news.innerText()).startsWith(name) && /Sari/.test(name), 'the notice still names Sari', await news.innerText())
     await picture(putri, '7-unread')
-    // Her own words are not in what somebody else changed.
+    // Her own words are not in what somebody else changed, also when Sari saved once more on top of them.
+    await sari.save(id, { title: 'Berdua, judul Sari' })
+    await putri.evaluate(() => window.dispatchEvent(new Event('focus')))
     await putri.getByRole('button', { name: 'See what changed' }).first().click()
     const changes = putri.getByRole('dialog', { name: 'What changed just now' })
     await changes.getByText('Pembuka dari Sari.').waitFor()
+    await changes.getByText(', judul Sari').waitFor()
     check(!(await changes.getByText('satu lagi').count()), 'only the words of Sari are in there')
     await changes.getByRole('button', { name: 'I have seen it' }).click()
     await news.waitFor({ state: 'detached' })
@@ -243,8 +339,12 @@ export const scenes = {
     check((await putri.read(id)).doc.summary === 'Ringkasan Sari.', 'nobody wrote over the other yet')
     await putri.getByRole('button', { name: 'Load the other version' }).first().click()
     await until('the words of Sari are on the screen', async () => (await about.inputValue()) === 'Ringkasan Sari.')
+    // She goes out and in again before she thinks better of it.
+    await putri.leave()
+    await open()
     await putri.locator('.toasts').getByRole('button', { name: 'Undo' }).click()
     await ask.waitFor()
+    check((await about.inputValue()) === 'Ringkasan Putri.', 'Undo brings her words into the page that is open now', await about.inputValue())
     await putri.getByRole('button', { name: 'Keep mine' }).first().click()
     const now = await putri.has(id, 'her version', ({ doc }) => doc.summary === 'Ringkasan Putri.')
     const kept = await putri.api(`/api/b/zero/pages/${id}/revisions/${now.revision - 1}`)
@@ -262,13 +362,36 @@ export const scenes = {
     await putri.getByLabel('Short description').fill('Ditulis setelah dihapus.')
     await putri.getByText('This page is not here any more.').first().waitFor()
     await picture(putri, '9-deleted')
+    // Sari thinks better of it as well, and is faster.
+    await sari.api(`/api/b/zero/pages/${id}/restore`, 'POST')
     await putri.getByRole('button', { name: 'Bring back' }).first().click()
     await putri.has(id, 'the page is back with her words', ({ doc }) => doc?.summary === 'Ditulis setelah dihapus.')
+    await until('nothing more is to be said', async () => !(await putri.getByRole('button', { name: 'Bring back' }).count()))
+
+    // It is deleted once more while her words wait. The page is not in the list any more, and a line above it leads to them.
+    await putri.context().setOffline(true)
+    await putri.getByLabel('Short description').fill('Kalimat dari ponsel.')
+    await putri.leave()
+    await sari.api(`/api/b/zero/pages/${id}?version=${(await sari.read(id)).version}`, 'DELETE')
+    await putri.context().setOffline(false)
+    await putri.goto('/zero/pages')
+    const line = putri.locator('.alert').getByText('They wait on this device until you open “Terhapus” again.')
+    await line.waitFor()
+    await fits(putri, 'words of a page that is gone')
+    await picture(putri, '12-gone-with-words')
+    await putri.locator('.alert').getByRole('link', { name: 'Open' }).or(putri.locator('.alert').getByRole('button', { name: 'Open' })).click()
+    await putri.getByText('What you wrote here is not saved yet. It waits on this device.').waitFor()
+    await putri.getByRole('button', { name: 'Throw away' }).click()
+    await putri.waitForTimeout(500)
+    await putri.getByRole('button', { name: 'Throw your words away?' }).click()
+    await putri.waitForURL(/\/zero\/pages/)
+    await putri.getByRole('button', { name: 'New page' }).first().waitFor()
+    check(!(await line.count()), 'she decided against them')
   },
 
   /** A link and an address count as well, also when their form closes before anybody left the field, and without a connection. */
-  async 'link and address'({ putri, page, phone }) {
-    const id = await page('Link dan alamat', { more: [{ type: 'video', youtube: '', title: 'Cara membuat' }] })
+  async 'link and address'({ putri, page, phone, picture }) {
+    const id = await page('Link dan alamat', { more: [{ type: 'quote', text: 'Enak sekali.', name: 'Rina' }, { type: 'video', youtube: '', title: 'Cara membuat' }] })
     const open = async () => {
       await putri.goto('/zero/pages')
       await putri.getByText('Link dan alamat').first().click()
@@ -276,10 +399,24 @@ export const scenes = {
     }
     await open()
     await putri.write('Video')
-    await putri.getByLabel('YouTube link').fill('https://youtu.be/dQw4w9WgXcQ')
+    await putri.getByLabel('YouTube link').fill('youtu.be/dQw4w9WgXcQ?si=k3')
     await putri.goBack()
     await putri.has(id, 'the video', ({ doc }) => doc.blocks.at(-1).youtube === 'dQw4w9WgXcQ')
     await open()
+    // What is no link stays as she wrote it, and the checks name it.
+    const source = putri.getByLabel('Where they said it')
+    await putri.write('Quote')
+    await source.fill('lihat Instagram Rina')
+    await putri.done()
+    await putri.has(id, 'her words in the field', ({ doc }) => doc.blocks.at(-2).url === 'lihat Instagram Rina')
+    await putri.getByRole('button', { name: /^Checks/ }).click()
+    await putri.getByText('This link does not look right. Start it with https://').first().waitFor()
+    await picture(putri, '13-no-link')
+    await putri.getByText('This link does not look right. Start it with https://').first().click()
+    check((await source.inputValue()) === 'lihat Instagram Rina', 'and she finds it there again', await source.inputValue())
+    await source.fill('instagram.com/p/C9xYz12ab')
+    await putri.has(id, 'the link', ({ doc, issues }) => doc.blocks.at(-2).url === 'https://instagram.com/p/C9xYz12ab' && !issues.some(({ message }) => message.startsWith('This link')))
+    await putri.done()
     await putri.settings()
     const address = putri.getByLabel('Address', { exact: true })
     await address.fill('alamat-baru')
@@ -328,19 +465,27 @@ export const scenes = {
     for (const tab of [one, two]) await tab.close()
   },
 
-  /** A film among the pictures. */
+  /** A film among the pictures. It is named, and nothing lies on the button. */
   async film({ putri, page, phone, picture }) {
-    if (phone) return
-    const id = await page('Bukan gambar')
+    const id = await page('Bukan gambar', { more: [{ type: 'gallery', images: [] }] })
     await putri.goto(`/zero/editor/${id}`)
-    await putri.write('Opening')
-    await putri.getByRole('button', { name: 'Choose a picture' }).first().click()
-    const picker = putri.getByRole('dialog', { name: 'Choose a picture' })
+    await putri.write('Gallery')
+    await putri.locator('.pg-form').getByRole('button', { name: /^(Add|Choose) / }).first().click()
+    const picker = putri.getByRole('dialog', { name: 'Choose pictures' })
     await picker.locator('.pg-grid > button').first().waitFor()
-    await drop(putri, picker.locator('.pg-grid'), [FILM])
+    if (phone) await picker.locator('input[type=file]').first().setInputFiles([FILM])
+    else await drop(putri, picker.locator('.pg-grid'), [FILM])
     await picker.getByText('zero-reel.mp4').waitFor()
     await picker.getByText('Choose a picture here, not a video or a document.').waitFor()
+    await picker.locator('.pg-grid > button').nth(1).click()
+    const add = picker.getByRole('button', { name: 'Add', exact: true })
+    const on = () => add.evaluate((el) => { const box = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) })
+    check(await on(), 'the button is in sight, and nothing lies on it')
+    await fits(putri, 'the pictures to choose from')
     await picture(putri, '10-film')
+    await add.click()
+    await picker.waitFor({ state: 'detached' })
+    await putri.has(id, 'the picture in the page', ({ doc }) => doc.blocks.at(-1).images.length === 1)
   },
 }
 
@@ -374,8 +519,13 @@ export async function stage({ as, phone, picture }) {
     await putri.locator('.pg-block-name').filter({ hasText: block }).first().click()
   }
   putri.done = async () => {
-    const done = putri.locator('.pg-sheet').getByRole('button', { name: 'Done' })
+    const done = putri.locator('.pg-sheet').getByRole('button', { name: 'Done', exact: true })
     if (phone && (await done.count())) (await done.click(), await done.waitFor({ state: 'detached' }))
+  }
+  putri.leave = async () => {
+    await putri.done()
+    await putri.getByRole('button', { name: 'To all pages' }).click()
+    await putri.waitForURL(/\/zero\/pages/)
   }
   putri.settings = async () => {
     if (phone) await putri.getByRole('button', { name: /^More/ }).first().click()
@@ -392,6 +542,21 @@ export async function stage({ as, phone, picture }) {
       await new Promise((done) => setTimeout(done, late))
       await route.fulfill({ response })
     })
+  }
+  /** The next request of this kind needs `ms` before it even gets there. `sent` is over when it left, and `answer` brings what it was told. */
+  putri.hold = async (address, method, ms) => {
+    const [sent, answer] = [Promise.withResolvers(), Promise.withResolvers()]
+    let first = true
+    await putri.route(address, async (route) => {
+      if (route.request().method() !== method || !first) return route.fallback()
+      first = false
+      sent.resolve()
+      await new Promise((done) => setTimeout(done, ms))
+      const response = await route.fetch()
+      await route.fulfill({ response })
+      answer.resolve(response.status())
+    })
+    return { sent: sent.promise, answer: answer.promise }
   }
   /** A page of Putri that could go out. With `submit` it waits for a review already. */
   const page = async (title, { submit = false, more = [] } = {}) => {

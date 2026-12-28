@@ -23,12 +23,13 @@ import {
   type Block, type PageDoc, type PageFacts, type PageFull, type PageInput, type PageIssue, type PageKind, type RenderEnv,
 } from '../../shared/pages.ts'
 import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
-import { cleanHref, neat, parseRich, richHtml, writeRich, type Inline } from '../../shared/rich.ts'
+import { cleanHref, neat, parseRich, richHtml, toHref, writeRich, type Inline } from '../../shared/rich.ts'
+import { also } from '../../shared/also.ts'
 import { fill } from '../../shared/text.ts'
 import { DAY, HOUR, MINUTE, dayOf } from '../../shared/time.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
 import { pages as indonesian } from '../../client/i18n/pages.ts'
-import { dropWords, keepWords, meeting, placeOf, unsaved, type Unsaved } from '../../client/features/pages/keep.ts'
+import { dropWords, forgetWords, keepWords, meeting, placeOf, unsaved, waiting, type Unsaved } from '../../client/features/pages/keep.ts'
 
 const PICTURE = 'as_0123456789abcdef'
 const x = (n: number) => 'x'.repeat(n)
@@ -242,7 +243,6 @@ describe('reading a page', () => {
     assert.throws(() => read({ blocks: [{ type: 'image', image: { assetId: '../../etc/passwd', alt: '' } }] }), /not a picture/)
     assert.throws(() => read({ blocks: 'x' }), /must be a list/)
     assert.throws(() => read({ blocks: [{ type: 'hero' }] }, 'article'), /cannot have this block/)
-    assert.throws(() => read({ blocks: [{ type: 'video', youtube: 'https://vimeo.com/1' }] }), /YouTube/)
     assert.throws(() => read({ topic: 'cooking' }, 'article'), /must be one of/)
     assert.equal(read({ topic: 'Resep' }, 'article', 'jenang-gemi').topic, 'Resep')
   })
@@ -252,7 +252,7 @@ describe('reading a page', () => {
     assert.equal(new Set(doc.blocks.map((b) => b.id)).size, 3)
   })
   test('reads every form of a YouTube address', () => {
-    for (const url of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3', 'https://youtu.be/dQw4w9WgXcQ?si=x', 'https://www.youtube.com/shorts/dQw4w9WgXcQ', 'dQw4w9WgXcQ']) assert.equal(youtubeId(url), 'dQw4w9WgXcQ')
+    for (const url of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3', 'https://youtu.be/dQw4w9WgXcQ?si=x', 'youtu.be/dQw4w9WgXcQ?si=x', 'm.youtube.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/shorts/dQw4w9WgXcQ', 'dQw4w9WgXcQ']) assert.equal(youtubeId(url), 'dQw4w9WgXcQ')
     assert.equal(youtubeId('https://evil.example/watch?v=dQw4w9WgXcQ'), '')
   })
   test('addresses', () => {
@@ -280,6 +280,18 @@ describe('checks', () => {
   }
   const says = (doc: PageDoc, level = 'block', more: Partial<PageFacts> = {}) => pageIssues(doc, { ...facts, ...more }).filter((i) => i.level === level).map((i) => i.message)
   test('a good page passes', () => assert.deepEqual(pageIssues(good, facts), []))
+  test('what is no link stays as somebody wrote it, and stops the page', () => {
+    const typed = (blocks: object[]) => readDoc({ blocks }, good, 'landing', 'zero')
+    const doc = typed([...good.blocks, { type: 'video', youtube: ' vimeo.com/1 ', title: 'Cara membuat' }, { type: 'quote', text: 'Enak', name: 'Rina', url: 'lihat Instagram saya' }])
+    assert.deepEqual(doc.blocks.slice(1).map((one: any) => one.youtube ?? one.url), ['vimeo.com/1', 'lihat Instagram saya'])
+    assert.deepEqual(says(doc), ['This is not a link to a YouTube video.', 'This link does not look right. Start it with https://'])
+    const html = renderPage(doc, env('landing'))
+    assert.ok(!/vimeo|iframe|Instagram|sumber/.test(html), 'nothing of it can be seen or pressed')
+    const right = typed([...good.blocks, { type: 'video', youtube: 'youtu.be/dQw4w9WgXcQ?si=x', title: 'Cara membuat' }, { type: 'quote', text: 'Enak', name: 'Rina', url: 'instagram.com/p/C9xYz12ab' }])
+    assert.deepEqual(right.blocks.slice(1).map((one: any) => one.youtube ?? one.url), ['dQw4w9WgXcQ', 'https://instagram.com/p/C9xYz12ab'], 'without https:// it is a link as well')
+    assert.deepEqual(says(right), [])
+    assert.deepEqual(['/lab-tests/', '#produk', 'http://zerofoods.id/', 'HTTPS://ZeroFoods.id/a', 'mailto:a@b.id', 'javascript:alert(1)', 'satu dua', ''].map(toHref), ['/lab-tests/', '#produk', 'https://zerofoods.id/', 'https://zerofoods.id/a', '', '', '', ''])
+  })
   test('names what is missing', () => {
     assert.ok(says({ ...good, title: '' }).some((m) => m.includes('title')))
     assert.ok(says({ ...good, summary: '' }).some((m) => m.includes('description')))
@@ -552,6 +564,22 @@ describe('writing', () => {
     page = pages.restorePage(kit.ctx('zero'), page.id)
     assert.equal(page.path, '/p/akan-disimpan-2/', 'another page has the address now, so this one gets the next')
     assert.equal(page.doc.slug, 'akan-disimpan-2')
+    assert.equal(pages.restorePage(kit.ctx('zero'), page.id).version, page.version, 'when somebody else was faster, it is simply here')
+    refuses(() => pages.restorePage(kit.ctx('zfit'), page.id), 404)
+  })
+  test('a page without a title is still called by its last name', () => {
+    let page = pages.createPage(kit.ctx('zero'), landing('zero', 'Kopi pagi') as any)
+    page = pages.savePage(kit.ctx('zero'), page.id, { ...v(page), title: '' })
+    assert.deepEqual([page.doc.title, page.title], ['', 'Kopi pagi'])
+    assert.equal(pages.choices(kit.ctx('zero')).pages.find((one) => one.id === page.id)?.title, 'Kopi pagi')
+    const other = pages.createPage(kit.ctx('zero'), { ...landing('zero', 'Penunjuk jalan'), blocks: [{ type: 'hero', title: 'Ke kopi', buttons: [{ label: 'Lihat', kind: 'page', value: page.id }] }] } as any)
+    assert.ok(other.issues.some((one) => one.vars?.title === 'Kopi pagi'), 'also in the check of a button that leads there')
+  })
+  test('the note for the reviewer can still be changed once the page waits for them', () => {
+    let page = pages.createPage(kit.ctx('zero'), landing('zero', 'Catatan') as any)
+    page = pages.submitPage(kit.ctx('zero'), page.id, { ...v(page), note: 'Tolong lihat harganya.' })
+    page = pages.savePage(kit.ctx('zero'), page.id, { ...v(page), note: 'Tolong lihat harganya, dan fotonya.' })
+    assert.deepEqual([page.status, page.revision, page.reply?.text], ['review', 1, 'Tolong lihat harganya, dan fotonya.'])
   })
 })
 
@@ -1060,6 +1088,8 @@ describe('the editor and the demo', () => {
     const hero = { type: 'hero', title: 'Terlalu panjang', text: x(677), image: picture('zero'), buttons: [{ label: 'Beli', kind: 'product', value: 'syrup' }] }
     const made = await tool('pages_create', { kind: 'landing', title: 'Terlalu panjang', summary: 'Ringkas.', blocks: [hero] })
     assert.deepEqual(fixes(made.checks), ['Opening, Text: 177 characters too many. 500 fit.'])
+    // More than anybody writes is not saved. It is called by the names from the screen too, and not blocks[0].text.
+    assert.throws(() => tool('pages_save', { page_id: made.id, version: made.version, blocks: [{ id: made.page.blocks[0].id, text: x(20_516) }] }), (error: unknown) => error instanceof Problem && error.status === 400 && fill(error.text, error.vars) === 'Opening, Text: 20016 characters too many. 500 fit.')
     const saved = await tool('pages_save', { page_id: made.id, version: made.version, summary: x(401) })
     assert.deepEqual([saved.page.summary.length, fixes(saved.checks)], [401, ['Short description: 1 character too many. 400 fit.', 'Opening, Text: 177 characters too many. 500 fit.']])
     refuses(() => tool('pages_submit', { page_id: made.id, version: saved.version }), 422, 'not-ready')
@@ -1085,7 +1115,7 @@ describe('the editor and the demo', () => {
 describe('words that are not saved yet', () => {
   const doc = (summary: string, more: Partial<PageDoc> = {}): PageDoc => ({ ...emptyDoc('landing'), title: 'Kopi', summary, blocks: [newBlock('text', { id: 'isi', text: 'Isi.' })], ...more })
   const words = (id: string, at: number, summary: string): Unsaved => ({ id, at, base: doc(''), doc: doc(summary) })
-  const meet = (base: PageDoc, mine: PageDoc, next: PageDoc, sent?: PageDoc) => meeting({ base, doc: mine, sent }, next, 'landing', 'zero')
+  const meet = (base: PageDoc, mine: PageDoc, next: PageDoc, ...sent: PageDoc[]) => meeting({ base, doc: mine, sent }, next, 'landing', 'zero')
 
   test('only words that were changed there and here need a person', () => {
     const [base, mine, theirs] = [doc('Satu.'), doc('Satu. Dua.'), doc('Satu. Tiga.')]
@@ -1095,12 +1125,30 @@ describe('words that are not saved yet', () => {
     assert.equal(meet(base, mine, theirs), 'both')
     assert.equal(meet(base, doc('Satu. Dua. Empat.'), mine, mine), 'mine', 'what was on its way arrived, and more was written since')
     assert.equal(meet(base, base, theirs, mine), 'both', 'taken back here, but nobody knows yet what arrived')
+    assert.equal(meet(base, doc('Satu. Dua. Empat. Lima.'), mine, mine, doc('Satu. Dua. Empat.')), 'mine', 'the first of two that were on their way arrived')
   })
   test('the server puts texts in order, and that is no change', () => {
     const typed = doc('Satu  baris ', { blocks: [newBlock('text', { id: 'lain', text: 'Isi. \n\n\n\nLagi ' })] })
     assert.ok(sameWords(typed, doc('Satu baris', { blocks: [newBlock('text', { text: 'Isi.\n\nLagi' })] }), 'landing', 'zero'))
     assert.ok(!sameWords(doc('Satu'), doc('satu'), 'landing', 'zero'))
     assert.ok(sameWords(doc(x(30_000)), doc(x(30_000)), 'landing', 'zero') && !sameWords(doc(x(30_000)), doc(x(30_001)), 'landing', 'zero'), 'also when one of them is longer than anybody writes')
+  })
+
+  test('their own words are no news to a reader', () => {
+    const block = (id: string, text: string) => newBlock('text', { id, text })
+    const texts = (one: PageDoc) => one.blocks.map((b: any) => `${b.id}:${b.text}`)
+    const base = doc('Ringkasan.', { blocks: [block('a', 'A'), block('b', 'B'), block('c', 'C')] })
+    // Sari changed the title and block b. Then Putri wrote a summary, changed c, took a out and put d behind b.
+    const sari = { ...base, title: 'Dari Sari', blocks: [block('a', 'A'), block('b', 'B dari Sari'), block('c', 'C')] }
+    const putri = { ...sari, summary: 'Dari Putri.', blocks: [block('b', 'B dari Sari'), block('d', 'D'), block('c', 'C dari Putri')] }
+    const known = also(base, sari, putri)
+    assert.deepEqual([known.title, known.summary, texts(known)], ['Kopi', 'Dari Putri.', ['b:B', 'd:D', 'c:C dari Putri']])
+    assert.deepEqual(comparePages(known, putri).map(({ field, after }) => [field, after]), [['Title', 'Dari Sari'], ['Text', 'B dari Sari']], 'only what Sari changed is left')
+    const moved = { ...sari, blocks: [sari.blocks[2], sari.blocks[0], sari.blocks[1]] }
+    assert.deepEqual(texts(also(base, sari, moved)), ['c:C', 'a:A', 'b:B'], 'another order')
+    assert.deepEqual(texts(also({ ...base, blocks: [...base.blocks, block('e', 'E')] }, sari, moved)), ['c:C', 'a:A', 'b:B', 'e:E'], 'what only the third one has stays where it is')
+    assert.equal(also(base, sari, sari), base)
+    assert.deepEqual(also({ id: 'lv_1', title: 'Satu', cover: null as string | null }, { id: 'lv_1', title: 'Dua', cover: null }, { id: 'lv_1', title: 'Dua', cover: 'as_1' }), { id: 'lv_1', title: 'Satu', cover: 'as_1' }, 'a live stream has no parts')
   })
 
   const place = placeOf('us_putri', 'zero', 'pg_1')
@@ -1124,22 +1172,33 @@ describe('words that are not saved yet', () => {
     }
   }
   test('they stay on the device, per person, brand and page', () => {
-    const kept = new Map<string, string>()
-    browser({ getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) }, () => {
+    // A browser shows what it keeps as fields of the same thing that has the functions.
+    const kept: Record<string, string> = Object.create({
+      getItem(this: Record<string, string>, key: string) { return this[key] ?? null },
+      setItem(this: Record<string, string>, key: string, value: string) { this[key] = value },
+      removeItem(this: Record<string, string>, key: string) { delete this[key] },
+    })
+    browser(kept, () => {
       remember()
-      kept.set(place, JSON.stringify([words('lama', Date.now() - 61 * DAY, 'Lama sekali.'), { id: 'rusak' }, { ...words('asing', Date.now(), ''), doc: { seo: {}, blocks: [{ type: 'unknown' }] } }]))
+      assert.deepEqual(waiting('us_putri', 'zero'), [{ page: 'pg_1', title: 'Kopi' }], 'whoever deletes the page meanwhile, the words are not forgotten')
+      assert.deepEqual([...waiting('us_putri', 'zfit'), ...waiting('us_sari', 'zero')], [])
+      kept[place] = JSON.stringify([words('lama', Date.now() - 61 * DAY, 'Lama sekali.'), { id: 'rusak' }, { ...words('asing', Date.now(), ''), doc: { seo: {}, blocks: [{ type: 'unknown' }] } }, { ...words('aneh', Date.now(), ''), sent: doc('') }])
       assert.deepEqual(unsaved(place), [], 'nothing that is old or broken comes back')
-      kept.set(place, 'not JSON')
-      assert.deepEqual(unsaved(place), [])
+      kept[place] = 'not JSON'
+      assert.deepEqual([...unsaved(place), ...waiting('us_putri', 'zero')], [])
       keepWords(place, words('satu', Date.now(), 'Baru.'))
       dropWords(place, 'satu')
-      assert.equal(kept.size, 0, 'nothing is left behind')
+      assert.deepEqual(Object.keys(kept), [], 'nothing is left behind')
+      remember()
+      forgetWords(place)
+      assert.deepEqual([waiting('us_putri', 'zero'), Object.keys(kept)], [[], []])
     })
   })
   test('a browser that keeps nothing loses them only with the tab', () => {
     const no = () => { throw new Error('QuotaExceededError') }
     browser({ getItem: no, setItem: no, removeItem: no }, () => {
       remember()
+      assert.equal(waiting('us_putri', 'zero').length, 1)
       dropWords(place, 'satu')
       assert.deepEqual(unsaved(place), [])
     })

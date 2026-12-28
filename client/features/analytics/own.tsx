@@ -147,7 +147,7 @@ function Editor({ metric, filters, close, saved }: { metric: CustomMetric | null
   return (
     <Dialog
       size="wide"
-      className="an-tall"
+      className="is-long"
       title={metric ? t('Change formula') : t('New formula')}
       close={close}
       footer={

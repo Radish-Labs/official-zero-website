@@ -42,8 +42,8 @@ export function pageRoutes(app: App) {
   r.get('/api/b/:brand/pages/:id/leads', 'view', ({ ctx, params }) => pages.leadsHere(ctx, params.id))
   r.get('/api/b/:brand/pages/:id/revisions/:n', 'view', ({ ctx, params }) => pages.getRevision(ctx, params.id, Number(params.n)))
   r.patch('/api/b/:brand/pages/:id', 'create', async (call) => {
-    const { rest, page } = split(await call.body(2_000_000), ['version', 'campaignId', 'apart'])
-    return pages.savePage(call.ctx, call.params.id, { ...page, ...accept(s.object({ version, campaignId: s.orNull(s.text(40)), apart: s.bool() }, ['version']), rest) })
+    const { rest, page } = split(await call.body(2_000_000), ['version', 'campaignId', 'apart', 'note'])
+    return pages.savePage(call.ctx, call.params.id, { ...page, ...accept(s.object({ version, campaignId: s.orNull(s.text(40)), apart: s.bool(), note: s.text(2000) }, ['version']), rest) })
   })
   r.post('/api/b/:brand/pages/:id/submit', 'create', async (call) => pages.submitPage(call.ctx, call.params.id, accept(s.object({ version, note: s.text(2000) }, ['version']), await call.body())))
   r.post('/api/b/:brand/pages/:id/preview', 'create', ({ ctx, params }) => pages.renewPreview(ctx, params.id))

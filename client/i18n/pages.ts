@@ -128,7 +128,9 @@ export const pages: Record<string, string> = {
 
   // ---- Words that are not saved yet ----
   'Your last words are not saved yet.': 'Tulisan terakhir Anda belum tersimpan.',
-  'They wait on this device until you open this page again.': 'Tulisan itu tetap ada di perangkat ini sampai halaman ini dibuka lagi.',
+  'They wait on this device until you open “{title}” again.': 'Tulisan itu tetap ada di perangkat ini sampai “{title}” dibuka lagi.',
+  'Throw away': 'Buang',
+  'Throw your words away?': 'Buang tulisan Anda?',
   'Your last words from this device are saved now.': 'Tulisan terakhir Anda dari perangkat ini sudah tersimpan.',
   'What you wrote here is not saved yet. It waits on this device.': 'Tulisan Anda di sini belum tersimpan, tetapi masih ada di perangkat ini.',
   'There is no connection. They are saved as soon as it is back.': 'Tidak ada koneksi. Tulisan Anda disimpan begitu tersambung lagi.',

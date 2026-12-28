@@ -5,11 +5,12 @@ import { t } from '../app/i18n.ts'
 import type { ApiError } from '../app/api.ts'
 
 type Tone = 'success' | 'info' | 'error'
-/** `picture` stands in place of the sign, for a message about one file. */
-type Toast = { id: number; title: string; note?: string; tone: Tone; icon?: IconName; picture?: string; action?: { label: string; run: () => void }; for: number }
+/** `picture` stands in place of the sign, for a message about one file. `key` tells apart what is said in the same words about two things. */
+type Toast = { id: number; key?: string; title: string; note?: string; tone: Tone; icon?: IconName; picture?: string; action?: { label: string; run: () => void }; for: number }
 
 let list: Toast[] = []
 let next = 1
+const nameOf = (one: Toast) => one.key ?? one.title
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach((l) => l())
 const drop = (id: number) => {
@@ -20,14 +21,15 @@ const drop = (id: number) => {
 export function toast(title: string, options: Partial<Omit<Toast, 'id' | 'title'>> = {}) {
   const tone = options.tone ?? 'success'
   // The same message twice in a row stays one message.
-  list = [...list.filter((one) => one.title !== title), { id: next++, title, ...options, tone, for: options.for ?? (options.action || tone === 'error' ? 9000 : 4200) }].slice(-3)
+  list = [...list.filter((one) => nameOf(one) !== (options.key ?? title)), { id: next++, title, ...options, tone, for: options.for ?? (options.action || tone === 'error' ? 9000 : 4200) }].slice(-3)
   tell()
 }
 /** Shows why something did not work. */
 export const toastError = (error: ApiError | Error) => toast(error.message, { tone: 'error' })
-/** Takes a message away as soon as it is no longer true, such as “Waiting for an answer”. */
-export const dropToast = (title: string) => {
-  list = list.filter((one) => one.title !== title)
+/** Takes a message away as soon as it is no longer true, such as “Waiting for an answer”. It goes by its key, or by its title when it has none. */
+export const dropToast = (name: string) => {
+  if (!list.some((one) => nameOf(one) === name)) return
+  list = list.filter((one) => nameOf(one) !== name)
   tell()
 }
 export const clearToasts = () => {

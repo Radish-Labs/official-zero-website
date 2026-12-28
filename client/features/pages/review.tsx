@@ -170,18 +170,19 @@ export function CompareDialog({ page, now, from: first, to: second, versions, cl
   )
 }
 
-/** What somebody else changed since this person read the page or began to write. The buttons say what can be done about it. */
-export function ChangedDialog({ from, page, close, children }: { from: { doc: PageDoc; media: PageMedia }; page: PageFull; close: () => void; children: ReactNode }) {
+type Seen = { doc: PageDoc; media: PageMedia }
+/** What somebody else changed since this person read the page or began to write. `by` is the version of that person. The buttons say what can be done about it. */
+export function ChangedDialog({ from, to, by, close, children }: { from: Seen; to: Seen; by: PageFull; close: () => void; children: ReactNode }) {
   return (
     <Dialog
       title={t('What changed just now')}
-      note={t('{name} saved a new version {when}.', { name: nameOf(page.updatedBy), when: ago(page.updatedAt) })}
+      note={t('{name} saved a new version {when}.', { name: nameOf(by.updatedBy), when: ago(by.updatedAt) })}
       size="wide"
       close={close}
       className="pg-diff"
       footer={children}
     >
-      <ChangeList changes={comparePages(from.doc, page.doc)} media={{ ...from.media, ...page.media }} />
+      <ChangeList changes={comparePages(from.doc, to.doc)} media={{ ...from.media, ...to.media }} />
     </Dialog>
   )
 }

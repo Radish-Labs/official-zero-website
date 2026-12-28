@@ -3,7 +3,7 @@ import { t } from '../../app/i18n.ts'
 import { Button, IconButton, TextField, cx } from '../../ui/controls.tsx'
 import { Popover } from '../../ui/overlay.tsx'
 import { marksIn } from '../../../shared/marks.ts'
-import { cleanHref, neat, parseRich, richHtml, tidy, writeRich, type Inline, type Para } from '../../../shared/rich.ts'
+import { neat, parseRich, richHtml, tidy, toHref, writeRich, type Inline, type Para } from '../../../shared/rich.ts'
 import { limit } from './limit.tsx'
 
 /* ---- From what the browser holds to our own small tree. Everything that is not on the list turns into plain words ---- */
@@ -231,9 +231,7 @@ export function RichField({ label, value, onChange, hint, headings = false, exam
 
 function LinkBox({ anchor, href: first, done, close }: { anchor: HTMLElement; href: string; done: (href: string) => void; close: () => void }) {
   const [href, setHref] = useState(first)
-  // People paste “zerofoods.id/lab-tests” too.
-  const full = /^(https?:\/\/|\/|#)/i.test(href.trim()) || !href.trim() ? href.trim().replace(/^http:\/\//i, 'https://') : `https://${href.trim()}`
-  const good = cleanHref(full)
+  const good = toHref(href)
   return (
     <Popover anchor={anchor} close={close} label={t('Link')}>
       <form

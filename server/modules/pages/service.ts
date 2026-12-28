@@ -244,7 +244,7 @@ export function getRevision(ctx: Ctx, id: string, revision: number) {
 export function choices(ctx: Ctx): PageChoices {
   guard(ctx, 'view', 'read')
   const pages = ctx.db.all(
-    `SELECT p.id, p.brand_id, p.kind, p.slug, p.live_revision, r.content FROM pages p JOIN page_revisions r ON ${KNOWN}
+    `SELECT p.id, p.brand_id, p.kind, p.slug, p.title, p.live_revision, r.content FROM pages p JOIN page_revisions r ON ${KNOWN}
      WHERE p.site=? AND p.archived_at IS NULL ORDER BY p.live_revision IS NULL, p.updated_at DESC LIMIT 300`,
     ctx.brand,
     siteOf(ctx.brand),
@@ -252,7 +252,7 @@ export function choices(ctx: Ctx): PageChoices {
   return {
     pages: pages.map((p) => {
       const { title, topic } = docOf(p)
-      return { id: p.id, kind: p.kind, title, path: pagePath(p.brand_id as BrandId, { kind: p.kind, slug: p.slug, topic }), online: p.live_revision != null, mine: p.brand_id === ctx.brand }
+      return { id: p.id, kind: p.kind, title: title || p.title, path: pagePath(p.brand_id as BrandId, { kind: p.kind, slug: p.slug, topic }), online: p.live_revision != null, mine: p.brand_id === ctx.brand }
     }),
     links: ctx.db
       .all('SELECT l.id, l.code, l.label, l.dest_kind, l.dest_url, l.status, c.name AS campaign FROM links l JOIN campaigns c ON c.id=l.campaign_id WHERE l.brand_id=? ORDER BY l.status, l.created_at DESC LIMIT 300', ctx.brand)
@@ -553,12 +553,14 @@ export function archivePage(ctx: Ctx, id: string, input: Versioned): { leads: Pa
 
 /**
  * Undo for putting away: the page comes back as it was. When another page took its address in the meantime, it gets the next free
- * one. Its approval only comes back through somebody who may approve, and never for another address.
+ * one. Its approval only comes back through somebody who may approve, and never for another address. When somebody else was faster, it
+ * is here already.
  */
 export function restorePage(ctx: Ctx, id: string): PageFull {
   guard(ctx, 'create', 'pages.write')
-  const page = ctx.db.get('SELECT * FROM pages WHERE id=? AND brand_id=? AND archived_at IS NOT NULL', id, ctx.brand)
+  const page = ctx.db.get('SELECT * FROM pages WHERE id=? AND brand_id=?', id, ctx.brand)
   if (!page) throw missing('This page')
+  if (!page.archived_at) return getPage(ctx, id)
   const slug = taken(ctx, page.kind, page.slug, id) ? freeSlug(ctx, page.kind, page.slug) : page.slug
   const moved = slug !== page.slug
   const lost = page.status === 'approved' && (moved || !mayDecide(ctx))

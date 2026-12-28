@@ -17,8 +17,9 @@ import { isBrand } from '../../shared/brands.ts'
  * Campaigns with rest = ['ca_123'].
  */
 export type PlaceProps = { rest: string[] }
-const place = (load: () => Promise<{ default: ComponentType<PlaceProps> }>) => lazy(load)
-const PLACES: Record<string, ComponentType<PlaceProps>> = {
+const place = (load: () => Promise<{ default: ComponentType<PlaceProps> }>) => Object.assign(lazy(load), { load })
+type Place = ReturnType<typeof place>
+const PLACES: Record<string, Place> = {
   overview: place(() => import('../features/overview/page.tsx')),
   calendar: place(() => import('../features/calendar/page.tsx')),
   library: place(() => import('../features/library/page.tsx')),
@@ -29,10 +30,10 @@ const PLACES: Record<string, ComponentType<PlaceProps>> = {
   profit: place(() => import('../features/profit/page.tsx')),
   connections: place(() => import('../features/connections/page.tsx')),
 }
-/** These fill the whole window, without the sidebar. */
-const FULL: Record<string, ComponentType<PlaceProps>> = {
-  review: place(() => import('../features/review/page.tsx')),
-  editor: place(() => import('../features/pages/editor.tsx')),
+/** These fill the whole window, without the sidebar. `back` is where people go from there. */
+const FULL: Record<string, { Place: Place; back: string }> = {
+  review: { Place: place(() => import('../features/review/page.tsx')), back: 'calendar' },
+  editor: { Place: place(() => import('../features/pages/editor.tsx')), back: 'pages' },
 }
 const Consent = lazy(() => import('../features/agents/consent.tsx'))
 const Together = lazy(() => import('../features/overview/together.tsx'))
@@ -101,11 +102,16 @@ function Inside({ parts, me }: { parts: string[]; me: Me }) {
   useEffect(() => {
     if (!brand && only) navigate(`/${only}`, { replace: true })
   }, [brand, only])
+  const full = FULL[section]
+  useEffect(() => {
+    // Whoever came here over a link may leave without a connection, and then it is too late to fetch the place they go back to.
+    if (full) PLACES[full.back].load().catch(() => {})
+  }, [full])
   if (brand === 'oauth') return <Consent />
   if (!brand) return only ? null : me.brands.length ? <Together /> : <Brands />
   if (!isBrand(brand)) return <Lost to="/" />
   if (!me.brands.some((b) => b.id === brand)) return <Lost to="/" note={t('You are not in the team of this brand. Ask its manager to add you.')} />
-  const Full = FULL[section]
+  const Full = full?.Place
   const Place = PLACES[section]
   return (
     <BrandContext.Provider value={brand} key={brand}>

@@ -1,6 +1,6 @@
 import { BRANDS, type BrandId } from './brands.ts'
 import { marksIn } from './marks.ts'
-import { cleanHref, escapeAttr, escapeHtml, parseRich, plainRich, richHtml, tidy, type Inline } from './rich.ts'
+import { cleanHref, escapeAttr, escapeHtml, parseRich, plainRich, richHtml, tidy, toHref, type Inline } from './rich.ts'
 import type { Stamp } from './types.ts'
 
 /**
@@ -364,7 +364,7 @@ function button(value: unknown, name: string): PageButton {
 export function youtubeId(value: string): string {
   const text = value.trim()
   if (/^[\w-]{11}$/.test(text)) return text
-  const found = /^https?:\/\/(?:www\.|m\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(text)
+  const found = /^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(text)
   return found?.[1] ?? ''
 }
 
@@ -390,14 +390,11 @@ function readField(field: BlockField, value: unknown, name: string): unknown {
     case 'side':
       if (value !== undefined && value !== 'left' && value !== 'right') no('{field} must be one of: {options}.', { field: name, options: 'left, right' })
       return value ?? 'left'
-    case 'video': {
-      const text = line(value, name)
-      return text ? youtubeId(text) || no('This is not a link to a YouTube video.') : ''
-    }
-    case 'url': {
-      const text = line(value, name)
-      return text ? cleanHref(text) || no('This link does not look right. Start it with https://') : ''
-    }
+    // What is no link stays as somebody wrote it. The checks say so, and nothing leads there.
+    case 'video':
+      return youtubeId(line(value, name)) || line(value, name)
+    case 'url':
+      return toHref(line(value, name)) || line(value, name)
     case 'columns':
       return list(value, field.max, name).map((one, i) => line(one, `${name}[${i}]`))
     case 'rows':
@@ -676,10 +673,11 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
       return `<aside class="mk-note">${rich('text')}</aside>`
     case 'video': {
       const caption = words('title')
-      if (!block.youtube) return env.examples ? `<figure class="mk-video">${BLANK}${tag('figcaption', caption)}</figure>` : ''
+      const video = youtubeId(block.youtube)
+      if (!video) return env.examples ? `<figure class="mk-video">${BLANK}${tag('figcaption', caption)}</figure>` : ''
       const frame = env.preview
         ? '<span data-video></span>'
-        : `<iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(block.youtube)}" title="${escapeAttr(block.title || 'Video')}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
+        : `<iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(video)}" title="${escapeAttr(block.title || 'Video')}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
       return `<figure class="mk-video">${frame}${tag('figcaption', caption)}</figure>`
     }
     case 'gallery': {
@@ -854,7 +852,7 @@ export function tooLong(doc: PageDoc, kind: PageKind): PageIssue[] {
     for (const { key, kind, label, max, names } of fields) {
       const value = (block as unknown as Record<string, any>)[key]
       const see = (text: string, most: number, field: string, more: Record<string, string | number> = {}) => look(text, most, { block: block.id, field: key }, { name, field, ...more })
-      if (kind === 'line' || kind === 'rich' || kind === 'url') see(value, max, label)
+      if (kind === 'line' || kind === 'rich' || kind === 'url' || kind === 'video') see(value, max, label)
       else if (kind === 'picture' && value) see(value.alt, LIMITS.alt, 'Picture description')
       else if (kind === 'pictures') (value as Picture[]).forEach((one, i) => see(one.alt, LIMITS.alt, 'Picture description', { entry: 'Picture {n}', entry_n: i + 1 }))
       else if (kind === 'items')
@@ -931,6 +929,8 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
       continue
     }
     for (const field of rule.fields) {
+      if (field.kind === 'video' && filled(field) && !youtubeId(value[field.key])) add('block', 'This is not a link to a YouTube video.', { ...at, field: field.key })
+      if (field.kind === 'url' && filled(field) && !cleanHref(value[field.key])) add('block', 'This link does not look right. Start it with https://', { ...at, field: field.key })
       if (!field.needed || filled(field)) continue
       if (block.type === 'quote' && field.key === 'name') add('block', 'Write who said this. A quote needs a real name.', { ...at, field: field.key })
       else if (field.kind === 'products') add('block', 'Choose at least one product.', { ...at, field: field.key })

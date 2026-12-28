@@ -5,7 +5,7 @@ import { useRead } from '../../app/read.ts'
 import { navigate } from '../../app/router.tsx'
 import { useAt, useBrand, useBrandId, useCan, useGo, useMe } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
-import { Button, IconButton, Segmented, cx } from '../../ui/controls.tsx'
+import { Button, DangerButton, IconButton, Segmented, cx } from '../../ui/controls.tsx'
 import { Alert, Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Confirm, MoreMenu, Sheet, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
@@ -16,13 +16,13 @@ import { BlockForm, BlockList, DETAILS } from './blocks.tsx'
 import { brief } from '../review/words.ts'
 import { useAway } from './away.ts'
 import { DeskContext } from './desk.ts'
-import { placeOf, unsaved } from './keep.ts'
+import { forgetWords, placeOf, unsaved } from './keep.ts'
 import { sayIssue } from './limit.tsx'
 import { PageState } from './page.tsx'
 import { ChecksPanel, DetailsForm, HistoryPanel, SettingsPanel } from './panels.tsx'
 import { Preview, type Device, type Pick } from './preview.tsx'
 import { ChangedDialog, CompareDialog, LeadsHere, Note, PublishDialog, SendBackDialog, SubmitDialog, useVersions, type Version } from './review.tsx'
-import { lastWords, useWork, type SaveState } from './work.ts'
+import { lastWords, notYet, useWork, type SaveState } from './work.ts'
 import { liveState, useSeePage } from './words.ts'
 import './pages.css'
 
@@ -56,6 +56,7 @@ export default function Editor({ rest }: PlaceProps) {
               {error.status === 404 && waits && <Button kind="main" icon="undo" busy={bringing} onClick={() => void bring()}>{t('Bring back')}</Button>}
               {error.status !== 404 && error.status !== 403 && <Button kind="main" icon="refresh" onClick={again}>{t('Try again')}</Button>}
               <Button to={go('/pages')}>{t('To all pages')}</Button>
+              {error.status === 404 && waits && <DangerButton confirm={t('Throw your words away?')} onConfirm={() => (forgetWords(place), navigate(go('/pages')))}>{t('Throw away')}</DangerButton>}
             </div>
           </Empty>
         </div>
@@ -80,7 +81,7 @@ function Desk({ first }: { first: PageFull }) {
   const work = useWork(first, !readOnly)
   const { page, doc, locked } = work
   const isMe = (by: Stamp | null | undefined) => by?.type === 'user' && by.id === me.id
-  const { before: read, theirs, seen, knows } = useRead(page, (one) => JSON.stringify(materialOf(one.doc)), (one) => !!isMe(one.updatedBy))
+  const { before: read, base, theirs, seen, knows } = useRead(page, (one) => JSON.stringify(materialOf(one.doc)), (one) => !!isMe(one.updatedBy))
   const choices = useApi<PageChoices>(at('/pages/choices')).data
   const [media, setMedia] = useState<PageMedia>(first.media)
   const [tab, setTab] = useState<Tab>('blocks')
@@ -168,13 +169,13 @@ function Desk({ first }: { first: PageFull }) {
     const { state, problem: why } = work.latest()
     // The answer that is missing stands on the page, so the question that lies over it goes.
     if (state !== 'offline') setAsked(null)
-    toast(t('Your last words are not saved yet.'), { tone: 'info', note: state === 'stale' ? t('Choose first which version stays.') : state === 'approved' ? t('Say first whether the approved page should change.') : huge ? problem : why })
+    toast(t('Your last words are not saved yet.'), { key: notYet(page.id), tone: 'info', note: state === 'stale' ? t('Choose first which version stays.') : state === 'approved' ? t('Say first whether the approved page should change.') : huge ? problem : why })
     return false
   }
   const [reason, setReason] = useState('')
   const [answer, setAnswer] = useState('')
   const [act, acting] = useAction(
-    async (name: string, body: object, done: (next: PageFull) => void) => {
+    async (name: string, body: object, done: (next: PageFull) => void, before?: (now: PageFull) => Promise<PageFull> | null) => {
       const exact = ['approve', 'publish', 'roll-back'].includes(name)
       // Nobody decides about words that came while they were reading others, also not in a question that was open already.
       if (read && ['approve', 'publish', 'send-back'].includes(name)) return setAsked('changed')
@@ -183,7 +184,7 @@ function Desk({ first }: { first: PageFull }) {
       if (!(await ready())) return
       const seen = typed ? work.latest().page : page
       if (['submit', 'approve', 'publish'].includes(name) && stops(seen.issues).length) return showChecks()
-      const next = await work.beside(({ id, version, revision }) => send<PageFull>('POST', at(`/pages/${id}/${name}`), { version, ...(exact ? { revision } : {}), ...body }), seen)
+      const next = await work.beside(({ id, version, revision }) => send<PageFull>('POST', at(`/pages/${id}/${name}`), { version, ...(exact ? { revision } : {}), ...body }), seen, before)
       setAsked(null)
       // “Approved” is old news once the page is published.
       clearToasts()
@@ -199,9 +200,24 @@ function Desk({ first }: { first: PageFull }) {
       showChecks()
     },
   )
-  const submit = () => act('submit', { note: answer.trim() }, () => (setAnswer(''), toast(t('Submitted for review.'))))
+  // The answer to the first try got lost, and the note was changed since then. The page is where it should be, so only the new note goes there.
+  const submit = () => {
+    const note = answer.trim()
+    const before = (now: PageFull) => {
+      if (now.status !== 'review' || !isMe(now.events.find(({ kind }) => kind === 'submitted')?.by)) return null
+      return note && note !== now.reply?.text ? send<PageFull>('PATCH', at(`/pages/${now.id}`), { version: now.version, note }) : Promise.resolve(now)
+    }
+    return act('submit', { note }, () => (setAnswer(''), toast(t('Submitted for review.'))), before)
+  }
   const approve = () => act('approve', {}, () => (setOpen(null), toast(t('Approved.'), { note: t('It is not on the website yet.') })))
-  const sendBack = () => act('send-back', { note: reason.trim() }, () => (setReason(''), toast(t('Sent back.'))))
+  const sendBack = () => {
+    const note = reason.trim()
+    const before = (now: PageFull) => {
+      if (now.status !== 'sent_back' || !isMe(now.note?.by)) return null
+      return note !== now.note?.text ? send<PageFull>('POST', at(`/pages/${now.id}/send-back`), { version: now.version, note }) : Promise.resolve(now)
+    }
+    return act('send-back', { note }, () => (setReason(''), toast(t('Sent back.'))), before)
+  }
   const seeIt = { label: t('Open'), run: () => window.open(see(page.id, page.url), '_blank', 'noopener') }
   const publish = () => act('publish', {}, () => toast(t('Published.'), { note: t('The website shows it within about a minute.'), action: seeIt }))
   const offline = () => act('offline', {}, () => toast(t('Taken off the website.'), { note: t('Visitors read that this page is no longer available.') }))
@@ -212,7 +228,7 @@ function Desk({ first }: { first: PageFull }) {
   const newLink = () => work.beside(({ id }) => send<PageFull>('POST', at(`/pages/${id}/preview`)))
   const [copyPage] = useAction(async () => {
     if (!(await ready())) return
-    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: t('{title} (copy)', { title: doc.title }) })
+    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: t('{title} (copy)', { title: doc.title || page.title }) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const away = useAway()
@@ -293,6 +309,7 @@ function Desk({ first }: { first: PageFull }) {
     ? [t('Write a new version?'), t('What is online stays as it is. The new version needs an approval before it can be published.')]
     : [t('Change an approved page?'), t('The approval is for exactly this version. After a change, somebody has to approve it again.')]
   const { other } = work
+  const [bringBack, bringing] = useAction(work.restore, toastError)
   const [loadTheirs] = useAction(async () => {
     await work.theirs()
     // Who chose it below the list of changes has seen them.
@@ -317,7 +334,7 @@ function Desk({ first }: { first: PageFull }) {
         <Alert tone="red" title={t('This page is not here any more.')}>
           {t('Your last words are not saved yet.')}
           <span className="row tight wrap pg-choice">
-            <Button small icon="undo" onClick={() => void work.restore().catch(toastError)}>{t('Bring back')}</Button>
+            <Button small icon="undo" busy={bringing} onClick={() => void bringBack()}>{t('Bring back')}</Button>
           </span>
         </Alert>
       ) : (
@@ -546,13 +563,13 @@ function Desk({ first }: { first: PageFull }) {
       </div>
 
       {asked === 'changed' && read && theirs && (
-        <ChangedDialog from={read} page={theirs} close={() => setAsked(null)}>
+        <ChangedDialog from={base ?? read} to={page} by={theirs} close={() => setAsked(null)}>
           <Button onClick={() => setAsked(null)}>{t('Close')}</Button>
           <Button kind="main" onClick={() => (seen(), setAsked(null))} data-autofocus>{t('I have seen it')}</Button>
         </ChangedDialog>
       )}
       {asked === 'other' && other && (
-        <ChangedDialog from={{ doc: other.from, media }} page={other.page} close={() => setAsked(null)}>{choice}</ChangedDialog>
+        <ChangedDialog from={{ doc: other.from, media }} to={other.page} by={other.page} close={() => setAsked(null)}>{choice}</ChangedDialog>
       )}
       {asked === 'submit' && <SubmitDialog page={page} note={answer} write={setAnswer} busy={acting} close={() => setAsked(null)} submit={() => void submit()} />}
       {asked === 'send-back' && <SendBackDialog note={reason} write={setReason} busy={acting} close={() => setAsked(null)} send={() => void sendBack()} />}

@@ -12,7 +12,7 @@ export type Unsaved = {
   at: number
   /** What the server had when they were written, and what is on its way there without an answer. */
   base: PageDoc
-  sent?: PageDoc
+  sent?: PageDoc[]
   doc: PageDoc
   /** What this person has already answered: which approval may go, and that the version of somebody else stays in the history. */
   given?: number
@@ -32,7 +32,7 @@ export function unsaved(place: string): Unsaved[] {
     list ??= JSON.parse(localStorage.getItem(place) ?? '[]')
   } catch {}
   if (!Array.isArray(list)) return []
-  return (list as Unsaved[]).filter((one) => typeof one?.id === 'string' && isDoc(one.doc) && isDoc(one.base) && Date.now() - one.at < 60 * DAY).sort((a, b) => b.at - a.at)
+  return (list as Unsaved[]).filter((one) => typeof one?.id === 'string' && isDoc(one.doc) && isDoc(one.base) && Array.isArray(one.sent ?? []) && Date.now() - one.at < 60 * DAY).sort((a, b) => b.at - a.at)
 }
 function write(place: string, list: Unsaved[]) {
   here.delete(place)
@@ -43,6 +43,17 @@ function write(place: string, list: Unsaved[]) {
     here.set(place, list)
   }
 }
+/** The pages with words of this person that wait here, whatever became of the page. */
+export function waiting(person: string, brand: BrandId): { page: string; title: string }[] {
+  const start = placeOf(person, brand, '')
+  const places = new Set(here.keys())
+  try {
+    for (const place of Object.keys(localStorage)) places.add(place)
+  } catch {}
+  return [...places].filter((place) => place.startsWith(start)).flatMap((place) => unsaved(place).slice(0, 1).map(({ doc, base }) => ({ page: place.slice(start.length), title: doc.title || base.title })))
+}
+/** Somebody decided against them. */
+export const forgetWords = (place: string) => write(place, [])
 export const keepWords = (place: string, one: Unsaved) => write(place, [one, ...unsaved(place).filter((other) => other.id !== one.id)].slice(0, MOST))
 export function dropWords(place: string, id: string) {
   const list = unsaved(place)
@@ -53,13 +64,13 @@ export function dropWords(place: string, id: string) {
  * What another version of the page means for the words on this screen. Its number alone says nothing: a decision, a campaign and a new
  * preview link make a new one too.
  * - saved: the server has exactly these words.
- * - mine: nobody else changed a word, so these can go on top of it.
+ * - mine: nobody else changed a word, so these can go on top of it. What this person sent before and heard nothing about is theirs too.
  * - theirs: nothing was written here, so the other version is simply the newest one.
  * - both: words were changed there and here. Only a person can say which ones stay.
  */
 export function meeting({ base, sent, doc }: Pick<Unsaved, 'base' | 'sent' | 'doc'>, next: PageDoc, kind: PageKind, brand: BrandId): 'saved' | 'mine' | 'theirs' | 'both' {
   const same = (a: PageDoc, b: PageDoc) => sameWords(a, b, kind, brand)
   if (same(next, doc)) return 'saved'
-  if (same(next, base) || (sent && same(next, sent))) return 'mine'
-  return !sent && same(doc, base) ? 'theirs' : 'both'
+  if (same(next, base) || sent?.some((one) => same(next, one))) return 'mine'
+  return !sent?.length && same(doc, base) ? 'theirs' : 'both'
 }

@@ -236,6 +236,9 @@ html[data-device='phone'] .range { min-height: 44px; font-size: 14px; }
 .dialog > header p { margin-top: 5px; color: var(--so-ink2); font-size: 13px; }
 .dialog > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .dialog > footer .btn { min-height: 46px; padding-inline: 22px; }
+/* What is in a dialog keeps its height and scrolls. Squeezed, it would lie over the buttons. A long one keeps them in sight. */
+.dialog > * { flex-shrink: 0; }
+.dialog.is-long > footer { position: sticky; bottom: -26px; z-index: 3; margin: 0 -26px -26px; padding: 14px 26px 22px; border-top: 1px solid var(--so-line); background: var(--so-panel); }
 .sheet { position: fixed; top: 10px; right: 10px; bottom: 10px; z-index: 1; display: flex; flex-direction: column; width: min(640px, calc(100vw - 20px)); overflow: hidden; border-radius: 30px; background: var(--so-panel); box-shadow: var(--so-sh2); animation: so-side 0.6s var(--so-ease) both; }
 .sheet.is-wide { width: min(860px, calc(100vw - 20px)); }
 .sheet > header { display: flex; align-items: center; gap: 12px; flex: none; min-height: 72px; padding: 16px 18px 12px 24px; }
@@ -254,6 +257,7 @@ html[data-device='phone'] .sheet > .sheet-body { padding: 4px 16px 20px; }
 html[data-device='phone'] :is(.dialog, .sheet)::before { content: ''; position: absolute; top: 9px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 999px; background: var(--so-line2); }
 html[data-device='phone'] .dialog > footer .btn { flex: 1 1 100%; min-height: 52px; font-size: 15px; }
 html[data-device='phone'] .dialog > footer .btn.is-main { order: -1; }
+html[data-device='phone'] .dialog.is-long > footer { bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; }
 
 .menu { position: fixed; z-index: 120; display: flex; flex-direction: column; min-width: 220px; max-width: min(360px, calc(100vw - 16px)); max-height: min(520px, calc(100svh - 24px)); padding: 6px; overflow: hidden auto; border: 1px solid var(--so-line2); border-radius: 18px; background: var(--so-card); box-shadow: var(--so-sh2); animation: so-pop 0.3s var(--so-ease) both; }
 .menu > :is(button, a) { display: flex; align-items: center; gap: 12px; flex: none; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--so-ink); font-size: 13.5px; text-align: left; text-decoration: none; transition: background-color 0.2s; }

@@ -103,6 +103,11 @@ function load(key: string): Promise<void> {
   return entry.loading
 }
 
+// What could not be loaded without a connection comes by itself once there is one.
+window.addEventListener('online', () => {
+  for (const [key, entry] of cache) if (entry.error?.code === 'offline' && entry.listeners.size) void load(key)
+})
+
 export type Loaded<T> = {
   data: T | undefined
   /** The data still is the answer of the address before. */

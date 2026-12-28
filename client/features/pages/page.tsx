@@ -6,7 +6,7 @@ import { navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useBrandId, useCan, useGo, useMe } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, Chip, Search, Segmented, Select, TextField, cx } from '../../ui/controls.tsx'
-import { Dot, Empty, Ready, Table, ago, type Column } from '../../ui/data.tsx'
+import { Alert, Dot, Empty, Ready, Table, ago, type Column } from '../../ui/data.tsx'
 import { Dialog, MoreMenu } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
@@ -15,7 +15,7 @@ import { MISSING, num } from '../../../shared/money.ts'
 import { TEMPLATES } from '../../../shared/page-templates.ts'
 import { LIMITS, TOPICS, hasTopics, pagePath, slugify, type BlockType, type PageBoard, type PageCard, type PageFull, type PageKind } from '../../../shared/pages.ts'
 import { useAway } from './away.ts'
-import { placeOf } from './keep.ts'
+import { placeOf, waiting } from './keep.ts'
 import { limit } from './limit.tsx'
 import { wordsWait } from './work.ts'
 import { BOARD, liveState, useSeePage } from './words.ts'
@@ -36,7 +36,10 @@ export default function Pages(_: PlaceProps) {
   const state = (query.get('status') as State) || ''
   const [text, setText] = useState('')
   const making = query.get('new')
+  const me = useMe()
   const data = list.data
+  // Somebody deleted the page while words for it wait here, or it is not among the newest ones. Without this line nothing would lead to it.
+  const lost = can('create') && data ? waiting(me.id, brand.id).filter(({ page }) => wordsWait(placeOf(me.id, brand.id, page), page) && !data.pages.some((p) => p.id === page)) : []
 
   const ofKind = useMemo(() => (data?.pages ?? []).filter((p) => which === 'all' || p.kind === which), [data, which])
   const fits = (p: PageCard, s: string) => !s || (s === 'online' ? p.online : p.board === s)
@@ -67,56 +70,63 @@ export default function Pages(_: PlaceProps) {
       }
       actions={can('create') && <Tool icon="plus" label={t('New page')} main onClick={() => setQuery({ new: '1' })} />}
     >
-      <Ready of={list}>
-        {(all) =>
-          !all.pages.length ? (
-            <Empty icon="pages" title={t('No pages yet')} note={t('A landing page brings people from a campaign to a product. An article answers a question and stays findable in Google.')}>
-              {can('create') && (
-                <Button kind="main" icon="plus" onClick={() => setQuery({ new: '1' })}>
-                  {t('Make the first page')}
-                </Button>
-              )}
-            </Empty>
-          ) : (
-            <div className="stack">
-              <div className="pg-filters">
-                <Segmented
-                  label={t('Kind of page')}
-                  value={which}
-                  onChange={(value) => setQuery({ kind: value === 'all' ? null : value })}
-                  options={[
-                    { value: 'all', label: t('All') },
-                    { value: 'landing', label: t('Landing pages') },
-                    { value: 'article', label: t('Articles') },
-                  ]}
-                />
-                <div className="chips pg-states">
-                  {states
-                    .map((s) => ({ ...s, n: ofKind.filter((p) => fits(p, s.id)).length }))
-                    .filter((s) => s.n || s.id === state)
-                    .map((s) => (
-                      <Chip key={s.id} pressed={state === s.id} onClick={() => setQuery({ status: state === s.id ? null : s.id })}>
-                        {s.label} <b>{s.n}</b>
-                      </Chip>
-                    ))}
-                </div>
-                <Search value={text} onChange={setText} placeholder={t('Search pages')} small className="pg-search" />
-              </div>
-              {shown.length ? (
-                <List rows={shown} counted={all.counted} open={(p) => navigate(go(`/editor/${p.id}`))} />
-              ) : (
-                <Empty icon="search" title={t('No page fits this filter.')} small>
-                  <Button small onClick={() => (setText(''), setQuery({ kind: null, status: null }))}>
-                    {t('Show all pages')}
+      <div className="stack">
+        {lost.map(({ page, title }) => (
+          <Alert key={page} tone="amber" title={t('Your last words are not saved yet.')} action={<Button small to={go(`/editor/${page}`)}>{t('Open')}</Button>}>
+            {t('They wait on this device until you open “{title}” again.', { title: title || t('Untitled') })}
+          </Alert>
+        ))}
+        <Ready of={list}>
+          {(all) =>
+            !all.pages.length ? (
+              <Empty icon="pages" title={t('No pages yet')} note={t('A landing page brings people from a campaign to a product. An article answers a question and stays findable in Google.')}>
+                {can('create') && (
+                  <Button kind="main" icon="plus" onClick={() => setQuery({ new: '1' })}>
+                    {t('Make the first page')}
                   </Button>
-                </Empty>
-              )}
-              {all.more && <p className="faint pg-foot">{t('Only the newest 200 pages are listed. Use the search to find older ones.')}</p>}
-              {!all.counted && <p className="faint pg-foot">{t('Visits and checkouts appear here once {site} reports them.', { site })}</p>}
-            </div>
-          )
-        }
-      </Ready>
+                )}
+              </Empty>
+            ) : (
+              <div className="stack">
+                <div className="pg-filters">
+                  <Segmented
+                    label={t('Kind of page')}
+                    value={which}
+                    onChange={(value) => setQuery({ kind: value === 'all' ? null : value })}
+                    options={[
+                      { value: 'all', label: t('All') },
+                      { value: 'landing', label: t('Landing pages') },
+                      { value: 'article', label: t('Articles') },
+                    ]}
+                  />
+                  <div className="chips pg-states">
+                    {states
+                      .map((s) => ({ ...s, n: ofKind.filter((p) => fits(p, s.id)).length }))
+                      .filter((s) => s.n || s.id === state)
+                      .map((s) => (
+                        <Chip key={s.id} pressed={state === s.id} onClick={() => setQuery({ status: state === s.id ? null : s.id })}>
+                          {s.label} <b>{s.n}</b>
+                        </Chip>
+                      ))}
+                  </div>
+                  <Search value={text} onChange={setText} placeholder={t('Search pages')} small className="pg-search" />
+                </div>
+                {shown.length ? (
+                  <List rows={shown} counted={all.counted} open={(p) => navigate(go(`/editor/${p.id}`))} />
+                ) : (
+                  <Empty icon="search" title={t('No page fits this filter.')} small>
+                    <Button small onClick={() => (setText(''), setQuery({ kind: null, status: null }))}>
+                      {t('Show all pages')}
+                    </Button>
+                  </Empty>
+                )}
+                {all.more && <p className="faint pg-foot">{t('Only the newest 200 pages are listed. Use the search to find older ones.')}</p>}
+                {!all.counted && <p className="faint pg-foot">{t('Visits and checkouts appear here once {site} reports them.', { site })}</p>}
+              </div>
+            )
+          }
+        </Ready>
+      </div>
       {making && can('create') && <NewPage kind={making === 'article' ? 'article' : 'landing'} campaign={query.get('campaign')} pages={data?.pages ?? []} close={() => setQuery({ new: null, campaign: null })} />}
     </Page>
   )

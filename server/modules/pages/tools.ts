@@ -1,7 +1,7 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
-import { BLOCKS, BUTTON_KINDS, KINDS, LIMITS, LONGEST, MOST_BLOCKS, PAGE_BOARD, SITE_PLACES, TOPICS, hasTopics, piecesOf, productsFor, siteOf, stops, withNames, type Block, type BlockField, type PageFull, type PageIssue, type PageKind } from '../../../shared/pages.ts'
+import { BLOCKS, BUTTON_KINDS, KINDS, LIMITS, MOST_BLOCKS, PAGE_BOARD, SITE_PLACES, TOPICS, hasTopics, piecesOf, productsFor, siteOf, stops, withNames, type Block, type BlockField, type PageFull, type PageIssue, type PageKind } from '../../../shared/pages.ts'
 import { EMPTY_TEMPLATE, TEMPLATES } from '../../../shared/page-templates.ts'
 import { cut, fill } from '../../../shared/text.ts'
 import { Problem, check, fail } from '../../core/errors.ts'
@@ -14,8 +14,9 @@ import * as pages from './service.ts'
  * would refuse it anyway, because those need a person.
  */
 
-/** A text over its limit is saved too, and a check names it. So the limit stands in the words, and only what nobody writes is refused. */
-const words = (max: number, about?: string): Schema => s.text(LONGEST, `${about ? `${about}. ` : ''}Up to ${max} characters`)
+/** A text over its limit is saved too, and a check names it. What nobody writes by hand is refused, but by readDoc(), which knows what the field is called on the screen. */
+const free = (description?: string): Schema => ({ type: 'string', ...(description ? { description } : {}) })
+const words = (max: number, about?: string) => free(`${about ? `${about}. ` : ''}Up to ${max} characters`)
 const picture: Schema = s.object({ assetId: s.id('A picture from the library of this brand'), alt: words(LIMITS.alt, 'What the picture shows, for people who cannot see it') }, ['assetId'])
 const button: Schema = s.object(
   {
@@ -28,16 +29,16 @@ const button: Schema = s.object(
 )
 const item: Schema = s.object({ title: words(LIMITS.itemTitle), text: words(LIMITS.itemText) })
 const FIELD: Record<BlockField['kind'], (f: BlockField) => Schema> = {
-  line: () => s.text(LONGEST),
-  rich: () => s.text(LONGEST),
+  line: () => free(),
+  rich: () => free(),
   picture: () => s.orNull(picture),
   pictures: (f) => s.list(picture, f.max),
   buttons: (f) => s.list(button, f.max),
   items: (f) => s.list(item, f.max),
   products: (f) => s.list(s.text(40), f.max),
   side: () => s.pick(['left', 'right']),
-  video: () => s.text(LONGEST),
-  url: () => s.text(LONGEST),
+  video: () => free(),
+  url: () => free(),
   columns: (f) => s.list(words(LIMITS.column), f.max),
   rows: (f) => s.list(s.object({ label: words(LIMITS.row), cells: s.list(words(LIMITS.cell), 4) }), f.max),
 }
@@ -64,12 +65,12 @@ const content = {
   lang: s.pick(['id', 'en'], 'The language of the page. id is the usual one'),
   summary: words(LIMITS.summary, 'One or two sentences. Shown under the title of an article, in lists and by Google'),
   seo: s.object({
-    title: s.text(LONGEST, `For Google, which shows about 60 characters. The title is used when this is empty. Up to ${LIMITS.seoTitle} characters`),
-    description: s.text(LONGEST, `For Google, which shows about 160 characters. The summary is used when this is empty. Up to ${LIMITS.seoDescription} characters`),
+    title: free(`For Google, which shows about 60 characters. The title is used when this is empty. Up to ${LIMITS.seoTitle} characters`),
+    description: free(`For Google, which shows about 160 characters. The summary is used when this is empty. Up to ${LIMITS.seoDescription} characters`),
     image: s.text(40, 'The id of a picture for WhatsApp and Google. The first picture is used when this is empty'),
     index: s.bool('Whether Google may show the page. Usual: articles yes, landing pages no'),
   }),
-  topic: s.text(LONGEST, `Articles only. zero and zfit: ${TOPICS.map((t) => t.id).join(', ')}. jenang-gemi: a short topic in Indonesian, up to ${LIMITS.topic} characters`),
+  topic: free(`Articles only. zero and zfit: ${TOPICS.map((t) => t.id).join(', ')}. jenang-gemi: a short topic in Indonesian, up to ${LIMITS.topic} characters`),
   author: words(LIMITS.author, 'Articles only: the person who stands behind the text'),
   blocks: s.list(block, MOST_BLOCKS, 'The whole page from top to bottom'),
 }

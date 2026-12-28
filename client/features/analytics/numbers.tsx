@@ -102,7 +102,7 @@ export function ImportDialog({ accounts, campaigns = [], account, campaign, ads 
   return (
     <Dialog
       size={look ? 'huge' : 'wide'}
-      className="an-tall"
+      className="is-long"
       title={campaign ? t('Results of ads') : t('Import numbers')}
       note={campaign ? codeAndName(campaign) : look ? undefined : t('From a file that you exported from a network, as CSV or Excel')}
       close={close}
@@ -370,7 +370,7 @@ export function TypeDialog({ accounts = [], campaigns = [], post, campaign, clos
   }, toastError)
   return (
     <Dialog
-      className="an-tall"
+      className="is-long"
       title={t('Type numbers')}
       note={post ? post.title : campaign ? codeAndName(campaign) : t('Read them from the app of the network. Leave a field empty when you do not know it.')}
       close={close}

@@ -8,7 +8,7 @@ import {
   BLOCKS, EMPTY_BLOCK, LIMITS, MOST_BLOCKS, SITE_PLACES, blockRule, blockTitle, marketplaceOf, newBlock, newBlockId, newButton, phoneOf, productsFor, siteOf, youtubeId,
   type Block, type BlockField, type BlockType, type ButtonKind, type Item, type PageButton, type PageDoc, type Picture,
 } from '../../../shared/pages.ts'
-import { cleanHref } from '../../../shared/rich.ts'
+import { toHref } from '../../../shared/rich.ts'
 import { useDesk } from './desk.ts'
 import { TooLong, limit, sayIssue } from './limit.tsx'
 import { PictureField, PicturesField } from './pictures.tsx'
@@ -71,9 +71,9 @@ function One({ field, value, block, set, put }: { field: BlockField; value: any;
     case 'products':
       return <ProductsField label={label} max={field.max} value={value} set={set} />
     case 'video':
-      return <Checked label={label} value={value ? `https://youtu.be/${value}` : ''} placeholder="https://youtu.be/…" read={youtubeId} wrong={t('This is not a link to a YouTube video.')} set={set} />
+      return <LinkField label={label} value={value} placeholder="https://youtu.be/…" read={youtubeId} show={(id) => `https://youtu.be/${id}`} wrong={t('This is not a link to a YouTube video.')} set={set} />
     case 'url':
-      return <Checked label={label} value={value} placeholder="https://" read={cleanHref} wrong={t('This link does not look right. Start it with https://')} long={limit(value, field.max).wrong} hint={hint} set={set} />
+      return <LinkField label={label} value={value} placeholder="https://" read={toHref} wrong={t('This link does not look right. Start it with https://')} long={limit(value, field.max).wrong} hint={hint} set={set} />
     case 'columns':
       return null
     case 'rows':
@@ -85,14 +85,14 @@ function One({ field, value, block, set, put }: { field: BlockField; value: any;
   }
 }
 
-/** A link goes into the page as soon as it is one, also when the form is closed before anybody left the field. Anything else waits here. */
-function Checked({ label, value, placeholder, read, wrong, long, hint, set }: { label: string; value: string; placeholder: string; read: (text: string) => string; wrong: string; long?: string | null; hint?: string; set: (value: string, typing: boolean) => void }) {
-  const [text, setText] = useState(value)
-  const [left, setLeft] = useState(false)
-  const isLink = (text: string) => !text.trim() || !!read(text)
+/** What somebody writes goes into the page with every letter, so closing the form loses nothing. `read` makes a link of it, and what is none stays as it is. */
+function LinkField({ label, value, placeholder, read, show = (link) => link, wrong, long, hint, set }: { label: string; value: string; placeholder: string; read: (text: string) => string; show?: (link: string) => string; wrong: string; long?: string | null; hint?: string; set: (value: string, typing: boolean) => void }) {
+  const [text, setText] = useState(read(value) ? show(value) : value)
+  const [left, setLeft] = useState(true)
+  const meant = (text: string) => read(text) || text.trim()
   // Undo or another version brought another link.
   useEffect(() => {
-    if (read(text) !== read(value)) setText(value)
+    if (meant(text) !== meant(value)) setText(read(value) ? show(value) : value)
   }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <TextField
@@ -101,11 +101,11 @@ function Checked({ label, value, placeholder, read, wrong, long, hint, set }: { 
       placeholder={placeholder}
       inputMode="url"
       hint={hint}
-      wrong={left && !isLink(text) ? wrong : long}
+      wrong={left && text.trim() && !read(text) ? wrong : long}
       onChange={(v) => {
         setText(v)
         setLeft(false)
-        if (isLink(v) && read(v) !== read(value)) set(read(v), true)
+        if (meant(v) !== value) set(meant(v), true)
       }}
       onBlur={() => setLeft(true)}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}

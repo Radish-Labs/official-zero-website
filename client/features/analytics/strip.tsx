@@ -80,7 +80,7 @@ function Chooser({ report, close }: { report: Report; close: () => void }) {
   return (
     <Dialog
       size="wide"
-      className="an-tall"
+      className="is-long"
       title={t('Choose numbers')}
       note={t('{n} of {max} chosen. Only you see this choice.', { n: keys.length, max: STRIP_MAX })}
       close={close}
