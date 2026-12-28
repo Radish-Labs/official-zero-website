@@ -112,7 +112,7 @@ export function MomentField({ label, value, onChange, min, hint, wrong, slots }:
   const clock = value == null ? '19:00' : clockOf(value)
   return (
     <div className="stack tight">
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 124px', gap: 8, alignItems: 'end' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 146px', gap: 8, alignItems: 'end' }}>
         <DayField label={label} value={day} empty={t('No date yet')} min={min == null ? undefined : dayOf(min)} onChange={(next) => onChange(next ? at(next, clock) : null)} />
         <input className="input mono" type="time" aria-label={t('Time in Jakarta')} value={clock} disabled={!day} onChange={(e) => day && e.target.value && onChange(at(day, e.target.value))} />
       </div>
