@@ -1,6 +1,8 @@
-import { Page } from '../../app/shell.tsx'
 import type { PlaceProps } from '../../app/app.tsx'
+import { List } from './list.tsx'
+import { One } from './one.tsx'
+import './campaigns.css'
 
-export default function Place(_: PlaceProps) {
-  return <Page title="campaigns">{null}</Page>
+export default function Place({ rest }: PlaceProps) {
+  return rest[0] ? <One key={rest[0]} id={rest[0]} /> : <List />
 }

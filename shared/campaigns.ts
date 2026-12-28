@@ -1,11 +1,18 @@
 import type { Stamp } from './types.ts'
 import type { Values } from './metrics.ts'
+import type { Day } from './time.ts'
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'ended'
 export const GOALS = ['sales', 'launch', 'traffic', 'awareness', 'retention'] as const
 export type Goal = (typeof GOALS)[number]
 export const PLACEMENTS = ['bio', 'post', 'story', 'live', 'ad', 'creator', 'whatsapp', 'email', 'print', 'other'] as const
 export type Placement = (typeof PLACEMENTS)[number]
+/** These belong to one of the brand's accounts. The others are shared somewhere else. */
+export const ACCOUNT_PLACEMENTS: Placement[] = ['bio', 'post', 'story', 'live', 'ad']
+export const OTHER_PLACEMENTS: Placement[] = ['creator', 'whatsapp', 'email', 'print', 'other']
+
+/** A reason why a number is missing or incomplete. The text is a sentence that is also the translation key. */
+export type Note = { text: string; vars?: Record<string, string | number> }
 
 export type CampaignCard = {
   id: string
@@ -21,7 +28,17 @@ export type CampaignCard = {
   posts: number
   updatedAt: number
   version: number
+  archived: boolean
+  /** Ad spend and other costs since the campaign began, whatever period is chosen. null: nothing is assigned yet. */
+  spent: number | null
+  /** Results in the chosen period. A number that nobody reported is null, never zero. */
+  values?: Values
+  /** False when Executive says that a part is missing. */
+  complete?: boolean
+  notes?: Note[]
 }
+
+export type LinkKind = 'page' | 'url' | 'marketplace' | 'whatsapp'
 export type TrackLink = {
   id: string
   campaignId: string
@@ -31,7 +48,7 @@ export type TrackLink = {
   platform: string
   accountId: string | null
   assetId: string | null
-  kind: 'page' | 'url' | 'marketplace' | 'whatsapp'
+  kind: LinkKind
   destUrl: string
   pageId: string | null
   utm: { source: string; medium: string; campaign: string; content: string; term: string }
@@ -45,4 +62,56 @@ export type TrackLink = {
   version: number
   /** Visits, carts, checkouts, handoffs, orders, net_sales in the chosen period. */
   values?: Values
+  handle: string
+  creative: { id: string; title: string; kind: 'image' | 'video' | 'document'; thumb: boolean } | null
+  page: { id: string; title: string; kind: 'landing' | 'article'; online: boolean } | null
+  /** Somebody opened it, ordered through it, or a post or live uses it. Then it can be switched off, but not deleted. */
+  used: boolean
+}
+
+/** A page of this brand that a link can lead to. */
+export type CampaignPage = { id: string; kind: 'landing' | 'article'; title: string; slug: string; url: string; online: boolean; links: number }
+
+/** What campaigns and links do as time passes. Nothing changes by itself: a person starts and ends a campaign. */
+export type Phase = 'draft' | 'planned' | 'running' | 'over' | 'paused' | 'ended'
+export function phaseOf(c: Pick<CampaignCard, 'status' | 'startsOn' | 'endsOn'>, today: Day): Phase {
+  if (c.status !== 'active') return c.status
+  if (c.startsOn && c.startsOn > today) return 'planned'
+  if (c.endsOn && c.endsOn < today) return 'over'
+  return 'running'
+}
+
+export type CampaignFull = CampaignCard & {
+  brief: string
+  pageId: string | null
+  landingUrl: string
+  /** Where new links of this campaign lead, unless somebody chooses another place. */
+  landing: { kind: LinkKind; url: string; title: string; online: boolean } | null
+  createdBy: Stamp
+  createdAt: number
+}
+/** A cost that somebody assigned to this campaign in Executive. */
+export type CampaignCost = { id: string; day: string; kind: string; channel: string; label: string; amount: number; counted: boolean; pending: boolean; why: string }
+export type CampaignEvent = { id: number; at: number; by: Stamp; action: string; name: string; note: string; detail: Record<string, unknown> | null }
+export type CampaignPageData = {
+  campaign: CampaignFull
+  links: TrackLink[]
+  posts: import('./posts.ts').PostCard[]
+  pages: CampaignPage[]
+  values: Values
+  complete: boolean
+  notes: Note[]
+  /** What the networks and ad accounts say themselves. Never added to confirmed sales. */
+  estimates: { ads: Values; posts: Values; sources: string[]; readAt: number | null }
+  costs: {
+    items: CampaignCost[]
+    /** Bills in Executive that nobody paid yet. */
+    pending: number
+    /** Ad spend of this brand in the time of the campaign that belongs to no campaign yet. null: not known. */
+    unassigned: number | null
+    gaps: { month: string; source: string; note: string }[]
+  }
+  activity: CampaignEvent[]
+  span: { from: Day; to: Day }
+  fresh: { at: number | null; state: 'ok' | 'part' | 'failed' | 'never'; note: string }
 }

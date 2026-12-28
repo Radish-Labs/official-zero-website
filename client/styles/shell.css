@@ -103,7 +103,7 @@ html[data-device='computer'] .so-title::after { content: ''; position: absolute;
 .so-title p { overflow: hidden; color: var(--so-ink2); font-size: 12.5px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .so-title.is-plain { padding-top: 12px; }
 .so-title.is-plain h1 { font-size: 26px; }
-.so-title .so-back { display: inline-flex; align-items: center; gap: 8px; }
+.so-title .so-back { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
 .so-stats { display: flex; flex: none; align-self: center; gap: 6px; margin: 0 0 8px 14px; }
 .so-stat { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 13px 0 12px; border: 0; border-radius: 999px; background: var(--so-fitem); color: inherit; text-decoration: none; white-space: nowrap; }
 .so-stat span { color: var(--so-fink2); font-size: 9.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
