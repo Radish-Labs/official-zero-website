@@ -75,7 +75,7 @@ export const review: Record<string, string> = {
   'Is that solved?': 'Sudah beres?',
   'On hold: “{reason}”. Is that solved?': 'Ditahan: “{reason}”. Sudah beres?',
   'This post is on hold. Is that solved?': 'Posting ini ditahan. Sudah beres?',
-  'Not yet': 'Belum',
+  'Not yet': 'Nanti dulu',
   'Yes, approve': 'Ya, setujui',
   'This can no longer be undone.': 'Ini sudah tidak bisa diurungkan.',
 
@@ -96,7 +96,7 @@ export const review: Record<string, string> = {
 
   // Beside the preview
   'Send time': 'Waktu tayang',
-  'Went live': 'Tayang pada',
+  'Live since': 'Tayang sejak',
   'Jakarta time': 'waktu Jakarta',
   'This time has passed': 'Waktu ini sudah lewat',
   Change: 'Ganti',
@@ -223,7 +223,7 @@ export const review: Record<string, string> = {
   // Menu and windows
   Edit: 'Edit',
   'Change the date': 'Ganti tanggal',
-  'Suggest another time': 'Usulkan waktu lain',
+  'Suggest a different time': 'Usulkan waktu lain',
   'Copy to other accounts': 'Salin ke akun lain',
   'Copy the caption': 'Salin caption',
   'Caption copied': 'Caption disalin',

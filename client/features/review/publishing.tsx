@@ -148,7 +148,7 @@ function MarkPosted({ post, close, onDone }: { post: PostFull; close: () => void
       }
     >
       <TextField label={t('Link to the post')} hint={t('Not required, but it helps to find the post and its results later.')} value={url} onChange={setUrl} type="url" inputMode="url" placeholder="https://" data-autofocus />
-      <MomentField label={t('Went live')} value={when} onChange={setWhen} wrong={late ? t('Choose a time in the past.') : null} />
+      <MomentField label={t('Live since')} value={when} onChange={setWhen} wrong={late ? t('Choose a time in the past.') : null} />
     </Dialog>
   )
 }

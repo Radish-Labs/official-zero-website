@@ -49,7 +49,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
   const captionShown = compared && compared.caption !== post.caption
   const last = post.events.find((event) => ['created', 'submitted', 'revised', 'approved', 'sent_back', 'held', 'released', 'restored', 'undone'].includes(event.kind))
   const date = !settled && can.create && (
-    <Button kind="ghost" small onClick={onDate} aria-label={post.scheduledAt === null ? t('Choose a time') : post.status === 'approved' && !can.approve ? t('Suggest another time') : t('Change the date')}>
+    <Button kind="ghost" small onClick={onDate} aria-label={post.scheduledAt === null ? t('Choose a time') : post.status === 'approved' && !can.approve ? t('Suggest a different time') : t('Change the date')}>
       {post.scheduledAt === null ? t('Choose') : post.status === 'approved' && !can.approve ? t('Suggest') : t('Change')}
     </Button>
   )
@@ -91,7 +91,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
 
       <dl className="rv-facts">
         <div>
-          <dt>{settled ? t('Went live') : t('Send time')}</dt>
+          <dt>{settled ? t('Live since') : t('Send time')}</dt>
           <dd>
             <strong className={past ? 't-red' : undefined}>{momentWords(settled ? post.liveAt : post.scheduledAt, now)}</strong>
             {(settled ? post.liveAt : post.scheduledAt) !== null && (
