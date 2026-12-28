@@ -14,7 +14,7 @@ State of 29 December 2026. Everything here was tested with invented data on one 
 | Every number is what its explanation says | Every amount and every rate of the demo is worked out a second time from the records, for brands, campaigns, accounts and all brands together |
 | Results of ads: a file of Meta, TikTok, Google or Shopee Ads, or typed in | In a browser, on a computer and a phone, with invented files in the shape of these exports, in English and Indonesian. **A real export was not tried yet**: look at the preview of the first one with care |
 | Teams stay apart | People and connected apps, on every address. A brand that somebody does not have answers like one that does not exist |
-| Nothing is made twice | An answer that gets lost, a second press, two tabs, a reload in between: posts, pages, campaigns, orders and ad costs stay single |
+| Nothing is made twice | An answer that gets lost, a second press, two tabs, a reload in between: posts, pages, campaigns, orders and ad costs stay single. A post also when somebody corrects a word before pressing again |
 | Updates and backups | The built program in folders laid out as on Hostinger: a copy of the database before each change of it, an older copy put back, a damaged one refused |
 
 The commands for these tests are in the [README](../README.md#checks).
@@ -46,6 +46,7 @@ The commands for these tests are in the [README](../README.md#checks).
 - When somebody swaps the picture of a post inside Buffer, the dashboard does not notice. It notices other words.
 - A profit is only as complete as Executive's imports. The page names what is missing: costs of a product, wallets that were not imported, months that are not closed.
 - Real iPhones and Macs were not tested, only the browser engines of Safari, Firefox and Chrome. Dropping files from a folder was tried in Chrome only.
+- Photos in the own format of an iPhone (HEIC) are not taken. The page says how to save or send them as JPG.
 
 ## Your decisions
 

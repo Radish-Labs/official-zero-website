@@ -3,6 +3,7 @@ import { Confirm, Dialog, usePhone } from '../../ui/overlay.tsx'
 import { Alert, Bone, Empty, Ready, ago, nameOf } from '../../ui/data.tsx'
 import { Button, Segmented, TextField, cx } from '../../ui/controls.tsx'
 import { PublicArea } from '../../ui/public.tsx'
+import { filesOf } from '../../ui/drop.ts'
 import { DropZone, uploadFile, useUploads } from '../../ui/media.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { dropToast, toast, toastError } from '../../ui/toast.tsx'
@@ -369,10 +370,11 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   useEffect(() => {
     if (layered) return
     const onPaste = (event: ClipboardEvent) => {
-      const files = [...(event.clipboardData?.files ?? [])]
+      const data = event.clipboardData
       // Text that was copied with a picture of itself, for example from a document, stays text.
-      if (!files.length || event.clipboardData?.getData('text/plain').trim()) return
+      if (!data?.types.includes('Files') || data.getData('text/plain').trim()) return
       event.preventDefault()
+      const files = filesOf(data)
       paste.current(files.map((file, i) => (/^image\.\w+$/.test(file.name) ? new File([file], `${t('Pasted picture')}${files.length > 1 ? ` ${i + 1}` : ''}.${file.name.split('.').at(-1)}`, { type: file.type }) : file)))
     }
     document.addEventListener('paste', onPaste)

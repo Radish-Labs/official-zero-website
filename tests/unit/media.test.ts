@@ -60,7 +60,10 @@ test('a file that was cut off is called damaged, and its upload is over', async 
   }
   // A long header, version 1, that ends before its length.
   const film = Buffer.concat([box('ftyp', Buffer.from('isom\0\0\0\0', 'latin1')), box('moov', box('mvhd', Buffer.concat([Buffer.from([1, 0, 0, 0]), Buffer.alloc(16)])))])
+  // The photos of an iPhone lie in the boxes of a film. Saving them again as they are would not help anybody.
+  const photo = (brand: string) => Buffer.concat([box('ftyp', Buffer.from(`${brand}\0\0\0\0mif1${brand}`, 'latin1')), box('meta', Buffer.alloc(40)), box('mdat', Buffer.alloc(400))])
   const cut: [string, Buffer, RegExp][] = [
+    ...['heic', 'heix', 'mif1', 'msf1', 'avif'].map((brand): [string, Buffer, RegExp] => [`IMG_2041.${brand}`, photo(brand), /^This kind of photo does not work here\. .*JPG.*Most Compatible\.$/]),
     ...[12, 16, 20].map((n): [string, Buffer, RegExp] => [`${n}.png`, png.subarray(0, n), /This picture is damaged/]),
     ...[16, 20].map((n): [string, Buffer, RegExp] => [`${n}.webp`, webp.subarray(0, n), /This picture is damaged/]),
     ['head.mp4', film, /no video in this file, or it is damaged/],

@@ -344,6 +344,12 @@ export const composer: Record<string, string> = {
   'Not sent': 'Tidak tayang',
   Live: 'Tayang',
 
+  // What cannot be sent
+  '“{name}” is a folder. Drop the files inside it instead.': '“{name}” adalah folder. Letakkan file di dalamnya saja.',
+  '{n} of these are folders. Drop the files inside them instead.': '{n} di antaranya folder. Letakkan file di dalamnya saja.',
+  'This file cannot be read any more. Choose it again.': 'File ini sudah tidak bisa dibaca. Pilih lagi.',
+  'This kind of photo does not work here. Save or send it as JPG. On an iPhone: Settings, Camera, Formats, Most Compatible.': 'Jenis foto ini tidak bisa dipakai di sini. Simpan atau kirim sebagai JPG. Di iPhone: Pengaturan, Kamera, Format, Paling Kompatibel.',
+
   // What the server says about files
   'The file did not arrive in full, or is larger than announced.': 'File tidak terkirim lengkap, atau lebih besar dari yang disebutkan.',
   'The file did not arrive in full. Send it again with a new link.': 'File tidak terkirim lengkap. Kirim lagi dengan link baru.',

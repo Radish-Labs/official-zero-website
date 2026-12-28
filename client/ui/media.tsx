@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { Button, cx } from './controls.tsx'
-import { useDropAnywhere } from './drop.ts'
+import { filesOf, holdsFiles, useDropAnywhere } from './drop.ts'
 import { ApiError, api } from '../app/api.ts'
 import { useBrandId } from '../app/session.tsx'
 import { t } from '../app/i18n.ts'
@@ -91,48 +91,72 @@ async function pictures(file: File): Promise<{ thumb: Blob | null; poster: Blob 
   return nothing
 }
 
-/**
- * Sends one file in parts of 8 MB, because the host cuts requests off after two minutes. A part that fails is sent again, and the
- * server says from where. `progress` goes from 0 to 1.
- */
-export async function uploadFile(brand: string, file: File, progress: (part: number) => void = () => {}, signal?: AbortSignal): Promise<Asset> {
-  const base = `/api/b/${brand}/uploads`
-  const opened = await api<{ id: string; part: number }>(base, { body: { name: file.name, bytes: file.size }, signal })
-  let sent = 0
-  let misses = 0
-  while (sent < file.size) {
+/** Asking again would get the same answer. A part that does not fit and too many requests at once are no such case. */
+const settled = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429 && error.code !== 'wrong-part'
+/** Does what the line broke off up to five times more, and waits longer each time. */
+async function patient<T>(work: (misses: number) => Promise<T>): Promise<T> {
+  for (let misses = 0; ; ) {
     try {
-      const { received } = await api<{ received: number }>(`${base}/${opened.id}?from=${sent}`, {
-        method: 'PUT',
-        raw: file.slice(sent, sent + opened.part),
-        headers: { 'Content-Type': 'application/octet-stream' },
-        signal,
-      })
-      sent = received
-      misses = 0
-      progress((sent / file.size) * 0.94)
+      return await work(misses)
     } catch (error) {
-      if ((error as Error).name === 'AbortError' || ++misses > 5) throw error
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429 && error.code !== 'wrong-part') throw error
+      if (settled(error) || ++misses > 5) throw error
       await new Promise((done) => setTimeout(done, misses * 1200))
-      sent = (await api<{ received: number }>(`${base}/${opened.id}`, { signal })).received
     }
   }
-  const small = await pictures(file)
-  const asset = await api<Asset>(`${base}/${opened.id}/done`, { body: {}, signal })
-  for (const name of ['thumb', 'poster'] as const) {
-    const blob = small[name]
-    if (blob && !asset[name]) await api(`/api/b/${brand}/assets/${asset.id}/${name}`, { raw: blob, headers: { 'Content-Type': 'image/jpeg' }, signal }).catch(() => {})
+}
+
+/** The upload that a file already has on the server, so that a further try goes on from there. */
+type Begun = { id?: string }
+
+/**
+ * Sends one file in parts of 8 MB, because the host cuts requests off after two minutes. After a break only the server knows how much
+ * arrived, so it says from where to go on, also when somebody tries it again later with the same `begun`. `progress` goes from 0 to 1.
+ */
+export async function uploadFile(brand: string, file: File, progress: (part: number) => void = () => {}, begun: Begun = {}): Promise<Asset> {
+  const hopeless = unfit(file)
+  if (hopeless) throw new ApiError(t(hopeless), 415)
+  const base = `/api/b/${brand}/uploads`
+  type Held = { id: string; part: number; received: number }
+  const ask = () => api<Held>(`${base}/${begun.id}`)
+  try {
+    const before = begun.id && (await ask().catch((error: ApiError) => (error.code === 'missing' ? null : Promise.reject(error))))
+    const { id, part, received } = before || (await api<Held>(base, { body: { name: file.name, bytes: file.size } }))
+    begun.id = id
+    for (let sent = received; sent < file.size; ) {
+      progress((sent / file.size) * 0.94)
+      sent = await patient(async (misses) => {
+        const from = misses ? (await ask()).received : sent
+        if (from === file.size) return from
+        // Read first, so that a file that went away is not taken for a line that is gone.
+        const raw = await file.slice(from, from + part).arrayBuffer().catch(() => Promise.reject(new ApiError(t('This file cannot be read any more. Choose it again.'), 400)))
+        return (await api<Held>(`${base}/${id}?from=${from}`, { method: 'PUT', raw, headers: { 'Content-Type': 'application/octet-stream' } })).received
+      })
+    }
+    progress(0.94)
+    const small = await pictures(file)
+    const asset = await patient(() => api<Asset>(`${base}/${id}/done`, { body: {} }))
+    for (const name of ['thumb', 'poster'] as const) {
+      const raw = small[name]
+      // Without its small picture the file is still of use.
+      if (raw && !asset[name]) asset[name] = await patient(() => api(`/api/b/${brand}/assets/${asset.id}/${name}`, { raw, headers: { 'Content-Type': 'image/jpeg' } })).then(() => true, () => false)
+    }
+    progress(1)
+    return asset
+  } catch (error) {
+    // Nothing is left there to go on from.
+    if (['missing', 'restart'].includes((error as ApiError).code)) delete begun.id
+    throw error
   }
-  progress(1)
-  return { ...asset, thumb: asset.thumb || !!small.thumb, poster: asset.poster || !!small.poster }
 }
 
 /** Why a file can never arrive, known before a single byte is sent. The server looks into the file itself and has the last word. */
-function unfit({ size, type }: File): string | null {
+function unfit({ name, size, type: given }: File): string | null {
   if (!size) return 'This file is empty.'
+  const type = given === 'application/octet-stream' ? '' : given
+  // Not every computer knows the photos of an iPhone, so the name counts as well.
+  if (/^image\/(hei[cf]|avif)/.test(type) || (!type && /\.(hei[cf]|hif|avif)$/i.test(name))) return 'This kind of photo does not work here. Save or send it as JPG. On an iPhone: Settings, Camera, Formats, Most Compatible.'
   const image = /^image\/(png|jpe?g|pjpeg|webp|gif)$/.test(type)
-  if (type && type !== 'application/octet-stream' && !image && !/^(video\/(mp4|quicktime|x-m4v)|application\/pdf)$/.test(type)) return 'This kind of file does not work here. Use JPG, PNG, WebP, GIF, MP4, MOV or PDF.'
+  if (type && !image && !/^(video\/(mp4|quicktime|x-m4v)|application\/pdf)$/.test(type)) return 'This kind of file does not work here. Use JPG, PNG, WebP, GIF, MP4, MOV or PDF.'
   if (image && size > 40 * 1024 ** 2) return 'This picture is too large. The limit is 40 MB.'
   return size > 1024 ** 3 ? 'This file is too large. The limit is 1 GB.' : null
 }
@@ -142,17 +166,15 @@ export type Upload = { key: string; name: string; part: number; error: string | 
 /** Uploads several files one after another and reports each one that arrived. */
 export function useUploads(brand: string, arrived: (asset: Asset) => void) {
   const [items, setItems] = useState<Upload[]>([])
-  const files = useRef(new Map<string, File>())
+  const files = useRef(new Map<string, { file: File; begun: Begun }>())
   const latest = useRef(arrived)
   latest.current = arrived
   const change = (key: string, patch: Partial<Upload>) => setItems((list) => list.map((item) => (item.key === key ? { ...item, ...patch } : item)))
   const bring = async (key: string) => {
-    const file = files.current.get(key)
-    if (!file) return
-    const hopeless = unfit(file)
-    if (hopeless) return change(key, { error: t(hopeless), refused: true })
+    const one = files.current.get(key)
+    if (!one) return
     try {
-      const asset = await uploadFile(brand, file, (part) => change(key, { part }))
+      const asset = await uploadFile(brand, one.file, (part) => change(key, { part }), one.begun)
       files.current.delete(key)
       setItems((old) => old.filter((item) => (item.key === key && item.preview && URL.revokeObjectURL(item.preview), item.key !== key)))
       latest.current(asset)
@@ -162,7 +184,7 @@ export function useUploads(brand: string, arrived: (asset: Asset) => void) {
   }
   const add = async (list: FileList | File[]) => {
     const fresh = [...list].map((file) => ({ file, key: crypto.randomUUID() }))
-    for (const { file, key } of fresh) files.current.set(key, file)
+    for (const { file, key } of fresh) files.current.set(key, { file, begun: {} })
     setItems((old) => [
       ...old,
       ...fresh.map(({ file, key }) => ({
@@ -174,13 +196,15 @@ export function useUploads(brand: string, arrived: (asset: Asset) => void) {
         kind: (file.type.startsWith('video/') ? 'video' : file.type.startsWith('image/') ? 'image' : 'document') as Kind,
       })),
     ])
-    for (const { key } of fresh) await bring(key)
+    // What can never arrive says so at once, and not after the others.
+    for (const { file, key } of fresh) if (unfit(file)) void bring(key)
+    for (const { file, key } of fresh) if (!unfit(file)) await bring(key)
   }
   return {
     items,
     add,
-    /** Sends a file that did not arrive once more. */
-    again: (key: string) => (change(key, { error: null, part: 0 }), bring(key)),
+    /** Goes on with a file that did not arrive. */
+    again: (key: string) => (change(key, { error: null }), bring(key)),
     drop: (key: string) => (files.current.delete(key), setItems((old) => old.filter((item) => item.key !== key))),
   }
 }
@@ -201,7 +225,7 @@ export function DropZone({ onFiles, children, className, accept = 'image/png,ima
   const [over, setOver] = useState(false)
   const above = useDropAnywhere(anywhere, onFiles, undefined, input) !== null
   const drag = (event: DragEvent) => {
-    if (!event.dataTransfer.types.includes('Files')) return
+    if (!holdsFiles(event)) return
     event.preventDefault()
     setOver(true)
   }
@@ -212,10 +236,11 @@ export function DropZone({ onFiles, children, className, accept = 'image/png,ima
         onDragOver: drag,
         onDragLeave: (event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setOver(false),
         onDrop: (event) => {
-          if (!event.dataTransfer.files.length) return
+          if (!holdsFiles(event)) return
           event.preventDefault()
           setOver(false)
-          onFiles([...event.dataTransfer.files])
+          const files = filesOf(event.dataTransfer)
+          if (files.length) onFiles(files)
         },
       })}
     >
