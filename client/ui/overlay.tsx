@@ -19,7 +19,7 @@ export function usePhone() {
   return phone
 }
 
-const stack: symbol[] = []
+const stack: RefObject<HTMLElement | null>[] = []
 
 /** Keeps the focus inside, closes on Escape and gives the focus back. Only the one on top listens. */
 export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, active = true) {
@@ -29,15 +29,14 @@ export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, 
   const opener = useRef(document.activeElement as HTMLElement | null)
   useEffect(() => {
     if (!active) return
-    const me = Symbol()
-    stack.push(me)
+    stack.push(box)
     const inside = box.current?.contains(document.activeElement)
     const before = inside ? opener.current : (document.activeElement as HTMLElement | null)
     // Only what Tab itself would stop at: of the days in a month and the tabs of the settings that is one.
     const list = () => [...(box.current?.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]') ?? [])].filter((el) => el.tabIndex >= 0 && (el.offsetParent !== null || el === document.activeElement))
     if (!inside) (box.current?.querySelector<HTMLElement>('[autofocus],[data-autofocus]') ?? (isPhone() ? box.current : (list()[0] ?? box.current)))?.focus({ preventScroll: true })
     const keys = (event: KeyboardEvent) => {
-      if (stack.at(-1) !== me) return
+      if (stack.at(-1) !== box) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -54,13 +53,13 @@ export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, 
     document.addEventListener('keydown', keys, true)
     return () => {
       document.removeEventListener('keydown', keys, true)
-      stack.splice(stack.indexOf(me), 1)
+      stack.splice(stack.lastIndexOf(box), 1)
       if (before?.isConnected) before.focus({ preventScroll: true })
     }
   }, [active, box])
 }
-/** True while a dialog, sheet or menu is open, so that page shortcuts stay quiet. */
-export const layerOpen = () => stack.length > 0
+/** True while a dialog, sheet or menu is open, so that page shortcuts stay quiet. For a part of a dialog: while another one is open above it. */
+export const layerOpen = (part?: Element | null) => stack.length > 0 && !(part && stack.at(-1)!.current?.contains(part))
 
 /** The dark ground behind a dialog. A press beside the dialog closes it. */
 export function Scrim({ children, close }: { children: ReactNode; close: () => void }) {

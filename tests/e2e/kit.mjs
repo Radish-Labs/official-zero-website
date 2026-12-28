@@ -222,6 +222,20 @@ export async function flick(page, target, by) {
   await finger.detach()
 }
 
+/** Files from the computer: held over the middle of something, where `look` can look around, and dropped there. */
+export async function drop(page, target, paths, look) {
+  const { x, y, width, height } = await target.boundingBox()
+  const hand = await page.context().newCDPSession(page)
+  const at = (type) => hand.send('Input.dispatchDragEvent', { type, x: x + width / 2, y: y + height / 2, data: { items: [], files: paths, dragOperationsMask: 1 } })
+  await at('dragEnter')
+  await at('dragOver')
+  // A real hand is never quite still, and the page takes a long silence for files that are gone.
+  const moving = setInterval(() => void at('dragOver').catch(() => {}), 200)
+  await Promise.resolve(look?.()).finally(() => clearInterval(moving))
+  await at('drop')
+  await hand.detach()
+}
+
 /** Waits until nothing fades or slides any more. What moves for ever, such as a waiting sign, does not count. */
 export const settled = (page) =>
   page.evaluate(() => Promise.race([

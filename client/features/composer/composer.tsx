@@ -69,6 +69,8 @@ export type ComposerProps = {
   postId?: string
   /** Start with these files from the library. */
   assetIds?: string[]
+  /** Start with these files from the computer, for example dropped on a day. They are uploaded once the form is open. */
+  files?: File[]
   campaignId?: string
   accountId?: string
   onSaved?: (postIds: string[]) => void
@@ -85,17 +87,17 @@ export function Composer(props: ComposerProps) {
   const [copy, setCopy] = useState<Draft | null>(null)
   if (!can('create'))
     return (
-      <Dialog title={t('New post')} close={props.close}>
+      <Dialog title={props.postId ? t('Change post') : t('New post')} close={props.close}>
         <Empty small icon="lock" title={t('You can look at everything here, but not write posts.')} note={t('Ask the manager of this brand when you need to.')} />
       </Dialog>
     )
-  if (postId) return <Existing key={postId} id={postId} close={props.close} onSaved={props.onSaved} openPost={setPostId} copy={(draft) => (setCopy(draft), setPostId(undefined))} />
+  if (postId) return <Existing key={postId} id={postId} files={props.files} close={props.close} onSaved={props.onSaved} openPost={setPostId} copy={(draft) => (setCopy(draft), setPostId(undefined))} />
   return <Fresh key={copy ? 'copy' : 'new'} {...props} copy={copy} />
 }
 
 /* ---- The two ways in ---- */
 
-function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSaved, copy }: ComposerProps & { copy: Draft | null }) {
+function Fresh({ close, day, at: moment, assetIds, files: brought, campaignId, accountId, onSaved, copy }: ComposerProps & { copy: Draft | null }) {
   const at = useAt()
   const me = useMe()
   const brand = useBrandId()
@@ -134,10 +136,10 @@ function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSave
         <Ready of={accounts} wait={<Waiting />}>{() => <Waiting />}</Ready>
       </Dialog>
     )
-  return <Window start={start} accounts={accounts.data ?? []} timed={!!moment} close={close} onSaved={onSaved} />
+  return <Window start={start} accounts={accounts.data ?? []} timed={!!moment} files={brought} close={close} onSaved={onSaved} />
 }
 
-function Existing({ id, close, onSaved, openPost, copy }: { id: string; close: () => void; onSaved?: (ids: string[]) => void; openPost: (id: string) => void; copy: (draft: Draft) => void }) {
+function Existing({ id, files, close, onSaved, openPost, copy }: { id: string; files?: File[]; close: () => void; onSaved?: (ids: string[]) => void; openPost: (id: string) => void; copy: (draft: Draft) => void }) {
   const at = useAt()
   const accounts = useApi<Account[]>(at('/accounts'))
   const post = useApi<PostFull>(at(`/posts/${id}`))
@@ -155,7 +157,7 @@ function Existing({ id, close, onSaved, openPost, copy }: { id: string; close: (
         <Ready of={post} wait={<Waiting />}>{() => <Ready of={accounts} wait={<Waiting />}>{() => <Waiting />}</Ready>}</Ready>
       </Dialog>
     )
-  return <Window key={id} start={draftOf(post.data)} post={post.data} reload={post.reload} accounts={withAccount(accounts.data, post.data)} timed close={close} onSaved={onSaved} openPost={openPost} copy={copy} />
+  return <Window key={id} start={draftOf(post.data)} post={post.data} reload={post.reload} accounts={withAccount(accounts.data, post.data)} timed files={files} close={close} onSaved={onSaved} openPost={openPost} copy={copy} />
 }
 /** The account of an old post may have been removed since. Its post can still be read and changed. */
 const withAccount = (accounts: Account[], post: PostFull): Account[] =>
@@ -182,6 +184,7 @@ type WindowProps = {
   accounts: Account[]
   /** The time was given, so it does not follow the accounts any more. */
   timed: boolean
+  files?: File[]
   post?: PostFull
   reload?: () => Promise<void>
   close: () => void
@@ -190,7 +193,7 @@ type WindowProps = {
   copy?: (draft: Draft) => void
 }
 
-function Window({ start, accounts: list, timed, post, reload, close, onSaved, openPost, copy }: WindowProps) {
+function Window({ start, accounts: list, timed, files, post, reload, close, onSaved, openPost, copy }: WindowProps) {
   const at = useAt()
   const me = useMe()
   const can = useCan()
@@ -299,6 +302,12 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const addFiles = (files: File[]) => {
     if (files.length) void uploads.add(files)
   }
+  // What somebody wrote about this post earlier and did not save would be replaced by a new file, so that question comes first. Taken out of
+  // the list, the files do not go into another post that is opened from here as well. What is live takes none, but its copy does.
+  const undecided = !!post && !!unsent && !dirty
+  useEffect(() => {
+    if (!undecided && post?.delivery !== 'live') addFiles((files ?? []).splice(0))
+  }, [undecided])
   const pick = () => (form.current?.closest('.cmp-zone')?.querySelector('input[type=file]') as HTMLInputElement | null)?.click()
   const paste = useRef(addFiles)
   paste.current = addFiles
@@ -449,7 +458,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
           ]}
         />
       )}
-      <DropZone className="cmp-zone cmp-main" onFiles={addFiles}>
+      <DropZone anywhere className="cmp-zone cmp-main" onFiles={addFiles}>
         <div className="cmp-form" ref={form} data-scroll hidden={phone && view === 'look'}>
           {unsent && !dirty && (
             <Alert
@@ -462,7 +471,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
                 </div>
               }
             >
-              {[post ? '' : excerpt(unsent.draft), ago(unsent.at)].filter(Boolean).join(' · ')}
+              {[post ? '' : excerpt(unsent.draft), ago(unsent.at), post && files?.length ? tn(files.length, 'Your file is added once you choose.', 'Your {n} files are added once you choose.') : ''].filter(Boolean).join(' · ')}
             </Alert>
           )}
           {post && <Story post={post} />}

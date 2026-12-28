@@ -258,6 +258,8 @@ export const composer: Record<string, string> = {
   // Not finished
   'You did not finish this one': 'Ada yang belum Anda selesaikan',
   'You changed this post earlier and did not save it.': 'Anda pernah mengubah posting ini dan belum menyimpannya.',
+  'Your file is added once you choose.': 'File Anda ditambahkan setelah Anda memilih.',
+  'Your {n} files are added once you choose.': '{n} file Anda ditambahkan setelah Anda memilih.',
   Continue: 'Lanjutkan',
   Delete: 'Hapus',
   'Close this post?': 'Tutup posting ini?',

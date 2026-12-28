@@ -1,6 +1,7 @@
 import { useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { Button, cx } from './controls.tsx'
+import { useDropAnywhere } from './drop.ts'
 import { ApiError, api } from '../app/api.ts'
 import { useBrandId } from '../app/session.tsx'
 import { t } from '../app/i18n.ts'
@@ -184,10 +185,21 @@ export function useUploads(brand: string, arrived: (asset: Asset) => void) {
   }
 }
 
-/** Choose files with a click, or drop them here. */
-export function DropZone({ onFiles, children, className, accept = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,application/pdf', multiple = true, label }: { onFiles: (files: File[]) => void; children?: ReactNode; className?: string; accept?: string; multiple?: boolean; label?: string }) {
+/** Lies over the page while somebody holds files above it that it can take. */
+export const DropHint = ({ children }: { children: ReactNode }) => (
+  <div className="drop-hint">
+    <div>
+      <Icon name="upload" />
+      {children}
+    </div>
+  </div>
+)
+
+/** Choose files with a click, or drop them here. With `anywhere` they may also fall beside it, on any other part of the page or the dialog. */
+export function DropZone({ onFiles, children, className, accept = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,application/pdf', multiple = true, label, anywhere = false }: { onFiles: (files: File[]) => void; children?: ReactNode; className?: string; accept?: string; multiple?: boolean; label?: string; anywhere?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
+  const above = useDropAnywhere(anywhere, onFiles, undefined, input) !== null
   const drag = (event: DragEvent) => {
     if (!event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
@@ -195,15 +207,17 @@ export function DropZone({ onFiles, children, className, accept = 'image/png,ima
   }
   return (
     <div
-      className={cx(className, over && 'is-over')}
-      onDragOver={drag}
-      onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setOver(false)}
-      onDrop={(event) => {
-        if (!event.dataTransfer.files.length) return
-        event.preventDefault()
-        setOver(false)
-        onFiles([...event.dataTransfer.files])
-      }}
+      className={cx(className, (over || above) && 'is-over')}
+      {...(!anywhere && {
+        onDragOver: drag,
+        onDragLeave: (event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setOver(false),
+        onDrop: (event) => {
+          if (!event.dataTransfer.files.length) return
+          event.preventDefault()
+          setOver(false)
+          onFiles([...event.dataTransfer.files])
+        },
+      })}
     >
       <input ref={input} type="file" hidden accept={accept} multiple={multiple} onChange={(e) => (e.target.files?.length && onFiles([...e.target.files]), (e.target.value = ''))} />
       {children}

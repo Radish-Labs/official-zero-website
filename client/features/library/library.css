@@ -28,11 +28,7 @@ html[data-device='computer'] .lib-tile:hover .lib-pic > .thumb > img { transform
 .lib-tags .chip { min-height: 32px; }
 .lib-tags .chip i { color: var(--so-ink3); font: 500 11px/1 var(--so-mono); }
 
-/* Dropping files anywhere on the page */
 .lib-page { position: relative; display: flex; flex-direction: column; min-height: calc(100svh - 128px); }
-.lib-over { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: var(--so-scrim); animation: so-fade 0.2s both; pointer-events: none; }
-.lib-over > div { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 56px; border: 1.5px dashed var(--so-ink2); border-radius: 32px; background: var(--so-panel); box-shadow: var(--so-sh2); font-size: 18px; font-weight: 600; }
-.lib-over svg { width: 32px; height: 32px; }
 
 /* Choosing several */
 .lib-choice { position: sticky; bottom: 6px; z-index: 20; display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: auto auto 0; padding: 8px 8px 8px 20px; border: 1px solid var(--so-line2); border-radius: 999px; background: var(--so-card); box-shadow: var(--so-sh2); animation: so-rise 0.45s var(--so-ease) both; }

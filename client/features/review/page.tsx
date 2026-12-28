@@ -9,7 +9,8 @@ import { ThemeButton, usePulse } from '../../app/shell.tsx'
 import { Button, Segmented, cx } from '../../ui/controls.tsx'
 import { Bone, Empty, Worm } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import { fileUrl } from '../../ui/media.tsx'
+import { useDropAnywhere } from '../../ui/drop.ts'
+import { DropHint, fileUrl } from '../../ui/media.tsx'
 import { Confirm, MoreMenu, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { clearToasts, lastUndo, toast, toastError } from '../../ui/toast.tsx'
 import { STATUS } from '../../ui/status.ts'
@@ -104,6 +105,13 @@ export default function Place({ rest }: PlaceProps) {
   const [looking, setLooking] = useState<number | 'before' | null>(null)
   const [asking, setAsking] = useState<Asking>(null)
   const [dialog, setDialog] = useState<'edit' | 'date' | 'copy' | 'delete' | 'keys' | null>(null)
+  const [brought, setBrought] = useState<File[]>([])
+  const edit = (files: File[] = []) => {
+    setBrought(files)
+    setDialog('edit')
+  }
+  // Files that fall on the post open its form, and it takes them, or says why this post cannot change.
+  const holding = useDropAnywhere(!!post, (files) => edit(files)) !== null
   const [pulled, setPulled] = useState(false)
   const [stamp, setStamp] = useState<{ kind: Decision; n: number } | null>(null)
   const [doing, setDoing] = useState('')
@@ -374,7 +382,7 @@ export default function Place({ rest }: PlaceProps) {
       if (target.closest('button,a,[role=slider]') && target.matches(':focus-visible')) return
       if (togglePlay(stage.current)) event.preventDefault()
     } else if (!post || post.delivery === 'live' || Date.now() < quiet.current) return
-    else if (key === 'e' && can.create) does(() => setDialog('edit'))
+    else if (key === 'e' && can.create) does(() => edit())
     else if (looking !== null && ['a', 's', 'h'].includes(key)) does(() => toast(t('This is an older version. Go back to the current one first.'), { tone: 'info' }))
     else if (!can.approve || (post.status === 'draft' && ['a', 's', 'h'].includes(key))) return
     else if (replaced && ['a', 's', 'h'].includes(key)) does(seen)
@@ -425,7 +433,7 @@ export default function Place({ rest }: PlaceProps) {
   const full = !!platform && !!shown && isFull(platform, shown.format)
   const menu: (MenuItem | false | null | undefined)[] = post
     ? [
-        can.create && !settled && { label: t('Edit'), icon: 'edit', onClick: () => setDialog('edit') },
+        can.create && !settled && { label: t('Edit'), icon: 'edit', onClick: () => edit() },
         can.create && !settled && { label: guarded ? t('Suggest a different time') : t('Change the date'), icon: 'calendar', onClick: () => setDialog('date') },
         can.create && { label: t('Copy to other accounts'), icon: 'copy', onClick: () => setDialog('copy') },
         { label: t('History'), icon: 'history', onClick: () => go('rv-history') },
@@ -501,7 +509,7 @@ export default function Place({ rest }: PlaceProps) {
       onSlide={(n) => (setSlide(n), phone && setPulled(false))}
       can={can}
       doing={doing}
-      onEdit={() => setDialog('edit')}
+      onEdit={() => edit()}
       onDate={() => setDialog('date')}
       onProposal={answer}
       onStep={publish}
@@ -518,7 +526,7 @@ export default function Place({ rest }: PlaceProps) {
         say: refused ? <span className="t-red">{why || t('It did not go out')}</span> : waits ? why : t('Approved, not published yet'),
         busy: doing === 'schedule',
         ...(refused && can.create && needsEdit(post.deliveryNote, post.deliveryCode)
-          ? { label: t('Edit'), run: () => setDialog('edit') }
+          ? { label: t('Edit'), run: () => edit() }
           : canSchedule(post, Date.now())
             ? { label: t('Schedule'), run: () => void publish('schedule') }
             : { label: t('Publishing'), run: () => go('rv-publishing') }),
@@ -537,7 +545,7 @@ export default function Place({ rest }: PlaceProps) {
       asking={asking}
       onAsk={(next) => Date.now() >= quiet.current && setAsking(next)}
       onDecide={decide}
-      onEdit={() => setDialog('edit')}
+      onEdit={() => edit()}
       onward={onward}
       undo={mineToUndo && { event: mineToUndo, run: () => undo(post.id, post.version) }}
     />
@@ -677,9 +685,11 @@ export default function Place({ rest }: PlaceProps) {
         {phone && form}
       </main>
 
+      {holding && can.create && !settled && <DropHint>{t('Drop to add')}</DropHint>}
       {post && dialog === 'edit' && (
         <Composer
           postId={post.id}
+          files={brought}
           close={() => setDialog(null)}
           onSaved={() => {
             setLooking(null)

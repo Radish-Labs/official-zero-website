@@ -103,6 +103,8 @@ document.addEventListener('click', (event) => {
   if (part) tell({ type: 'pick', id: part.dataset.block })
 })
 document.addEventListener('submit', (event) => event.preventDefault())
+// The dashboard around it hears nothing of a file that falls here, and the browser would open it.
+for (const kind of ['dragover', 'drop']) addEventListener(kind, (event) => (event.preventDefault(), (event.dataTransfer.dropEffect = 'none')))
 addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && /^[zys]$/i.test(event.key)) { event.preventDefault(); tell({ type: 'key', key: event.key.toLowerCase(), shift: event.shiftKey }) } })
 tell({ type: 'ready' })
 `

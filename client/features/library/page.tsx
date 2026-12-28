@@ -7,7 +7,8 @@ import { t, tn } from '../../app/i18n.ts'
 import { Button, Chip, IconButton, Search, Segmented } from '../../ui/controls.tsx'
 import { Bone, Empty } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import { DropZone, fileUrl, useUploads } from '../../ui/media.tsx'
+import { useDropAnywhere } from '../../ui/drop.ts'
+import { DropHint, DropZone, fileUrl, useUploads } from '../../ui/media.tsx'
 import { Menu, layerOpen, usePhone } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import type { Asset } from '../../../shared/types.ts'
@@ -190,14 +191,7 @@ export default function Library({ rest }: PlaceProps) {
           </div>
         )}
       </div>
-      {over && (
-        <div className="lib-over">
-          <div>
-            <Icon name="upload" />
-            {t('Drop to upload')}
-          </div>
-        </div>
-      )}
+      {over !== null && <DropHint>{t('Drop to upload')}</DropHint>}
       {tagMenu && <Menu anchor={tagMenu} align="start" close={() => setTagMenu(null)} label={t('Tags')} items={[tag ? { label: t('All tags'), icon: 'close', onClick: () => setTag('') } : null, ...tags.map((one) => ({ label: one.tag, note: tn(one.n, '{n} file', '{n} files'), icon: (one.tag === tag ? 'check' : 'tag') as 'check' | 'tag', onClick: () => setTag(one.tag) }))]} />}
       {open && (
         <Details
@@ -217,41 +211,4 @@ export default function Library({ rest }: PlaceProps) {
       {writing && <Composer assetIds={writing} close={() => setWriting(null)} onSaved={stop} />}
     </Page>
   )
-}
-
-/** Files may land anywhere on the page, but not on a window above it, which takes them itself. */
-function useDropAnywhere(active: boolean, onFiles: (files: File[]) => void) {
-  const [over, setOver] = useState(false)
-  const latest = useRef(onFiles)
-  latest.current = onFiles
-  useEffect(() => {
-    if (!active) return
-    let timer: ReturnType<typeof setTimeout>
-    const carries = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files') && !layerOpen()
-    const moving = (event: DragEvent) => {
-      if (!carries(event)) return
-      event.preventDefault()
-      setOver(true)
-      clearTimeout(timer)
-      // Some browsers tell only three times a second that files are still above the page.
-      timer = setTimeout(() => setOver(false), 800)
-    }
-    const gone = (event: DragEvent) => event.relatedTarget === null && setOver(false)
-    const drop = (event: DragEvent) => {
-      if (!carries(event)) return
-      event.preventDefault()
-      setOver(false)
-      latest.current([...event.dataTransfer!.files])
-    }
-    addEventListener('dragover', moving)
-    addEventListener('dragleave', gone)
-    addEventListener('drop', drop)
-    return () => {
-      clearTimeout(timer)
-      removeEventListener('dragover', moving)
-      removeEventListener('dragleave', gone)
-      removeEventListener('drop', drop)
-    }
-  }, [active])
-  return over
 }
