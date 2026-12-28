@@ -200,7 +200,7 @@ export function postTools(app: App) {
         const skip = Math.min(200, Number(args.cursor) || 0)
         const campaignId = args.campaign ? ctx.db.get<{ id: string }>('SELECT id FROM campaigns WHERE brand_id=? AND (id=? OR code=?)', ctx.brand, args.campaign, args.campaign.toUpperCase())?.id : undefined
         if (args.campaign) check(campaignId, 'This brand has no such campaign.', 404, {}, 'missing')
-        const found = posts.listPosts(ctx, { board: args.status, accountId: args.account_id, campaignId, q: args.search, from: args.from, to: args.to, limit: Math.min(200, skip + size) })
+        const found = posts.listPosts(ctx, { board: args.status, account: args.account_id, campaign: campaignId, q: args.search, from: args.from, to: args.to, limit: Math.min(200, skip + size) })
         const items = found.items.slice(skip)
         const full = skip + size >= 200 && found.more
         return {

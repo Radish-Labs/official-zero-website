@@ -29,10 +29,11 @@ export type PostTools = {
 }
 
 /** One true sentence about what waits. */
-export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, approver: boolean): string {
+export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, approver: boolean, filtered: boolean): string {
   if (!todo.length) {
     const next = posts.filter((post) => (momentOf(post) ?? 0) > now && ['approved', 'scheduled'].includes(post.board)).sort(inOrder)[0]
     if (next) return t('Next is “{title}”, {when}.', { title: next.title, when: whenWords(momentOf(next)!) })
+    if (filtered) return t('Nothing else is planned with this filter.')
     return posts.length ? t('Nothing else is planned yet.') : t('Write the first post, or ask Claude for a plan.')
   }
   const late = todo.filter((post) => isLate(post, now)).length
@@ -44,7 +45,7 @@ export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, a
   return approver ? t('The first is planned for {when}.', { when: whenWords(first.scheduledAt!) }) : t('An approver decides about these. The first is planned for {when}.', { when: whenWords(first.scheduledAt!) })
 }
 
-export function Headline({ todo, posts, tools, onNew, small }: { todo: PostCard[]; posts: PostCard[]; tools: PostTools; onNew: () => void; small?: boolean }) {
+export function Headline({ todo, posts, tools, filtered, onNew, small }: { todo: PostCard[]; posts: PostCard[]; tools: PostTools; filtered: boolean; onNew: () => void; small?: boolean }) {
   const can = useCan()
   const approver = can('approve')
   const start = todo[0]
@@ -52,7 +53,7 @@ export function Headline({ todo, posts, tools, onNew, small }: { todo: PostCard[
     <div className={cx('pl-head', small && 'is-small')}>
       <div>
         <h2>{todo.length ? tn(todo.length, '{n} post to review', '{n} posts to review') : t('Nothing to review')}</h2>
-        <p>{waitingWords(todo, posts, tools.now, approver)}</p>
+        <p>{waitingWords(todo, posts, tools.now, approver, filtered)}</p>
       </div>
       <div className="pl-do">
         {start && (

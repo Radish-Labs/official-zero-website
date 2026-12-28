@@ -1,7 +1,6 @@
 import type { App } from '../../core/app.ts'
 import { accept } from '../../core/tools.ts'
 import { s } from '../../../shared/schema.ts'
-import type { BoardStatus } from '../../../shared/posts.ts'
 import { BOARD } from '../../../shared/posts.ts'
 import * as posts from './service.ts'
 
@@ -25,18 +24,22 @@ function split(body: any) {
   return { extra: extra && typeof extra === 'object' && !Array.isArray(extra) ? extra : undefined, rest }
 }
 
+const filterOf = (query: URLSearchParams): posts.Narrow => ({
+  board: BOARD.find((b) => b.id === query.get('board'))?.id,
+  account: query.get('account') ?? undefined,
+  campaign: query.get('campaign') ?? undefined,
+  q: query.get('q') ?? undefined,
+})
+
 export function postRoutes(app: App) {
   const r = app.router
 
-  r.get('/api/b/:brand/board', 'view', ({ ctx, query }) => posts.board(ctx, { from: query.get('from') ?? '', to: query.get('to') ?? '' }))
+  r.get('/api/b/:brand/board', 'view', ({ ctx, query }) => posts.board(ctx, { from: query.get('from') ?? '', to: query.get('to') ?? '', ...filterOf(query) }))
   // The numbers beside the navigation. Small, because every open page asks for them.
   r.get('/api/b/:brand/counts', 'view', ({ ctx }) => posts.counts(ctx))
   r.get('/api/b/:brand/posts', 'view', ({ ctx, query }) =>
-    posts.listPosts(ctx, {
-      board: BOARD.some((b) => b.id === query.get('board')) ? (query.get('board') as BoardStatus) : undefined,
-      accountId: query.get('account') ?? undefined,
-      campaignId: query.get('campaign') ?? undefined,
-      q: query.get('q') ?? undefined,
+    posts.findPosts(ctx, {
+      ...filterOf(query),
       order: query.get('order') === 'new' ? 'new' : 'time',
       before: Number(query.get('before')) || undefined,
       limit: Number(query.get('limit')) || undefined,

@@ -76,7 +76,7 @@ function load(key: string): Promise<void> {
   return entry.loading
 }
 
-export type Loaded<T> = { data: T | undefined; error: ApiError | null; loading: boolean; reload: () => Promise<void>; set: (change: T | ((old: T | undefined) => T)) => void }
+export type Loaded<T> = { data: T | undefined; /** The data still is the answer of the address before. */ kept: boolean; error: ApiError | null; loading: boolean; reload: () => Promise<void>; set: (change: T | ((old: T | undefined) => T)) => void }
 
 /** Reads an address and keeps it fresh. Pass null to wait. The last answer stays on screen while a new one loads. */
 export function useApi<T = any>(path: string | null, { keep = false }: { keep?: boolean } = {}): Loaded<T> {
@@ -102,6 +102,7 @@ export function useApi<T = any>(path: string | null, { keep = false }: { keep?: 
   if (data !== undefined) last.current = data
   return {
     data: data ?? (keep ? last.current : undefined),
+    kept: keep && data === undefined && last.current !== undefined,
     error: entry?.error ?? null,
     loading: !!entry && (!!entry.loading || (entry.data === undefined && !entry.error)),
     reload: () => (path ? load(path) : Promise.resolve()),

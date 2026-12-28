@@ -18,6 +18,21 @@ export async function run({ demo, as, phone, picture }) {
   await page.goto('/zero/calendar')
   const { items } = (await page.api('/api/b/zero/posts?board=review&limit=100')).body
   await page.getByRole('heading', { name: `${items.length} posts to review` }).waitFor()
+  // Searching, counting and reviewing go by one rule. This word stands late in one caption, so no card in the calendar shows it.
+  await page.goto('/zero/calendar?q=produknya')
+  await page.getByText('“produknya”: 1 post').waitFor()
+  const kopi = (await page.api('/api/b/zero/posts?q=kopi&limit=200')).body.items.length
+  await page.goto('/zero/calendar?q=kopi')
+  await page.getByText(`“kopi”: ${kopi} posts`).waitFor()
+  const chips = await page.locator(phone ? '.pl-chips .chip:not([aria-haspopup]) b' : '.pl-states b').allInnerTexts()
+  check(chips.reduce((sum, n) => sum + Number(n), 0) === kopi, 'the numbers of all statuses together are what the search found', { chips, kopi })
+  const facebook = items.filter((p) => p.platform === 'facebook')
+  await page.goto(`/zero/calendar?account=${facebook[0].accountId}`)
+  await page.getByRole('heading', { name: facebook.length === 1 ? '1 post to review' : `${facebook.length} posts to review` }).waitFor()
+  await page.getByRole('button', { name: 'Start reviewing' }).first().click()
+  await page.getByText(`${facebook.length} left to review · Facebook`).waitFor({ state: 'attached' })
+  await page.goto('/zero/calendar')
+
   const post = items.find((p) => p.title === 'Kopi susu untuk yang lembur')
   check(post, 'the demo has the post for this journey')
   // In the evening the demo puts it on the next day, and a full day keeps the rest of its posts behind a button.

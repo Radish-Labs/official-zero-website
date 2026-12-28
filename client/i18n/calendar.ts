@@ -8,6 +8,7 @@ export const calendar: Record<string, string> = {
   'Nothing to review': 'Tidak ada yang perlu ditinjau',
   'Next is “{title}”, {when}.': 'Berikutnya “{title}”, {when}.',
   'Nothing else is planned yet.': 'Belum ada rencana lain.',
+  'Nothing else is planned with this filter.': 'Belum ada rencana lain untuk filter ini.',
   'Write the first post, or ask Claude for a plan.': 'Tulis posting pertama, atau minta Claude membuat rencana.',
   'The planned time of one of them has passed.': 'Jadwal salah satunya sudah lewat.',
   'The planned time of {n} of them has passed.': 'Jadwal {n} di antaranya sudah lewat.',

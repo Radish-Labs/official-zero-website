@@ -6,6 +6,8 @@ html[data-device='computer'] .rv { --side-w: 420px; padding: 0 10px; }
 /* Top */
 html[data-device='computer'] .rv .rv-title { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 28px 2px 12px; }
 html[data-device='computer'] .rv .rv-title h1 { font-size: 21px; }
+/* The name of a campaign can be long, and the buttons beside it need their room. */
+html[data-device='computer'] .rv .rv-title p { max-width: 32vw; }
 .rv-steps { display: flex; align-items: center; gap: 2px; margin-right: 6px; }
 .rv-steps > span { min-width: 72px; color: var(--so-fink); font: 500 12.5px/1 var(--so-mono); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .rv-steps .so-tool:disabled { opacity: 0.35; transform: none; }

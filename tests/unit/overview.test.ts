@@ -66,6 +66,24 @@ test('the to-do list follows what the person may do', async () => {
   assert.equal(attentionOf(kit.ctx('jenang-gemi')).some((x) => x.key === 'posts.sent_back'), false, 'another brand sees nothing of it')
 })
 
+test('a time that has passed is no plan for the next 24 hours', () => {
+  const put = (title: string, day: number, clock: string) =>
+    (createPosts(kit.ctx('zfit'), { posts: [{ accountId: kit.account('zfit', 'instagram'), format: 'feed', title, caption: 'Latihan pagi.', media: [{ assetId: kit.asset('zfit', 'zfit-fiber-1'), alt: 'Latihan' }], scheduledAt: at(addDays(dayOf(NOW), day), clock) }], submit: true } as any) as any).ids[0]
+  const said = (now: number) => {
+    const approver = { ...kit.ctx('zfit', 'approver'), now }
+    const { title, vars, note, level } = attentionOf(approver).find((x) => x.key === 'posts.review')!
+    return [title, vars!.n, vars!.late, note, level]
+  }
+  put('Satu', 1, '09:00')
+  const first = at(addDays(dayOf(NOW), 1), '08:00')
+  assert.deepEqual(said(first), ['1 post to review', 1, 0, 'At least one is planned for the next 24 hours.', 'amber'])
+  assert.deepEqual(said(first + 2 * 3600_000), ['1 post to review', 1, 1, 'Its planned time has passed.', 'amber'])
+  put('Dua', 1, '10:00')
+  put('Tiga', 1, '20:00')
+  assert.deepEqual(said(first + 1.5 * 3600_000), ['{n} posts to review', 3, 1, 'The planned time of one of them has passed.', 'amber'])
+  assert.deepEqual(said(first + 6 * 3600_000), ['{n} posts to review', 3, 2, 'The planned time of {late} of them has passed.', 'amber'])
+})
+
 test('one check that breaks does not hide the others', () => {
   kit.app.attention.unshift(() => {
     throw new Error('broken on purpose')

@@ -2,7 +2,7 @@ import type { App } from '../../core/app.ts'
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { can, isAgent, type Actor } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
-import { board, listPosts, toCard, CARD } from '../posts/service.ts'
+import { board, counts, listPosts, toCard, CARD } from '../posts/service.ts'
 import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, type Span } from '../profit/facade.ts'
 import { accountValues, againstUsual, postValues, siteValues } from '../metrics/facade.ts'
 import { BRANDS, BRAND_IDS, type BrandId } from '../../../shared/brands.ts'
@@ -55,10 +55,7 @@ function span(input: { from?: string; to?: string }, now: number): Span {
 /** The same rule as in Analytics and Profit, so that three pages never show three different changes for the same days. */
 const before = (span: Span): Span => comparison(span, 'before')!
 
-const reviewOf = (ctx: Ctx) => {
-  const { items } = listPosts(ctx, { board: 'review', limit: 200 })
-  return { count: items.length, first: items[0]?.id ?? null }
-}
+const reviewOf = (ctx: Ctx) => ({ count: counts(ctx).review, first: listPosts(ctx, { board: 'review', limit: 1 }).items[0]?.id ?? null })
 
 function campaignsOf(ctx: Ctx, period: Span): CampaignResult[] {
   const seesProfit = mayProfit(ctx)
@@ -169,19 +166,23 @@ export function together(app: App, actor: Actor, input: { from?: string; to?: st
 export function contentChecks(ctx: Ctx): Attention[] {
   const out: Attention[] = []
   const today = dayOf(ctx.now)
-  const review = ctx.db.get<{ n: number; next: number | null; first: string | null }>(
-    `SELECT count(*) AS n, min(scheduled_at) AS next, (SELECT id FROM posts WHERE brand_id=?1 AND deleted_at IS NULL AND status='review' AND delivery<>'live' ORDER BY scheduled_at IS NULL, scheduled_at, id LIMIT 1) AS first
+  const review = ctx.db.get<{ n: number; late: number; next: number | null; first: string | null }>(
+    `SELECT count(*) AS n, coalesce(sum(scheduled_at < ?2), 0) AS late, min(scheduled_at) AS next,
+       (SELECT id FROM posts WHERE brand_id=?1 AND deleted_at IS NULL AND status='review' AND delivery<>'live' ORDER BY scheduled_at IS NULL, scheduled_at, id LIMIT 1) AS first
      FROM posts WHERE brand_id=?1 AND deleted_at IS NULL AND status='review' AND delivery<>'live'`,
     ctx.brand,
+    ctx.now,
   )!
   if (review.n) {
+    const { n, late } = review
     const soon = review.next != null && review.next < ctx.now + DAY
     out.push({
       key: 'posts.review',
       level: soon ? 'amber' : 'info',
-      title: review.n === 1 ? '1 post to review' : '{n} posts to review',
-      vars: { n: review.n },
-      note: soon ? 'At least one is planned for the next 24 hours.' : undefined,
+      title: n === 1 ? '1 post to review' : '{n} posts to review',
+      vars: { n, late },
+      // The calendar says the same: what has passed needs a new time first, and that is more than “soon”.
+      note: late ? (n === 1 ? 'Its planned time has passed.' : late === 1 ? 'The planned time of one of them has passed.' : 'The planned time of {late} of them has passed.') : soon ? 'At least one is planned for the next 24 hours.' : undefined,
       to: `/review/${review.first}`,
       action: 'Start reviewing',
       at: review.next ?? undefined,

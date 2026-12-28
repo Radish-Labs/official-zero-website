@@ -229,7 +229,7 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
   const span = readSpan(ctx, input, start)
   const links = ctx.db.all(`${LINK} AND l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid`, ctx.brand, row.id)
   const results = resultsFor(ctx, span)
-  const posts = listPosts(ctx, { campaignId: row.id, limit: 60, order: 'time' }).items
+  const posts = listPosts(ctx, { campaign: row.id, limit: 60, order: 'time' }).items
   return {
     campaign: {
       ...toCard(row),

@@ -11,19 +11,20 @@ import { Icon } from '../../ui/icons.tsx'
 import { fileUrl } from '../../ui/media.tsx'
 import { Confirm, MoreMenu, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { clearToasts, lastUndo, toast, toastError } from '../../ui/toast.tsx'
-import { stands, type PostContent, type PostFull } from '../../../shared/posts.ts'
+import { BOARD, stands, type BoardStatus, type PostContent, type PostFull } from '../../../shared/posts.ts'
+import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { NEEDS_PERSON } from '../../../shared/publish.ts'
 import type { Account } from '../../../shared/types.ts'
 import { Composer } from '../composer/composer.tsx'
 import { calm } from '../previews/parts.tsx'
 import { PostPreview, isFull, slidesIn, togglePlay, useTheme } from '../previews/preview.tsx'
-import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type Decision } from './bar.tsx'
+import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type Decision, type Which } from './bar.tsx'
 import { CopyDialog, DateDialog, KeysDialog } from './dialogs.tsx'
 import { Details, State } from './details.tsx'
 import { canSchedule, type Step } from './publishing.tsx'
 import { nextToReview, undoable, wayBack } from './order.ts'
 import { useQueue } from './queue.ts'
-import { away, momentIn, momentOn, momentWords, networkName } from './words.ts'
+import { STATUS, away, momentIn, momentOn, momentWords, networkName } from './words.ts'
 import './review.css'
 
 type Device = 'phone' | 'computer'
@@ -53,7 +54,7 @@ export default function Place({ rest }: PlaceProps) {
   const [query] = useQuery()
   usePulse(brand.id)
   const can = { create: allowed('create'), approve: allowed('approve') }
-  const filter = { board: query.get('board') ?? '', campaign: query.get('campaign') ?? '', account: query.get('account') ?? '' }
+  const filter = { board: BOARD.find((one) => one.id === query.get('board'))?.id ?? ('' as const), campaign: query.get('campaign') ?? '', account: query.get('account') ?? '', q: query.get('q') ?? '' }
   const back = wayBack(brand.id, query.get('from'))
 
   const loaded = useApi<PostFull>(id ? at(`/posts/${id}`) : null)
@@ -65,6 +66,16 @@ export default function Place({ rest }: PlaceProps) {
   const waiting = items.filter((one) => one.board === 'review')
   const accounts = useApi<Account[]>(at('/accounts')).data
   const account = accounts?.find((one) => one.id === post?.accountId)
+  // A filter of the calendar goes on here. The page says so, because fewer posts are left to review than the navigation shows.
+  const narrow = !!(filter.account || filter.campaign || filter.q)
+  const chosen = items.find((one) => one.accountId === filter.account)
+  const several = !!chosen && (accounts ?? []).filter((one) => one.platform === chosen.platform).length > 1
+  const about = [
+    several ? chosen.handle : PLATFORMS[chosen?.platform ?? (filter.account as Platform)]?.name,
+    items.find((one) => one.campaign && [one.campaign.id, one.campaign.code].includes(filter.campaign))?.campaign!.name,
+    filter.q && `“${filter.q}”`,
+  ].filter(Boolean)
+  const all = useApi<{ review: number }>(!id && narrow ? at('/counts') : null)
   const team = useApi<{ id: string; name: string; role: string; owner: boolean }[]>(can.approve ? null : at('/team')).data
   const approvers = (team ?? []).filter((one) => ['approver', 'manager'].includes(one.role) && one.id !== me.id).map((one) => one.name.split(' ')[0])
 
@@ -331,7 +342,7 @@ export default function Place({ rest }: PlaceProps) {
     // Only a new answer of the server can say that nothing is left.
     void queue.reload().then(() => !stop && setChecked(true))
     return () => void (stop = true)
-  }, [id])
+  }, [id, filter.account, filter.campaign, filter.q])
   useEffect(() => {
     if (id || !checked || finished || queue.error) return
     if (first) navigate(address(first, { board: filter.board || 'review' }), { replace: true })
@@ -446,8 +457,11 @@ export default function Place({ rest }: PlaceProps) {
         can.create && !settled && !guarded && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => setDialog('delete') },
       ]
     : []
-  const scope = filter.board === 'review' ? 'review' : 'all'
-  const setScope = (value: 'review' | 'all') => navigate(address(value === 'review' && post?.board !== 'review' ? null : (id ?? null), { board: value === 'review' ? 'review' : null }), { replace: true })
+  const scope = filter.board || 'all'
+  const setScope = (value: Which) => navigate(address(value === 'review' && post?.board !== 'review' ? null : (id ?? null), { board: value === 'all' ? null : value }), { replace: true })
+  // A list of another status says nothing about what is left to review.
+  const remaining = scope === 'all' || scope === 'review' ? waiting.length : undefined
+  const outside = Math.max(0, (all.data?.review ?? 0) - waiting.length)
   const position = place >= 0 && queue.ready ? t('{n} of {count}', { n: place + 1, count: items.length }) : ''
 
   const preview = post && shown && platform && room > 0 && (
@@ -546,8 +560,8 @@ export default function Place({ rest }: PlaceProps) {
     </Empty>
   ) : null
   const end = !id && (
-    finished ? (
-      <Finished tally={tally} more={waiting.length} onMore={() => waiting[0] && open(waiting[0].id)} onClose={close} back={back}>
+    finished && (!narrow || all.data || all.error) ? (
+      <Finished tally={tally} more={waiting.length} onMore={() => waiting[0] && open(waiting[0].id)} outside={outside} onOutside={() => navigate(address(null, { board: 'review', account: null, campaign: null, q: null }), { replace: true })} onClose={close} back={back}>
         {!!items.length && strip}
       </Finished>
     ) : queue.error ? (
@@ -575,7 +589,7 @@ export default function Place({ rest }: PlaceProps) {
             </button>
             <div className={phone ? 'rv-unseen' : undefined}>
               <h1>{t('Review')}</h1>
-              {queue.ready && <p>{left(waiting.length)}</p>}
+              {queue.ready && <p className="clip">{[remaining === undefined ? t(STATUS[scope as BoardStatus].label) : left(remaining), ...about].join(' · ')}</p>}
             </div>
           </div>
           <div className="so-tools">
@@ -639,7 +653,7 @@ export default function Place({ rest }: PlaceProps) {
             </div>
             <footer className="rv-bar">
               <div className="rv-films">
-                <Scope value={scope} onChange={setScope} open={waiting.length} />
+                <Scope value={scope} onChange={setScope} open={remaining} />
                 {strip}
               </div>
               {decisions}
@@ -770,8 +784,8 @@ function Pull({ open, onOpen, head, children }: { open: boolean; onOpen: (open: 
   )
 }
 
-/** Everything is decided. */
-function Finished({ tally, more, onMore, onClose, back, children }: { tally: Record<string, Decision>; more: number; onMore: () => void; onClose: () => void; back: string; children: ReactNode }) {
+/** Everything is decided, or everything that a filter shows while others still wait outside of it. */
+function Finished({ tally, more, onMore, outside, onOutside, onClose, back, children }: { tally: Record<string, Decision>; more: number; onMore: () => void; outside: number; onOutside: () => void; onClose: () => void; back: string; children: ReactNode }) {
   const done = Object.values(tally)
   const count = (kind: Decision) => done.filter((one) => one === kind).length
   const words = [
@@ -784,11 +798,19 @@ function Finished({ tally, more, onMore, onClose, back, children }: { tally: Rec
       <i>
         <Icon name="check" />
       </i>
-      <h2>{done.length ? t('Everything is reviewed') : t('Nothing to review')}</h2>
-      <p>{done.length ? `${words.join(', ')}. ${t('Thank you.')}` : t('New and changed posts show up here as soon as somebody sends them for review.')}</p>
+      <h2>{outside ? (done.length ? t('Everything here is reviewed') : t('Nothing to review here')) : done.length ? t('Everything is reviewed') : t('Nothing to review')}</h2>
+      <p>
+        {done.length > 0 && `${words.join(', ')}. `}
+        {outside ? t('Others still wait outside of this filter.') : done.length ? t('Thank you.') : t('New and changed posts show up here as soon as somebody sends them for review.')}
+      </p>
       <div className="row">
         {more > 0 && <Button tall onClick={onMore}>{tn(more, '{n} new post came in', '{n} new posts came in')}</Button>}
-        <Button tall kind="main" onClick={onClose}>
+        {outside > 0 && (
+          <Button tall kind="main" onClick={onOutside}>
+            {tn(outside, 'Review the other one', 'Review the other {n}')}
+          </Button>
+        )}
+        <Button tall kind={outside ? undefined : 'main'} onClick={onClose}>
           {back.endsWith('/calendar') ? t('Back to the calendar') : t('Back')}
         </Button>
       </div>
