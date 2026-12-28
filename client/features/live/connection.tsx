@@ -290,7 +290,7 @@ function SetUp({ service }: { service: LiveService }) {
               {t('Add “Facebook Login for Business”, and enter this address under “Valid OAuth Redirect URIs”:')}
               <Address value={service.redirect} />
             </li>
-            <li>{t('Ask Meta to approve these permissions in the app review. Until then only people with a role in the app see the live:')} <span className="mono">pages_show_list, pages_read_engagement, pages_manage_posts, publish_video</span></li>
+            <li>{t('Ask Meta to approve these permissions in the app review. Until then only people with a role in the app see the live:')} <span className="mono">pages_show_list, pages_read_engagement, pages_manage_posts, publish_video, read_insights</span></li>
           </>
         )}
         <li>

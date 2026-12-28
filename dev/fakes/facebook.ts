@@ -33,7 +33,7 @@ export const PAGES: Page[] = [
 ]
 const VERSION = '/v27.0'
 const SERVER = 'rtmps://live-api-s.facebook.example:443/rtmp/'
-const RIGHTS = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'publish_video']
+const RIGHTS = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'publish_video', 'read_insights']
 const FIELDS = new Set(['id', 'status', 'title', 'description', 'live_views', 'permalink_url', 'video', 'ingest_streams', 'errors', 'stream_url', 'secure_stream_url', 'creation_time', 'broadcast_start_time'])
 const secret = (length = 18) => randomBytes(length).toString('base64url')
 const no = (code: number, message: string, sub?: number, status = 400, more: object = {}): Answer => ({ status, json: { error: { message, type: 'OAuthException', code, ...(sub ? { error_subcode: sub } : {}), fbtrace_id: 'demo', ...more } } })
