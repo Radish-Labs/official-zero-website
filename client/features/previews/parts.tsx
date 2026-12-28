@@ -135,6 +135,10 @@ export function Fold({ text, lines, more, before, platform, className }: { text:
   )
 }
 
+/** A quick drag here is ours. Otherwise the browser takes it for the start of a glide, and the next tap would only stop that. */
+const ownDrag = (el: HTMLElement | null) => el?.addEventListener('touchmove', keepDrag, { passive: false })
+const keepDrag = (event: TouchEvent) => event.cancelable && event.preventDefault()
+
 /* ---- Slides ---- */
 
 /** A row that people swipe, with arrows for a mouse. Fast presses count from the slide that the row is on its way to. */
@@ -310,6 +314,7 @@ function Film({ brand, item, fit, blur, active, className, style, bar }: ShotPro
       )}
       {bar && !state.broken && !!state.total && (
         <span
+          ref={ownDrag}
           className="pv-bar"
           role="slider"
           tabIndex={0}
