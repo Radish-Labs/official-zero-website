@@ -5,8 +5,10 @@ import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { accountRow, contentOf, digestContent, mergeContent, readContent, type PostInput } from './content.ts'
 import { blocks, boardStatus, isChanged, issuesOf, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { autoName } from '../../../shared/compose.ts'
 import { isDay, at, addDays, MINUTE, DAY } from '../../../shared/time.ts'
 import * as delivery from '../publish/facade.ts'
+import { linkOf } from '../campaigns/facade.ts'
 import { trackingUrl } from '../campaigns/links.ts'
 
 type Versioned = { version: number }
@@ -270,13 +272,13 @@ export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: st
       if (input.submit && issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
       const id = newId('po')
       const when = readTime(ctx, item.scheduledAt)
-      const title = content.title || content.caption.split('\n')[0].slice(0, 80) || 'Untitled'
+      const title = content.title || autoName(content.caption) || 'Untitled'
       const digest = digestContent(ctx, { ...content, title })
       const by = JSON.stringify(stampOf(ctx.actor))
       ctx.db.run(
-        `INSERT INTO posts (id, brand_id, set_id, account_id, format, title, caption, first_comment, link, options, campaign_id, scheduled_at, status, digest, reply, reply_by, reply_at, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id, ctx.brand, setId, content.accountId, content.format, title, content.caption, content.firstComment, content.link, JSON.stringify(content.options), campaign,
+        `INSERT INTO posts (id, brand_id, set_id, account_id, format, title, caption, first_comment, link, link_id, options, campaign_id, scheduled_at, status, digest, reply, reply_by, reply_at, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, ctx.brand, setId, content.accountId, content.format, title, content.caption, content.firstComment, content.link, linkOf(ctx, content.link), JSON.stringify(content.options), campaign,
         when, input.submit ? 'review' : 'draft', digest, reply, reply ? by : null, reply ? ctx.now : null, by, ctx.now, ctx.now,
       )
       saveMedia(ctx, id, content.media)
@@ -327,7 +329,7 @@ export async function revisePost(ctx: Ctx, id: string, input: Revision) {
   return inTurn(id, () => revise(ctx, id, input))
 }
 
-type Revision = Versioned & PostInput & { campaignId?: string | null; linkId?: string | null; scheduledAt?: number | null; note?: string; submit?: boolean }
+type Revision = Versioned & PostInput & { campaignId?: string | null; scheduledAt?: number | null; note?: string; submit?: boolean }
 async function revise(ctx: Ctx, id: string, input: Revision) {
   const post = current(ctx, id, input.version)
   check(post.delivery !== 'live', 'This post is live and cannot change any more. Make a copy instead.', 409, {}, 'live')
@@ -339,7 +341,6 @@ async function revise(ctx: Ctx, id: string, input: Revision) {
   const material = digest !== post.digest
   const reply = note(input.note)
   const campaign = input.campaignId === undefined ? post.campaign_id : campaignFor(ctx, input.campaignId)
-  if (input.linkId) check(ctx.db.get('SELECT 1 FROM links WHERE id=? AND brand_id=?', input.linkId, ctx.brand), 'This link does not belong to this brand.', 404)
   const issues = blocks(issuesOf(content.platform, content))
   const asks = input.submit || (material && ['review', 'approved'].includes(post.status))
   if (asks && issues.length) throw new Problem(422, issues[0].message, issues[0].vars, 'not-ready')
@@ -364,13 +365,13 @@ async function revise(ctx: Ctx, id: string, input: Revision) {
       caption: content.caption,
       first_comment: content.firstComment,
       link: content.link,
+      link_id: content.link === before.link ? post.link_id : linkOf(ctx, content.link),
       options: JSON.stringify(content.options),
       campaign_id: campaign,
       scheduled_at: when,
       digest,
       revision,
     }
-    if (input.linkId !== undefined) changes.link_id = input.linkId
     if (moved) Object.assign(changes, { proposed_at: null, proposed_by: null, proposed_note: '' })
     if (lost) Object.assign(changes, { approved_revision: null, approved_digest: null, approved_by: null, approved_at: null, hold_from: post.status === 'hold' ? 'review' : null })
     if (post.status === 'approved' && material) changes.status = 'review'

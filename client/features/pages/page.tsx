@@ -14,6 +14,7 @@ import { toast, toastError } from '../../ui/toast.tsx'
 import { MISSING, num } from '../../../shared/money.ts'
 import { TEMPLATES } from '../../../shared/page-templates.ts'
 import { TOPICS, hasTopics, pagePath, slugify, type BlockType, type PageBoard, type PageCard, type PageFull, type PageKind } from '../../../shared/pages.ts'
+import { cut } from '../../../shared/text.ts'
 import { BOARD, liveState } from './words.ts'
 import './pages.css'
 
@@ -148,7 +149,7 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
   const can = useCan()
   const go = useGo()
   const [copy] = useAction(async (page: PageCard) => {
-    const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: t('{title} (copy)', { title: page.title }).slice(0, 120) })
+    const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: page.title }), 120) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const [away] = useAction(async (page: PageCard) => {

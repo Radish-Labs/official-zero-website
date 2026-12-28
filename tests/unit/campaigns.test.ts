@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { LINK_CODE, PLANS, linkId, seed as seedCampaigns } from '../../dev/seed/campaigns.ts'
 import * as campaigns from '../../server/modules/campaigns/service.ts'
+import * as posts from '../../server/modules/posts/service.ts'
 import { publicLink } from '../../server/modules/campaigns/facade.ts'
 import { trackingUrl } from '../../server/modules/campaigns/links.ts'
 import { campaignAttention } from '../../server/modules/campaigns/attention.ts'
@@ -350,6 +351,37 @@ describe('who may do what', () => {
     const { links } = await run('links_create', { campaign: made.id, links: [{ placement: 'print' }] })
     assert.equal((await run('links_change', { link: links[0].code, version: 1, active: false })).active, false)
     assert.ok((await run('campaigns_list', { q: 'lewat alat' })).items.length === 1)
+  })
+})
+
+describe('a post with a tracking link', () => {
+  const linksOf = (n: number) => make(`Kopi ${n}`, { links: [{ placement: 'bio', accountId: kit.account('zero', 'instagram') }, { placement: 'print' }] }).links
+  const write = async (platform: 'facebook' | 'instagram', link: string, caption = 'Coba sekarang') => {
+    const ctx = kit.ctx('zero', 'claude')
+    return posts.getPost(ctx, posts.createPosts(ctx, { posts: [{ accountId: kit.account('zero', platform), title: 'Kopi', caption, link, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: '' }] }] }).ids[0])
+  }
+  it('knows its link by the address alone, whoever wrote the post', async () => {
+    const [link] = linksOf(1)
+    const post = await write('facebook', link.url)
+    assert.equal(post.linkId, link.id)
+    assert.equal(post.trackingUrl, link.url)
+    assert.equal((await write('facebook', `${site}/go/${link.code}`)).linkId, link.id)
+    // Another website with our code in its address, another brand, a code that nobody made, and an ordinary address.
+    for (const other of [`https://zerofoods.id.contoh.com/?mk=${link.code}`, `https://jenanggemi.com/?mk=${link.code}`, `${site}/?mk=zzzzzz`, `${site}/p/kopi/`]) assert.equal((await write('facebook', other)).linkId, null, other)
+  })
+  it('stands in the text where people can tap it there, and changes with the link', async () => {
+    const [first, second] = linksOf(2)
+    const post = await write('facebook', first.url)
+    assert.equal(post.caption, `Coba sekarang\n\n${first.url}`)
+    assert.equal((await write('instagram', first.url)).caption, 'Coba sekarang')
+    assert.equal((await write('facebook', first.url, `Pesan di ${first.url} ya`)).caption, `Pesan di ${first.url} ya`)
+    const ctx = kit.ctx('zero', 'claude')
+    const other = await posts.revisePost(ctx, post.id, { version: post.version, link: second.url })
+    assert.deepEqual([other.caption, other.linkId], [`Coba sekarang\n\n${second.url}`, second.id])
+    const renamed = await posts.revisePost(ctx, post.id, { version: other.version, title: 'Nama lain' })
+    assert.deepEqual([renamed.caption, renamed.linkId, renamed.revision], [other.caption, second.id, other.revision])
+    const without = await posts.revisePost(ctx, post.id, { version: renamed.version, link: '' })
+    assert.deepEqual([without.caption, without.linkId], ['Coba sekarang', null])
   })
 })
 

@@ -12,6 +12,7 @@ import type { BrandId } from '../../../shared/brands.ts'
 import type { Asset } from '../../../shared/types.ts'
 import { boardStatus } from '../../../shared/posts.ts'
 import { DAY, HOUR } from '../../../shared/time.ts'
+import { cut } from '../../../shared/text.ts'
 
 export const PART = 8 * 1024 * 1024
 export const LARGEST = 1024 * 1024 * 1024
@@ -113,7 +114,7 @@ export function changeAsset(ctx: Ctx, id: string, input: { title?: string; alt?:
   ctx.db.tx(() => {
     ctx.db.run(
       'UPDATE assets SET title=?, alt=?, tags=?, archived_at=? WHERE id=?',
-      (input.title ?? row.title).trim().slice(0, 200) || row.title,
+      cut((input.title ?? row.title).trim(), 200) || row.title,
       (input.alt ?? row.alt).trim().slice(0, 1000),
       input.tags ? JSON.stringify([...new Set(input.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 20)) : row.tags,
       input.archived === undefined ? row.archived_at : input.archived ? ctx.now : null,
@@ -152,7 +153,7 @@ export function openUpload(ctx: Ctx, input: { name: string; bytes: number; meta?
   return { id, part: PART, received: 0, link: token ? `${ctx.app.config.origin}/api/uploads/${token}` : null }
 }
 
-const cleanName = (name: string) => name.normalize('NFC').replace(/[\u0000-\u001f\u007f/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'File'
+const cleanName = (name: string) => cut(name.normalize('NFC').replace(/[\u0000-\u001f\u007f/\\]/g, ' ').replace(/\s+/g, ' ').trim(), 200) || 'File'
 const partFile = (app: App, id: string) => join(app.config.uploadDir, id)
 
 export function addPart(app: App, upload: Row, from: number, bytes: Buffer) {
@@ -222,7 +223,7 @@ export function addFile(ctx: Ctx, file: string, name: string, meta: { alt?: stri
       found.durationMs,
       found.codec,
       found.audio == null ? null : found.audio ? 1 : 0,
-      (meta.title || cleanName(name).replace(/\.\w{2,5}$/, '')).slice(0, 200),
+      cut(meta.title || cleanName(name).replace(/\.\w{2,5}$/, ''), 200),
       (meta.alt ?? '').slice(0, 1000),
       JSON.stringify(meta.tags ?? []),
       typeof by === 'string' ? by : JSON.stringify(by),

@@ -13,6 +13,7 @@ import {
 } from '../../../shared/live.ts'
 import { addDays, at, clockOf, DAY, daysBetween, HOUR, isDay, MINUTE } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
+import { cut } from '../../../shared/text.ts'
 import { connectionOf } from './connections.ts'
 import { storeResults } from './results.ts'
 import { mayGo, type External } from './state.ts'
@@ -334,7 +335,7 @@ function cleaned(ctx: Ctx, platform: LivePlatform, input: Partial<PlanInput>, be
     out.rundown = JSON.stringify(items.sort((a, b) => a.at - b.at))
   }
   if (input.checks !== undefined) {
-    const texts = [...new Set(input.checks.map((text) => line(text).slice(0, 120)).filter(Boolean))]
+    const texts = [...new Set(input.checks.map((text) => cut(line(text), 120)).filter(Boolean))]
     check(texts.length <= 30, 'A checklist can have {max} points at most.', 400, { max: 30 })
     // A point keeps its tick as long as its words stay the same.
     const known = listOf<CheckItem>(before?.checks)
@@ -529,7 +530,7 @@ export function saveResults(ctx: Ctx, id: string, input: { values?: Partial<Reco
       for (const [key, value] of Object.entries(input.values)) check(RESULT_KEYS.includes(key as ResultKey) && (value === null || (Number.isInteger(value) && value! >= 0 && value! <= 1e12)), 'Write each result as a number.')
       storeResults(ctx, liveRow(ctx, id), 'person', input.values, { overwrite: true })
     }
-    if (input.notes !== undefined) writeLive(ctx, liveRow(ctx, id), { notes: block(input.notes).slice(0, 4000) }, false)
+    if (input.notes !== undefined) writeLive(ctx, liveRow(ctx, id), { notes: cut(block(input.notes), 4000) }, false)
     writeLive(ctx, liveRow(ctx, id), {}, true)
     liveEvent(ctx, id, 'results')
     audit(ctx, 'live.results', { type: 'stream', id, name: live.title })

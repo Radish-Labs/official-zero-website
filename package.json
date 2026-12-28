@@ -15,7 +15,9 @@
     "demo": "node --disable-warning=ExperimentalWarning scripts/demo.mjs",
     "check": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec tests/unit/*.test.ts",
-    "e2e": "node --disable-warning=ExperimentalWarning tests/e2e/run.mjs"
+    "e2e": "node --disable-warning=ExperimentalWarning tests/e2e/run.mjs",
+    "world": "node --disable-warning=ExperimentalWarning tests/world/world.mjs",
+    "world:journey": "node --disable-warning=ExperimentalWarning tests/world/journey.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.2.9",

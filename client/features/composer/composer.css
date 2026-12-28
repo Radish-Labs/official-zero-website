@@ -93,9 +93,8 @@ html[data-device='phone'] .cmp-adapt { min-width: 0; }
 .cmp-row > .cmp-remarks, .cmp-row-more { margin: 10px 2px 4px 47px; }
 .cmp-row-more { display: flex; flex-direction: column; gap: 6px; }
 /* What somebody chose for this network, as one quiet line that opens the options again. */
-.cmp-options { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 2px 2px 47px; padding: 0; border: 0; background: transparent; color: var(--so-ink2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.cmp-options { display: block; margin: 8px 2px 2px 47px; padding: 0; border: 0; background: transparent; color: var(--so-ink2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .cmp-options:hover { color: var(--so-ink); }
-.cmp-options span + span::before { content: '·'; margin: 0 9px 0 -9px; color: var(--so-ink3); }
 .cmp-checks { display: flex; flex-direction: column; gap: 14px; }
 .cmp-checks .check { align-items: flex-start; }
 .cmp-checks small { display: block; margin-top: 2px; color: var(--so-ink3); font-size: 12px; line-height: 1.4; }
@@ -177,7 +176,7 @@ html[data-device='phone'] .cmp-row-head .select { padding-left: 12px; padding-ri
 html[data-device='phone'] .cmp-row-head .btn { min-height: 44px; padding-inline: 11px; font-size: 13px; }
 html[data-device='phone'] .cmp-form [data-spot='caption'] { min-height: 104px; }
 html[data-device='phone'] :is(.cmp-row > .cmp-remarks, .cmp-row-more, .cmp-panel, .cmp-options) { margin-left: 2px; }
-html[data-device='phone'] .cmp-options { min-height: 32px; align-items: center; font-size: 13px; }
+html[data-device='phone'] .cmp-options { min-height: 32px; font-size: 13px; line-height: 1.5; }
 html[data-device='phone'] .cmp-label > .btn { min-height: 36px; margin-block: -10px; font-size: 13px; }
 html[data-device='phone'] .cmp-remarks > li > .btn { min-height: 38px; font-size: 13px; }
 html[data-device='phone'] .cmp-suggest { min-height: 36px; align-items: center; }

@@ -1,5 +1,6 @@
 import type { Format, Platform } from './platforms.ts'
 import type { Account, Stamp } from './types.ts'
+import { cut } from './text.ts'
 
 /**
  * What happens to a post after its approval, in words. The server stores the code, and every screen says the same sentence for it.
@@ -154,7 +155,7 @@ const TELLS: { [K in OptionName]-?: (value: unknown) => boolean } = {
 /** Only the choices that this post can have and that change something, always in the same order. So an approval sees every real change and no other. */
 export function tidyOptions(shape: Shape, options: Record<string, unknown>): PublishOptions {
   const out: Record<string, unknown> = {}
-  for (const name of optionsOf(shape)) if (TELLS[name](options[name])) out[name] = name === 'topic' ? String(options.topic).replace(/\s+/g, ' ').trim().slice(0, 50) : options[name]
+  for (const name of optionsOf(shape)) if (TELLS[name](options[name])) out[name] = name === 'topic' ? cut(String(options.topic).replace(/\s+/g, ' ').trim(), 50) : options[name]
   if (out.paidPartnership) delete out.ownBusiness
   // Another video can be shorter than the one the cover came from.
   const length = shape.media[0]?.durationMs

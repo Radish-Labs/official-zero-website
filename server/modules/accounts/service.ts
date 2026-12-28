@@ -5,6 +5,7 @@ import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { PLATFORMS, isPlatform, type Platform } from '../../../shared/platforms.ts'
 import type { Account } from '../../../shared/types.ts'
+import { cut } from '../../../shared/text.ts'
 
 const LIST = `SELECT a.*, c.provider, c.label AS connection_label, c.state AS connection_state, c.trouble AS connection_trouble
   FROM accounts a LEFT JOIN connections c ON c.id = a.connection_id AND c.removed_at IS NULL`
@@ -60,7 +61,7 @@ export function addAccount(ctx: Ctx, input: { platform: string; handle: string; 
   ctx.db.tx(() => {
     ctx.db.run(
       'INSERT INTO accounts (id, brand_id, platform, handle, name, url, slots, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(sort), 0) + 1 FROM accounts WHERE brand_id=?), ?)',
-      id, ctx.brand, input.platform, handle, (input.name ?? '').trim().slice(0, 80), cleanUrl(input.url ?? ''), cleanSlots(input.slots ?? []), ctx.brand, ctx.now,
+      id, ctx.brand, input.platform, handle, cut((input.name ?? '').trim(), 80), cleanUrl(input.url ?? ''), cleanSlots(input.slots ?? []), ctx.brand, ctx.now,
     )
     audit(ctx, 'account.added', { type: 'account', id, name: handle })
     touch(ctx, 'accounts')
@@ -80,7 +81,7 @@ export function changeAccount(ctx: Ctx, id: string, input: { handle?: string; na
     ctx.db.run(
       'UPDATE accounts SET handle=?, name=?, url=?, slots=?, auto_publish=?, archived_at=? WHERE id=?',
       input.handle === undefined ? row.handle : cleanHandle(input.handle),
-      input.name === undefined ? row.name : input.name.trim().slice(0, 80),
+      input.name === undefined ? row.name : cut(input.name.trim(), 80),
       input.url === undefined ? row.url : cleanUrl(input.url),
       input.slots === undefined ? row.slots : cleanSlots(input.slots),
       input.archived ? 0 : input.auto === undefined ? row.auto_publish : input.auto ? 1 : 0,

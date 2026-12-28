@@ -124,7 +124,7 @@ const version = s.int(1, 1_000_000_000, 'The version that you last read. If some
 const format = s.pick(FORMATS, 'The format on that network. Leave it out to pick the one that fits the files. accounts_list shows what each account takes.')
 const caption = s.text(65_000, 'The public text, with line breaks and hashtags. Follow the brand voice and the limit of the network.')
 const firstComment = s.text(5000, 'A first comment by the account itself. Only Instagram, Facebook and LinkedIn have it.')
-const link = s.text(2000, 'A link that belongs to the post, starting with https://. Instagram and TikTok captions cannot hold links that people can tap.')
+const link = s.text(2000, 'A link that belongs to the post, starting with https://. For a campaign use the address of a tracking link, so that its visits and orders are counted. Networks where people can tap links in the text get it under the caption by themselves, so do not write it there. Instagram and TikTok have no such links; they need the link in bio.')
 const files = s.list(
   s.object({ asset_id: s.text(40, 'From assets_list or an upload'), alt: s.text(1000, 'What is in the picture, for people who cannot see it. Leave it out to use the text from the library.') }, ['asset_id']),
   35,

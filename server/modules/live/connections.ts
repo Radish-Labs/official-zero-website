@@ -28,7 +28,7 @@ const SETTINGS: Record<Provider, string[]> = { youtube: ['YOUTUBE_CLIENT_ID', 'Y
 
 const YOUTUBE = 'https://www.googleapis.com/auth/youtube'
 const GOOGLE_SCOPES = [YOUTUBE, 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly']
-const FACEBOOK_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'publish_video']
+const FACEBOOK_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'publish_video', 'read_insights']
 
 /** Sealed in connections.secret. `until` null: it has no end that we know. */
 type Secret = { access: string; until: number | null; refresh?: string }

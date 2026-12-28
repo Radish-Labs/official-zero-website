@@ -3,7 +3,7 @@ import { check, fail } from '../../core/errors.ts'
 import { digestOf } from '../../core/ids.ts'
 import { json, type Row } from '../../core/db.ts'
 import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
-import { chooseFormat } from '../../../shared/compose.ts'
+import { asRead, asTyped, chooseFormat, linkPlace } from '../../../shared/compose.ts'
 import { tidyOptions } from '../../../shared/publish.ts'
 import type { Media, MediaItem, PostContent } from '../../../shared/posts.ts'
 
@@ -80,7 +80,7 @@ export function mediaItems(ctx: Pick<Ctx, 'db' | 'brand'>, media: Media[], known
 }
 
 /** Lays the new parts over the old ones and checks that they belong together. */
-export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent): PostContent & { platform: Platform } {
+export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent & { platform: Platform }): PostContent & { platform: Platform } {
   const accountId = input.accountId ?? before?.accountId ?? fail(400, 'Choose an account.')
   const account = accountRow(ctx, accountId, accountId === before?.accountId)
   const rule = PLATFORMS[account.platform]
@@ -92,17 +92,20 @@ export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent): 
     format = chooseFormat(account.platform, media)
   }
   const options = input.options ?? before?.options ?? {}
-  return {
+  // Without a new text, the old one stays, but not the old link under it.
+  const caption = input.caption ?? (before ? (linkPlace(before) === 'caption' ? asTyped(before.caption, before.link) : before.caption) : '')
+  // Where a link only works inside the text it has to stand there, whoever wrote the post.
+  return asRead({
     platform: account.platform,
     accountId,
     format: format as PostContent['format'],
     title: text(input.title ?? before?.title ?? '', 200).replace(/\s+/g, ' ').trim(),
-    caption: text(input.caption ?? before?.caption ?? '', 65_000).trimEnd(),
+    caption: text(caption, 65_000).trimEnd(),
     firstComment: text(input.firstComment ?? before?.firstComment ?? '', 5000).trimEnd(),
     link: input.link === undefined ? (before?.link ?? '') : cleanLink(input.link),
     options: tidyOptions({ platform: account.platform, format: format as PostContent['format'], media }, options),
     media,
-  }
+  })
 }
 
 /**

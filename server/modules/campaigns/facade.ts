@@ -1,4 +1,5 @@
 import type { App } from '../../core/app.ts'
+import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
 import { isLinkCode, ownAddress, shopAddress, readWhatsApp, whatsAppAddress, withFields } from '../../../shared/links.ts'
@@ -20,6 +21,15 @@ export function publicLink(app: Pick<App, 'config' | 'db'>, site: string, code: 
   const brand = link.brand_id as BrandId
   const url = addressOut(app, link, brand)
   return url ? { code, brand, kind: link.dest_kind, url } : null
+}
+
+/** The tracking link of this brand that an address belongs to, or null when it is any other address. Nobody has to say it twice. */
+export function linkOf(ctx: Pick<Ctx, 'app' | 'db' | 'brand'>, address: string): string | null {
+  const home = ctx.app.config.sites[ctx.brand]
+  if (!address.startsWith('https://') || !URL.canParse(address) || new URL(address).host !== new URL(home).host) return null
+  const url = new URL(address)
+  const code = url.searchParams.get('mk') ?? /^\/go\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+  return isLinkCode(code) ? (ctx.db.get<{ id: string }>('SELECT id FROM links WHERE code=? AND brand_id=?', code, ctx.brand)?.id ?? null) : null
 }
 
 function addressOut(app: Pick<App, 'config' | 'db'>, link: Row, brand: BrandId): string | null {

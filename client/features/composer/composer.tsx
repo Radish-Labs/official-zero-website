@@ -13,6 +13,7 @@ import { PLATFORMS } from '../../../shared/platforms.ts'
 import { blocks, type PostFull } from '../../../shared/posts.ts'
 import { dayOf, momentLabel, weekdayName, dayLabel } from '../../../shared/time.ts'
 import type { Account, Asset } from '../../../shared/types.ts'
+import { cut } from '../../../shared/text.ts'
 import {
   adapt,
   asRead,
@@ -354,7 +355,6 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const [create, creating] = useAction(async (submit: boolean) => {
     if (held(submit)) return
     const { ids } = await send<{ ids: string[] }>('POST', at('/posts'), { posts: checked.map(({ version }) => bodyOf(version)), campaignId: draft.campaignId, submit })
-    await Promise.all(ids.map((id, i) => checked[i].version.linkId && send('PATCH', at(`/posts/${id}`), { version: 1, linkId: checked[i].version.linkId }).catch(() => null)))
     toast(submit ? tn(ids.length, 'Sent for review', '{n} posts sent for review') : tn(ids.length, 'Draft saved', '{n} drafts saved'), { note: spread(checked.map(({ version }) => version.when)) })
     done(ids)
   }, toastError)
@@ -633,7 +633,7 @@ const spread = (moments: (number | null)[]) => {
 
 const excerpt = (draft: Draft) => {
   const text = [draft.shared.caption, ...Object.values(draft.own).map((one) => one.caption ?? '')].find((one) => one.trim())?.trim().split('\n')[0]
-  return text ? `“${[...text].slice(0, 60).join('')}${[...text].length > 60 ? '…' : ''}”` : draft.shared.media.length ? tn(draft.shared.media.length, '{n} file', '{n} files') : ''
+  return text ? `“${cut(text, 60)}${[...text].length > 60 ? '…' : ''}”` : draft.shared.media.length ? tn(draft.shared.media.length, '{n} file', '{n} files') : ''
 }
 const sharedNote = (sharers: Checked[], all: number) => (sharers.length === 0 ? t('Every account has its own now') : all === sharers.length ? '' : t('For {platforms}', { platforms: platformNames(sharers.map((one) => one.target)) }))
 const taking = (mine: Shot, theirs: Shot, part: Change): Shot => ({ ...mine, [part]: theirs[part], ...(part === 'link' ? { linkId: theirs.linkId } : {}), ...(part === 'accountId' ? { platform: theirs.platform } : {}) })

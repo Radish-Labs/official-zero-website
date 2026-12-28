@@ -16,9 +16,7 @@ export function OptionsLine({ options, onOpen }: { options: PublishOptions; onOp
   if (!words.length) return null
   return (
     <button type="button" className="cmp-options" onClick={onOpen}>
-      {words.map((text) => (
-        <span key={text}>{text}</span>
-      ))}
+      {words.join('\u00a0· ')}
     </button>
   )
 }

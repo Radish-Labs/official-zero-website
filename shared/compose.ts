@@ -1,9 +1,10 @@
 import { tidyOptions, type PublishOptions } from './publish.ts'
 import { PLATFORMS, formatRule, type Format, type FormatRule, type Platform } from './platforms.ts'
 import { hashtagsIn, issuesOf, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
-import { MINUTE, addDays, at, dayOf, type Day } from './time.ts'
+import { DAY, MINUTE, addDays, at, dayOf, type Day } from './time.ts'
 import type { TrackLink } from './campaigns.ts'
 import type { Asset } from './types.ts'
+import { cut } from './text.ts'
 
 /**
  * Writing once for several accounts. Everything is shared until somebody adapts an account, and then only the adapted parts are its
@@ -100,19 +101,45 @@ export const takesComment = (platform: Platform, format: Format) => PLATFORMS[pl
 /** The usual times of these accounts, each once, in order. */
 export const slotsOf = (targets: Target[]) => [...new Set(targets.flatMap((t) => t.slots))].sort()
 
+const EARLIEST = 7 * 60
+const LATEST = 21 * 60
+/** Nobody can prepare something that goes out in the next minutes. */
+export const SOON = 10 * MINUTE
+
+/**
+ * The moment on a day that fits best: the time that the post wants, or the nearest one with room between it and the other posts of the
+ * same account. First with two hours in between, then one, then half an hour, always between seven in the morning and nine at night.
+ */
+export function slotOn(day: Day, wanted: string, taken: number[], now: number): number | null {
+  const [hours, minutes] = wanted.split(':').map(Number)
+  const start = hours * 60 + minutes
+  const near = taken.filter((moment) => Math.abs(moment - at(day, wanted)) < 2 * DAY)
+  for (const room of [120, 60, 30]) {
+    for (let by = 0; by <= LATEST; by += 30) {
+      for (const minute of by ? [start + by, start - by] : [start]) {
+        if (by && (minute < EARLIEST || minute > LATEST)) continue
+        const moment = at(day) + minute * MINUTE
+        if (moment < now + SOON) continue
+        if (near.every((other) => Math.abs(other - moment) >= room * MINUTE)) return moment
+      }
+    }
+  }
+  return null
+}
+
 /** A usual time on this day that has not passed: the one closest to `near`, or the first one that nothing else uses. */
 export function usualMoment(day: Day, slots: string[], now: number, { near, busy = [] }: { near?: number | null; busy?: number[] } = {}): number | null {
   const times = slots.map((slot) => at(day, slot)).filter((moment) => moment > now)
   if (!times.length) return null
   if (near != null) return times.reduce((a, b) => (Math.abs(b - near) < Math.abs(a - near) ? b : a))
-  return times.find((moment) => !busy.includes(moment)) ?? times[0]
+  return times.find((moment) => !busy.includes(moment)) ?? null
 }
 
 /** The time that a new post starts with when somebody only chose a day. A day that has passed gives no date. */
 export function startMoment(day: Day, targets: Target[], now: number, busy: number[] = []): number | null {
   if (day < dayOf(now)) return null
   const slots = targets.find((t) => t.slots.length)?.slots ?? ['19:00']
-  const usual = usualMoment(day, slots, now, { busy })
+  const usual = usualMoment(day, slots, now, { busy }) ?? (busy.length ? slotOn(day, slots.find((slot) => at(day, slot) > now) ?? slots[0], busy, now) : null)
   if (usual !== null) return usual
   // Every usual time of today has passed: the next half hour, or tomorrow when the day is nearly over.
   const soon = Math.ceil((now + 15 * MINUTE) / (30 * MINUTE)) * 30 * MINUTE
@@ -325,13 +352,13 @@ export function linkPlace({ platform, format, media }: Pick<Version, 'platform' 
   return media.length || platform === 'x' ? 'caption' : 'card'
 }
 /** A version as people read it: the link stands under the caption where it belongs there. It is checked, shown and saved like this. */
-export function asRead<T extends Version>(version: T): T {
+export function asRead<T extends Pick<Version, 'platform' | 'format' | 'caption' | 'link'> & { media: unknown[] }>(version: T): T {
   const link = version.link.trim()
   if (!link || linkPlace(version) !== 'caption' || version.caption.includes(link)) return version
   return { ...version, caption: [version.caption.trimEnd(), link].filter(Boolean).join('\n\n') }
 }
 /** The caption as somebody typed it, without the link that `asRead` put under it. */
-function asTyped(caption: string, link: string): string {
+export function asTyped(caption: string, link: string): string {
   const text = caption.trimEnd()
   if (!link || !text.endsWith(link)) return caption
   const rest = text.slice(0, -link.length)
@@ -399,8 +426,8 @@ export const changesOf = (before: Shot, now: Shot): Change[] => CHANGES.filter((
 /** The date and the campaign are not part of what a reviewer approved. */
 export const isMaterial = (changes: Change[]) => changes.some((part) => part !== 'when' && part !== 'campaignId')
 
-/** The name that the server gives a new post when nobody chose one. */
-const autoName = (caption: string) => caption.split('\n')[0].slice(0, 80)
+/** The name that a new post gets when nobody chose one. */
+export const autoName = (caption: string) => cut(caption.split('\n')[0], 80)
 
 /**
  * Only what changed travels to the server, so nothing that somebody else touched is overwritten. `name` is what the post is called in
@@ -408,7 +435,7 @@ const autoName = (caption: string) => caption.split('\n')[0].slice(0, 80)
  */
 export function patchOf(before: Shot, now: Shot, name = '') {
   const body = bodyOf(now)
-  const patch: Partial<PostBody> & { campaignId?: string | null; linkId?: string | null } = {}
+  const patch: Partial<PostBody> & { campaignId?: string | null } = {}
   for (const part of changesOf(before, now)) {
     if (part === 'when') patch.scheduledAt = now.when
     else if (part === 'campaignId') patch.campaignId = now.campaignId
@@ -418,7 +445,6 @@ export function patchOf(before: Shot, now: Shot, name = '') {
   }
   // Another link, or files that came or went, also changes what stands under the caption.
   if (body.caption.trimEnd() !== asRead(before).caption.trimEnd()) patch.caption = body.caption
-  if (before.linkId !== now.linkId) patch.linkId = now.linkId
   if (patch.caption && !PLATFORMS[now.platform].title && name && name === autoName(asRead(before).caption) && autoName(patch.caption) !== name) patch.title = autoName(patch.caption)
   return patch
 }

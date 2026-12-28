@@ -61,7 +61,13 @@ npm test
 npm run e2e
 ```
 
-`e2e` clicks through the dashboard in a real browser at desktop and phone size. `tests/world/` also starts the real Executive and both real websites next to it, without internet, and follows a sale from the campaign link to the profit page. It needs copies of the three repositories, PHP and MariaDB; see the first lines of `tests/world/world.mjs`.
+`e2e` clicks through the dashboard in a real browser at desktop and phone size.
+
+```bash
+npm run world:journey
+```
+
+This starts the real Executive and both real websites next to the dashboard, with empty databases and without internet, and follows a sale from the campaign link through the checkout and the ad cost to the profit page. `npm run world` only starts them, to look around. Both need checkouts of the three other repositories, PHP and MariaDB; the first lines of `tests/world/world.mjs` say where to put them.
 
 ## The other three repositories
 

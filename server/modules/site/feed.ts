@@ -3,11 +3,11 @@ import type { Row } from '../../core/db.ts'
 import { Reply, fileReply } from '../../core/http.ts'
 import { sha256 } from '../../core/ids.ts'
 import type { BrandId } from '../../../shared/brands.ts'
-import { SITE_BRANDS, assetsOf, coverOf, isSite, minutesOf, productsOf, type PageDoc, type PageKind, type SiteId } from '../../../shared/pages.ts'
-import { addressOf, docOf, feedPicture, htmlFor, marks } from '../pages/content.ts'
+import { assetsOf, coverOf, isSite, minutesOf, productsOf, type PageDoc, type PageKind, type SiteId } from '../../../shared/pages.ts'
+import { docOf, feedPicture, htmlFor } from '../pages/content.ts'
 import { previewUntil } from '../pages/service.ts'
 import { assetFile } from '../media/service.ts'
-import { trackingUrl } from '../campaigns/links.ts'
+import { publicLink } from '../campaigns/facade.ts'
 
 /**
  * What the two websites read (docs/CONTRACTS.md, section 2). Everything here is public, so nothing leaves this file that is not
@@ -109,12 +109,8 @@ export function feedRoutes(app: App) {
   })
 
   r.get('/api/site/:site/link/:code', 'public', ({ params }) => {
-    if (!isSite(params.site) || !/^[0-9a-z]{4,12}$/.test(params.code)) return nothing()
-    const brands = SITE_BRANDS[params.site]
-    const link = db.get(`SELECT * FROM links WHERE code=? AND status='active' AND brand_id IN (${marks(brands)})`, params.code, ...brands)
-    const url = link && targetOf(app, link)
-    if (!link || !url) return nothing()
-    return say({ ok: true, code: link.code, brand: link.brand_id, kind: link.dest_kind, url }, 200, 'public, max-age=300')
+    const link = isSite(params.site) ? publicLink(app, params.site, params.code) : null
+    return link ? say({ ok: true, ...link }, 200, 'public, max-age=300') : nothing()
   })
 
   r.get('/api/site/:site/media/:file', 'public', ({ params, query }) => {
@@ -139,28 +135,4 @@ export function feedRoutes(app: App) {
 function previewRow(app: App, site: SiteId, token: string): Row | null {
   if (!/^[0-9a-z]{20,60}\.[0-9a-z]{4,12}$/.test(token) || previewUntil(token) < app.now()) return null
   return app.db.get('SELECT p.*, r.content FROM pages p JOIN page_revisions r ON r.page_id=p.id AND r.revision=p.revision WHERE p.preview=? AND p.site=? AND p.archived_at IS NULL', token, site) ?? null
-}
-
-/** Where a short link leads right now, or null when that is nowhere safe. */
-function targetOf(app: App, link: Row): string | null {
-  const brand = link.brand_id as BrandId
-  // These two places drop our fields. Their plain address is all that we may send people to.
-  if (link.dest_kind === 'marketplace' || link.dest_kind === 'whatsapp') return safe(link.dest_url)
-  let dest: string = link.dest_url
-  if (link.page_id) {
-    const page = app.db.get('SELECT p.kind, p.slug, p.live_revision, r.content FROM pages p JOIN page_revisions r ON r.page_id=p.id AND r.revision=coalesce(p.live_revision, p.revision) WHERE p.id=?', link.page_id)
-    // A page that is not online would be a dead end. The front page keeps the visitor, and the code keeps the campaign.
-    dest = page?.live_revision != null ? addressOf(app, brand, { kind: page.kind as PageKind, slug: page.slug, topic: docOf(page).topic }) : app.config.sites[brand] + '/'
-  }
-  return safe(dest) && safe(trackingUrl(app, { ...link, dest_url: dest }))
-}
-function safe(address: string): string | null {
-  try {
-    const url = new URL(address)
-    if (url.username || url.password) return null
-    // http only for a website on the same computer, which the tests and the demo use.
-    return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)) ? url.href : null
-  } catch {
-    return null
-  }
 }

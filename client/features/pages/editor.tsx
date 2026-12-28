@@ -10,6 +10,7 @@ import { Confirm, MoreMenu, Sheet, layerOpen, usePhone, type MenuItem } from '..
 import { Icon } from '../../ui/icons.tsx'
 import { clearToasts, toast, toastError } from '../../ui/toast.tsx'
 import { blockRule, stops, type PageChoices, type PageFull, type PageIssue, type PageMedia } from '../../../shared/pages.ts'
+import { cut } from '../../../shared/text.ts'
 import { BlockForm, BlockList, DETAILS } from './blocks.tsx'
 import { DeskContext } from './desk.ts'
 import { PageState } from './page.tsx'
@@ -167,7 +168,7 @@ function Desk({ first }: { first: PageFull }) {
   }, toastError)
   const [copyPage] = useAction(async () => {
     if (!(await work.flush())) return
-    const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: t('{title} (copy)', { title: doc.title }).slice(0, 120) })
+    const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: doc.title }), 120) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const [remove] = useAction(async () => {

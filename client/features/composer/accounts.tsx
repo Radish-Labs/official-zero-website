@@ -97,7 +97,9 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
   const title = (text: string) => (ownTitle && !alone && (open || own.includes('title')) ? change({ title: text }) : setDraft((old) => ({ ...old, shared: { ...old.shared, title: text } })))
   const spots = (spot: Spot) => gather([checked], spot, !asked)
   const remarks = (spot: Spot) => <Remarks list={spots(spot)} checked={[checked]} all={1} onFix={onFix} />
-  const more: MenuItem[] = [...(optionsOf(version).length ? [{ label: t('Options for {platform}', { platform: account.platformName }), icon: 'settings' as const, onClick: () => setAsking(true) }] : []), ...(menu ?? [])]
+  const optional = optionsOf(version).length > 0
+  // On a phone the row has no room for one more button, so the options are inside “Adapt” there.
+  const more: MenuItem[] = [...(optional && (alone || !phone) ? [{ label: t('Options for {platform}', { platform: account.platformName }), icon: 'settings' as const, onClick: () => setAsking(true) }] : []), ...(menu ?? [])]
   const suggestion = titled && !version.title.trim() ? titleFrom(version.caption) : ''
   return (
     <section className={cx('cmp-row', open && 'is-open')} aria-label={accountName(account, accounts)}>
@@ -183,10 +185,19 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
               </>
             )}
           </OwnPart>
-          {own.length > 0 && (
-            <Button small icon="undo" className="cmp-back" onClick={() => share()}>
-              {t('Everything back to shared')}
-            </Button>
+          {(own.length > 0 || (optional && phone)) && (
+            <div className="cmp-back">
+              {optional && phone && (
+                <Button small icon="settings" onClick={() => setAsking(true)}>
+                  {t('Options for {platform}', { platform: account.platformName })}
+                </Button>
+              )}
+              {own.length > 0 && (
+                <Button small icon="undo" onClick={() => share()}>
+                  {t('Everything back to shared')}
+                </Button>
+              )}
+            </div>
           )}
         </Adapt>
       )}

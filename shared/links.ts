@@ -1,5 +1,6 @@
 import { PLATFORMS, isPlatform } from './platforms.ts'
 import type { LinkKind, Placement } from './campaigns.ts'
+import { cut } from './text.ts'
 
 /**
  * The rules for tracking links, used by the builder while somebody types and by the server before it saves.
@@ -228,5 +229,5 @@ export function defaultLabel(input: { placement: Placement; platform: string; cr
   const network = isPlatform(input.platform) ? PLATFORMS[input.platform].name : ''
   const word = PLACEMENT_WORDS[input.placement]
   const name = !network ? word : input.placement === 'other' ? network : `${network} ${word.toLowerCase()}`
-  return (name + (input.creative ? `: ${input.creative}` : '')).slice(0, 80)
+  return cut(name + (input.creative ? `: ${input.creative}` : ''), 80)
 }

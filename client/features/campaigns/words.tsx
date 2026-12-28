@@ -9,6 +9,7 @@ import { dayLabel, daysBetween } from '../../../shared/time.ts'
 import { PLATFORMS, isPlatform } from '../../../shared/platforms.ts'
 import { phaseOf, type CampaignCard, type CampaignPageData, type Goal, type Note, type Phase, type Placement } from '../../../shared/campaigns.ts'
 import type { MetricKey } from '../../../shared/metrics.ts'
+import { cut } from '../../../shared/text.ts'
 
 export const goalName = (goal: Goal): string =>
   ({ sales: t('Sell more'), launch: t('Launch something new'), traffic: t('Bring visitors'), awareness: t('Get known'), retention: t('Bring customers back') })[goal]
@@ -21,7 +22,7 @@ export function linkName({ placement, platform, creative }: { placement: Placeme
   const network = platform && isPlatform(platform) ? PLATFORMS[platform].name : ''
   const place = placementName(placement)
   const name = !network ? place : placement === 'other' ? network : lang() === 'id' ? `${place} ${network}` : `${network} ${place.toLowerCase()}`
-  return [...(creative ? `${name}: ${creative}` : name)].slice(0, 80).join('')
+  return cut(creative ? `${name}: ${creative}` : name, 80)
 }
 
 const TONE: Record<Phase, { tone?: 'mint' | 'amber' | 'cyan'; ring?: boolean; beat?: boolean }> = {

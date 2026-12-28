@@ -1,5 +1,6 @@
+import { SOON, slotOn } from '../../../shared/compose.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
-import { DAY, HOUR, MINUTE, addDays, at, clockOf, dayOf, monthOf, weekStart, type Day } from '../../../shared/time.ts'
+import { HOUR, addDays, at, clockOf, dayOf, monthOf, weekStart, type Day } from '../../../shared/time.ts'
 
 /**
  * The rules of the plan, without any drawing: which day a post is on, what a filter shows, and what happens when somebody puts a
@@ -43,32 +44,6 @@ export function byDay(posts: PostCard[]): Map<Day | '', PostCard[]> {
     else out.set(day, [post])
   }
   return out
-}
-
-const EARLIEST = 7 * 60
-const LATEST = 21 * 60
-/** Nobody can prepare something that goes out in the next minutes. */
-const SOON = 10 * MINUTE
-
-/**
- * The moment on a day that fits best: the time that the post wants, or the nearest one with room between it and the other posts of the
- * same account. First with two hours in between, then one, then half an hour, always between seven in the morning and nine at night.
- */
-export function slotOn(day: Day, wanted: string, taken: number[], now: number): number | null {
-  const [hours, minutes] = wanted.split(':').map(Number)
-  const start = hours * 60 + minutes
-  const near = taken.filter((moment) => Math.abs(moment - at(day, wanted)) < 2 * DAY)
-  for (const room of [120, 60, 30]) {
-    for (let by = 0; by <= LATEST; by += 30) {
-      for (const minute of by ? [start + by, start - by] : [start]) {
-        if (by && (minute < EARLIEST || minute > LATEST)) continue
-        const moment = at(day) + minute * MINUTE
-        if (moment < now + SOON) continue
-        if (near.every((other) => Math.abs(other - moment) >= room * MINUTE)) return moment
-      }
-    }
-  }
-  return null
 }
 
 export type Goal =

@@ -19,6 +19,7 @@ import {
   ONLY_VIDEOS,
   adapt,
   asRead,
+  autoName,
   bodyOf,
   byLastUse,
   canTake,
@@ -192,6 +193,8 @@ test('other files take back a format that no longer fits', () => {
 test('a new day starts at the first usual time that is free', () => {
   assert.equal(startMoment('2026-03-12', [ig, tt], NOW), at('2026-03-12', '11:30'))
   assert.equal(startMoment('2026-03-12', [ig], NOW, [at('2026-03-12', '11:30')]), at('2026-03-12', '19:00'))
+  const busy = [at('2026-03-12', '11:30'), at('2026-03-12', '19:00')]
+  assert.equal(startMoment('2026-03-12', [ig], NOW, busy), at('2026-03-12', '13:30'), 'all usual times are taken, so the next moment with room around it')
   assert.equal(startMoment('2026-03-12', [yt, ig], NOW), at('2026-03-12', '11:30'), 'an account without usual times does not count')
   assert.equal(startMoment('2026-03-12', [], NOW), at('2026-03-12', '19:00'))
   assert.equal(startMoment('2026-03-09', [ig], NOW), null, 'yesterday gives no date')
@@ -517,4 +520,9 @@ test('options belong to one account, travel to the server and come back when som
   // Two people: the other one only touched the caption, so my option stays.
   assert.deepEqual(mergeTheirs(before, after, { ...before, caption: 'Teks lain' }).merged.options, after.options)
   assert.deepEqual(mergeTheirs(before, after, { ...before, options: {} }).clashes, ['options'])
+})
+
+test('a post is named after its first line, without half an emoji at the end', () => {
+  assert.equal(autoName('Kopi pagi\nTanpa gula'), 'Kopi pagi')
+  assert.equal(autoName('a'.repeat(79) + '🍓🍓'), 'a'.repeat(79) + '🍓')
 })

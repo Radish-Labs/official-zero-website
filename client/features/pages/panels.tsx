@@ -8,6 +8,7 @@ import { MoreMenu } from '../../ui/overlay.tsx'
 import { Icon, type IconName } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { TOPICS, coverOf, hasTopics, minutesOf, pagePath, slugProblem, type PageDoc, type PageEvent, type PageFull, type PageIssue } from '../../../shared/pages.ts'
+import { cut } from '../../../shared/text.ts'
 import { AddressField } from './page.tsx'
 import { sayIssue, type Change } from './blocks.tsx'
 import { useDesk } from './desk.ts'
@@ -126,7 +127,7 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
             <small>
               {host} › {path.split('/').filter(Boolean).join(' › ')}
             </small>
-            <strong>{title ? `${size(title) > 62 ? title.slice(0, 60).trimEnd() + '…' : title}` : t('No title yet')}</strong>
+            <strong>{title ? `${size(title) > 62 ? cut(title, 60).trimEnd() + '…' : title}` : t('No title yet')}</strong>
             <p>{about ? (size(about) > 160 ? about.slice(0, 157).trimEnd() + '…' : about) : t('No description yet')}</p>
           </div>
           <TextField label={t('Title for Google')} value={doc.seo.title} maxLength={150} placeholder={doc.title} count={`${size(title)} / 60`} onChange={(v) => seo({ title: v }, 'seo.title')} hint={t('Leave it empty to use the title of the page.')} />

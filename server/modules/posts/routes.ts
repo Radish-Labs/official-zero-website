@@ -56,7 +56,7 @@ export function postRoutes(app: App) {
   r.patch('/api/b/:brand/posts/:id', 'create', async (call) => {
     const { extra, rest } = split(await call.body())
     const input = accept(
-      s.object({ version, ...fields, campaignId: s.orNull(s.text(40)), linkId: s.orNull(s.id()), note: s.text(2000), submit: s.bool() }, ['version']),
+      s.object({ version, ...fields, campaignId: s.orNull(s.text(40)), note: s.text(2000), submit: s.bool() }, ['version']),
       rest,
     )
     return posts.revisePost(call.ctx, call.params.id, { ...input, ...(extra ? { options: extra } : {}) })

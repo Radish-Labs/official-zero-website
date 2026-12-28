@@ -63,7 +63,9 @@ Hostinger stops the app when nobody uses it. This wakes it, so that posts, remin
 
 ## 2. Executive
 
-Branch `claude/vigilant-goodall-2lg0lf` of `jenang-gemi-executive-dashboard`. Its tables make themselves. Without the two tokens the new address answers 503 and nothing else changes.
+Branch `claude/vigilant-goodall-2lg0lf` of `jenang-gemi-executive-dashboard`. Put the whole branch online in one go, pages and backend together. Its tables make themselves. Without the two tokens the new address answers 503 and nothing else changes.
+
+**On an empty test copy of Executive**, open the dashboard, *Orders*, *Website orders*, *WhatsApp orders* and *Accounting* once each. These pages make their own tables on the first visit, and until then Executive tells Marketing that its numbers are not ready. The live Executive has them already.
 
 1. Make two different tokens (`openssl rand -hex 24`).
 2. In Executive's private settings file (`config.runtime.php`, next to the other keys):
@@ -76,7 +78,7 @@ Branch `claude/vigilant-goodall-2lg0lf` of `jenang-gemi-executive-dashboard`. It
 3. In the marketing dashboard: `EXECUTIVE_URL` (for example `https://admin.jenanggemi.com`), `EXECUTIVE_READ_TOKEN`, `EXECUTIVE_WRITE_TOKEN`.
 4. Connections → Executive → **Check now**. It shows what was read and up to which day.
 
-From then on Accounting asks for the campaign on every ad cost, and Finance → *Ads without a campaign* lists older ones.
+From then on Accounting asks for the campaign on every ad cost, and Finance → *Ads without a campaign* lists older ones. To stop Accounting from asking again, empty its table `marketing_campaigns`; taking the tokens away only cuts the connection.
 
 ## 3. The websites
 
@@ -132,7 +134,7 @@ Put the ID and secret into `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`. The 
 https://marketing.zerofoods.id/api/live/callback/facebook
 ```
 
-Put the ID and secret into `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. For Pages of people outside the app, Meta must review `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `publish_video`.
+Put the ID and secret into `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. For Pages of people outside the app, Meta must review `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `publish_video` and, for the numbers in Analytics, `read_insights`.
 
 **Instagram, TikTok and Shopee** offer no public interface for starting a stream. Plan those here, go live in their own app, and enter the results afterwards. The page says so instead of pretending.
 
@@ -154,7 +156,7 @@ Executive → Finance → *Online payments* shows how much money is still with E
 
 **Going live.** Repeat step 1 for `marketing.zerofoods.id` with a new `APP_KEY`, new tokens and its own data folder, then steps 2 to 6. Keep the test copy.
 
-**Going back.** Marketing: hPanel → Deployments → Roll back (the last two versions). The database only gains columns, so an older version still runs on it. Websites: empty the `MARKETING_URL` line. A single landing page: Pages → History → publish an earlier version, or *Take offline*. Executive: remove the two tokens; the campaign fields stay but nothing leaves the building.
+**Going back.** Marketing: hPanel → Deployments → Roll back (the last two versions). The database only gains columns, so an older version still runs on it. Websites: empty the `MARKETING_URL` line. A single landing page: Pages → History → publish an earlier version, or *Take offline*. Executive: remove the two tokens, and nothing is read or sent any more; empty the table `marketing_campaigns`, and Accounting stops asking for a campaign.
 
 **Backups.** Every day the app copies its database into `backups` in the data folder: the last 14 days and the last 6 months. Photos and videos are not in it; Hostinger's own backup covers them. To restore: stop the app, put the copy in place of `marketing.sqlite`, delete `marketing.sqlite-wal` and `marketing.sqlite-shm`, start it. Keep `APP_KEY`: without it the connections must be made again.
 

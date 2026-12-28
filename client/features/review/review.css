@@ -230,7 +230,3 @@ html[data-device='phone'] .rv-finished .btn { flex: 1 1 100%; }
   html[data-device='phone'] .rv-acts { flex-direction: row; align-items: center; padding: 6px 12px; }
   html[data-device='phone'] .rv-acts > div { flex: 1; }
 }
-
-/* The kit's small question mark: as easy to hit with a thumb as everything else. */
-html[data-device='phone'] .rv .why { position: relative; }
-html[data-device='phone'] .rv .why::after { content: ''; position: absolute; inset: -13px; }
