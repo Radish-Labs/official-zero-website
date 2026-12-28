@@ -290,7 +290,7 @@ export const profit: Record<string, string> = {
   'Came through a link of another brand.': 'Datang lewat link brand lain.',
   'Came with the name of the campaign in the address.': 'Datang dengan nama kampanye di alamat halamannya.',
   'The last campaign link was opened more than 30 days before the order, so it does not count.': 'Link kampanye terakhir dibuka lebih dari 30 hari sebelum pesanan, jadi tidak dihitung.',
-  'Came with a link that this dashboard does not know.': 'Datang lewat link yang tidak dikenal dashboard ini.',
+  'Came with a link that this dashboard does not know.': 'Datang lewat link yang tidak dikenal dasbor ini.',
   'Came without a campaign link.': 'Datang tanpa link kampanye.',
 
   // Giving an order to a campaign
@@ -432,7 +432,7 @@ export const profit: Record<string, string> = {
   'Read {when}': 'Dibaca {when}',
   'Not read yet': 'Belum dibaca',
   'Whoever runs the server connects it once.': 'Pengelola server menghubungkannya satu kali.',
-  'It needs the address of Executive and its two keys in the settings of the server. The keys never show in this dashboard.': 'Yang diperlukan: alamat Executive dan dua kuncinya di pengaturan server. Kuncinya tidak pernah tampil di dashboard ini.',
+  'It needs the address of Executive and its two keys in the settings of the server. The keys never show in this dashboard.': 'Yang diperlukan: alamat Executive dan dua kuncinya di pengaturan server. Kuncinya tidak pernah tampil di dasbor ini.',
   'The last refresh did not work.': 'Pembaruan terakhir gagal.',
   'A part of the last refresh did not work.': 'Sebagian pembaruan terakhir gagal.',
   'The older numbers stay until it works again.': 'Angka lama tetap dipakai sampai berhasil lagi.',
@@ -446,7 +446,7 @@ export const profit: Record<string, string> = {
   'Executive itself misses {n} things': 'Di Executive sendiri ada {n} hal yang belum lengkap',
   'Executive took too long to answer.': 'Executive terlalu lama menjawab.',
   'Executive could not be reached.': 'Executive tidak bisa dihubungi.',
-  'Executive refused the key of this dashboard. Whoever runs the server has to renew it.': 'Executive menolak kunci dashboard ini. Pengelola server perlu memperbaruinya.',
+  'Executive refused the key of this dashboard. Whoever runs the server has to renew it.': 'Executive menolak kunci dasbor ini. Pengelola server perlu memperbaruinya.',
   'Executive is not ready to share its numbers right now.': 'Executive belum siap membagikan angkanya saat ini.',
   'Executive answered with an error.': 'Executive menjawab dengan pesan kesalahan.',
   'Executive sent something that could not be read.': 'Executive mengirim sesuatu yang tidak bisa dibaca.',
@@ -503,5 +503,5 @@ export const profit: Record<string, string> = {
   'The sales per day are {a} higher than Profit and Loss for this month.': 'Penjualan per hari {a} lebih tinggi daripada Laba Rugi bulan tersebut.',
   'The sales in Profit and Loss were last updated on {a}.': 'Penjualan di Laba Rugi terakhir diperbarui pada {a}.',
   'The sales were last updated on {a}, before the month was over.': 'Penjualan terakhir diperbarui pada {a}, sebelum bulannya selesai.',
-  'Executive has no complete sales summary for {a} yet. Open its dashboard once.': 'Executive belum punya ringkasan penjualan lengkap untuk {a}. Buka dashboard-nya sekali.',
+  'Executive has no complete sales summary for {a} yet. Open its dashboard once.': 'Executive belum punya ringkasan penjualan lengkap untuk {a}. Buka dasbornya sekali.',
 }

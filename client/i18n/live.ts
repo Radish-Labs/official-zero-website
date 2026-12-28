@@ -291,7 +291,7 @@ export const live: Record<string, string> = {
 
   // What each platform can do
   'In the {platform} app': 'Di aplikasi {platform}',
-  '{platform} does not let this dashboard start a live. A person goes live in the app.': '{platform} tidak mengizinkan dashboard ini memulai live. Live dimulai oleh orang di aplikasinya.',
+  '{platform} does not let this dashboard start a live. A person goes live in the app.': '{platform} tidak mengizinkan dasbor ini memulai live. Live dimulai oleh orang di aplikasinya.',
   'With OBS': 'Dengan OBS',
   'From here': 'Dari sini',
   'By hand': 'Manual',
@@ -552,7 +552,7 @@ export const live: Record<string, string> = {
 
   // Connections
   'Connections for live streams': 'Koneksi live',
-  'Only YouTube and Facebook let a dashboard run a live.': 'Hanya YouTube dan Facebook yang mengizinkan live dijalankan dari dashboard.',
+  'Only YouTube and Facebook let a dashboard run a live.': 'Hanya YouTube dan Facebook yang mengizinkan live dijalankan dari dasbor.',
   'TikTok, Instagram and Shopee': 'TikTok, Instagram, dan Shopee',
   'These lives start in the app of the platform. There is nothing to connect. Plan them here, and use the clock, the rundown and the results.':
     'Live di sana dimulai dari aplikasi platformnya, jadi tidak ada yang perlu dihubungkan. Rencanakan di sini, lalu pakai jam, rundown, dan hasilnya.',
@@ -612,7 +612,7 @@ export const live: Record<string, string> = {
   'Add “Facebook Login for Business”, and enter this address under “Valid OAuth Redirect URIs”:': 'Tambahkan “Facebook Login for Business”, lalu isi alamat ini di “Valid OAuth Redirect URIs”:',
   'Ask Meta to approve these permissions in the app review. Until then only people with a role in the app see the live:':
     'Ajukan izin berikut ke Meta lewat peninjauan aplikasi. Sebelum disetujui, hanya orang yang punya peran di aplikasi yang bisa melihat live:',
-  'Enter the two values from there in the settings of the server, then restart the dashboard:': 'Masukkan kedua nilai dari sana ke pengaturan server, lalu mulai ulang dashboard:',
+  'Enter the two values from there in the settings of the server, then restart the dashboard:': 'Masukkan kedua nilai dari sana ke pengaturan server, lalu mulai ulang dasbor:',
 
   // The server says no: connections
   'This connection is not here any more.': 'Koneksi ini sudah tidak ada.',
@@ -636,7 +636,7 @@ export const live: Record<string, string> = {
 
   // The server says no: making, starting, ending
   'Connect {platform} first. A brand manager can do this on the live page.': 'Hubungkan {platform} dulu. Manajer brand bisa melakukannya di halaman live.',
-  '{platform} lives start and end in the app of {platform}. This dashboard cannot do it.': 'Live di {platform} dimulai dan diakhiri di aplikasi {platform}. Dashboard ini tidak bisa melakukannya.',
+  '{platform} lives start and end in the app of {platform}. This dashboard cannot do it.': 'Live di {platform} dimulai dan diakhiri di aplikasi {platform}. Dasbor ini tidak bisa melakukannya.',
   'Somebody else is doing this right now.': 'Ada orang lain yang sedang melakukan ini.',
   'This live exists at {platform} already.': 'Live ini sudah ada di {platform}.',
   'This time has passed. Choose a new one first.': 'Waktu ini sudah lewat. Pilih yang baru dulu.',
@@ -658,7 +658,7 @@ export const live: Record<string, string> = {
   'Nobody has said yet whether this live took place. A person answers that on its page, then the results can be written down.':
     'Belum ada yang mencatat apakah live ini jadi. Seseorang menjawabnya di halaman live ini, setelah itu hasilnya bisa dicatat.',
   'This live did not run through the dashboard, so {platform} has no numbers for it here. Type them in.':
-    'Live ini tidak dijalankan lewat dashboard, jadi {platform} tidak punya angkanya di sini. Ketik sendiri angkanya.',
+    'Live ini tidak dijalankan lewat dasbor, jadi {platform} tidak punya angkanya di sini. Ketik sendiri angkanya.',
   'We do not know yet whether {platform} made this live. Try again in a few minutes.': 'Kami belum tahu apakah {platform} sudah membuat live ini. Coba lagi beberapa menit lagi.',
 
   // The server says no: the plan
@@ -751,6 +751,6 @@ export const live: Record<string, string> = {
   'Too many lives run on this channel at the same time. End another one first.': 'Terlalu banyak live berjalan bersamaan di channel ini. Akhiri yang lain dulu.',
   '{platform} does not accept this title. Use other words, without < and >.': '{platform} tidak menerima judul ini. Pakai kata lain, tanpa < dan >.',
   '{platform} does not accept this time. Choose a later one.': '{platform} tidak menerima waktu ini. Pilih yang lebih nanti.',
-  '{platform} cannot be reached from this copy of the dashboard.': '{platform} tidak bisa dihubungi dari salinan dashboard ini.',
+  '{platform} cannot be reached from this copy of the dashboard.': '{platform} tidak bisa dihubungi dari salinan dasbor ini.',
   '{platform} said no. Look there for the reason, or try again.': '{platform} menolak. Lihat alasannya di sana, atau coba lagi.',
 }
