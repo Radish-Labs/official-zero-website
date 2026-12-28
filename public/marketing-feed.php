@@ -1,0 +1,194 @@
+<?php
+declare(strict_types=1);
+
+// The only file that talks to the Marketing app, which publishes landing pages,
+// articles and campaign links. Nothing here makes a request until MARKETING_URL
+// is set. The setting and the cache are explained in docs/MARKETING-INTEGRATION.md.
+const ZERO_MARKETING_ORIGIN = 'https://zerofoods.id';
+const ZERO_MARKETING_TIMEOUT = 3;
+const ZERO_MARKETING_FRESH = 60;
+const ZERO_MARKETING_KEEP = 7 * 86400;
+const ZERO_MARKETING_LINK_FRESH = 300;
+const ZERO_MARKETING_LINK_KEEP = 30 * 86400;
+// After a timeout nobody waits for Marketing again for this many seconds.
+const ZERO_MARKETING_PAUSE = 30;
+
+/** The private folder next to the web root. A release replaces the web root, never this folder. */
+function zero_marketing_folders(): array
+{
+    // The web root as the server names it comes first, because __DIR__ may point into a release folder.
+    $roots = array_filter([(string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), __DIR__]);
+    return array_values(array_unique(array_map(static fn ($root) => dirname($root) . '/zero-marketing', $roots)));
+}
+
+/** A clean https address, or '' when it cannot be used. Plain http works for a test server on this machine only. */
+function zero_marketing_address(string $url): string
+{
+    $parts = parse_url(trim($url)) ?: [];
+    $scheme = strtolower($parts['scheme'] ?? '');
+    $host = strtolower($parts['host'] ?? '');
+    $secure = $scheme === 'https' || ($scheme === 'http' && in_array($host, ['127.0.0.1', 'localhost'], true));
+    if (!$secure || $host === '' || isset($parts['user']) || isset($parts['query']) || isset($parts['fragment'])) return '';
+    return $scheme . '://' . $host . (isset($parts['port']) ? ':' . $parts['port'] : '') . rtrim($parts['path'] ?? '', '/');
+}
+
+/** The feed for this website, or '' while Marketing is switched off. */
+function zero_marketing_base(): string
+{
+    static $base = null;
+    if ($base !== null) return $base;
+    $url = null;
+    foreach (zero_marketing_folders() as $folder) {
+        if (!is_file($folder . '/config.php')) continue;
+        // The file decides as soon as it exists, so an empty value there is a sure way to switch off.
+        $url = '';
+        ob_start();
+        try {
+            $settings = require $folder . '/config.php';
+            if (is_array($settings)) $url = trim((string) ($settings['MARKETING_URL'] ?? ''));
+        } catch (Throwable $error) {
+            error_log('ZERO marketing settings: ' . $error->getMessage());
+        } finally {
+            ob_end_clean();
+        }
+        break;
+    }
+    $url ??= trim((string) getenv('MARKETING_URL'));
+    $address = zero_marketing_address($url);
+    if ($url !== '' && $address === '') error_log('ZERO marketing settings: MARKETING_URL must be an https:// address.');
+    return $base = $address === '' ? '' : $address . '/api/site/zero';
+}
+
+/** @return array{0:int, 1:?array} the HTTP status (0: no answer) and the JSON answer */
+function zero_marketing_request(string $path, ?array $body = null): array
+{
+    if (zero_marketing_base() === '') return [0, null];
+    // Callers build $path from checked values. A visitor never chooses the address.
+    $url = zero_marketing_base() . $path;
+    $headers = ['Accept: application/json', 'User-Agent: ZERO-Storefront/1.0'];
+    if ($body !== null) array_push($headers, 'Content-Type: text/plain;charset=UTF-8', 'Origin: ' . ZERO_MARKETING_ORIGIN);
+    if (function_exists('curl_init')) {
+        $curl = curl_init($url);
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_NOSIGNAL => true,
+            CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => ZERO_MARKETING_TIMEOUT, CURLOPT_HTTPHEADER => $headers,
+        ] + ($body === null ? [] : [CURLOPT_POSTFIELDS => json_encode($body)]));
+        $answer = curl_exec($curl);
+        $status = $answer === false ? 0 : (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    } else {
+        $answer = @file_get_contents($url, false, stream_context_create(['http' => [
+            'method' => $body === null ? 'GET' : 'POST', 'timeout' => ZERO_MARKETING_TIMEOUT, 'ignore_errors' => true,
+            'follow_location' => 0, 'header' => implode("\r\n", $headers), 'content' => $body === null ? '' : json_encode($body),
+        ]]));
+        $lines = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : ($http_response_header ?? []);
+        $status = $answer !== false && preg_match('~^HTTP/\S+ (\d{3})~', $lines[0] ?? '', $match) === 1 ? (int) $match[1] : 0;
+    }
+    $data = $status > 0 && is_string($answer) ? json_decode($answer, true) : null;
+    return [$status, is_array($data) ? $data : null];
+}
+
+/** Where copies are kept: the private folder, or a folder of our own in the system temp folder. '' means no cache. */
+function zero_marketing_cache(): string
+{
+    static $folder = null;
+    if ($folder !== null) return $folder;
+    $choices = array_map(static fn ($private) => $private . '/cache', zero_marketing_folders());
+    $choices[] = sys_get_temp_dir() . '/zero-marketing-' . substr(hash('sha256', __DIR__), 0, 16);
+    foreach ($choices as $choice) {
+        if (!is_dir($choice)) @mkdir($choice, 0700, true);
+        // The temp folder can be shared with other accounts. Only trust a folder that belongs to us.
+        $ours = !function_exists('posix_geteuid') || @fileowner($choice) === posix_geteuid();
+        if (is_dir($choice) && is_writable($choice) && $ours) return $folder = $choice;
+    }
+    error_log('ZERO marketing cache: no folder can be written, every view asks Marketing.');
+    return $folder = '';
+}
+
+function zero_marketing_load(string $file): ?array
+{
+    $saved = is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
+    return is_array($saved) && isset($saved['at'], $saved['checked'], $saved['status'], $saved['payload']) ? $saved : null;
+}
+
+function zero_marketing_save(string $file, array $record): void
+{
+    $draft = $file . '.' . bin2hex(random_bytes(6));
+    if (@file_put_contents($draft, json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)) !== false) @rename($draft, $file);
+    if (random_int(1, 200) !== 1) return;
+    foreach (glob(dirname($file) . '/*') ?: [] as $old) {
+        if (@filemtime($old) < time() - ZERO_MARKETING_LINK_KEEP) @unlink($old);
+    }
+}
+
+/**
+ * One answer of Marketing. Fresh copies are used without asking, and the last good copy covers an outage.
+ * Status 200: payload is good. 404 and 410: Marketing says it is not there. 503: no answer and no copy.
+ *
+ * @return array{status:int, payload:array}
+ */
+function zero_marketing_read(string $path, int $fresh = ZERO_MARKETING_FRESH, int $keep = ZERO_MARKETING_KEEP, ?callable $request = null, ?string $folder = null): array
+{
+    $folder ??= zero_marketing_cache();
+    $file = $folder === '' ? '' : $folder . '/' . hash('sha256', zero_marketing_base() . $path) . '.json';
+    $saved = $file === '' ? null : zero_marketing_load($file);
+    $since = $saved ? time() - $saved['checked'] : -1;
+    if ($saved && $since >= 0 && $since < $fresh) return $saved;
+
+    $copy = $saved && time() - $saved['at'] < $keep ? $saved : null;
+    $pause = $folder . '/pause';
+    $down = ['status' => 503, 'payload' => []];
+    if ($folder !== '' && time() - (int) @filemtime($pause) < ZERO_MARKETING_PAUSE) return $copy ?? $down;
+
+    // One visitor asks for a newer version, everybody else gets the copy at once.
+    $lock = $copy ? @fopen($file, 'r') : false;
+    if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) return $copy;
+
+    [$status, $payload] = ($request ?? 'zero_marketing_request')($path);
+    if ($status === 200 && ($payload['ok'] ?? false) === true && zero_marketing_is_safe($payload)) {
+        $result = ['status' => 200, 'payload' => $payload];
+        if ($file !== '') zero_marketing_save($file, ['at' => time(), 'checked' => time()] + $result);
+        return $result;
+    }
+    $gone = $status === 410 && ($payload['gone'] ?? false) === true;
+    if ($gone || ($status === 404 && ($payload['ok'] ?? null) === false)) {
+        // Taken offline: the copy goes at once and cannot come back during an outage.
+        $result = ['status' => $status, 'payload' => []];
+        if ($saved) zero_marketing_save($file, ['at' => time(), 'checked' => time()] + $result);
+        return $result;
+    }
+    $refused = $status === 200 && ($payload['ok'] ?? false) === true;
+    error_log('ZERO marketing feed: ' . ($refused ? 'refused a page that contains code' : ($status === 0 ? 'no answer' : 'unexpected answer ' . $status)) . ' for ' . strtok($path, '?'));
+    if ($status === 0 && $folder !== '') @touch($pause);
+    if ($copy) zero_marketing_save($file, ['checked' => time()] + $copy);
+    return $copy ?? $down;
+}
+
+/** Marketing cleans its pages before it publishes them. This second look refuses a page that could run code in the shop. */
+function zero_marketing_is_safe(array $payload): bool
+{
+    $html = (string) ($payload['page']['html'] ?? '');
+    $links = preg_replace('~[\x00-\x20]+~', '', html_entity_decode($html, ENT_QUOTES | ENT_HTML5));
+    // In tidy HTML the text inside an attribute can never be code, so alt="Gratis ongkir = hemat" is fine there.
+    $tidy = '~^(?:[^<>]++|</?[a-z][a-z0-9]*+(?:[ \t\n]++[a-z][a-z0-9-]*+(?:="[^"<>]*+")?+)*+[ \t\n]*+/?>)*+$~iD';
+    $tags = preg_match($tidy, $html) === 1 ? (string) preg_replace('~="[^"<>]*"~', '=""', $html) : $html;
+    return preg_match('~<\s*/?\s*(?:script|object|embed|base|meta)\b|<[^>]*[\s/"\']on[a-z]+\s*=|\ssrcdoc\s*=~i', $tags) !== 1
+        && preg_match('~(?:java|vb)script:~i', $links) !== 1;
+}
+
+/** One published page or article, or the reason why there is none. */
+function zero_marketing_page(string $kind, string $slug): array
+{
+    $result = zero_marketing_read('/page?kind=' . $kind . '&slug=' . rawurlencode($slug));
+    $page = $result['payload']['page'] ?? null;
+    if ($result['status'] !== 200) return ['status' => $result['status'], 'page' => null];
+    if (!is_array($page) || ($page['kind'] ?? '') !== $kind || ($page['slug'] ?? '') !== $slug) return ['status' => 503, 'page' => null];
+    return ['status' => 200, 'page' => $page];
+}
+
+/** @return array{status:int, pages:array} every published page or article, newest first, without its text */
+function zero_marketing_pages(string $kind): array
+{
+    $result = zero_marketing_read('/pages?kind=' . $kind);
+    $pages = is_array($result['payload']['pages'] ?? null) ? $result['payload']['pages'] : [];
+    return ['status' => $result['status'], 'pages' => array_values(array_filter($pages, static fn ($page) => is_array($page) && ($page['kind'] ?? '') === $kind))];
+}

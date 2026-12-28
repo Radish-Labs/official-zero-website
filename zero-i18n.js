@@ -257,6 +257,7 @@ const ID_TRANSLATIONS = {
     'Pick the flavor. Match the bottle.': 'Pilih Rasa.',
     'Plain': 'Original',
     'Plain only': 'Khusus Original',
+    'Pocket-sized concentrated sweetness. Just 5 to 7 drops can sweeten a drink.': 'Pemanis pekat seukuran saku. Cukup 5 sampai 7 tetes untuk satu minuman.',
     'Portable concentrated sweetener drops for sweetness anywhere.': 'Drops pemanis pekat portabel untuk rasa manis di mana saja.',
     'Portable convenience': 'Portabel',
     'Please add your full name and delivery address before checkout.': 'Tambahkan nama lengkap dan alamat pengiriman sebelum checkout.',

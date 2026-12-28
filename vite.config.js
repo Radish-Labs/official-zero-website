@@ -26,6 +26,7 @@ export default defineConfig({
         legal: resolve(__dirname, 'legal.html'),
         labTests: resolve(__dirname, 'lab-tests.html'),
         articles: resolve(__dirname, 'articles.html'),
+        landing: resolve(__dirname, 'landing.html'),
         commerceLab: resolve(__dirname, 'commerce-lab.html'),
         paymentStatus: resolve(__dirname, 'payment-status.html'),
       },

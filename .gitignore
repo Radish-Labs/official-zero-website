@@ -2,3 +2,5 @@
 node_modules
 .env
 *.log
+# Private setting and cache of the Marketing connection (docs/MARKETING-INTEGRATION.md)
+zero-marketing/

@@ -9,3 +9,19 @@ RewriteRule ^sitemap-articles\.xml$ /sitemap-articles.php [END]
 <Files "article-delivery.php">
     Require all denied
 </Files>
+
+# Landing pages, campaign links and articles from the Marketing app.
+# All of these answer 404 until MARKETING_URL is set (docs/MARKETING-INTEGRATION.md).
+RewriteRule ^p(?:/.*)?$ /landing.php [END]
+RewriteRule ^go(?:/.*)?$ /go.php [END]
+RewriteRule ^mk/site\.json$ /marketing-site.php [END]
+RewriteRule ^sitemap-landing\.xml$ /sitemap-landing.php [END]
+# The sitemap stays a plain file until the private setting exists. Then it also names the landing pages.
+RewriteCond %{DOCUMENT_ROOT}/../zero-marketing/config.php -f
+RewriteRule ^sitemap\.xml$ /sitemap-landing.php [END]
+# The empty page template is not a page of its own.
+RewriteRule ^landing\.html$ - [R=404,L]
+
+<FilesMatch "^(?:marketing-feed|marketing-articles|landing-delivery|go-delivery)\.php$">
+    Require all denied
+</FilesMatch>
