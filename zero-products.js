@@ -1,4 +1,5 @@
 import './commerce.css';
+import { getAttribution, reportCart, reportCheckout } from './zero-attribution.js';
 const CART_KEY = 'zero_products_cart_v1';
 const WHATSAPP_PHONE = '6285842833973';
 const CONFIGURED_INVENTORY_API_BASE_URL = (import.meta.env.VITE_ZERO_INVENTORY_API_BASE_URL || '').replace(/\/$/, '');
@@ -487,6 +488,7 @@ const createWebsiteOrder = async (cart, customer, idempotencyKey, voucherCode = 
             sku: item.sku || item.key || '',
             quantity: Number(item.quantity || 0),
         })),
+        attribution: getAttribution(),
     };
     let lastError = new Error('ZERO order service is unavailable.');
     for (const url of getWebsiteOrderUrls()) {
@@ -576,6 +578,7 @@ export const createCartStore = () => {
 
             emit();
             trackCommerceEvent('add_to_cart', item, window.location.pathname);
+            reportCart(item.productSlug);
         },
         updateQuantity(itemKey, delta) {
             const item = cart.find((entry) => entry.key === itemKey);
@@ -1237,9 +1240,11 @@ export const initUniversalCartDrawer = () => {
                             email: customer.email,
                             address: customer.address,
                         },
+                        attribution: getAttribution(),
                     },
                 });
                 cart.forEach((item) => trackCommerceEvent('checkout_click', { ...item, orderCode: result.checkout.order_id }, 'Duitku checkout'));
+                reportCheckout(cart, result.checkout.order_id);
                 checkoutIdempotencyKey = '';
                 checkoutPublicToken = '';
                 if (popup) {
@@ -1253,6 +1258,7 @@ export const initUniversalCartDrawer = () => {
             }
             const order = await createWebsiteOrder(store.getCart(), customer, checkoutIdempotencyKey, appliedVoucherCode);
             store.getCart().forEach((item) => trackCommerceEvent('checkout_click', { ...item, orderCode: order.order_id }, 'Cart checkout'));
+            reportCheckout(store.getCart(), order.order_id);
             const checkoutUrl = store.getCheckoutUrl(customer, order);
             checkoutIdempotencyKey = '';
             if (popup) {

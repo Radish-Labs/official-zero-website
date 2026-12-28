@@ -1,5 +1,6 @@
 import { ZERO_PRODUCTS, applyCatalogToProduct, catalogSelectionPrice, formatPrice, initProductPage, loadZeroCatalog, syncSyrupOfferSchema } from './zero-products.js';
 import { ZERO_PRODUCT_GALLERIES } from './product-galleries.js';
+import { reportProduct } from './zero-attribution.js';
 import './catalog.css';
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -117,6 +118,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
             modal.showModal();
             document.body.classList.add('quick-add-open','locked');
+            reportProduct(product.slug);
         });
     });
 });

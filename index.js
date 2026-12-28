@@ -3,6 +3,7 @@ import 'lenis/dist/lenis.css';
 import { initUniversalCartDrawer } from './zero-products.js';
 import { initZeroAnalytics } from './zero-analytics.js';
 import { initZeroI18n } from './zero-i18n.js';
+import { captureAttribution, initMarketingReports } from './zero-attribution.js';
 
 const PRIMARY_NAV_ITEMS = [
     { label: 'Catalog', href: '/catalog' },
@@ -640,7 +641,12 @@ const initSiteLoader = () => {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
-    initZeroAnalytics();
+    // A preview of an unpublished page is never counted, and its secret address goes nowhere.
+    if (!document.body.hasAttribute('data-mk-preview')) {
+        captureAttribution();
+        initZeroAnalytics();
+        initMarketingReports();
+    }
     initSiteLoader();
     initZeroI18n();
     normalizeNavigation();
