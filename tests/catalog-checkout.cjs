@@ -110,6 +110,8 @@ const row = (option,size,price,extra={}) => ({item_key:`syrup:${option}:${size}`
   assert(modal.y>=0&&modal.y+modal.height<=height,`modal fits ${width}x${height}`);
   const scroll=page.locator('.quick-add-scroll');
   assert(await scroll.evaluate(el=>el.scrollHeight>el.clientHeight),`long catalog overflows at ${width}x${height}`);
+  // The page may still be gliding to the product. It has to stand still before the wheel is tested.
+  await page.waitForFunction(()=>{const still=window.lastY===scrollY;window.lastY=scrollY;return still;},null,{polling:250});
   const pageY=await page.evaluate(()=>scrollY),bounds=await scroll.boundingBox();
   await page.mouse.move(bounds.x+bounds.width/2,bounds.y+Math.min(100,bounds.height/2));await page.mouse.wheel(0,650);
   await page.waitForFunction(()=>document.querySelector('.quick-add-scroll').scrollTop>50,null,{timeout:5000})
