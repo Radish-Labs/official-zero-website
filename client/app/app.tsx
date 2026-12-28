@@ -3,7 +3,7 @@ import { api, forgetAll } from './api.ts'
 import { navigate, useAddress } from './router.tsx'
 import { BrandContext, SessionContext, type Me, type Session } from './session.tsx'
 import { Brands, Door, Join, SetUp, SignIn } from './doors.tsx'
-import { Shell } from './shell.tsx'
+import { Coming, Shell } from './shell.tsx'
 import { onLang } from './lang.ts'
 import { keepLang, langChosen, t } from './i18n.ts'
 import { Toasts } from '../ui/toast.tsx'
@@ -114,7 +114,7 @@ function Inside({ parts, me }: { parts: string[]; me: Me }) {
       ) : (
         <Shell active={section}>
           <Net at={parts.join('/')}>
-            <Suspense fallback={<div />}>{Place ? <Place key={section} rest={rest} /> : <Lost to={`/${brand}`} />}</Suspense>
+            <Suspense fallback={<Coming place={section} />}>{Place ? <Place key={section} rest={rest} /> : <Lost to={`/${brand}`} />}</Suspense>
           </Net>
         </Shell>
       )}
