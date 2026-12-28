@@ -33,6 +33,7 @@ other's records, except that Marketing sends Executive its list of campaigns.
 
 Base: `<marketing>/api/site/<website>`. No login, because everything here is public once it is published. The storefront calls it
 from PHP with a 3 second timeout, keeps answers for 60 seconds and keeps the last good answer for 7 days for when Marketing is down.
+After a request without an answer nobody waits for a moment, and for the next 5 minutes somebody who can see a copy waits for one second at most.
 The address of Marketing is a setting on the storefront (`MARKETING_URL`). **Without that setting every new route is off**, so merging
 the storefront branch changes nothing until somebody sets it, and clearing it is the kill switch.
 
@@ -60,7 +61,8 @@ Each entry also says `lang`, `author` and `minutes`, as in `/page`.
 
 `GET /link/<code>` → `{ "ok": true, "code", "brand", "kind": "page|url|marketplace|whatsapp", "url": "https://…" }` or 404. The storefront serves `/go/<code>`: it asks for the
 link (kept for 5 minutes, last good copy for 30 days), counts a `handoff` for `marketplace` and `whatsapp`, and answers with a 302. An unknown code
-goes to the home page. `url` is only ever an `https:` address (or `https://wa.me/…`).
+goes to the home page. When Marketing does not answer and there is no copy, the visitor goes to `/?mk=<code>`, so an order still knows its campaign.
+`url` is only ever an `https:` address (or `https://wa.me/…`).
 
 `GET /media/<asset id>.<ext>` → a picture that a published page uses. The pictures of a preview are not public, so their addresses end in `?token=<token>`.
 
@@ -79,10 +81,13 @@ What the websites send, both in the same way:
   in the same tab starts a new visit.
 - `page` of a `visit` is the page where it starts. `page` of everything after it is the landing page or article that was opened last in the same tab.
 - Somebody who comes for ZERO and then opens or buys something of ZFIT is a visit of both brands. So every brand with an order also has its visit.
-- A page from Marketing carries the address to report to. The other pages of a website are plain files. They ask their own website for `/mk/site.json`, once per
-  tab. The answer is `{ "ok": true, "collect": "<marketing>/api/site/<website>/collect" }`, or `{ "ok": false }` while the setting is missing. Then nothing is counted.
+  The page itself counts such a visit or order once: only the first of the two reports names it.
+- A page from Marketing carries the address to report to. The other pages are plain files and learn it from their own website: `/mk/site.json` answers
+  `{ "ok": true, "collect": "<marketing>/api/site/<website>/collect" }`, or `{ "ok": false }` while the setting is missing. Then nothing is counted. zerofoods.id
+  asks for it once per tab. On jenanggemi.com the answer of `analytics.php` names the address (`X-Marketing-Collect`), and only somebody who came with `utm_` fields
+  alone asks for the file.
 
-Anybody can send these, so there is a limit to what counts on one day: 600 events from one address, 5,000 `handoff` (they come from the website's own server) and 200,000 for a
+Anybody can send these, so there is a limit to what counts on one day: 2,000 events from one address (many phones of a mobile network can share one), 5,000 `handoff` (they come from the website's own server) and 200,000 for a
 website. The rest is left out, and Analytics says how many that were.
 
 ### Page HTML

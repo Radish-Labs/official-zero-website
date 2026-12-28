@@ -756,18 +756,18 @@ describe('short links and counting', () => {
     const ten = (word: string, i: number, event = 'visit') => Array.from({ length: 10 }, (_, n) => visit(`${word}-${i}-${n}-x`, { event }))
     const marks = () => kit.app.db.get('SELECT count(*) AS n FROM site_marks')!.n as number
     const [visits, clicks, kept] = [total("event='visit'"), total("event='handoff'"), marks()]
-    for (let i = 0; i < 100; i++) await from('203.0.113.9', ten('loop', i))
-    assert.equal(total("event='visit'"), visits + 600)
+    for (let i = 0; i < 210; i++) await from('203.0.113.9', ten('loop', i))
+    assert.equal(total("event='visit'"), visits + 2000)
     // Everybody else still counts, and so do the clicks that the website's own server reports for all its visitors.
     await from('203.0.113.10', ten('others', 0))
-    assert.equal(total("event='visit'"), visits + 610)
-    for (let i = 0; i < 100; i++) await from('203.0.113.9', ten('click', i, 'handoff'))
-    assert.equal(total("event='handoff'"), clicks + 1000)
-    assert.equal(marks(), kept + 1610)
+    assert.equal(total("event='visit'"), visits + 2010)
+    for (let i = 0; i < 80; i++) await from('203.0.113.9', ten('click', i, 'handoff'))
+    assert.equal(total("event='handoff'"), clicks + 800)
+    assert.equal(marks(), kept + 2810)
     // Whoever reads the numbers hears about it.
     const today = dayOf(kit.now)
     const said = report(kit.ctx('zero'), { from: today, to: today }).notes.find((n) => n.text.startsWith('Not counted'))
-    assert.deepEqual([said?.level, said?.vars, said?.sources], ['amber', { n: 400 }, undefined])
+    assert.deepEqual([said?.level, said?.vars, said?.sources], ['amber', { n: 100 }, undefined])
     assert.equal(report(kit.ctx('jenang-gemi'), { from: today, to: today }).notes.some((n) => n.text.startsWith('Not counted')), false)
   })
   test('many addresses at once cannot pile up and cannot reset a limit', () => {
