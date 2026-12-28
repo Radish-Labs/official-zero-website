@@ -4,22 +4,38 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow">
+    <!-- The address of this page opens somebody's order. No other website may get to see it, and no visitor statistics run here. -->
     <meta name="referrer" content="no-referrer">
-    <title>ZERO Payment Status</title>
+    <meta name="theme-color" content="#ffffff">
+    <title>Your payment | ZERO</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/commerce-lab.css">
+    <link rel="stylesheet" href="/index.css">
+    <link rel="stylesheet" href="/commerce.css">
+    <link rel="stylesheet" href="/payment-status.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://fonts.cdnfonts.com">
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <link href="https://fonts.cdnfonts.com/css/causten" rel="stylesheet" media="print" onload="this.media='all'">
 </head>
-<body>
-    <main class="payment-status-page">
-        <section class="payment-status-card">
-            <img src="/ZERO logos/ZERO Logo Black.svg" alt="ZERO">
-            <span class="eyebrow">Secure checkout</span>
-            <h1 id="payment-title">Checking your payment…</h1>
-            <p id="payment-message">Waiting for the verified Duitku server callback.</p>
-            <dl id="payment-details"></dl>
-            <div class="payment-actions"><button id="payment-refresh" type="button">Refresh status</button><a href="/catalog">Back to catalog</a></div>
-        </section>
+<body class="payment-page">
+    <header class="payment-header" data-i18n-skip>
+        <a href="/" aria-label="ZERO"><img src="/ZERO logos/ZERO Logo Black.svg" alt="ZERO"></a>
+    </header>
+    <main class="payment-card" data-i18n-skip>
+        <p id="payment-test" class="zero-test-note" data-say="testNote" hidden></p>
+        <div id="payment-state" role="status">
+            <svg id="payment-mark" class="payment-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path></path></svg>
+            <h1 id="payment-title" tabindex="-1"></h1>
+            <p id="payment-message"></p>
+            <p id="payment-notice" class="payment-notice" hidden></p>
+        </div>
+        <dl id="payment-details" class="payment-details" hidden></dl>
+        <p id="payment-receiver" class="zero-online-receiver" hidden></p>
+        <div id="payment-actions" class="payment-actions"></div>
+        <p class="payment-help"><a id="payment-help" target="_blank" rel="noopener"></a></p>
     </main>
+    <noscript><p class="payment-help">Please switch on JavaScript to see your payment, or message us on WhatsApp: +62 858-4283-3973. / Aktifkan JavaScript untuk melihat pembayaran Anda, atau hubungi kami lewat WhatsApp.</p></noscript>
     <script type="module" src="/payment-status.js"></script>
 </body>
 </html>

@@ -31,3 +31,45 @@ body .zero-discount-ribbon { box-shadow:none; }
 .zero-cart-drawer [hidden], .zero-checkout-dialog [hidden] { display:none!important; }
 body .zero-checkout-dialog .zero-cart-close { width:32px; height:32px; font-size:24px; }
 body .zero-checkout-dialog .zero-cart-close span { font-size:24px; }
+
+/* Online payment in the checkout dialog (zero-online-checkout.js). */
+.zero-commerce-contact-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.zero-commerce-location,.zero-commerce-rates { display:grid; gap:8px; }
+.zero-commerce-hint { color:var(--text-mid); font-size:13px; line-height:1.5; }
+.zero-commerce-hint a,.zero-online-pay .zero-cart-form-error a { color:#117e8f; font-weight:700; text-underline-offset:3px; }
+.zero-commerce-area-results { max-height:240px; overflow-y:auto; border:1px solid #d7ddd9; border-radius:6px; }
+.zero-commerce-area-results button { display:block; width:100%; min-height:46px; padding:10px 14px; border:0; border-bottom:1px solid var(--border); background:none; color:var(--text); font-size:14px; line-height:1.4; text-align:left; cursor:pointer; }
+.zero-commerce-area-results button:last-child { border-bottom:0; }
+.zero-commerce-area-results button:hover { background:#f5f6f3; }
+.zero-commerce-area-results button:focus-visible { outline:2px solid #148991; outline-offset:-2px; }
+.zero-commerce-rate-options { display:grid; gap:8px; }
+.zero-commerce-rate-options:empty { display:none; }
+body .zero-cart-customer .zero-commerce-rate { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:0 12px; min-height:46px; padding:8px 14px; border:1px solid #d7ddd9; border-radius:6px; font-size:14px; cursor:pointer; }
+.zero-commerce-rate:has(input:checked) { border-color:#148991; box-shadow:0 0 0 1px #148991; }
+.zero-commerce-rate:has(input:focus-visible) { outline:2px solid #148991; outline-offset:3px; }
+body .zero-cart-customer .zero-commerce-rate input { grid-row:span 2; width:18px; height:18px; min-height:0; margin:0; padding:0; outline:0; accent-color:#117e8f; }
+.zero-commerce-rate b { white-space:nowrap; }
+.zero-commerce-rate small { grid-column:2; color:var(--text-mid); font-size:13px; }
+.zero-commerce-rate small:empty { display:none; }
+.zero-commerce-more { justify-self:start; min-height:44px; border:0; background:none; color:#117e8f; font-size:14px; font-weight:700; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.zero-commerce-total { display:grid; gap:8px; padding-top:16px; border-top:1px solid var(--border); font-size:14px; }
+.zero-commerce-total div { display:flex; justify-content:space-between; gap:16px; }
+.zero-commerce-total div:last-child { font-size:18px; font-weight:800; }
+.zero-cart-customer [aria-invalid=true] { border-color:#aa3d32; }
+.zero-online-pay { position:sticky; bottom:-28px; z-index:1; display:grid; gap:10px; margin:0 -28px -28px; padding:16px 28px 20px; border-top:1px solid var(--border); border-radius:0 0 11px 11px; background:#fff; }
+.zero-checkout-dialog:has(.zero-online-pay) .zero-cart-customer { scroll-padding:20px 0 170px; }
+.zero-checkout-dialog:has(.zero-online-pay) textarea { min-height:72px; height:72px; }
+.zero-checkout-dialog:has(.zero-online-pay) .icon-btn.zero-cart-close { width:44px; height:44px; }
+:is(.zero-commerce-rate-options,.zero-commerce-more,#zero-cart-get-rates,.zero-checkout-dialog:has(.zero-online-pay) .zero-cart-close):focus-visible { outline:2px solid #148991; outline-offset:3px; }
+.zero-online-receiver { color:var(--text-mid); font-size:13px; line-height:1.5; text-align:center; text-wrap:balance; }
+
+/* Shared with the payment page (payment-status.css). */
+.zero-test-note { padding:10px 14px; border-radius:6px; background:#fff4d6; color:#6b4a00; font-size:13px; font-weight:700; line-height:1.5; }
+.n-btn.zero-pay-button { min-height:50px; padding:12px 20px; border-radius:6px; border-color:#cdd5d1; box-shadow:none; font-size:16px; letter-spacing:0; line-height:1.4; text-align:center; text-transform:none; cursor:pointer; user-select:none; }
+.n-btn.zero-pay-button.primary { border-color:#117e8f; background:#117e8f; color:#fff; }
+.n-btn.zero-pay-button.primary:hover { background:#0d6a79; }
+.n-btn.zero-pay-button[aria-disabled=true] { opacity:.65; cursor:default; transform:none; }
+.n-btn.zero-pay-button:focus-visible { outline:2px solid #148991; outline-offset:3px; }
+
+/* With 16 pixels an iPhone does not zoom in on every field. */
+@media(max-width:540px) { .zero-checkout-dialog:has(.zero-online-pay) :is(input,textarea) { font-size:16px; } .zero-commerce-contact-fields { grid-template-columns:1fr; gap:20px; } .zero-online-pay { bottom:-22px; margin:0 -18px -22px; padding:14px 18px 16px; } }

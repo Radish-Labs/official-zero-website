@@ -9,6 +9,7 @@
     "generate:sitemaps": "node scripts/generate-sitemaps.mjs",
     "test:articles": "node tests/articles-ui-test.cjs",
     "test:article-indexing": "php tests/article-indexing-test.php",
+    "test:online-payment": "node tests/online-payment.cjs",
     "build": "node scripts/generate-sitemaps.mjs && node scripts/sync-root-routes.mjs && vite build && node scripts/clean-routes.mjs && node scripts/build-video-pages.mjs",
     "preview": "vite preview",
     "start": "vite",

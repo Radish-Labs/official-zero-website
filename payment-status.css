@@ -1,0 +1,33 @@
+/* The page after paying online. Tokens, fonts and the language button come from index.css, the buttons from commerce.css. */
+.payment-page { min-height:100vh; background:#f6f8f7; }
+.payment-page [hidden] { display:none!important; }
+.payment-header { display:flex; justify-content:center; padding:20px 16px 0; }
+.payment-header a { display:flex; align-items:center; justify-content:center; overflow:hidden; width:132px; height:44px; border-radius:6px; }
+.payment-header img { flex:none; width:134px; height:134px; }
+.payment-header a:focus-visible,.payment-help a:focus-visible { outline:2px solid #148991; outline-offset:3px; }
+.payment-page .language-switch-shell { position:absolute; top:22px; right:16px; left:auto; }
+.payment-page .language-toggle { height:44px; }
+.payment-page .language-toggle:focus-visible { outline:2px solid #148991; outline-offset:3px; }
+
+.payment-card { display:grid; gap:24px; width:min(520px,calc(100vw - 24px)); margin:24px auto 40px; padding:36px; border:1px solid var(--border); border-radius:12px; background:#fff; }
+#payment-state { text-align:center; }
+#payment-title { font-size:clamp(1.6rem,5vw,2rem); line-height:1.2; text-wrap:balance; }
+#payment-title:focus { outline:0; }
+#payment-message { margin-top:10px; color:var(--text-mid); font-size:15px; line-height:1.6; text-wrap:pretty; }
+.payment-notice { margin-top:12px; color:#8a5a00; font-size:13px; line-height:1.5; text-wrap:balance; }
+.payment-mark { width:52px; height:52px; margin:0 auto 16px; padding:12px; border-radius:50%; background:#e8f5f7; color:#117e8f; }
+.payment-mark[data-tone=good] { background:#e5f4ea; color:#1f7a3f; }
+.payment-mark[data-tone=stop] { background:#fff4d6; color:#8a5a00; }
+
+.payment-details { border-block:1px solid var(--border); }
+.payment-details div { display:flex; justify-content:space-between; gap:16px; padding:12px 0; font-size:14px; line-height:1.5; }
+.payment-details div + div { border-top:1px solid var(--border); }
+.payment-details dt { color:var(--text-mid); }
+.payment-details dd { font-weight:700; text-align:right; overflow-wrap:anywhere; }
+.payment-details .is-amount dd { font-size:20px; font-weight:800; line-height:1.2; }
+
+.payment-actions { display:grid; gap:10px; }
+.payment-help { margin:-8px 0 -16px; color:var(--text-mid); font-size:14px; text-align:center; }
+.payment-help a { display:inline-block; padding:12px; border-radius:6px; text-underline-offset:3px; }
+
+@media(max-width:540px) { .payment-card { margin-top:16px; padding:28px 20px; } .payment-header { justify-content:flex-start; } }
