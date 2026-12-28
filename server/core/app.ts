@@ -7,6 +7,7 @@ import { Jobs } from './jobs.ts'
 import type { Actor } from './actor.ts'
 import type { Ctx } from './ctx.ts'
 import { Tools } from './tools.ts'
+import type { Attention } from '../../shared/types.ts'
 import { install } from '../modules/index.ts'
 
 export type App = {
@@ -16,6 +17,8 @@ export type App = {
   jobs: Jobs
   /** Everything that Claude and ChatGPT can do. Modules register their own tools. */
   tools: Tools
+  /** What needs a person right now. Each module adds its own check; the overview and the assistant's briefing call them all. */
+  attention: ((ctx: Ctx) => Attention[])[]
   now(): number
   ctx(actor: Actor, brand?: BrandId): Ctx
   /** Runs after each request to the live address. */
@@ -30,6 +33,7 @@ export function createApp(config: Config, now: () => number = Date.now): App {
     router: new Router(),
     jobs: null as unknown as Jobs,
     tools: null as unknown as Tools,
+    attention: [],
     now,
     ctx: (actor, brand) => ({ app, db: app.db, actor, brand: brand as BrandId, now: now() }),
     woke: () => app.jobs.wake(),

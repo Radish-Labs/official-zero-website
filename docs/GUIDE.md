@@ -1,0 +1,47 @@
+# Working on this code
+
+Read `docs/CONTRACTS.md` for how the four code bases talk to each other. This page is about this repository.
+
+## Run it
+
+```bash
+npm install          # also builds
+npm run demo         # everything offline with invented data, http://localhost:4300, password demo-marketing
+npm run check        # types
+npm test             # unit tests (tests/unit/*.test.ts, node:test)
+```
+
+## Where things are
+
+| | |
+|---|---|
+| `shared/` | rules and words that the server and the page both use: `posts.ts`, `platforms.ts`, `metrics.ts`, `formula.ts`, `time.ts` (Jakarta), `money.ts` (rupiah), `access.ts`, `schema.ts` |
+| `server/core/` | config, SQLite, HTTP, sessions, jobs, permissions. Rarely changes |
+| `server/modules/<part>/` | `index.ts` (`install(app)`), `service.ts` (what it does), `routes.ts` (for the browser), `tools.ts` (for Claude and ChatGPT), `facade.ts` (what other parts may call) |
+| `client/app/`, `client/ui/`, `client/charts/`, `client/styles/` | the frame and the kit. Use these; do not make a second button |
+| `client/features/<part>/` | one folder per page |
+| `client/i18n/<part>.ts` | Indonesian texts of that part: `export const <part>: Record<string, string> = { 'English': 'Bahasa Indonesia' }`, added to `client/i18n/index.ts` |
+| `dev/seed/<part>.ts`, `dev/fakes/<name>.ts` | demo data and stand-ins for outside services |
+
+## Rules that keep it safe
+
+- Every service function takes `(ctx, input)` and starts with `guard(ctx, need, scope)`. `need`: view, create, approve, manage, profit. `scope` is what an agent needs: read, content.write, assets.write, campaigns.write, pages.write, live.write, metrics.write, profit.read. Every SQL statement has `brand_id = ctx.brand`.
+- Approving, publishing, auto-publish and keys also call `requirePerson(ctx.actor)`. No agent ever gets past that.
+- A change writes the row, the `audit()` line and `touch(ctx, area)` in one `ctx.db.tx(() => …)` (synchronous; never `await` inside).
+- `version` travels with every change; an old one gets a 409.
+- Say what went wrong with `fail(status, 'Sentence.', vars, code)` or `check(ok, 'Sentence.', status)`. The sentence is shown to people and is the translation key.
+- Unknown is `null`, never 0. Secrets are sealed with `seal(app.config.key, value, purpose)` and never leave the server.
+- Outside services: their address comes from `app.config.endpoints.<name> ?? 'https://…'`, every call has a timeout, and nothing is reported as done before the service confirmed it.
+- Background work goes through `app.jobs` (`on`, `every`, `add(kind, key, runAt, payload)`), never a bare timer. The host stops the process when idle and cuts requests after 120 seconds.
+- Anything that needs a person is reported with `app.attention.push((ctx) => [...])` (type `Attention` in `shared/types.ts`).
+- Tables are in `server/schema/`. A new column or table goes into the schema file of its part.
+
+## Rules for the page
+
+- It looks like Store Ops 2.00.02: Geist, near-black frame, one rounded panel, thin lines, light ink buttons, lavender only for the active place in the navigation. Tokens `--so-*`, no hard-coded colours. Status colours only as text, dot or thin border, always with a word.
+- `Page` gives title, note, `stats`, `actions` (use `Tool`). `Card`: `<section className="card">` with `card-head`. Lists: `Table`, numbers: `Kpis`, `Delta`, `Meter`, charts: `client/charts/` (`Figure`, `LineChart`, `ColumnChart`, `Bars`, `Funnel`, `Bridge`, `Spark`). Overlays: `Dialog`, `Sheet`, `Confirm`, `Menu`, `MoreMenu`, `Popover`, `Why`. Fields: `TextField`, `TextArea`, `Select`, `MoneyField`, `DayField`, `MomentField`, `PeriodPicker`, `Segmented`, `Chip`, `Switch`, `Check`, `Search`, `DropZone`. States: `Ready`, `Empty`, `Alert`, `Worm`.
+- Data: `useApi(at('/posts'))` with `at = useAt()`, changes with `send('POST', …)` inside `useAction`, then `refresh(at('/posts'))`; messages with `toast(...)` / `toastError(...)`. `useCan()('approve')` hides what somebody may not do; the server decides.
+- Every text goes through `t('…')`. Short, plain words for a busy person: what it is, what to do. One main button per screen. Secondary options in the `MoreMenu`.
+- Works with a thumb: `html[data-device='phone']`, `usePhone()`, targets of 44 px, sheets from below, no hover-only information. Works with the keyboard.
+- Numbers: `idr`, `idrShort`, `num`, `numShort`, `percent`, `times` from `shared/money.ts`. Dates: `shared/time.ts`. Missing shows as “–”.
+- Styles of a feature live in `client/features/<part>/<part>.css`, imported by its page, with one class prefix.

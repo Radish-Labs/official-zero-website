@@ -9,6 +9,7 @@ import * as pages from './pages/index.ts'
 import * as live from './live/index.ts'
 import * as metrics from './metrics/index.ts'
 import * as profit from './profit/index.ts'
+import * as site from './site/index.ts'
 import * as overview from './overview/index.ts'
 import * as agents from './agents/index.ts'
 
@@ -17,5 +18,5 @@ import * as agents from './agents/index.ts'
  * jobs. `agents` comes last, because it serves the tools that the others registered.
  */
 export function install(app: App) {
-  for (const part of [people, media, accounts, posts, publish, campaigns, pages, live, metrics, profit, overview, agents]) part.install(app)
+  for (const part of [people, media, accounts, posts, publish, campaigns, pages, live, metrics, profit, site, overview, agents]) part.install(app)
 }

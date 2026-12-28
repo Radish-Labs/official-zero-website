@@ -41,3 +41,21 @@ export type Account = {
   channel: Record<string, unknown>
   archived: boolean
 }
+
+/** Something that needs a person. Every part of the app can report these, and the overview puts them in order. */
+export type Attention = {
+  /** Stable, so the same thing never shows twice. */
+  key: string
+  level: 'red' | 'amber' | 'info'
+  /** An English sentence that is also the translation key. */
+  title: string
+  vars?: Record<string, string | number>
+  note?: string
+  /** Where to fix it, inside the brand: '/calendar?status=failed'. */
+  to: string
+  /** What the button says: 'Open', 'Review'. */
+  action?: string
+  at?: number
+  /** Only for people with this permission. */
+  need?: import('./access.ts').Need
+}
