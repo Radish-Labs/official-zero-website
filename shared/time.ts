@@ -85,5 +85,8 @@ export function dayLabel(day: Day, lang: Lang, today?: Day, withWeekday = false)
   return (withWeekday ? weekdayName(day, lang, true) + ', ' : '') + Number(day.slice(8)) + ' ' + monthName(day, lang, true) + year
 }
 
+/** '28 Dec', for the days under a chart. The year is in the words of the point, because here every label would carry it. */
+export const axisDay = (day: Day, lang: Lang) => dayLabel(day, lang, day)
+
 /** 'Mon, 28 Dec, 19:00' */
 export const momentLabel = (ms: number, lang: Lang, today?: Day) => `${dayLabel(dayOf(ms), lang, today, true)}, ${clockOf(ms)}`

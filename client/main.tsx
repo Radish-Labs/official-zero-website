@@ -9,6 +9,8 @@ import './styles/charts.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/app.tsx'
 import { keepPage } from './ui/drop.ts'
+import { watchPresses } from './ui/press.ts'
 
 keepPage()
+watchPresses()
 createRoot(document.getElementById('app')!).render(<App />)

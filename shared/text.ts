@@ -1,9 +1,12 @@
 /** The first characters of a text. An emoji counts as one character and is never cut in half. */
 export const cut = (text: string, max: number): string => [...text].slice(0, max).join('')
 
-/** “zerofoods.demo · Live · Sat, 26 Dec, 12:01”. The line may break between two parts, not inside one. */
+/**
+ * “zerofoods.demo · Live · Sat, 26 Dec, 12:01”. The line may break between two parts, not inside one. Only a part that is a sentence by
+ * itself, such as “Tidak ada lagi yang perlu ditinjau”, may break too, or its end would be cut off on a small phone.
+ */
 export const inParts = (...parts: (string | false | null | undefined)[]): string =>
-  parts.map((part) => part && part.replaceAll(' ', '\u00a0')).filter(Boolean).join(' · ')
+  parts.map((part) => part && (part.length > 30 ? part : part.replaceAll(' ', '\u00a0'))).filter(Boolean).join(' · ')
 
 /** “Text:” with nothing behind it. The buttons above a note write such a topic, and then somebody forgets to go on. */
 const isTopic = (line: string) => /^[^:]{1,24}:$/.test(line.trim())

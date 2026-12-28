@@ -102,7 +102,7 @@ export function useMoves({ board, api, before }: { board: Loaded<Board>; api: (p
     tell(ids, said, more)
     void work()
   }
-  const moveTask = (id: string, to: number | null, done?: () => void) => ({ path: `/posts/${id}/move`, body: (version: (id: string) => number) => ({ version: version(id), scheduledAt: to }), done })
+  const moveTask = (id: string, to: number | null, done?: () => void, undo?: true) => ({ path: `/posts/${id}/move`, body: (version: (id: string) => number) => ({ version: version(id), scheduledAt: to, undo }), done })
   const tradeTask = (a: string, b: string) => ({ path: '/posts/swap', body: (version: (id: string) => number) => ({ a: { id: a, version: version(a) }, b: { id: b, version: version(b) } }) })
 
   /** Takes back one move, or the last one. A post that somebody else moved in the meantime stays where they put it. */
@@ -116,7 +116,7 @@ export function useMoves({ board, api, before }: { board: Loaded<Board>; api: (p
       const [a, b] = step.changes
       const more = { tone: 'info', icon: 'undo' } as const
       if (b) put([{ id: a.id, to: a.from }, { id: b.id, to: b.from }], tradeTask(a.id, b.id), t('Both posts have their own times again.'), more)
-      else put([{ id: a.id, to: a.from }], moveTask(a.id, a.from), a.from === null ? t('Back to no date.') : t('Back to {when}.', { when: whenWords(a.from) }), more)
+      else put([{ id: a.id, to: a.from }], moveTask(a.id, a.from, undefined, true), a.from === null ? t('Back to no date.') : t('Back to {when}.', { when: whenWords(a.from) }), more)
       return true
     }
     return false

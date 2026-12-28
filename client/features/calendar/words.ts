@@ -77,11 +77,11 @@ export const backWords = (back: PostCard[], now: number) => `${tn(back.length, '
 export const fullDay = (day: Day, now = today()) =>
   `${weekdayName(day, lang())}, ${Number(day.slice(8))} ${monthName(day, lang())}${Math.abs(Date.parse(day) - Date.parse(now)) < 200 * DAY ? '' : ' ' + day.slice(0, 4)}`
 
-/** 'December 2026', or 'Dec 2026 – Jan 2027' for weeks that cross a month. */
-export function monthsWords(from: Day, to: Day): string {
+/** 'December 2026', or 'Dec 2026 – Jan 2027' for weeks that cross a month. A phone has room for the `short` 'Dec – Jan 2027'. */
+export function monthsWords(from: Day, to: Day, short = false): string {
   const l = lang()
   if (from.slice(0, 7) === to.slice(0, 7)) return `${monthName(from, l)} ${from.slice(0, 4)}`
-  return `${monthName(from, l, true)}${from.slice(0, 4) === to.slice(0, 4) ? '' : ' ' + from.slice(0, 4)} – ${monthName(to, l, true)} ${to.slice(0, 4)}`
+  return `${monthName(from, l, true)}${short || from.slice(0, 4) === to.slice(0, 4) ? '' : ' ' + from.slice(0, 4)} – ${monthName(to, l, true)} ${to.slice(0, 4)}`
 }
 
 /** What the post is: 'Reel', 'Carousel, 4 files'. */

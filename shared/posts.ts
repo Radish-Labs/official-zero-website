@@ -38,16 +38,20 @@ export const isChanged = (post: { revision: number; seenRevision: number; status
 /** What an approver decides about a post, as it stands in its history. */
 export const DECISIONS = ['approved', 'sent_back', 'held', 'released']
 /**
- * An approver sent this post back, and since then nobody changed what people see or when it goes out. That stays true when somebody
- * sends it for review again as it is, so that the approver sees it too.
+ * An approver sent this post back, and since then nobody changed it: not what people see, nor its time, its campaign or its working
+ * title. That stays true when somebody sends it for review again as it is, so that the approver sees it too. A hold in between changes
+ * nothing, and neither does a new time that the approver chose, because that is not what the note asks for.
  */
-export function isUntouched(post: { events: Pick<PostEvent, 'kind'>[] }): boolean {
+export function isUntouched(post: { events: Pick<PostEvent, 'kind' | 'by'>[] }): boolean {
   let undone = 0
-  for (const { kind } of post.events) {
+  const movers: string[] = []
+  for (const { kind, by } of post.events) {
     if (kind === 'undone') undone++
     // A decision that somebody took back never happened.
     else if (DECISIONS.includes(kind) && undone) undone--
-    else if (DECISIONS.includes(kind) || kind === 'revised' || kind === 'moved') return kind === 'sent_back'
+    else if (['moved', 'filed', 'named'].includes(kind)) movers.push(by.id)
+    else if (kind === 'sent_back') return movers.every((id) => id === by.id)
+    else if (kind === 'approved' || kind === 'revised') return false
   }
   return false
 }

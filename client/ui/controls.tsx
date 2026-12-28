@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { Icon, type IconName } from './icons.tsx'
+import { tooSoon } from './press.ts'
 import { Link } from '../app/router.tsx'
 import { t } from '../app/i18n.ts'
 import { idr, num, readIdr } from '../../shared/money.ts'
@@ -46,13 +47,21 @@ export function IconButton({ icon, label, bare, small, className, to, ...rest }:
 /** Deleting asks once more: the first press turns the button solid, the second one does it. */
 export function DangerButton({ children, confirm, onConfirm, icon = 'trash', ...rest }: { confirm: string; onConfirm: () => void } & Omit<ButtonProps, 'onClick' | 'kind'>) {
   const [armed, setArmed] = useState(false)
+  const asked = useRef(0)
   useEffect(() => {
     if (!armed) return
     const timer = setTimeout(() => setArmed(false), 5000)
     return () => clearTimeout(timer)
   }, [armed])
+  const press = () => {
+    const early = armed && tooSoon(asked.current)
+    asked.current = performance.now()
+    if (early) return
+    setArmed(!armed)
+    if (armed) onConfirm()
+  }
   return (
-    <Button {...rest} kind="danger" icon={icon} className={armed ? 'is-armed' : ''} onBlur={() => setArmed(false)} onClick={() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}>
+    <Button {...rest} kind="danger" icon={icon} className={armed ? 'is-armed' : ''} onBlur={() => setArmed(false)} onClick={press}>
       {armed ? confirm : children}
     </Button>
   )

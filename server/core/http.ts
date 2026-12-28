@@ -9,6 +9,7 @@ import type { Need } from '../../shared/access.ts'
 import { isBrand, type BrandId } from '../../shared/brands.ts'
 import { Problem, check, fail } from './errors.ts'
 import { requireBrand } from './actor.ts'
+import { digestOf } from './ids.ts'
 import { browserActor } from './sessions.ts'
 import { once } from './once.ts'
 import type { Ctx } from './ctx.ts'
@@ -229,6 +230,9 @@ export async function serve(app: App, req: IncomingMessage, res: ServerResponse)
   }
 }
 
+/** What somebody may see here. */
+const rightsOf = (actor: Actor, brand?: string) => digestOf(actor.type === 'system' ? [] : [actor.type === 'user' && actor.owner, isBrand(brand) ? (actor.memberships[brand] ?? null) : actor.memberships])
+
 async function run(app: App, req: IncomingMessage, url: URL, route: Route, params: Record<string, string>) {
   const call = {
     app,
@@ -268,7 +272,7 @@ async function run(app: App, req: IncomingMessage, url: URL, route: Route, param
     return own ? '' : JSON.stringify(out ?? { ok: true })
   }
   const key = route.access !== 'public' && route.method !== 'GET' && req.headers['x-zfm-once']
-  const body = key ? await once(app, { who: call.actor.id, method: route.method, address: url.pathname + url.search, key: String(key) }, work) : await work()
+  const body = key ? await once(app, { who: call.actor.id, rights: rightsOf(call.actor, params.brand), method: route.method, address: url.pathname + url.search, key: String(key) }, work) : await work()
   return own ?? new Reply(body, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
 }
 

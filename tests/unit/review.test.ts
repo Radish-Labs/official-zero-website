@@ -14,6 +14,7 @@ import { isUntouched } from '../../shared/posts.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { arrange, nextToReview, undoable, unscheduled, wayBack } from '../../client/features/review/order.ts'
 import { compare, compareMedia } from '../../client/features/review/diff.ts'
+import { createCampaign } from '../../server/modules/campaigns/service.ts'
 
 /** Who may decide, and what exactly a decision covers. */
 let seed: Seed
@@ -197,6 +198,51 @@ test('it is known whether anything changed since a post was sent back', async ()
   const wrong = await posts.sendBackPost(approver, other.id, { version: other.version, note: 'Salah pencet.' })
   const undone = await posts.undoDecision(approver, other.id, { version: wrong.version })
   assert.deepEqual([undone.status, isUntouched(undone)], ['review', false])
+})
+
+test('a campaign or a working title can be all that the note asked for, and both stand in the history', async () => {
+  const [approver, creator] = [seed.ctx(zero, 'approver'), seed.ctx(zero, 'creator')]
+  const { campaign } = createCampaign(creator, { name: 'Kopi susu tanpa gula' })
+  for (const change of [{ campaignId: campaign.id }, { title: 'Es kopi, foto baru' }]) {
+    const back = await posts.sendBackPost(approver, write('creator').id, { version: 1, note: 'Masukkan ke kampanye kopi, atau beri nama lain.' })
+    const next = await posts.revisePost(creator, back.id, { version: back.version, ...change })
+    assert.deepEqual([next.status, next.revision, isUntouched(next)], ['sent_back', 1, false], JSON.stringify(change))
+    assert.equal(isUntouched(posts.submitPost(creator, back.id, { version: next.version })), false)
+  }
+  const post = write('creator')
+  const { version } = await posts.revisePost(creator, post.id, { version: 1, campaignId: campaign.id, title: 'Kopi' })
+  const { events } = await posts.revisePost(creator, post.id, { version, campaignId: null, caption: post.caption })
+  assert.deepEqual(events.slice(0, 3).map(({ kind, by, data }) => [kind, by.name, data]), [
+    ['filed', 'Putri', { from: campaign.id, to: null, name: null }],
+    ['named', 'Putri', { from: 'Es kopi tanpa gula', to: 'Kopi' }],
+    ['filed', 'Putri', { from: null, to: campaign.id, name: 'Kopi susu tanpa gula' }],
+  ])
+})
+
+test('after a hold the note is there again, and a time that the approver chose is no change by the writer', async () => {
+  const [approver, creator] = [seed.ctx(zero, 'approver'), seed.ctx(zero, 'creator')]
+  const post = write('creator')
+  const back = await posts.sendBackPost(approver, post.id, { version: 1, note: 'Fotonya terlalu gelap.' })
+  const held = await posts.holdPost(approver, post.id, { version: back.version, note: 'Tunggu stok' })
+  assert.equal(held.note?.text, 'Tunggu stok')
+  const next = posts.releasePost(approver, post.id, { version: held.version })
+  assert.deepEqual([next.status, next.note?.text, next.note?.by?.name, next.note?.at], ['sent_back', 'Fotonya terlalu gelap.', 'Dimas', back.note?.at])
+  assert.equal(isUntouched(next), true)
+  const moved = await posts.movePost(approver, post.id, { version: next.version, scheduledAt: post.scheduledAt! + HOUR })
+  assert.equal(isUntouched(moved), true, 'the approver moved it, and the photo still is too dark')
+  const own = await posts.movePost(creator, post.id, { version: moved.version, scheduledAt: post.scheduledAt! + 2 * HOUR })
+  assert.equal(isUntouched(own), false)
+  // Held twice: the first note belongs to the hold before, and the one that sent it back still counts.
+  const other = await posts.sendBackPost(approver, write('creator').id, { version: 1, note: 'Lebih pendek.' })
+  let now = other
+  for (const why of ['Tunggu harga', 'Tunggu foto']) {
+    now = await posts.holdPost(approver, other.id, { version: now.version, note: why })
+    now = posts.releasePost(approver, other.id, { version: now.version })
+  }
+  assert.equal(now.note?.text, 'Lebih pendek.')
+  // A hold of something else leaves no note behind.
+  const plain = await posts.holdPost(approver, write('creator').id, { version: 1, note: 'Tunggu stok' })
+  assert.equal(posts.releasePost(approver, plain.id, { version: plain.version }).note, null)
 })
 
 test('a topic alone does not send a post back, and Hold keeps it as a plain word', async () => {

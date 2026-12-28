@@ -321,7 +321,7 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
     <div className="pl-strip" ref={box} data-calm>
       <div className="pl-strip-top">
         <button type="button" className="pl-month" aria-expanded={!!month} onClick={() => show(month ? null : monthStart(day))}>
-          <h2>{month ? monthsWords(month, month) : monthsWords(week, addDays(week, 6))}</h2>
+          <h2>{month ? monthsWords(month, month) : monthsWords(week, addDays(week, 6), true)}</h2>
           <Icon name={month ? 'up' : 'down'} />
         </button>
         {(day !== today || !!month) && (
