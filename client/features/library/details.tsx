@@ -40,7 +40,8 @@ export function Details({ id, first, tags, close, before, after, onChange, onArc
   const phone = usePhone()
   const mayWrite = useCan()('create')
   const full = useApi<Asset & { posts: Use[] }>(at(`/assets/${id}`))
-  const asset = full.data ?? first
+  // The list it was opened from knows best whether it is archived: the answer about the file itself can be some seconds older.
+  const asset = full.data && first ? { ...full.data, archived: first.archived } : (full.data ?? first)
   const [title, setTitle] = useState(asset?.title ?? '')
   const [alt, setAlt] = useState(asset?.alt ?? '')
   const [list, setList] = useState(asset?.tags ?? [])

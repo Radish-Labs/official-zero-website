@@ -65,7 +65,7 @@ export default function Library({ rest }: PlaceProps) {
       refresh(at('/assets'))
     }
     toast(tn(gone.length, 'Archived', '{n} files archived'), { action: { label: t('Undo'), run: () => void back() } })
-    refresh(at('/assets/tags'))
+    refresh(at('/assets'))
   }
   const restore = async (asset: Asset) => {
     try {
