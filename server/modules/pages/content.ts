@@ -63,6 +63,9 @@ export const addressOf = (app: Pick<App, 'config'>, brand: BrandId, page: { kind
 
 /* ---- What the checks and the renderer need to know ---- */
 
+/** The version that a brand may know of page `p`: the newest of its own, and what is online of the other brand on the same website. */
+export const KNOWN = 'r.page_id=p.id AND r.revision=CASE WHEN p.brand_id=? THEN p.revision ELSE p.live_revision END'
+
 /** Our own page behind a path of the website. Unpublished pages of the other brand on the same website are not mentioned. */
 function pathState(db: Db, brand: BrandId, address: string): 'online' | 'offline' | 'missing' | 'other' {
   const site = siteOf(brand)
@@ -86,8 +89,8 @@ export function factsFor(ctx: Reader, kind: PageKind): PageFacts {
     kind,
     brand: ctx.brand,
     page: (id) => {
-      const row = db.get('SELECT title, live_revision FROM pages WHERE id=? AND site=? AND archived_at IS NULL AND (brand_id=? OR live_revision IS NOT NULL)', id, site, ctx.brand)
-      return row ? { title: row.title, online: row.live_revision != null } : null
+      const row = db.get(`SELECT r.content, p.live_revision FROM pages p JOIN page_revisions r ON ${KNOWN} WHERE p.id=? AND p.site=? AND p.archived_at IS NULL`, ctx.brand, id, site)
+      return row ? { title: docOf(row).title, online: row.live_revision != null } : null
     },
     path: (path) => pathState(db, ctx.brand, path),
     link: (id) => {

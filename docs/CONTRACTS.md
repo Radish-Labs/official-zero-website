@@ -73,6 +73,9 @@ goes to the home page. `url` is only ever an `https:` address (or `https://wa.me
 `event` is `visit`, `product`, `cart`, `checkout` (order form sent and an order number came back), or `handoff`. `link` is the remembered link code or `""`.
 `brand` is the brand of the product or page. Marketing keeps totals per day and never a visitor. The answer is always 204.
 
+Anybody can send these, so there is a limit to what counts on one day: 600 events from one address, 5,000 `handoff` (they come from the website's own server) and 200,000 for a
+website. The rest is left out, and Analytics says how many that were.
+
 ### Page HTML
 
 The HTML only uses these classes, which each storefront styles in its own look: `mk-hero`, `mk-text`, `mk-image`, `mk-split`, `mk-points`, `mk-steps`, `mk-quote`, `mk-faq`,

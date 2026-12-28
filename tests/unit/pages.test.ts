@@ -13,14 +13,16 @@ import { Problem } from '../../server/core/errors.ts'
 import * as pages from '../../server/modules/pages/service.ts'
 import { shows } from '../../server/modules/pages/check.ts'
 import { frameHtml } from '../../server/modules/pages/look.ts'
-import { mediaFor } from '../../server/modules/pages/content.ts'
+import { factsFor, mediaFor } from '../../server/modules/pages/content.ts'
+import { report } from '../../server/modules/metrics/service.ts'
+import { COUNTED, Tally } from '../../server/modules/site/collect.ts'
 import {
   BLOCKS, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, youtubeId,
   type Block, type PageDoc, type PageFacts, type PageFull, type PageKind, type RenderEnv,
 } from '../../shared/pages.ts'
 import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
 import { cleanHref, neat, parseRich, richHtml, writeRich, type Inline } from '../../shared/rich.ts'
-import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
+import { DAY, HOUR, MINUTE, dayOf } from '../../shared/time.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
 import { pages as indonesian } from '../../client/i18n/pages.ts'
 
@@ -390,6 +392,20 @@ describe('writing', () => {
     assert.ok(!pages.choices(kit.ctx('zfit')).pages.some((p) => p.id === page.id), 'a draft of ZERO is not offered to ZFIT')
     assert.ok(!pages.choices(kit.ctx('jenang-gemi')).pages.some((p) => p.title === 'Rahasia ZERO'))
   })
+  test('the other brand on the website knows what is online, not what somebody is writing', () => {
+    let page = online('zfit', 'Kopi untuk pagi hari')
+    const known = (brand: BrandId) => [pages.choices(kit.ctx(brand)).pages.find((p) => p.id === page.id)?.title, factsFor(kit.ctx(brand), 'landing').page(page.id)?.title]
+    page = pages.savePage(kit.ctx('zfit'), page.id, { ...v(page), title: 'RAHASIA: kopi baru 1 Februari' })
+    assert.deepEqual(known('zfit'), ['RAHASIA: kopi baru 1 Februari', 'RAHASIA: kopi baru 1 Februari'])
+    assert.deepEqual(known('zero'), ['Kopi untuk pagi hari', 'Kopi untuk pagi hari'])
+    page = pages.submitPage(kit.ctx('zfit'), page.id, v(page))
+    page = pages.approvePage(kit.ctx('zfit', 'approver'), page.id, vr(page))
+    assert.deepEqual(known('zero'), ['Kopi untuk pagi hari', 'Kopi untuk pagi hari'], 'approved is not online yet')
+    page = pages.publishPage(kit.ctx('zfit', 'approver'), page.id, vr(page))
+    assert.deepEqual(known('zero'), ['RAHASIA: kopi baru 1 Februari', 'RAHASIA: kopi baru 1 Februari'])
+    page = pages.takeOffline(kit.ctx('zfit', 'approver'), page.id, v(page))
+    assert.deepEqual(known('zero'), [undefined, undefined])
+  })
   test('only a finished page can be handed in', () => {
     const page = pages.createPage(kit.ctx('zero'), { kind: 'landing', title: 'Belum selesai', template: 'launch' })
     refuses(() => pages.submitPage(kit.ctx('zero'), page.id, v(page)), 422, 'not-ready')
@@ -641,6 +657,36 @@ describe('short links and counting', () => {
     await post([visit('mark-000020', { link: 'zzzzzz', page: 'landing/tidak-ada', brand: 'jenang-gemi' })])
     assert.equal(kit.app.db.get("SELECT n FROM site_counts WHERE link_code='' AND page_id='' AND event='visit' AND brand_id='zero'")?.n, 1)
     assert.equal(total("link_code='zzzzzz'"), 0)
+  })
+  test('one address cannot shape the numbers of a campaign, and what we keep has an end', async () => {
+    const from = (ip: string, events: unknown[]) => post(events, { Origin: 'https://zerofoods.id', 'X-Forwarded-For': ip })
+    const ten = (word: string, i: number, event = 'visit') => Array.from({ length: 10 }, (_, n) => visit(`${word}-${i}-${n}-x`, { event }))
+    const marks = () => kit.app.db.get('SELECT count(*) AS n FROM site_marks')!.n as number
+    const [visits, clicks, kept] = [total("event='visit'"), total("event='handoff'"), marks()]
+    for (let i = 0; i < 100; i++) await from('203.0.113.9', ten('loop', i))
+    assert.equal(total("event='visit'"), visits + 600)
+    // Everybody else still counts, and so do the clicks that the website's own server reports for all its visitors.
+    await from('203.0.113.10', ten('others', 0))
+    assert.equal(total("event='visit'"), visits + 610)
+    for (let i = 0; i < 100; i++) await from('203.0.113.9', ten('click', i, 'handoff'))
+    assert.equal(total("event='handoff'"), clicks + 1000)
+    assert.equal(marks(), kept + 1610)
+    // Whoever reads the numbers hears about it.
+    const today = dayOf(kit.now)
+    const said = report(kit.ctx('zero'), { from: today, to: today }).notes.find((n) => n.text.startsWith('Not counted'))
+    assert.deepEqual([said?.level, said?.vars], ['amber', { n: 400 }])
+    assert.equal(report(kit.ctx('jenang-gemi'), { from: today, to: today }).notes.some((n) => n.text.startsWith('Not counted')), false)
+  })
+  test('many addresses at once cannot pile up and cannot reset a limit', () => {
+    const tally = new Tally()
+    let taken = 0
+    for (let i = 0; i < 100_000; i++) if (tally.take('today', ['zero', COUNTED.site], [`10.${i}`, 2])) taken++
+    for (let i = 0; i < 250_000; i++) if (tally.take('today', ['zero', COUNTED.site], [`11.${i}`, 2])) taken++
+    assert.equal(taken, COUNTED.site, 'the website is full')
+    assert.equal(tally.take('today', ['zero', COUNTED.site], ['10.1', 2]), false)
+    assert.equal(tally.take('today', ['jenang-gemi', COUNTED.site], ['10.1', 2]), true, 'the other website is not')
+    assert.equal(tally.take('today', ['jenang-gemi', COUNTED.site], ['10.1', 2]), false, 'and this address has had its two')
+    assert.equal(tally.take('tomorrow', ['zero', COUNTED.site], ['10.1', 2]), true, 'and tomorrow everything counts again')
   })
   test('marks are thrown away after two days', async () => {
     kit.app.db.run('INSERT INTO site_marks (id, at) VALUES (?, ?)', 'old', kit.now - 2 * DAY - 1)

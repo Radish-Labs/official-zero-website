@@ -11,7 +11,7 @@ import { freshness } from '../profit/facade.ts'
 import { PARTS, addsUpPosts, basics, cellOf, loadGrid, type Grid } from './grid.ts'
 import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type Scope } from './scope.ts'
 import { customCell, listCustom, mixesChannels, ownPart, valuesOf } from './custom.ts'
-import { countedSince } from './facade.ts'
+import { countedSince, refusedOn } from './facade.ts'
 
 export const PLATFORM_KEYS = [...ACCOUNT_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]
 export const nameOf = (platform: string) => PLATFORMS[platform as Platform]?.name ?? platform
@@ -127,6 +127,8 @@ function notesFor(ctx: Ctx, scope: Scope, totals: Record<string, Cell>, accounts
   const talking = inUse.filter((a) => a.known > 0)
   const quiet = inUse.filter((a) => !a.known && !a.archived)
   if (quiet.length && talking.length) notes.push({ level: 'amber', text: quiet.length === 1 ? '{names} has no numbers for this period, so it is missing in every total.' : '{names} have no numbers for this period, so they are missing in every total.', vars: { names: quiet.map((a) => `${nameOf(a.platform)} ${a.handle}`).join(', ') } })
+  const refused = refusedOn(ctx, scope.period)
+  if (refused) notes.push({ level: 'amber', text: 'Not counted: {n} visits and clicks on our website, because too many came from one address or on one day.', vars: { n: refused } })
   if (scope.choice) notes.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
   if (talking.length > 1) {
     notes.push({ text: 'The same person can follow you on several networks. That is why reach is never added up: you see the highest single number.' })
