@@ -374,7 +374,7 @@ export const analytics: Record<string, string> = {
   'This report needs one row for each day': 'Laporan ini perlu satu baris untuk tiap hari',
   'This row covers several days, and nobody can say how much of it belongs to which one.': 'Baris ini mencakup beberapa hari, dan bagian tiap harinya tidak bisa diketahui.',
   'No campaign was chosen for this row, so it is left out.': 'Kampanye untuk baris ini belum dipilih, jadi barisnya tidak diambil.',
-  'The sales in this file are in {currency}, and this dashboard counts in rupiah. So they are left out.': 'Penjualan di file ini dalam {currency}, sedangkan dashboard ini menghitung dalam rupiah. Jadi penjualannya tidak diambil.',
+  'The sales in this file are in {currency}, and this dashboard counts in rupiah. So they are left out.': 'Penjualan di file ini dalam {currency}, sedangkan dasbor ini menghitung dalam rupiah. Jadi penjualannya tidak diambil.',
   '{column}: this rate needs the impressions of the same day.': '{column}: rasio ini perlu impresi di hari yang sama.',
   'Reach is left out, because people cannot be added up. What the ads cost comes from Executive.': 'Jangkauan tidak diambil, karena orang tidak bisa dijumlahkan. Biaya iklannya datang dari Executive.',
   'Choose where these ads ran.': 'Pilih tempat iklan ini tayang.',
