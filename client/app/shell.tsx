@@ -66,7 +66,7 @@ function usePulse(brand: string) {
 }
 /** Which addresses show something from which part of the data. */
 const AREAS: Record<string, string[]> = {
-  posts: ['board', 'posts', 'counts'],
+  posts: ['board', 'posts', 'counts', 'connections'],
   accounts: ['accounts', 'connections', 'board'],
   assets: ['assets'],
   campaigns: ['campaigns', 'links'],

@@ -57,6 +57,23 @@ export const DELIVERY_EVENTS: Record<string, string> = {
   taken_back: 'Taken back from Buffer',
 }
 
+/** What the activity list says for the actions of this part, by the name in the log. */
+export const PUBLISH_ACTIONS: Record<string, string> = {
+  'post.schedule-asked': 'Scheduled a post',
+  'post.publish-asked': 'Published a post now',
+  'post.auto-scheduled': 'Scheduled a post by itself',
+  'post.taken-back': 'Took a post back from Buffer',
+  'post.marked-posted': 'Marked a post as posted',
+  'post.published': 'A post went live',
+  'post.not-published': 'A post was not published',
+  'connection.added': 'Connected Buffer',
+  'connection.changed': 'Changed the Buffer connection',
+  'connection.key-replaced': 'Added a new Buffer key',
+  'connection.removed': 'Disconnected Buffer',
+  'account.linked': 'Connected an account to Buffer',
+  'account.unlinked': 'Disconnected an account from Buffer',
+}
+
 /** The networks that Buffer can post to, by the name that Buffer uses. Shopee is not one of them. */
 export const BUFFER_SERVICE: Partial<Record<Platform, string>> = {
   instagram: 'instagram',

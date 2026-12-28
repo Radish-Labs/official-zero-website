@@ -594,7 +594,7 @@ function personLine(app: App, d: Row): buffer.Line {
   check(connection && !connection.removed_at, 'Buffer has this post, but Buffer is not connected any more. Remove the post in Buffer, then tell us under Connections.', 409, {}, 'off')
   check(connection.trouble !== 'key' && connection.trouble !== 'rights', 'Buffer has this post and does not accept the key any more, so nothing changed. Add a new key under Connections first.', 409, {}, 'key')
   const { until, why } = restOf(connection)
-  if (why === 'busy' && until > app.now()) fail(503, 'Buffer asked us to wait {minutes} minutes, so nothing changed. Try again after that.', { minutes: Math.ceil((until - app.now()) / MINUTE) }, 'busy')
+  if (why === 'busy' && until > app.now()) fail(503, 'Buffer asked us to wait {minutes} min, so nothing changed. Try again after that.', { minutes: Math.ceil((until - app.now()) / MINUTE) }, 'busy')
   return lineFor(app, d.connection_id)
 }
 /** Turns what Buffer did into something that a person can act on. */
@@ -605,7 +605,7 @@ function explain(app: App, d: Row, error: unknown): never {
   }
   if (error instanceof Refusal) {
     if (['key', 'rights', 'busy'].includes(error.why)) stumble(app, d.connection_id, error)
-    if (error.why === 'busy') throw new Problem(503, 'Buffer asked us to wait {minutes} minutes, so nothing changed. Try again after that.', { minutes: Math.ceil((error.wait ?? MINUTE) / MINUTE) }, 'busy')
+    if (error.why === 'busy') throw new Problem(503, 'Buffer asked us to wait {minutes} min, so nothing changed. Try again after that.', { minutes: Math.ceil((error.wait ?? MINUTE) / MINUTE) }, 'busy')
     if (error.why === 'key' || error.why === 'rights') throw new Problem(409, 'Buffer has this post and does not accept the key any more, so nothing changed. Add a new key under Connections first.', {}, 'key')
     throw new Problem(409, 'Buffer refused this: {said}', { said: error.message || '–' }, 'refused')
   }

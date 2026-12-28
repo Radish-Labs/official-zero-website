@@ -1,8 +1,9 @@
 import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createApp, type App } from '../../server/core/app.ts'
 import { loadConfig } from '../../server/core/config.ts'
 import type { Ctx } from '../../server/core/ctx.ts'
@@ -852,3 +853,22 @@ async function uploaded(w: World): Promise<Record<string, string>> {
   w.fake.state.assets[out.video].readyAt = 0
   return out
 }
+
+test('every sentence of this part exists in Indonesian too, with the same blanks', async () => {
+  const { publish: words } = await import('../../client/i18n/publish.ts')
+  const root = fileURLToPath(new URL('../../', import.meta.url))
+  const read = (folder: string, skip = '') => readdirSync(join(root, folder)).filter((f) => /\.tsx?$/.test(f) && f !== skip).map((f) => readFileSync(join(root, folder, f), 'utf8'))
+  const quoted = (text: string) => [...text.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'"))
+  const needed = new Set<string>()
+  for (const source of read('client/features/connections')) {
+    for (const [, inside] of source.matchAll(/\btn?\(([^;]*?)\)/gs)) for (const s of quoted(inside)) if (/^[A-Z{“]/.test(s) || /[a-z] [a-z]/.test(s)) needed.add(s)
+    for (const [, label] of source.matchAll(/label: '([^']+)'/g)) needed.add(label)
+    for (const [line] of source.matchAll(/const LABEL.*/g)) for (const s of quoted(line)) if (/^[A-Z]/.test(s)) needed.add(s)
+  }
+  for (const source of [...read('server/modules/publish', 'buffer.ts'), readFileSync(join(root, 'shared/publish.ts'), 'utf8')])
+    for (const s of quoted(source)) if (/^([A-Z“]|\{\w+\} )/.test(s) && /\s/.test(s) && /[a-z]{2}/.test(s) && !/^(SELECT|UPDATE|INSERT|DELETE|AND|OR|ORDER)\b|\$|=|\?,/.test(s)) needed.add(s)
+  assert.ok(needed.size > 200, 'the search still finds the sentences')
+  assert.deepEqual([...needed].filter((s) => !words[s]), [])
+  const blanks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
+  assert.deepEqual(Object.entries(words).filter(([en, id]) => blanks(en) !== blanks(id)), [])
+})

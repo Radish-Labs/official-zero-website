@@ -126,7 +126,7 @@ export function explainSetup(error: unknown): never {
   if (error instanceof Silence) fail(503, 'Buffer did not answer. Try again in a minute.', {}, 'silent')
   if (error instanceof Refusal) {
     if (error.why === 'key') fail(422, 'Buffer does not accept this key. Copy it again, or make a new one.', {}, 'key')
-    if (error.why === 'busy') fail(503, 'Buffer asked us to wait {minutes} minutes. Try again after that.', { minutes: Math.ceil((error.wait ?? MINUTE) / MINUTE) }, 'busy')
+    if (error.why === 'busy') fail(503, 'Buffer asked us to wait {minutes} min. Try again after that.', { minutes: Math.ceil((error.wait ?? MINUTE) / MINUTE) }, 'busy')
     if (error.why === 'rights' || error.why === 'gone') fail(422, 'This key may not read the Buffer account. Make a new key with every permission.', {}, 'rights')
     fail(502, 'Buffer did not understand the request. Tell the person who looks after this dashboard.', {}, 'bug')
   }

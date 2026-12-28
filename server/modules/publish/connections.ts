@@ -157,7 +157,7 @@ export async function changeConnection(ctx: Ctx, id: string, input: { key?: stri
 export async function testConnection(ctx: Ctx, id: string): Promise<ConnectionsPage> {
   const row = handle(ctx, id)
   const rest = restOf(row)
-  if (rest.why === 'busy' && rest.until > ctx.now) fail(503, 'Buffer asked us to wait {minutes} minutes. Try again after that.', { minutes: Math.ceil((rest.until - ctx.now) / MINUTE) }, 'busy')
+  if (rest.why === 'busy' && rest.until > ctx.now) fail(503, 'Buffer asked us to wait {minutes} min. Try again after that.', { minutes: Math.ceil((rest.until - ctx.now) / MINUTE) }, 'busy')
   try {
     await readAgain(ctx.app, id)
   } catch (error) {
@@ -191,7 +191,7 @@ export function disconnect(ctx: Ctx, id: string, input: { leave?: boolean } = {}
     const open = ctx.db.all(`SELECT * FROM deliveries WHERE connection_id=? AND ${OPEN}`, id)
     check(!open.some((d) => d.state === 'sending' || d.state === 'unsure'), 'Buffer is taking a post right now. Try again in two minutes.', 409, {}, 'sending')
     const there = open.filter((d) => d.state === 'handed')
-    check(!there.length || input.leave, '{n} posts wait in Buffer and still go out there. Take them back first, or let Buffer keep them.', 409, { n: there.length }, 'waiting')
+    check(!there.length || input.leave, 'Posts that wait in Buffer and still go out there: {n}. Take them back first, or let Buffer keep them.', 409, { n: there.length }, 'waiting')
     for (const d of open) {
       if (d.state === 'handed') ctx.db.run("UPDATE deliveries SET code='off' WHERE id=?", d.id)
       else ctx.db.run("UPDATE deliveries SET state='recalled', note='disconnected', next_at=NULL, updated_at=? WHERE id=?", ctx.now, d.id)
@@ -216,7 +216,7 @@ export function setChannels(ctx: Ctx, id: string, input: { links: { channelId: s
   ctx.db.tx(() => {
     const free = (account: Row) => {
       const n = openCount(ctx, account.id)
-      check(!n, '{n} posts of {handle} are still on their way. Take them back first.', 409, { n, handle: account.handle }, 'waiting')
+      check(!n, 'Posts of {handle} that are still on their way: {n}. Take them back first.', 409, { n, handle: account.handle }, 'waiting')
       ctx.db.run("UPDATE accounts SET connection_id=NULL, external_id=NULL, external='{}', auto_publish=0 WHERE id=?", account.id)
       audit(ctx, 'account.unlinked', { type: 'account', id: account.id, name: account.handle })
     }
