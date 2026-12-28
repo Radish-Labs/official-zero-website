@@ -22,85 +22,23 @@ const MEDIA = {
 const PUBLISHED = Date.UTC(2026, 11, 20, 3, 0);
 const UPDATED = Date.UTC(2026, 11, 26, 9, 30);
 
-/** Every block of the contract, with text and pictures wrapped the way an editor would do it. */
+/** Every block of the contract, written exactly the way the Marketing app renders it. */
 const coffeePage = (img) => `
-<section class="mk-hero">
-  <div>
-    <span>Resep kopi rumahan</span>
-    <h1>Kopi susu manis, tanpa gula</h1>
-    <p>ZERO Syrup larut di minuman dingin dan panas. Pilih rasa kesukaan Anda, tuang secukupnya, lalu aduk.</p>
-    <p><a class="mk-button" data-mk-buy="syrup" href="#produk">Tambah ke keranjang</a> <a class="mk-button" href="/go/k7m2qd" data-mk-handoff="shopee">Beli di Shopee</a></p>
-  </div>
-  <img src="${img('cafe.jpg')}" alt="Botol ZERO Syrup di samping segelas kopi">
-</section>
-<section class="mk-text">
-  <h2>Rasa kafe, dari dapur sendiri</h2>
-  <p>Kopi susu di rumah sering terasa kurang karena sirupnya. Kami membuat rasa yang biasa Anda pesan di kafe: Hazelnut, Caramel, Vanilla, sampai Pandan.</p>
-  <p>Semua rasa memakai botol yang sama, jadi Anda bisa mencoba yang kecil dulu. Lihat <a href="/lab-tests/">hasil uji lab</a> kami untuk detailnya.</p>
-</section>
-<section class="mk-points">
-  <h2>Kenapa memakai ZERO Syrup</h2>
-  <p>Tiga hal yang paling sering disebut pembeli.</p>
-  <ul>
-    <li><h3>Nol kalori</h3><p>Manisnya tetap ada tanpa tambahan gula.</p></li>
-    <li><h3>Larut di es</h3><p>Tidak perlu air panas untuk mengaduknya.</p></li>
-    <li><h3>16 rasa</h3><p>Rasa kopi dan rasa buah untuk minuman lain.</p></li>
-  </ul>
-</section>
-<section class="mk-split">
-  <img src="${img('shelf.jpg')}" alt="Pilihan botol ZERO Syrup">
-  <div>
-    <h2>Mulai dari botol kecil</h2>
-    <p>Ukuran 50 ml cukup untuk beberapa gelas. Kalau sudah ketemu rasa favorit, lanjutkan dengan 250 ml atau 550 ml.</p>
-    <p><a class="mk-button" data-mk-buy="syrup" href="#produk">Pilih rasa</a></p>
-  </div>
-</section>
-<section class="mk-steps">
-  <h2>Segelas kopi dalam tiga langkah</h2>
-  <ol>
-    <li><h3>Seduh</h3><p>Siapkan satu shot espresso atau kopi tubruk yang sudah disaring.</p></li>
-    <li><h3>Tuang</h3><p>Tambahkan 15 ml ZERO Syrup dan 120 ml susu dingin.</p></li>
-    <li><h3>Aduk</h3><p>Isi gelas dengan es, aduk sebentar, dan nikmati.</p></li>
-  </ol>
-</section>
-<div class="mk-products" data-mk-products="syrup,drops,mapleTopping"></div>
-<figure class="mk-quote">
-  <blockquote><p>Sekarang saya tidak mampir ke kafe lagi sebelum kerja. Hazelnut-nya pas untuk kopi susu.</p></blockquote>
-  <figcaption>Contoh kutipan pelanggan, Bandung</figcaption>
-</figure>
-<section class="mk-compare">
-  <h2>Syrup atau Drops?</h2>
-  <table>
-    <thead><tr><th scope="col">Kebutuhan</th><th scope="col">ZERO Syrup</th><th scope="col">ZERO Drops</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Takaran</th><td>15 ml per gelas</td><td>5 sampai 7 tetes</td></tr>
-      <tr><th scope="row">Cocok untuk</th><td>Dapur dan meja kopi</td><td>Tas dan meja kantor</td></tr>
-      <tr><th scope="row">Pilihan rasa</th><td>Rasa kopi dan buah</td><td>Rasa kopi dan buah</td></tr>
-    </tbody>
-  </table>
-</section>
-<figure class="mk-image">
-  <img src="${img('team.jpg')}" alt="ZERO di media sosial">
-  <figcaption>Resep baru kami bagikan setiap minggu di media sosial.</figcaption>
-</figure>
-<section class="mk-gallery">
-  <h2>Satu dapur, banyak rasa</h2>
-  <figure><img src="${img('mini.png')}" alt="ZERO Syrup ukuran mini"><figcaption>Botol 50 ml</figcaption></figure>
-  <figure><img src="${img('range.jpg')}" alt="Deretan ZERO Syrup"><figcaption>Rasa kopi</figcaption></figure>
-  <figure><img src="${img('pour.jpg')}" alt="ZERO Maple Topping dituang"><figcaption>Maple Topping</figcaption></figure>
-</section>
-<section class="mk-video">
-  <h2>Lihat cara membuatnya</h2>
-  <a href="https://www.youtube.com/watch?v=zerodemo001">Kopi susu hazelnut dalam satu menit</a>
-</section>
+<section class="mk-hero"><div><small>Resep kopi rumahan</small><h1>Kopi susu manis, tanpa gula</h1><p>ZERO Syrup larut di minuman dingin dan panas. Pilih rasa kesukaan Anda, tuang secukupnya, lalu aduk.</p><p><a class="mk-button" data-mk-buy="syrup" href="#produk">Tambah ke keranjang</a> <a class="mk-button" href="/go/k7m2qd" data-mk-handoff="shopee">Beli di Shopee</a></p></div><figure><img src="${img('cafe.jpg')}" alt="Botol ZERO Syrup di samping segelas kopi" width="1080" height="1080" decoding="async"></figure></section>
+<section class="mk-text"><h2>Rasa kafe, dari dapur sendiri</h2><p>Kopi susu di rumah sering terasa kurang karena sirupnya. Kami membuat rasa yang biasa Anda pesan di kafe: Hazelnut, Caramel, Vanilla, sampai Pandan.</p><p>Semua rasa memakai botol yang sama, jadi Anda bisa mencoba yang kecil dulu. Lihat <a href="/lab-tests/">hasil uji lab</a> kami untuk detailnya.</p></section>
+<section class="mk-points"><h2>Kenapa memakai ZERO Syrup</h2><ul><li><h3>Nol kalori</h3><p>Manisnya tetap ada tanpa tambahan gula.</p></li><li><h3>Larut di es</h3><p>Tidak perlu air panas untuk mengaduknya.</p></li><li><h3>16 rasa</h3><p>Rasa kopi dan rasa buah untuk minuman lain.</p></li></ul></section>
+<section class="mk-split"><figure><img src="${img('shelf.jpg')}" alt="Pilihan botol ZERO Syrup" width="1080" height="1080" loading="lazy" decoding="async"></figure><div><h2>Mulai dari botol kecil</h2><p>Ukuran 50 ml cukup untuk beberapa gelas. Kalau sudah ketemu rasa favorit, lanjutkan dengan 250 ml atau 550 ml.</p><p><a class="mk-button" data-mk-buy="syrup" href="#produk">Pilih rasa</a></p></div></section>
+<section class="mk-steps"><h2>Segelas kopi dalam tiga langkah</h2><ol><li><h3>Seduh</h3><p>Siapkan satu shot espresso atau kopi tubruk yang sudah disaring.</p></li><li><h3>Tuang</h3><p>Tambahkan 15 ml ZERO Syrup dan 120 ml susu dingin.</p></li><li><h3>Aduk</h3><p>Isi gelas dengan es, aduk sebentar, dan nikmati.</p></li></ol></section>
+<div class="mk-products" data-mk-products="syrup,drops,mapleTopping"><h2>Pilih produk Anda</h2><p>Harga dan stok selalu yang terbaru dari toko kami.</p></div>
+<p><a class="mk-button" href="https://www.tokopedia.com/zerofoods?ref&#61;landing" data-mk-handoff="tokopedia" rel="noopener nofollow">Beli di Tokopedia</a> <a class="mk-button" href="https://wa.me/6285842833973?text&#61;Halo%20ZERO%2C%20saya%20mau%20tanya" data-mk-handoff="whatsapp" rel="noopener nofollow">Tanya lewat WhatsApp</a></p>
+<figure class="mk-quote"><blockquote><p>Sekarang saya tidak mampir ke kafe lagi sebelum kerja. Hazelnut-nya pas untuk kopi susu.</p></blockquote><figcaption><strong>Contoh kutipan pelanggan</strong>, Bandung (<a href="https://www.instagram.com/p/contoh/" rel="noopener nofollow">sumber</a>)</figcaption></figure>
+<section class="mk-compare"><h2>Syrup atau Drops?</h2><table><thead><tr><th></th><th scope="col">ZERO Syrup</th><th scope="col">ZERO Drops</th></tr></thead><tbody><tr><th scope="row">Takaran</th><td>15 ml per gelas</td><td>5 sampai 7 tetes</td></tr><tr><th scope="row">Cocok untuk</th><td>Dapur dan meja kopi</td><td>Tas dan meja kantor</td></tr><tr><th scope="row">Pilihan rasa</th><td>Rasa kopi dan buah</td><td>Rasa kopi dan buah</td></tr></tbody></table></section>
+<figure class="mk-image"><img src="${img('team.jpg')}" alt="ZERO di media sosial" width="1080" height="1080" loading="lazy" decoding="async"><figcaption>Resep baru kami bagikan setiap minggu di media sosial.</figcaption></figure>
+<section class="mk-gallery"><h2>Satu dapur, banyak rasa</h2><figure><img src="${img('mini.png')}" alt="ZERO Syrup ukuran mini" width="1080" height="1080" loading="lazy" decoding="async"></figure><figure><img src="${img('range.jpg')}" alt="Deretan ZERO Syrup" width="1080" height="1080" loading="lazy" decoding="async"></figure><figure><img src="${img('pour.jpg')}" alt="ZERO Maple Topping dituang" width="1080" height="1080" loading="lazy" decoding="async"></figure></section>
+<figure class="mk-video"><iframe src="https://www.youtube-nocookie.com/embed/zerodemo001" title="Kopi susu hazelnut dalam satu menit" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe><figcaption>Kopi susu hazelnut dalam satu menit</figcaption></figure>
 <aside class="mk-note"><p><strong>Info pengiriman.</strong> Pesanan sebelum pukul 14.00 kami kirim di hari yang sama.</p></aside>
-<section class="mk-faq">
-  <h2>Yang sering ditanyakan</h2>
-  <details><summary>Berapa takaran untuk satu gelas?</summary><p>Mulai dari 15 ml, lalu sesuaikan dengan selera Anda.</p></details>
-  <details><summary>Bisa untuk minuman panas?</summary><p>Bisa. Tuang setelah minuman selesai diseduh, lalu aduk.</p></details>
-  <details><summary>Bagaimana cara memesan?</summary><p>Pilih rasa dan ukuran, isi alamat, lalu lanjutkan pesanan lewat WhatsApp.</p></details>
-</section>
-<a class="mk-button" data-mk-buy="syrup" href="#produk">Pesan ZERO Syrup</a>
+<section class="mk-faq"><h2>Yang sering ditanyakan</h2><details><summary>Berapa takaran untuk satu gelas?</summary><p>Mulai dari 15 ml, lalu sesuaikan dengan selera Anda.</p></details><details><summary>Bisa untuk minuman panas?</summary><p>Bisa. Tuang setelah minuman selesai diseduh, lalu aduk.</p></details><details><summary>Bagaimana cara memesan?</summary><p>Pilih rasa dan ukuran, isi alamat, lalu lanjutkan pesanan lewat WhatsApp.</p></details></section>
+<p><a class="mk-button" data-mk-buy="syrup" href="#produk">Pesan ZERO Syrup</a></p>
 `;
 
 /** The same blocks with loose elements and other tags. The styles may not depend on one exact structure. */
@@ -129,16 +67,12 @@ const fitPage = (img) => `
 `;
 
 const articleBody = (img) => `
-<section class="mk-text">
-  <p>Es kopi susu di rumah bisa seenak di kafe. Kuncinya ada di urutan, bukan di mesin yang mahal.</p>
-  <h2>Mulai dari kopi yang pekat</h2>
-  <p>Seduh kopi dua kali lebih pekat dari biasanya, karena es akan mengencerkannya.</p>
-  <ul><li>Pakai 18 gram kopi untuk 120 ml air.</li><li>Dinginkan dulu sebelum bertemu susu.</li></ul>
-</section>
-<figure class="mk-image"><img src="${img('range.jpg')}" alt="Pilihan rasa ZERO Syrup"><figcaption>Hazelnut dan Caramel paling mudah dipadukan dengan kopi.</figcaption></figure>
+<figure class="mk-image"><img src="${img('range.jpg')}" alt="Pilihan rasa ZERO Syrup" width="1080" height="1080" decoding="async"><figcaption>Hazelnut dan Caramel paling mudah dipadukan dengan kopi.</figcaption></figure>
+<section class="mk-text"><p>Es kopi susu di rumah bisa seenak di kafe. Kuncinya ada di urutan, bukan di mesin yang mahal.</p><h2>Mulai dari kopi yang pekat</h2><p>Seduh kopi dua kali lebih pekat dari biasanya, karena es akan mengencerkannya.</p><ul><li>Pakai 18 gram kopi untuk 120 ml air.</li><li>Dinginkan dulu sebelum bertemu susu.</li></ul></section>
 <section class="mk-steps"><h2>Urutannya</h2><ol><li><h3>Sirup</h3><p>Tuang 15 ml ke dasar gelas.</p></li><li><h3>Susu dan es</h3><p>Isi gelas sampai tiga perempat.</p></li><li><h3>Kopi</h3><p>Tuang perlahan di atas es.</p></li></ol></section>
 <aside class="mk-note"><p>Ingin lebih ringan? Kurangi sirupnya jadi 10 ml.</p></aside>
-<div class="mk-products" data-mk-products="syrup"></div>
+<div class="mk-products" data-mk-products="syrup"><h2>Yang dipakai di resep ini</h2></div>
+<p><a class="mk-button" href="/go/k7m2qd" data-mk-handoff="shopee">Beli di Shopee</a></p>
 `;
 
 const page = (kind, slug, brand, title, summary, html, extra = {}) => ({

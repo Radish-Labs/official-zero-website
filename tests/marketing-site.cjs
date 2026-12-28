@@ -309,6 +309,8 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   assert.equal(answer.status, 200);
   assert.match(answer.body, /By Tim Dapur ZERO/);
   assert.match(answer.body, /data-mk-page="article\/es-kopi-susu"/);
+  assert.doesNotMatch(answer.body, /article-view-cover/, 'This story opens with a picture, so it shows no second one above it.');
+  assert.match((await site.get('/articles/keeping-fit/tidak-diindeks/')).body, /article-view-cover/);
   assert.equal(JSON.parse(answer.body.match(/<script[^>]*data-articles-schema[^>]*>(.*?)<\/script>/s)[1]).headline, 'Es kopi susu seperti di kafe');
   assert.match((await site.get('/articles/healthy-eating/sama-persis/')).body, /Isi dari Executive/);
   assert.equal((await site.get('/articles/losing-weight/es-kopi-susu/')).status, 404, 'A story only lives under its own topic.');
@@ -364,6 +366,7 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   assert.match(await cards.nth(2).innerText(), /Saat ini tidak tersedia[\s\S]*Belum ada ukuran yang tersedia/i, 'A product without stock says so in the language of the page.');
   assert.equal(await cards.nth(2).locator('button').isDisabled(), true);
   assert.equal(await page.locator('a[data-mk-buy]').count(), 0, 'Buy links are real buttons.');
+  assert.equal(await page.locator('.mk-products > h2 + p + .mk-product-grid').count(), 1, 'The heading from Marketing stays above the cards.');
   await addToCart(page, '.mk-hero button[data-product="syrup"]', 'plain');
   await addToCart(page, '.mk-product button[data-product="drops"]', 'plain');
   await page.goto(`${site.base}/zfit/`);
@@ -430,6 +433,15 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
       await page.waitForLoadState('load');
       const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
       assert.ok(width[0] <= width[1], `${address} is ${width[0]} px wide on a screen of ${width[1]} px.`);
+      const loose = await page.evaluate(() => [...document.querySelectorAll('.mk-page')].flatMap((column) => {
+        const outer = column.getBoundingClientRect();
+        return [...column.children].filter((block) => {
+          const box = block.getBoundingClientRect();
+          const atEdge = column.matches('main') && !block.matches('.mk-hero') && box.left < 12;
+          return box.width && (atEdge || Math.abs(box.left - outer.left - outer.right + box.right) > 2);
+        }).map((block) => block.outerHTML.slice(0, 90));
+      }));
+      assert.deepEqual(loose, [], `${address}: every block stands in the middle of the page.`);
     }
     // An article can sell too: it gets the dialog and a cart button.
     await page.goto(`${site.base}/articles/healthy-eating/es-kopi-susu/`);

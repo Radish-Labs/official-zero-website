@@ -11,7 +11,8 @@
 .landing-skip:focus { transform: translateY(0); }
 
 /* The page: one column of blocks. An article is narrower, so blocks look at the page and not at the screen. */
-.mk-page { container: mk-page / inline-size; color: #26313e; }
+.mk-page { container: mk-page / inline-size; color: #26313e; overflow-wrap: break-word; }
+.article-view-header + .article-body { margin-top: 3.5rem; }
 main.mk-page { padding-bottom: clamp(5rem, 9vw, 8rem); background: #f6f8f7; overflow: clip; }
 .mk-page > :is(*, figure):where(:not(.mk-button)) { width: min(1200px, 100% - 2rem); padding: 0; }
 .mk-page > :is(*, figure) { margin: 0 auto; }
@@ -33,9 +34,11 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 .mk-page h2 { font-size: clamp(2.1rem, 4.2vw, 3.5rem); letter-spacing: -.035em; line-height: 1.02; }
 .mk-page h3 { font-size: 1.28rem; letter-spacing: -.02em; line-height: 1.2; }
 .article-body .mk-page h2 { font-size: clamp(1.9rem, 3.6vw, 2.7rem); }
-.mk-page p { margin: 0; font-size: 1.05rem; line-height: 1.68; text-wrap: pretty; }
-.mk-page p + :is(p, ul, ol),
-.mk-page :is(ul, ol) + p { margin-top: 1rem; }
+.mk-page p { font-size: 1.05rem; line-height: 1.68; text-wrap: pretty; }
+.mk-page :is(ul, ol) { display: grid; gap: .5rem; padding-left: 1.3rem; font-size: 1.05rem; line-height: 1.6; }
+.mk-page li::marker { color: var(--mk-deep); font-weight: 800; }
+.mk-page * > :is(p, ul, ol) { margin: 0; }
+.mk-page * > :is(p, ul, ol) + :is(p, ul, ol) { margin-top: 1rem; }
 .mk-page h1 + p { margin-top: 1.7rem; }
 .mk-page h2 + :is(p, ul, ol, div) { margin-top: 1.3rem; }
 .mk-page h3 + p { margin-top: .6rem; }
@@ -52,12 +55,12 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 .mk-button[data-mk-handoff] { border-color: rgba(17,24,39,.16); background: #fff; color: var(--text); box-shadow: none; }
 .mk-button[data-mk-handoff]:hover { border-color: rgba(17,24,39,.34); background: #fff; }
 .mk-button:disabled { cursor: default; opacity: .5; transform: none; }
-.mk-page p:has(> .mk-button),
-.mk-page div:has(> .mk-button) { row-gap: .7rem; }
-.mk-page :not(.mk-page) > .mk-button { margin: 1.6rem .45rem 0 0; }
-.mk-page :not(.mk-page) > .mk-button + .mk-button { margin-top: .8rem; }
-.mk-page p > .mk-button,
-.mk-page p > .mk-button ~ .mk-button { margin-top: .7rem; }
+/* Buttons in one paragraph are a row. As a block of their own they stand in the middle of the page. */
+.mk-page p:has(> .mk-button) { display: flex; flex-wrap: wrap; gap: .7rem .5rem; }
+.mk-page * + p:has(> .mk-button) { margin-top: 1.8rem; }
+.mk-page > p:has(> .mk-button) { justify-content: center; margin: clamp(2.2rem, 4vw, 3.2rem) auto 0; }
+.mk-page :not(p) > .mk-button { margin: 1.6rem .45rem 0 0; }
+.mk-page :not(p) > .mk-button + .mk-button { margin-top: .8rem; }
 .mk-page .catalog-availability { margin-top: .7rem; color: var(--text-mid); font-size: .82rem; }
 
 /* Hero and split: text on one side, the picture on the other. The empty first and last rows
@@ -66,10 +69,10 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 .article-body .mk-page > .mk-hero { padding: 0; background: none; }
 .mk-hero > :is(small, span):first-child,
 .mk-hero > div > :is(small, span):first-child { display: block; margin-bottom: 1.1rem; color: var(--mk-deep); font-size: .77rem; font-weight: 800; letter-spacing: .13rem; text-transform: uppercase; }
-.mk-hero p { max-width: 38rem; color: #31455c; font-size: clamp(1.08rem, 1.5vw, 1.25rem); line-height: 1.55; }
+.mk-hero :is(p, ul, ol) { max-width: 38rem; color: #31455c; font-size: clamp(1.08rem, 1.5vw, 1.25rem); line-height: 1.55; }
 .mk-hero h1 { max-width: 13ch; }
 .mk-hero:not(:has(img, video)) :is(h1, p) { max-width: 18ch; }
-.mk-hero:not(:has(img, video)) p { max-width: 42rem; }
+.mk-hero:not(:has(img, video)) :is(p, ul, ol) { max-width: 42rem; }
 .mk-page :is(.mk-hero, .mk-split) :is(img, video) { width: 100%; border-radius: var(--radius-xl); }
 .mk-page .mk-hero :is(img, video) { max-height: 40rem; object-fit: cover; box-shadow: var(--shadow); }
 .mk-page .mk-split :is(img, video) { max-height: 38rem; object-fit: cover; }
@@ -89,21 +92,25 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
     .mk-page .mk-split:has(> :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)):first-child) > *,
     .mk-page .mk-split:has(> :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)):first-child)::before { grid-column: 2; }
     .mk-page .mk-split > :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)):first-child { grid-column: 1; }
+    /* Two loose buttons in a hero stand next to each other, so there the text gets two columns. */
+    .mk-page .mk-hero:has(img, video):has(> .mk-button + .mk-button) { grid-template-columns: max-content minmax(0, 1fr) clamp(2rem, 5.5vw, 5rem) 42%; column-gap: .25rem; }
+    .mk-page .mk-hero:has(img, video):has(> .mk-button + .mk-button) > :not(.mk-button) { grid-column: 1 / 3; }
+    .mk-page .mk-hero:has(img, video):has(> .mk-button + .mk-button) > .mk-button + .mk-button { grid-column: 2; margin-top: 1.6rem; }
+    .mk-page .mk-hero:has(> .mk-button + .mk-button) > :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)) { grid-column: 4; }
 }
 
 /* Text */
 .mk-page > .mk-text { width: min(760px, 100% - 2rem); }
 .article-body .mk-page > .mk-text { width: 100%; }
-.mk-text p { font-size: clamp(1.06rem, 1.3vw, 1.16rem); line-height: 1.76; }
+.mk-text :is(p, ul, ol) { font-size: clamp(1.06rem, 1.3vw, 1.16rem); line-height: 1.76; }
 .mk-text > :is(h2, h3):not(:first-child) { margin-top: 2.6rem; }
-.mk-text :is(ul, ol) { display: grid; gap: .65rem; padding-left: 1.3rem; font-size: 1.05rem; line-height: 1.6; }
-.mk-text li::marker { color: var(--mk-deep); font-weight: 800; }
 
 /* A picture is always shown whole: campaign artwork has words in it. */
 .mk-image img { width: auto; max-height: min(86vh, 780px); margin: 0 auto; border-radius: var(--radius-xl); }
 .mk-image figcaption { text-align: center; }
 
-/* Points and steps: cards like the ones on the home page. Lists and groups of divs both work. */
+/* Points and steps: cards like the ones on the home page. Lists and groups of divs both work.
+   Only the points themselves are cards. A list inside a point is a normal list. */
 .mk-page :is(.mk-points, .mk-steps) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 0; list-style: none; counter-reset: mk-step; }
 .mk-page :is(.mk-points, .mk-steps) > :is(ul, ol),
 .mk-page :is(.mk-points, .mk-steps) > div:has(> :is(div, article) + :is(div, article)) { display: contents; }
@@ -111,29 +118,28 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 .mk-page :is(.mk-points, .mk-steps) > h2 { margin-bottom: 1.2rem; }
 .mk-page :is(.mk-points, .mk-steps) > h2:has(+ p) { margin-bottom: 0; }
 .mk-page :is(.mk-points, .mk-steps) > p { margin-bottom: 1.4rem; color: var(--text-mid); }
-.mk-page :is(.mk-points, .mk-steps) :is(li, article),
-.mk-page :is(.mk-points, .mk-steps) > div:not(:has(> :is(div, article) + :is(div, article))),
-.mk-page :is(.mk-points, .mk-steps) > div > div { position: relative; min-width: 0; margin: 0; padding: 2.4rem 1.4rem 1.6rem; border: 1px solid var(--border); border-radius: 20px; background: rgba(255,255,255,.78); color: var(--text); font-weight: 600; line-height: 1.5; list-style: none; box-shadow: 0 16px 34px rgba(15,23,42,.05); }
-.mk-page .mk-points :is(li, article)::before,
-.mk-page .mk-points > div:not(:has(> :is(div, article) + :is(div, article)))::before,
-.mk-page .mk-points > div > div::before { position: absolute; top: 1.3rem; left: 1.4rem; width: 2.4rem; height: .22rem; border-radius: 999px; background: var(--mk-line); content: ''; }
-.mk-page :is(.mk-points, .mk-steps) :is(li, article, div) p { color: var(--text-mid); font-size: .98rem; font-weight: 400; line-height: 1.62; }
+.mk-page :is(.mk-points, .mk-steps) > :is(li, article, div:not(:has(> :is(div, article) + :is(div, article)))),
+.mk-page :is(.mk-points, .mk-steps) > :is(ul, ol, div) > :is(li, article, div) { position: relative; min-width: 0; margin: 0; padding: 2.4rem 1.4rem 1.6rem; border: 1px solid var(--border); border-radius: 20px; background: rgba(255,255,255,.78); color: var(--text); font-size: 1rem; font-weight: 600; line-height: 1.5; list-style: none; box-shadow: 0 16px 34px rgba(15,23,42,.05); }
+.mk-page .mk-points > :is(li, article, div:not(:has(> :is(div, article) + :is(div, article))))::before,
+.mk-page .mk-points > :is(ul, ol, div) > :is(li, article, div)::before { position: absolute; top: 1.3rem; left: 1.4rem; width: 2.4rem; height: .22rem; border-radius: 999px; background: var(--mk-line); content: ''; }
+.mk-page :is(.mk-points, .mk-steps) :is(li, article, div) :is(p, ul, ol) { color: var(--text-mid); font-size: .98rem; font-weight: 400; line-height: 1.62; }
+.mk-page :is(.mk-points, .mk-steps) :is(li, article, div) :is(ul, ol) { gap: .3rem; }
+.mk-page :is(.mk-points, .mk-steps) :is(li, article, div) ul { list-style: disc; }
 .mk-page :is(.mk-points, .mk-steps) img { width: 100%; margin-bottom: 1rem; border-radius: 12px; }
-.mk-page .mk-steps :is(li, article),
-.mk-page .mk-steps > div:not(:has(> :is(div, article) + :is(div, article))),
-.mk-page .mk-steps > div > div { padding-top: 1.5rem; counter-increment: mk-step; }
-.mk-page .mk-steps :is(li, article)::before,
-.mk-page .mk-steps > div:not(:has(> :is(div, article) + :is(div, article)))::before,
-.mk-page .mk-steps > div > div::before { display: grid; width: 2.7rem; height: 2.7rem; margin-bottom: 1.5rem; place-items: center; border-radius: 50%; background: var(--mk-tint); color: var(--mk-deep); font-size: 1.05rem; font-weight: 800; content: counter(mk-step); }
+.mk-page .mk-steps > :is(li, article, div:not(:has(> :is(div, article) + :is(div, article)))),
+.mk-page .mk-steps > :is(ul, ol, div) > :is(li, article, div) { padding-top: 1.5rem; counter-increment: mk-step; }
+.mk-page .mk-steps > :is(li, article, div:not(:has(> :is(div, article) + :is(div, article))))::before,
+.mk-page .mk-steps > :is(ul, ol, div) > :is(li, article, div)::before { display: grid; width: 2.7rem; height: 2.7rem; margin-bottom: 1.5rem; place-items: center; border-radius: 50%; background: var(--mk-tint); color: var(--mk-deep); font-size: 1.05rem; font-weight: 800; content: counter(mk-step); }
 
+/* Two or four of them stay together in one row, any other number stands in rows of three. */
 @container mk-page (min-width: 560px) {
     .mk-page :is(.mk-points, .mk-steps) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container mk-page (min-width: 740px) {
-    .mk-page :is(.mk-points, .mk-steps):not(:has(li:nth-child(2):last-child, li:nth-child(4):last-child, > :is(div, article):nth-of-type(2):last-of-type, > :is(div, article):nth-of-type(4):last-of-type, > div > :is(div, article):nth-child(2):last-child, > div > :is(div, article):nth-child(4):last-child)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .mk-page :is(.mk-points, .mk-steps):not(:has(> :is(li, article, div):nth-of-type(2):last-of-type, > :is(li, article, div):nth-of-type(4):last-of-type, > :is(ul, ol, div) > :is(li, article, div):nth-of-type(2):last-of-type, > :is(ul, ol, div) > :is(li, article, div):nth-of-type(4):last-of-type)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container mk-page (min-width: 1000px) {
-    .mk-page :is(.mk-points, .mk-steps):has(li:nth-child(4):last-child, > :is(div, article):nth-of-type(4):last-of-type, > div > :is(div, article):nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .mk-page :is(.mk-points, .mk-steps):has(> :is(li, article, div):nth-of-type(4):last-of-type, > :is(ul, ol, div) > :is(li, article, div):nth-of-type(4):last-of-type) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 /* Quote */
@@ -153,7 +159,8 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 .mk-faq summary::after { flex: 0 0 auto; width: .6rem; height: .6rem; margin-right: .3rem; transform: rotate(45deg); border: solid var(--mk-deep); border-width: 0 2px 2px 0; content: ''; transition: transform var(--transition); }
 .mk-faq details[open] summary::after { transform: rotate(-135deg); }
 .mk-faq summary:is(h3, :has(h3)) h3 { font-size: 1.1rem; }
-.mk-faq details > :not(summary) { max-width: 44rem; padding-bottom: 1.5rem; color: var(--text-mid); }
+.mk-faq details > :not(summary) { max-width: 44rem; color: var(--text-mid); }
+.mk-faq details > :last-child:not(summary) { padding-bottom: 1.5rem; }
 .mk-faq > h3 { padding-top: 1.4rem; border-top: 1px solid var(--border-strong); font-size: 1.1rem; }
 .mk-faq > h3 + p { margin: .6rem 0 1.5rem; }
 @container mk-page (min-width: 860px) {
@@ -165,7 +172,7 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 /* Products: the shop fills these in. */
 .mk-products { scroll-margin-top: 7rem; }
 .mk-products[hidden] { display: none; }
-.mk-products:empty { min-height: 26rem; }
+.mk-products:not(:has(> div)) { min-height: 34rem; }
 .mk-products > :is(h2, p) + .mk-product-grid { margin-top: 2.4rem; }
 .mk-product-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.6rem 1.6rem; }
 .mk-product { display: flex; min-width: 0; flex-direction: column; }
@@ -197,7 +204,7 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 /* Note */
 .mk-page > .mk-note { width: min(760px, 100% - 2rem); padding: 1.35rem 1.6rem; border-left: 4px solid var(--mk-line); border-radius: 0 18px 18px 0; background: var(--mk-tint); color: #294554; }
 .article-body .mk-page > .mk-note { width: 100%; }
-.mk-note p { font-size: 1rem; line-height: 1.6; }
+.mk-note :is(p, ul, ol) { font-size: 1rem; line-height: 1.6; }
 
 /* Video */
 .mk-video > :is(h2, p) { margin-bottom: 1.4rem; }
@@ -212,15 +219,24 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 .mk-video a:has(img)::before { position: absolute; inset: 0; margin: auto; }
 .mk-page .mk-video a img { width: 100%; height: 100%; object-fit: cover; }
 
-/* Gallery */
-.mk-page .mk-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; list-style: none; }
+/* Gallery: every row is full, whatever the number of pictures. On a phone an odd one out comes first and
+   is large. On a wide screen there are three in a row, and the first two or four share a row when it does not fit. */
+.mk-page .mk-gallery { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .8rem; padding: 0; list-style: none; }
 .mk-gallery > :is(h2, p) { grid-column: 1 / -1; margin-bottom: 1rem; }
 .mk-gallery > :is(ul, div):has(img ~ img, figure ~ figure, li ~ li) { display: contents; }
-.mk-page .mk-gallery img { width: 100%; aspect-ratio: 1; border-radius: var(--radius-md); object-fit: cover; }
 .mk-page .mk-gallery li { list-style: none; }
+.mk-page .mk-gallery img { width: 100%; aspect-ratio: 1; border-radius: var(--radius-md); object-fit: cover; }
+.mk-page .mk-gallery > figure:only-of-type img { max-height: 40rem; aspect-ratio: auto; }
+.mk-gallery :is(figure, li, img) { grid-column: span 6; }
+.mk-gallery :is(figure, li, img):only-of-type { grid-column: 1 / -1; }
+@container mk-page (max-width: 619.9px) {
+    .mk-gallery :is(figure, li, img):first-of-type:has(~ :last-of-type:nth-of-type(odd)) { grid-column: 1 / -1; }
+}
 @container mk-page (min-width: 620px) {
-    .mk-page .mk-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-    .mk-page .mk-gallery:has(figure:nth-of-type(4), img:nth-of-type(4), li:nth-of-type(4)):not(:has(figure:nth-of-type(5), img:nth-of-type(5), li:nth-of-type(5))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .mk-page .mk-gallery { gap: 1rem; }
+    .mk-gallery :is(figure, li, img):not(:only-of-type) { grid-column: span 4; }
+    .mk-gallery :is(figure, li, img):is(:first-of-type:nth-last-of-type(3n+2), :nth-of-type(2):nth-last-of-type(3n+1)) { grid-column: span 6; }
+    .mk-gallery :is(figure, li, img):is(:first-of-type:nth-last-of-type(3n+4), :nth-of-type(2):nth-last-of-type(3n+3), :nth-of-type(3):nth-last-of-type(3n+2), :nth-of-type(4):nth-last-of-type(3n+1)) { grid-column: span 3; }
 }
 
 /* Comparison: a table, or two columns of text. A wide table scrolls inside its own frame. */
