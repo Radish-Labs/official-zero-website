@@ -10,7 +10,7 @@ import type { Stamp } from '../../../shared/types.ts'
 import { freshness } from '../profit/facade.ts'
 import { PARTS, addsUpPosts, basics, cellOf, gridFor, loadGrid, type Grid } from './grid.ts'
 import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type BrandNumbers, type Scope } from './scope.ts'
-import { gridsOf, listCustom, mixesChannels, ownPart, valuesOf, workOut, type Grids } from './custom.ts'
+import { daysOnAir, gridsOf, listCustom, mixesChannels, ownPart, valuesOf, workOut, type Grids, type Own } from './custom.ts'
 import { wayDays } from './known.ts'
 import { countedSince, refusedOn } from './site.ts'
 import { streamCell, streamDays, streamsOf } from './streams.ts'
@@ -30,7 +30,7 @@ export function totalsFor(ctx: Ctx, scope: Scope, grid: Grids = gridsOf(ctx, sco
   const brand = brandCells(ctx, scope)
   Object.assign(totals, brand.cells)
   const custom = listCustom(ctx)
-  for (const metric of custom) if (!metric.archived) totals[metric.id] = workOut(ctx, metric.formula, { scope, grid, brand }).cell
+  for (const metric of custom) if (!metric.archived) totals[metric.id] = workOut(ctx, metric, { scope, grid, brand }).cell
   return { totals, custom, now, old, brand }
 }
 
@@ -219,10 +219,10 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
   const out: SeriesReport = { metric, unit: custom ? custom.unit : METRICS[metric as MetricKey].unit, days, accounts: [], together: null, before: null, missing: {}, marks: [] }
 
   if (custom || belongsToBrand(metric as MetricKey)) {
-    const values = brandSeries(ctx, scope, period, metric, custom?.formula)
+    const values = brandSeries(ctx, scope, period, metric, custom)
     // The website and Executive count today as well, so only today is open.
     out.together = { account: null, values, openFrom: period.to === scope.today && values.at(-1) != null ? days.length - 1 : null }
-    if (before) out.before = { days: daysFrom(before.from, before.to), values: brandSeries(ctx, scope, before, metric, custom?.formula) }
+    if (before) out.before = { days: daysFrom(before.from, before.to), values: brandSeries(ctx, scope, before, metric, custom) }
     return out
   }
   const key = metric as MetricKey
@@ -328,26 +328,23 @@ export function joinDays(grid: Grid, accounts: AccountRow[], key: MetricKey): { 
 }
 
 /** Numbers of the website, of Executive and own formulas, day by day. */
-function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, formula?: string): (number | null)[] {
+function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, own?: Own): (number | null)[] {
+  const names = own && valuesOf(own.formula, own.unit)
+  if (names?.live.length) return daysOnAir(ctx, own!, scope, period)
   const days = daysFrom(period.from, period.to)
   const site = siteOf(ctx, period, scope)
   const money = moneyDays(ctx, period, scope) ?? {}
   const brandAt = (i: number): Values => Object.fromEntries([...Object.entries(site), ...Object.entries(money)].map(([k, list]) => [k, list[i]]))
-  if (formula) {
-    const names = valuesOf(formula)
+  if (names) {
     const website = mixesChannels(names.brand) && !scope.formats.length && !linksOf(ctx, scope) ? websiteDays(ctx, period, scope) : null
     const grid = names.platform.length ? names.view(loadGrid(ctx, period, scope.accounts, names.platform, scope.choice)) : null
-    // Together with numbers of lives only accounts count that have both.
-    const onAir = new Set(streamsOf(ctx, scope, period).map((s) => s.account))
-    const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k)) && (!names.live.length || onAir.has(a.id))) : []
-    const lives = names.live.map((key) => [key, streamDays(ctx, grid ? { ...scope, accounts: used } : scope, period, key).values] as const)
+    const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k))) : []
     return days.map((_, i) => {
       const values = ownPart(names.brand, brandAt(i), website?.[i] ?? undefined)
       for (const key of names.platform) {
         const parts = used.map((a) => grid!.lines.get(a.id)!.get(key)!.values[i])
         values[key] = METRICS[key].sum === 'never' && used.length !== 1 ? null : parts.length && parts.every((v) => v !== null) ? parts.reduce<number>((s, v) => s + v!, 0) : null
       }
-      for (const [key, list] of lives) values[key] = list[i]
       return names.run(values)
     })
   }

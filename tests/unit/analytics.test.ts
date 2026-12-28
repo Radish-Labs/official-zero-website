@@ -364,6 +364,37 @@ describe('numbers that only lives have', () => {
     assert.equal(testFormula(ctx(), { ...span, formula: 'est_orders / views' }).value, 50 / 14_000)
     assert.deepEqual(testFormula(ctx(), { ...span, formula: 'est_orders / views' }).silent.find((s) => s.account.startsWith('Instagram'))!.lacks, ['est_orders'])
   })
+  it('divides by the minutes on air, for people and for apps', () => {
+    db().run('UPDATE streams SET ended_at=? WHERE id=?', at('2026-12-02', '19:47'), aired('2026-12-02', { est_sales: 1_932_000 }))
+    const formula = 'est_sales / live_minutes * 60'
+    const own = addCustom(ctx(), { name: 'Penjualan per jam live', formula, unit: 'idr' })
+    const hour = (1_932_000 / 47) * 60
+    const same = (value: number | null) => assert.ok(value !== null && Math.abs(value - hour) < 1e-6, String(value))
+    same(report(ctx(), span).totals[own.id].value)
+    same(series(ctx(), span, own.id).together!.values[1])
+    same(testFormula(ctx(), { ...span, formula }).value)
+    // The page shows the time as a time. An app reads it as the formula counted it.
+    assert.deepEqual(testFormula(ctx(), { ...span, formula }).parts, [{ key: 'est_sales', value: 1_932_000 }, { key: 'live_minutes', value: 47 * 60_000 }])
+    const told = kit.app.tools.find('metrics_formula')!.run(ctx(), { formula, unit: 'idr', from: span.from, to: span.to }) as { text: string; used: { key: string; value: number; text: string }[] }
+    assert.deepEqual([told.text, told.used.map((u) => [u.key, u.value, u.text])], ['Rp2.466.383', [['est_sales', 1_932_000, 'Rp1.932.000'], ['live_minutes', 47, '47:00']]])
+    const length = kit.app.tools.find('metrics_formula')!.run(ctx(), { formula: 'live_minutes / 2', unit: 'ms', from: span.from, to: span.to }) as { value: number; text: string }
+    assert.deepEqual([length.value, length.text], [23.5 * 60_000, '23:30'])
+  })
+  it('gives one day the same value in every period and in every answer', () => {
+    aired('2026-12-02', { est_orders: 20 })
+    // YouTube has no shop, so its views have nothing to do with the claims. Neither do those of another account on another day.
+    aired('2026-12-04', { live_peak: 50 }, ZERO.yt)
+    aired('2026-12-06', { est_orders: 9 }, ZERO.ig)
+    for (const account of [ZERO.tt, ZERO.yt, ZERO.ig]) days(account, 'views', '2026-11-20', Array(25).fill(1000))
+    const own = addCustom(ctx(), { name: 'Pesanan live per 1.000 tayangan', formula: 'est_orders / views * 1000' })
+    const on = (from: Day, to: Day, compare: 'none' | 'before' = 'none') => series(ctx(), { from, to, compare }, own.id)
+    const { days: all, together } = on('2026-12-01', '2026-12-07')
+    assert.deepEqual(together!.values, [null, 20, null, null, null, 9, null])
+    assert.deepEqual(all.map((day) => report(ctx(), { from: day, to: day, compare: 'none' }).totals[own.id].value), together!.values)
+    assert.deepEqual(ask(ctx(), { from: '2026-12-01', to: '2026-12-07', measures: [own.id], by: 'day' }).rows.map((r) => r.values[own.id].value), together!.values)
+    for (const to of ['2026-12-02', '2026-12-03', '2026-12-05'] as Day[]) assert.equal(on('2026-12-02', to).together!.values[0], 20, to)
+    assert.deepEqual(on('2026-12-08', '2026-12-14', 'before').before!.values, together!.values)
+  })
   it('answers a question about them, and keeps what a platform claims away from the overview', () => {
     aired('2026-12-02', { live_viewers: 1800, est_orders: 20 })
     const found = ask(ctx(), { ...span, measures: ['live_viewers', 'est_orders', 'live_peak'], by: 'platform' })
@@ -604,6 +635,27 @@ describe('formulas', () => {
     assert.equal(run('0,5 * views - -likes', { views: 10, likes: 1 }), 6)
     assert.equal(run('views - likes - comments', { views: 10, likes: 3, comments: 2 }), 5)
     assert.equal(run('VIEWS / likes / comments', { views: 100, likes: 5, comments: 2 }), 10)
+  })
+  it('counts a time in minutes, and shows a result that is a time as one', () => {
+    assert.equal(run('est_sales / live_minutes', { est_sales: 1_932_000, live_minutes: 47 * 60_000 }), 1_932_000 / 47)
+    assert.equal(run('avg_watch_ms * 60', { avg_watch_ms: 12_000 }), 12)
+    assert.equal(run('watch_ms / views', { watch_ms: 3_000_000, views: 100 }), 0.5)
+    // Every number of the dashboard keeps a time in milliseconds, and so does a formula whose result is a time.
+    assert.equal(valuesOf('watch_ms / views', 'ms').run({ watch_ms: 3_000_000, views: 100 }), 30_000)
+    assert.equal(valuesOf('avg_watch_ms', 'ms').run({ watch_ms: 3_000_000, plays: 200 }), 15_000)
+    assert.equal(valuesOf('watch_ms / views', 'ms').run({ views: 100 }), null)
+    days(ZERO.ig, 'views', '2026-12-01', [100, 100])
+    days(ZERO.ig, 'watch_ms', '2026-12-01', [600_000, 1_200_000])
+    const span = { from: '2026-12-01', to: '2026-12-02', compare: 'before' as const }
+    const [time, plain] = (['ms', 'number'] as const).map((unit) => addCustom(ctx(), { name: `Ditonton ${unit}`, formula: 'watch_ms / views', unit }))
+    const { totals } = report(ctx(), span)
+    assert.deepEqual([totals[time.id].value, totals[plain.id].value], [9000, 0.15])
+    assert.deepEqual([series(ctx(), span, time.id).together!.values, series(ctx(), span, plain.id).together!.values], [[6000, 12_000], [0.1, 0.2]])
+    assert.deepEqual([testFormula(ctx(), { ...span, formula: 'watch_ms / views', unit: 'ms' }).value, testFormula(ctx(), { ...span, formula: 'watch_ms / views' }).value], [9000, 0.15])
+    const id = post({ live: at('2026-12-01', '10:00') })
+    collected(id, 'views', { 1: 100 })
+    collected(id, 'watch_ms', { 1: 600_000 })
+    assert.deepEqual(ask(ctx(), { ...span, measures: [time.id, plain.id], by: 'post' }).rows.map((r) => [r.values[time.id].value, r.values[plain.id].value]), [[6000, 0.1]])
   })
   it('gives nothing when a part is unknown or something is divided by zero', () => {
     assert.equal(run('(shares + saves) / views', { shares: 30, views: 100 }), null)

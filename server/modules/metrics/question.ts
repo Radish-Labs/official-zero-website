@@ -71,7 +71,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
   check(measures.length >= 1 && measures.length <= 8, 'Ask for 1 to 8 numbers at once.')
   const keys = measures.map((m) => m.key)
   const own = custom.filter((m) => keys.includes(m.id))
-  const formulas = new Map(own.map((m) => [m.id, readable(m.formula)]))
+  const formulas = new Map(own.map((m) => [m.id, readable(m.formula, m.unit)]))
   /** The number itself, or the ones that an own formula is made of. */
   const partsIn = (key: string): MetricKey[] => {
     if (isMetric(key)) return [key]

@@ -202,10 +202,13 @@ const unassigned = (key: MetricKey, { ad_spend, campaign_costs }: Values): boole
 
 /** The numbers of the website and of Executive with their change, and `over`, which gives all of them for some other days. */
 export type BrandNumbers = { cells: Record<string, Cell>; over: (days: Period) => BrandValues }
+export function brandOver(ctx: Ctx, scope: Scope): BrandNumbers['over'] {
+  const read = new Map<string, BrandValues>()
+  return (days) => once(read, `${days.from} ${days.to}`, () => brandValues(ctx, days, scope))
+}
 export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
   const { period, before, cache } = scope
-  const read = new Map<string, BrandValues>()
-  const over = (days: Period) => once(read, `${days.from} ${days.to}`, () => brandValues(ctx, days, scope))
+  const over = brandOver(ctx, scope)
   const size = lengthOf(period)
   const cells: Record<string, Cell> = {}
   for (const key of BRAND_NUMBERS) {

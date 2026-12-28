@@ -233,6 +233,7 @@ export const analytics: Record<string, string> = {
   'close bracket': 'kurung tutup',
   'The result shows here with the real numbers of this period.': 'Hasilnya muncul di sini dengan angka sebenarnya dari periode ini.',
   'Working it out…': 'Sedang dihitung…',
+  'Times count in minutes here. For a number per hour, multiply by 60.': 'Waktu dihitung dalam menit di sini. Untuk angka per jam, kalikan dengan 60.',
   'A number is missing in this period, so there is no result. It is not zero.': 'Ada angka yang tidak tersedia di periode ini, jadi belum ada hasil. Ini bukan nol.',
   'Without {names}, which do not report all of these numbers.': 'Tanpa {names}, yang tidak melaporkan semua angka ini.',
   'Show it as': 'Tampilkan sebagai',
