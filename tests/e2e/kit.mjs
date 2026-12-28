@@ -159,8 +159,8 @@ function misfits() {
   const moves = (el) => { for (let up = el.parentElement; up; up = up.parentElement) if (['auto', 'scroll'].includes(getComputedStyle(up).overflowX)) return true }
   for (const el of document.querySelectorAll('button, a, input, select')) if (seen(el) && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !moves(el)) say('off the screen', el)
   for (const el of document.querySelectorAll('.kpi strong, .an-tile strong')) if (el.scrollWidth > el.clientWidth + 1) say('cut', el, `${el.clientWidth} of ${el.scrollWidth}`)
-  // The name of the page. One that can be long, such as the name of a campaign, stands on more than one line.
-  for (const el of document.querySelectorAll('.so-title h1:not(:has(> .so-back)), .so-back > .clip')) if (seen(el) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2)) say('cut title', el, `${el.clientWidth} x ${el.clientHeight} of ${el.scrollWidth} x ${el.scrollHeight}`)
+  // The name of the page, or of what lies on top of it. One that can be long, such as the name of a campaign, stands on more than one line.
+  for (const el of document.querySelectorAll('.so-title h1:not(:has(> .so-back)), .so-back > .clip, .rv-steps small, :is(.dialog, .sheet) > header h2')) if (seen(el) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2)) say('cut title', el, `${el.clientWidth} x ${el.clientHeight} of ${el.scrollWidth} x ${el.scrollHeight}`)
   // On a phone the rows of a table are cards or move under the finger. On a computer everybody sees every column.
   if (document.documentElement.dataset.device === 'computer' && innerWidth >= 1180) for (const el of document.querySelectorAll('.table-wrap')) if (el.scrollWidth > el.clientWidth + 1) say('under the edge of the table', el.querySelector('thead') ?? el, `${el.clientWidth} of ${el.scrollWidth}`)
   // A field in which nobody can read what stands there.

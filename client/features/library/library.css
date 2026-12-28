@@ -71,6 +71,11 @@ html[data-device='phone'] .lib-choice { position: fixed; right: 14px; bottom: ca
 html[data-device='phone'] .lib-choice > strong { flex: 1; margin: 0; }
 html[data-device='phone'] .lib-choice > .btn { min-width: 0; padding-inline: 14px; }
 html[data-device='phone'] .lib-choice > .btn > svg { display: none; }
+@media (max-width: 380px) {
+  html[data-device='phone'] .lib-choice { right: 8px; left: 8px; padding-left: 14px; }
+  html[data-device='phone'] .lib-choice > strong { font-size: 12.5px; line-height: 1.25; white-space: normal; }
+  html[data-device='phone'] .lib-choice > .btn { padding-inline: 11px; }
+}
 @media (max-width: 350px) { html[data-device='phone'] .lib-choice > strong { visibility: hidden; width: 0; } }
 html[data-device='phone'] .lib-tagfield > input { height: 44px; margin-block: -6px; font-size: 16px; }
 html[data-device='phone'] .lib-tagfield > span { height: 40px; }

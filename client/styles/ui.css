@@ -242,6 +242,7 @@ html[data-device='phone'] :is(.dialog, .sheet) { position: relative; inset: auto
 html[data-device='phone'] .sheet { padding: 12px 0 0; }
 html[data-device='phone'] .sheet.is-tall { height: calc(100dvh - 16px); }
 html[data-device='phone'] .sheet > header { min-height: 56px; padding: 10px 12px 8px 18px; }
+html[data-device='phone'] .sheet > header h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 html[data-device='phone'] .sheet > .sheet-body { padding: 4px 16px 20px; }
 html[data-device='phone'] :is(.dialog, .sheet)::before { content: ''; position: absolute; top: 9px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 999px; background: var(--so-line2); }
 html[data-device='phone'] .dialog > footer .btn { flex: 1 1 100%; min-height: 52px; font-size: 15px; }

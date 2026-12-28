@@ -125,6 +125,25 @@ export async function run({ demo, as, phone, picture }) {
         await fits(everything, `${path} (${lang}) at ${width} px`)
       }
     }
+    if (!phone) return
+    // What lies on top of a page there: the bar for chosen pictures, a list from below, a post to review and its form.
+    const [choose, change] = lang === 'id' ? ['Pilih beberapa', 'Ubah posting'] : ['Choose several', 'Change post']
+    await everything.goto('/zero/library')
+    await everything.getByRole('button', { name: choose }).click()
+    await everything.locator('.lib-tile').first().waitFor()
+    await fits(everything, `the bar before a picture is chosen (${lang}) at 360 px`)
+    for (const n of [0, 1]) await everything.locator('.lib-tile').nth(n).click()
+    await fits(everything, `chosen pictures (${lang}) at 360 px`)
+    await everything.goto('/zero/analytics?panel=sources')
+    await everything.locator('.an-source').first().waitFor()
+    await fits(everything, `where the numbers come from (${lang}) at 360 px`)
+    await everything.goto('/jenang-gemi/review')
+    await everything.waitForURL(/review\/po_/)
+    await everything.waitForLoadState('networkidle')
+    await fits(everything, `a post to review (${lang}) at 360 px`)
+    await everything.keyboard.press('e')
+    await everything.getByRole('dialog', { name: change }).locator('textarea').first().waitFor()
+    await fits(everything, `the form of a post (${lang}) at 360 px`)
   }))
   // So does what opens on top: chosen pictures, one of them with its tags, and the question that an app asks.
   await small.goto('/zero/library')

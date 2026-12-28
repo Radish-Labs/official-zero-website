@@ -617,8 +617,8 @@ export default function Place({ rest }: PlaceProps) {
                 </button>
                 <span>
                   <b aria-live="polite">{position}</b>
-                  {/* On phones there is no title beside it. */}
-                  {phone && <small aria-hidden="true">{about}</small>}
+                  {/* On phones there is no title beside it. A second line begins with the next part, not in the middle of one. */}
+                  {phone && <small aria-hidden="true">{about.replace(/(?<!·) /g, '\u00a0')}</small>}
                 </span>
                 <button type="button" className="so-tool is-icon" onClick={() => step(1)} disabled={place >= items.length - 1 || !!doing} aria-label={t('Next post')} title={t('Next post')}>
                   <Icon name="next" />
