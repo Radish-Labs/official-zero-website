@@ -103,11 +103,21 @@ function spanFrom(query: URLSearchParams): Period {
 /** When Executive was read and since when everything is known. Always in sight, because old numbers look just like new ones. */
 export function FreshLine({ fresh }: { fresh: Fresh }) {
   const bad = fresh.state === 'failed' || fresh.state === 'off' || fresh.state === 'never'
-  const text = fresh.state === 'off' ? t('Executive is not connected') : fresh.running ? t('Reading from Executive …') : fresh.at ? t('Read from Executive {when}', { when: ago(fresh.at) }) : t('Not read from Executive yet')
+  const [text, short] =
+    fresh.state === 'off' ? [t('Executive is not connected'), t('Not connected')]
+    : fresh.running ? [t('Reading from Executive …'), t('Reading now …')]
+    : fresh.at ? [t('Read from Executive {when}', { when: ago(fresh.at) }), t('Read {when}', { when: ago(fresh.at) })]
+    : [t('Not read from Executive yet'), t('Not read yet')]
   return (
     <span className="pf-fresh">
-      <Dot tone={bad ? 'red' : fresh.state === 'part' ? 'amber' : 'mint'} beat={fresh.running} /> {text}
-      {fresh.from && <span> · {t('complete from {day}', { day: dayWords(fresh.from) })}</span>}
+      <Dot tone={bad ? 'red' : fresh.state === 'part' ? 'amber' : 'mint'} beat={fresh.running} /> <span className="pf-long">{text}</span>
+      <span className="pf-short">{short}</span>
+      {fresh.from && (
+        <span className="pf-from">
+          <i>·</i>
+          {t('complete from {day}', { day: dayWords(fresh.from) })}
+        </span>
+      )}
     </span>
   )
 }
@@ -181,13 +191,12 @@ function Answer({ page, open }: { page: ProfitPage; open: Open }) {
             : rich(missing.length === 0 ? '{brand} kept {kept} from {net} net sales.' : missing.every((x) => FLATTERS(x.key)) ? '{brand} kept at most {kept} from {net} net sales.' : '{brand} kept about {kept} from {net} net sales.', { brand: brand.name, kept: <b>{idrShort(kept)}</b>, net })
   const now = sees ? r.contribution : r.net_sales
   const old = sees ? before?.contribution : before?.net_sales
-  const n = daysIn(page.span)
   const than =
     now == null || old == null
       ? before
         ? ''
-        : t('The {n} days before are not completely known, so there is nothing to compare with.', { n })
-      : t(now >= old ? '{amount} more than in the {n} days before ({period}).' : '{amount} less than in the {n} days before ({period}).', { amount: idrShort(Math.abs(now - old)), n, period: periodLabel(page.beforeSpan!) })
+        : t('The period before is not completely known, so there is nothing to compare with.')
+      : t(now >= old ? '{amount} more than in the period before ({period}).' : '{amount} less than in the period before ({period}).', { amount: idrShort(Math.abs(now - old)), period: periodLabel(page.beforeSpan!) })
   return (
     <section className="card pf-answer">
       <div>
@@ -232,7 +241,7 @@ function kpisOf(page: ProfitPage, open: Open): Kpi[] {
     why: t('What campaigns cost, divided by the new customers they brought. New means that nobody ordered with this phone number before. Some people are only recognised by name, so this is an estimate.'),
     foot: <Delta now={r.cac} before={b?.cac} good="down" />,
   }
-  if (!sees) return [{ label: t('Net sales'), value: idrShort(r.net_sales), foot: <Delta now={r.net_sales} before={b?.net_sales} good="up" />, onClick: () => open('products') }, { label: t('Ad spend'), value: idrShort(r.ad_spend), foot: <Delta now={r.ad_spend} before={b?.ad_spend} />, onClick: () => open('costs') }, roas, orders, each]
+  if (!sees) return [{ label: t('Net sales'), value: idrShort(r.net_sales), foot: <Delta now={r.net_sales} before={b?.net_sales} good="up" />, onClick: () => open('products') }, { label: t('Ad spend'), value: idrShort(r.ad_spend), foot: <Delta now={r.ad_spend} before={b?.ad_spend} />, onClick: () => open('costs') }, roas, each, orders]
   return [
     {
       label: t('Margin'),
@@ -380,7 +389,7 @@ function Campaigns({ page, open }: { page: ProfitPage; open: Open }) {
   const { sees, campaigns } = page
   const sum = (pick: (c: CampaignResult) => number | null | undefined) => campaigns.reduce((total, c) => total + (pick(c) ?? 0), 0)
   return (
-    <section className="card" id="pf-campaigns">
+    <section className="card" id="pf-campaigns" data-sees={sees || undefined}>
       <header className="card-head">
         <div className="grow">
           <h2>{t('Campaigns')}</h2>

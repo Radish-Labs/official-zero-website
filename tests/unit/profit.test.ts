@@ -546,6 +546,8 @@ describe('the copy of Executive', () => {
     const remarks = profit.profitPage(kit.ctx('zero', 'manager'), week).remarks.filter((r) => r.key.startsWith('gap:'))
     assert.deepEqual(remarks.map((r) => [r.key, r.level]), [['gap:wallet:zero-shopee:2026-07', 'missing'], ['gap:payment-fees', 'note']])
     assert.deepEqual(remarks[0].vars, { source: 'Shopee wallet', month: '2026-07', note: 'Nothing of this wallet was imported for this month.' })
+    // The other pages translate a note as a whole, so it must not hold a sentence of Executive as a part.
+    assert.deepEqual(moneyOfBrand(kit.ctx('zero', 'manager'), week).notes.filter((n) => /wallet/i.test(n.text)), [{ text: 'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.', vars: { month: '07/2026' } }])
     assert.ok(kit.app.attention.flatMap((look) => look(kit.ctx('zero', 'manager'))).some((a) => a.key === 'gap:wallet:zero-shopee:2026-07'))
   })
   it('keeps days and amounts apart in a reminder, so that it can be translated', async () => {

@@ -5,7 +5,7 @@ import { json, type Row } from '../../core/db.ts'
 import { limit } from '../../core/limits.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import {
-  WEBSITE,
+  WEBSITE, executiveWords, wordVars,
   type CampaignResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
 } from '../../../shared/profit.ts'
 import { addDays, dayOf, daysBetween, daysFrom, isDay, monthOf } from '../../../shared/time.ts'
@@ -190,6 +190,17 @@ export function companyMonths(ctx: Ctx, count = 6): CompanyMonth[] {
       ...(owner ? { parts: { payroll: d.payroll ?? null, operations: d.operations ?? null, fees: d.fees ?? null } } : {}),
     }
   })
+}
+
+/**
+ * What Executive says is missing, as one sentence that can be translated as a whole, for the reminders and the other pages. The
+ * profit page itself shows what Executive wrote.
+ */
+export function gapSentence(id: string, gap: { source: string; month?: string; note: string }): { text: string; vars: Record<string, string> } {
+  if (!id.startsWith('wallet:') || !gap.month) return executiveWords(gap.note)
+  const vars = wordVars({ month: gap.month })
+  if (/shopee/i.test(gap.source)) return { text: 'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.', vars }
+  return { text: 'A wallet of {month} is not complete in Executive, so ad costs can be missing.', vars }
 }
 
 /** Everything that somebody should know before they trust the number. */

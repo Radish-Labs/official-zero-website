@@ -5,7 +5,7 @@ import type { Result } from '../../../shared/profit.ts'
 import { WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { add, advise, blindSpend, group, type Entry } from './contribution.ts'
-import { bookOf, brandResult, profitDays, remarksOf, seesProfit } from './service.ts'
+import { bookOf, brandResult, gapSentence, profitDays, remarksOf, seesProfit } from './service.ts'
 import { freshnessOf } from './sync.ts'
 
 /** What the rest of the app may ask about money. Everything comes from the copy of Executive's records. */
@@ -61,7 +61,7 @@ export function moneyOfBrand(ctx: Ctx, span: Span): Money {
     values: valuesOf(result, sees),
     website: valuesOf(add(website(book.mine)), sees),
     complete: !remarks.some((r) => r.level === 'missing'),
-    notes: remarks.filter((r) => r.level === 'missing').map(({ text, vars }) => ({ text, vars: wordVars(vars) })),
+    notes: remarks.filter((r) => r.level === 'missing').map(({ key, text, vars = {} }) => (key.startsWith('gap:') ? gapSentence(key.slice(4), { source: String(vars.source), month: vars.month as string | undefined, note: String(vars.note) }) : { text, vars: wordVars(vars) })),
   }
 }
 

@@ -3,7 +3,7 @@ import type { Attention } from '../../../shared/types.ts'
 import { executiveWords, wordVars } from '../../../shared/profit.ts'
 import { addDays, dayOf, monthOf } from '../../../shared/time.ts'
 import { linkOf } from './executive.ts'
-import { bookOf, brandResult, campaignResults, seesProfit, unassignedOf } from './service.ts'
+import { bookOf, brandResult, campaignResults, gapSentence, seesProfit, unassignedOf } from './service.ts'
 import { STALE, freshnessOf } from './sync.ts'
 
 /** Less than this is not worth interrupting anybody for. */
@@ -32,17 +32,9 @@ export function profitAttention(ctx: Ctx): Attention[] {
   const missing = brandResult(book.mine).no_cost!
   if (missing.units) out.push({ key: 'no-cost', level: 'amber', title: '{units} sold products have no product cost in Executive, so the profit looks too good.', vars: wordVars({ units: missing.units }), to: '/profit?open=products', action: 'Look', need: 'profit' })
   for (const g of ctx.db.all("SELECT * FROM ex_gaps WHERE id LIKE 'wallet:%' AND brand_id IN (?, '') AND month >= ? ORDER BY month", ctx.brand, monthOf(addDays(today, -60)))) {
-    const said = executiveWords(String(g.note))
-    out.push({
-      key: `gap:${g.id}`,
-      level: 'amber',
-      title: /shopee/i.test(String(g.source)) ? 'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.' : 'A wallet of {month} is not complete in Executive, so ad costs can be missing.',
-      vars: { ...said.vars, ...wordVars({ month: g.month }) },
-      note: said.text,
-      to: '/profit?open=costs',
-      action: 'Look',
-      need: 'profit',
-    })
+    const title = gapSentence(g.id, { source: g.source, month: g.month, note: g.note })
+    const said = executiveWords(g.note)
+    out.push({ key: `gap:${g.id}`, level: 'amber', title: title.text, vars: { ...said.vars, ...title.vars }, note: said.text, to: '/profit?open=costs', action: 'Look', need: 'profit' })
   }
   return out
 }

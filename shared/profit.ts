@@ -167,7 +167,7 @@ export type Fresh = {
 
 export type ProfitPage = {
   span: Span
-  /** The same number of days before, or null when it was not read completely. */
+  /** The period to compare with, or null when it was not read completely. */
   beforeSpan: Span | null
   /** May this person see costs, margins and contribution? */
   sees: boolean
