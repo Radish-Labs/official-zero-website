@@ -157,12 +157,12 @@ export function endGrant(app: App, row: Row, actor: Actor, action: 'agent.ended'
 
 export type CallLine = { id: number; at: number; title: string; area: string; reads: boolean; brand: BrandId | null; about: string; ok: boolean; why: { message: string; vars: Record<string, string | number> } | null }
 
-const NAMES = { po: ['posts', 'title'], as: ['assets', 'title'], ca: ['campaigns', 'name'], pg: ['pages', 'title'], st: ['streams', 'title'] } as const
+const NAMES = { po: ['posts', 'title', 'id'], as: ['assets', 'title', 'id'], ca: ['campaigns', 'name', 'id'], pg: ['pages', 'title', 'id'], st: ['streams', 'title', 'id'], li: ['links', 'label', 'id'], code: ['campaigns', 'name', 'code'] } as const
 /** The name of the first thing that a call was about. An app can ask with any id, so a name only shows when the thing is in the brand of the call. */
 function named(app: App, brand: BrandId, target: string): string {
   for (const id of target.split(' ')) {
-    const place = NAMES[id.slice(0, 2) as keyof typeof NAMES]
-    const found = place && app.db.get<{ name: string }>(`SELECT ${place[1]} AS name FROM ${place[0]} WHERE id=? AND brand_id=?`, id, brand)
+    const place = NAMES[(/^[A-Z]+-\d+$/.test(id) ? 'code' : id.slice(0, 2)) as keyof typeof NAMES]
+    const found = place && app.db.get<{ name: string }>(`SELECT ${place[1]} AS name FROM ${place[0]} WHERE ${place[2]}=? AND brand_id=?`, id, brand)
     if (found?.name) return found.name
   }
   return ''

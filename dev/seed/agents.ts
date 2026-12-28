@@ -29,11 +29,13 @@ export function seed(kit: Seed) {
     return { id, user: who.id, brands, at }
   }
   type Made = ReturnType<typeof connect>
+  type Call = [tool: string, target?: string, why?: string]
   const visits: { at: number; write: () => void }[] = []
-  /** One visit: a few calls in a row, `gone` before now. */
-  const visit = (to: Made, gone: number, calls: ([tool: string, target?: string] | [tool: string, target: string, why: string])[], brand: BrandId | null = to.brands[0]) => {
-    let at = kit.now - gone
-    if (at < to.at) return
+  /** One visit: a few calls in a row, from this moment on. A tool of a part that is not here yet is left out. */
+  const visit = (to: Made, start: number, wanted: Call[], brand: BrandId | null = to.brands[0]) => {
+    const calls = wanted.filter(([tool, , why]) => why || kit.app.tools.find(tool))
+    let at = start
+    if (at < to.at || !calls.length) return
     calls.forEach(([tool, target = '', why], i) => {
       at += (6 + ((i * 7) % 23)) * 1000
       const line = [at, to.id, to.user, tool === 'context_get' ? null : brand, tool, target, why ? 0 : 1, why ? JSON.stringify([why, {}]) : '', 9 + ((i * 13) % 41)]
@@ -47,34 +49,57 @@ export function seed(kit: Seed) {
   const putri = { id: 'us_putri', name: 'Putri' }
   const writing: Scope[] = ['read', 'content.write', 'assets.write', 'campaigns.write', 'pages.write']
 
-  // The posts of the demo that Claude wrote carry this id.
-  const hers = connect('gr_demo_claude', putri, web, ['zero'], writing, 24 * DAY, 90)
-  const wrote = db.all<{ id: string }>("SELECT id FROM posts WHERE brand_id='zero' AND created_by LIKE '%gr_demo_claude%' ORDER BY created_at DESC LIMIT 8").map((row) => row.id)
-  const post = (i: number) => wrote[i % Math.max(1, wrote.length)] ?? ''
-  for (let day = 23; day >= 2; day--) {
-    if (day % 7 === 3 || day % 7 === 4) continue
-    const calls: [string, string?][] = [['context_get'], ['briefing_get']]
-    if (day % 3 !== 1) calls.push(['posts_list'], ['posts_get', post(day)], ['posts_revise', post(day)], ['posts_submit', post(day)])
-    if (day % 4 === 0) calls.push(['accounts_list'], ['assets_list'], ['assets_get'], ['posts_create'])
-    if (day % 5 === 0) calls.push(['posts_list'])
-    visit(hers, day * DAY - (day % 6) * HOUR, calls)
+  /** The calls that lead to what the history of the brand shows, so that both tell the same story. */
+  const STEPS: Record<string, (target: string) => Call[]> = {
+    'post.created': () => [['accounts_list'], ['assets_list'], ['posts_create']],
+    'post.revised': (id) => [['posts_list'], ['posts_get', id], ['posts_revise', id]],
+    'post.submitted': (id) => [['posts_get', id], ['posts_submit', id]],
+    'page.created': () => [['page_guide'], ['pages_create']],
+    'page.revised': (id) => [['pages_get', id], ['pages_save', id]],
+    'page.submitted': (id) => [['pages_submit', id]],
+    'campaign.created': () => [['campaigns_list'], ['campaigns_create']],
+    'link.created': () => [['campaigns_list'], ['links_create']],
   }
-  visit(hers, 26 * HOUR, [['context_get'], ['posts_list'], ['posts_get', post(1)], ['posts_revise', post(1), 'The post is already approved, so nothing was changed.'], ['posts_propose_time', post(1)]])
-  visit(hers, 19 * MINUTE, [['context_get'], ['briefing_get'], ['posts_list'], ['posts_get', post(0)], ['assets_list'], ['assets_get'], ['posts_revise', post(0)], ['posts_submit', post(0)]])
+  /** Claude for one person in one brand: what it did in the other parts of the demo, and a look around on some other days. */
+  const works = (id: string, who: { id: string; name: string }, brand: BrandId) => {
+    const did = db.all<{ at: number; action: string; target_id: string; born: number | null }>(
+      'SELECT l.at, l.action, l.target_id, p.created_at AS born FROM audit_log l LEFT JOIN posts p ON p.id = l.target_id WHERE l.actor_id=? AND l.brand_id=? ORDER BY l.at, l.id', id, brand,
+    )
+    const since = Math.min(80 * DAY, Math.max(24 * DAY, kit.now - (did[0]?.at ?? kit.now) + 2 * DAY))
+    const to = connect(id, who, web, [brand], writing, since, 90)
+    const together: (typeof did)[] = []
+    for (const one of did) {
+      const last = together.at(-1)
+      if (last && one.at - last.at(-1)!.at < 30 * MINUTE) last.push(one)
+      else together.push([one])
+    }
+    for (const group of together) {
+      const calls = group.flatMap((one) => (one.action === 'post.submitted' && one.born === one.at ? STEPS['post.created'] : (STEPS[one.action] ?? (() => [])))(one.target_id))
+      visit(to, group[0].at - 90_000, [['context_get'], ...(group.length > 1 ? ([['briefing_get']] as Call[]) : []), ...calls.filter(([tool, target], i) => target || calls.findIndex(([other]) => other === tool) === i)])
+    }
+    for (let day = Math.floor(since / DAY) - 1; day >= 1; day--) if (day % 7 !== 3 && day % 3 !== 1) visit(to, kit.now - day * DAY - (day % 5) * HOUR, [['context_get'], ['briefing_get'], ...(day % 2 ? ([['posts_list']] as Call[]) : ([['analytics_overview'], ['analytics_content']] as Call[]))])
+    return to
+  }
+
+  const hers = works('gr_demo_claude', putri, 'zero')
+  const approved = db.get<{ id: string }>("SELECT id FROM posts WHERE brand_id='zero' AND status='approved' AND delivery='none' AND approved_at < ? ORDER BY approved_at DESC LIMIT 1", kit.now - 27 * HOUR)
+  if (approved) visit(hers, kit.now - 26 * HOUR, [['context_get'], ['posts_list'], ['posts_get', approved.id], ['posts_revise', approved.id, 'The post is already approved, so nothing was changed.']])
+  works('gr_demo_claude_rani', { id: 'us_rani', name: 'Rani' }, 'zfit')
+  works('gr_demo_claude_agus', { id: 'us_agus', name: 'Agus' }, 'jenang-gemi')
 
   const saris = connect('gr_demo_chatgpt', { id: 'us_sari', name: 'Sari' }, chat, ['zero', 'zfit'], ['read', 'content.write', 'campaigns.write', 'metrics.write', 'profit.read'], 41 * DAY, 90)
   for (let week = 5; week >= 0; week--) {
-    visit(saris, week * 7 * DAY + 5 * HOUR, [['context_get'], ['briefing_get'], ['posts_list'], ['posts_list']])
-    visit(saris, week * 7 * DAY + 4.8 * HOUR, [['briefing_get'], ['posts_list']], 'zfit')
+    visit(saris, kit.now - week * 7 * DAY - 5 * HOUR, [['context_get'], ['briefing_get'], ['analytics_overview'], ['profit_campaigns'], ['posts_list']])
+    visit(saris, kit.now - week * 7 * DAY - 4.8 * HOUR, [['briefing_get'], ['analytics_overview'], ['posts_list']], 'zfit')
   }
-  visit(saris, 5 * HOUR - 6 * MINUTE, [['pages_create', '', 'This permission was not given.']])
+  visit(saris, kit.now - 5 * HOUR + 6 * MINUTE, [['pages_create', '', 'This permission was not given.']])
 
   const wulan = connect('gr_demo_wulan', { id: 'us_wulan', name: 'Wulan' }, web, ['jenang-gemi'], ['read', 'content.write', 'assets.write'], 81 * DAY, 90)
-  for (let week = 11; week >= 0; week--) visit(wulan, week * 7 * DAY + 28 * HOUR, [['context_get'], ['briefing_get'], ['posts_list'], ['posts_get'], ['posts_create']])
+  for (let week = 11; week >= 0; week--) visit(wulan, kit.now - week * 7 * DAY - 28 * HOUR, [['context_get'], ['briefing_get'], ['analytics_overview'], ['campaigns_list'], ['posts_list']])
 
   // One that Putri tried on her own computer and ended again.
   const old = connect('gr_demo_codex', putri, { client: 'ap_demo0000000codex', name: 'Codex', via: 'local' }, ['zero'], ['read'], 16 * DAY, 30)
-  visit(old, 15.9 * DAY, [['context_get'], ['posts_list'], ['posts_create', '', 'This permission was not given.']])
+  visit(old, kit.now - 15.9 * DAY, [['context_get'], ['posts_list'], ['posts_create', '', 'This permission was not given.']])
   db.run("UPDATE agent_grants SET revoked_at=?, revoked_by='us_putri' WHERE id='gr_demo_codex'", kit.now - 12 * DAY)
   for (const { write } of visits.sort((a, b) => a.at - b.at)) write()
   audit({ db, brand: 'zero', actor: { type: 'user', id: putri.id, name: putri.name, owner: false, memberships: {}, sessionId: '' }, now: kit.now - 12 * DAY }, 'agent.ended', { type: 'agent', id: 'gr_demo_codex', name: 'Codex' })

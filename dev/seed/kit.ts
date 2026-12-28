@@ -64,7 +64,8 @@ export function actorFor(brand: BrandId, who: Who): Actor {
   if (who === 'system') return { type: 'system', id: 'system', name: 'Marketing' }
   const person = PEOPLE.find((p) => p.id === FACES[brand][who])!
   const memberships: Memberships = Object.fromEntries(Object.entries(person.roles).map(([b, [role, profit]]) => [b, { role, profit }]))
-  if (who === 'claude') return { type: 'agent', id: 'gr_demo_claude', name: 'Claude', userId: person.id, userName: person.name, memberships, scopes: SCOPES.map((s) => s.id) }
+  // Each person has a connection of their own. dev/seed/agents.ts makes them.
+  if (who === 'claude') return { type: 'agent', id: 'gr_demo_claude' + (person.id === 'us_putri' ? '' : person.id.slice(2)), name: 'Claude', userId: person.id, userName: person.name, memberships, scopes: SCOPES.map((s) => s.id) }
   return { type: 'user', id: person.id, name: person.name, owner: !!person.owner, memberships, sessionId: 'seed' }
 }
 
