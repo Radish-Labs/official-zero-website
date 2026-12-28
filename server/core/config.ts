@@ -23,6 +23,8 @@ export type Config = {
   tickToken: string
   /** Website addresses, so staging and the demo can point somewhere else. */
   sites: Record<BrandId, string>
+  /** Executive owns orders, costs and spend. Marketing reads them with one token and sends its campaign list with the other. */
+  executive: { url: string; readToken: string; writeToken: string }
   /** Test and demo doubles for outside services. Refused in live mode. */
   endpoints: Record<string, string>
   build: string
@@ -55,6 +57,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (match && value) endpoints[match[1].toLowerCase()] = value.replace(/\/+$/, '')
   }
   if (mode === 'live' && Object.keys(endpoints).length) throw new Error('ENDPOINT_… settings are for tests and the demo only')
+  const executive = (env.EXECUTIVE_URL || '').trim().replace(/\/+$/, '')
+  if (mode === 'live' && executive && !executive.startsWith('https://')) throw new Error('EXECUTIVE_URL must start with https://')
   return {
     mode,
     origin,
@@ -71,6 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       'jenang-gemi': (env.SITE_JENANG_GEMI || BRANDS['jenang-gemi'].site).replace(/\/+$/, ''),
       zfit: (env.SITE_ZFIT || env.SITE_ZERO || BRANDS.zfit.site).replace(/\/+$/, ''),
     },
+    executive: { url: executive, readToken: (env.EXECUTIVE_READ_TOKEN || '').trim(), writeToken: (env.EXECUTIVE_WRITE_TOKEN || '').trim() },
     endpoints,
     build: env.APP_BUILD || '1.0.0',
   }

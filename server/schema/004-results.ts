@@ -159,6 +159,17 @@ CREATE TABLE ex_allocations (
 ) STRICT;
 CREATE INDEX ex_allocations_campaign ON ex_allocations (campaign_id);
 
+-- Bills that nobody has paid yet. They are a promise and not a cost: a bill counts when it is paid.
+CREATE TABLE ex_committed (
+  id TEXT PRIMARY KEY,
+  brand_id TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  due TEXT NOT NULL DEFAULT '',
+  allocations TEXT NOT NULL DEFAULT '[]',          -- the same shape as in the feed
+  seen_at INTEGER NOT NULL
+) STRICT;
+
 -- Profit and Loss of the whole company, per month, as Executive shows it.
 CREATE TABLE ex_months (
   month TEXT PRIMARY KEY,

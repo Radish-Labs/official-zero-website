@@ -1,0 +1,709 @@
+import { after, describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openSeed, type Seed } from '../../dev/seed/kit.ts'
+import { shortCampaigns } from '../../dev/seed/profit.ts'
+import { makeWorld, start, type FakeExecutive, type World } from '../../dev/fakes/executive.ts'
+import type { Actor } from '../../server/core/actor.ts'
+import type { Ctx } from '../../server/core/ctx.ts'
+import { CREDIT_DAYS, creditOf, divide, placeOf, type Claim, type Known } from '../../server/modules/profit/attribution.ts'
+import { add, advise, blindSpend, chargeParts, entriesOf, refundParts, withoutCosts, type ChargeRecord, type OrderLine, type OrderRecord, type Records } from '../../server/modules/profit/contribution.ts'
+import { load } from '../../server/modules/profit/records.ts'
+import { freshness, moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../../server/modules/profit/facade.ts'
+import * as profit from '../../server/modules/profit/service.ts'
+import { coveredFrom, freshnessOf, shareCampaigns, slices, syncExecutive } from '../../server/modules/profit/sync.ts'
+import type { Scope } from '../../shared/access.ts'
+import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
+import type { Result } from '../../shared/profit.ts'
+import { DAY, HOUR, addDays, at, monthOf, type Day } from '../../shared/time.ts'
+
+const NOW = at('2026-07-20', '15:00')
+const TODAY = '2026-07-20'
+
+/* ---- Who gets the credit ---- */
+
+const known: Known = {
+  links: new Map([['k7m2qd', { id: 'li_1', campaignId: 'ca_kopi', brand: 'zero' }]]),
+  campaigns: new Map([['ZERO-0001', { id: 'ca_kopi', brand: 'zero' }], ['ZFIT-0001', { id: 'ca_serat', brand: 'zfit' }]]),
+  tags: new Map<string, string | null>([['kopi-susu', 'ca_kopi'], ['promo', null]]),
+  decisions: new Map([['O-9', { campaignId: 'ca_serat' }], ['O-8', { campaignId: null }]]),
+}
+const claim = (more: Partial<Claim> = {}): Claim => ({ orderId: 'O-1', orderedAt: NOW, link: '', campaign: '', clickedAt: NOW - HOUR, ...more })
+
+describe('credit for an order', () => {
+  it('goes to the campaign of the last link, also when the address names another campaign', () => {
+    assert.deepEqual(creditOf(claim({ link: 'K7M2QD', campaign: 'ZFIT-0001' }), known), { campaignId: 'ca_kopi', linkId: 'li_1', credit: 'link', reason: '' })
+  })
+  it('falls back to the campaign code when the link code got lost', () => {
+    assert.deepEqual(creditOf(claim({ campaign: ' zfit-0001 ' }), known), { campaignId: 'ca_serat', linkId: null, credit: 'campaign', reason: '' })
+    assert.equal(creditOf(claim({ link: 'gone99', campaign: 'ZERO-0001' }), known).campaignId, 'ca_kopi')
+  })
+  it('accepts campaign words of our own links only when one campaign uses them', () => {
+    assert.equal(creditOf(claim({ campaign: 'Kopi-Susu' }), known).campaignId, 'ca_kopi')
+    assert.deepEqual(creditOf(claim({ campaign: 'promo' }), known), { campaignId: null, linkId: null, credit: 'none', reason: 'unknown' })
+  })
+  it('counts 30 days up to the last moment, and not one longer', () => {
+    assert.equal(creditOf(claim({ link: 'k7m2qd', clickedAt: NOW - CREDIT_DAYS * DAY }), known).credit, 'link')
+    assert.deepEqual(creditOf(claim({ link: 'k7m2qd', clickedAt: NOW - CREDIT_DAYS * DAY - 1 }), known), { campaignId: null, linkId: null, credit: 'none', reason: 'late' })
+  })
+  it('does not punish a campaign for the wrong clock of a phone, or for a click without a time', () => {
+    assert.equal(creditOf(claim({ link: 'k7m2qd', clickedAt: NOW + 3 * HOUR }), known).credit, 'link')
+    assert.equal(creditOf(claim({ link: 'k7m2qd', clickedAt: null }), known).credit, 'link')
+  })
+  it('uses the decision of a person only when no link proves something else', () => {
+    assert.deepEqual(creditOf(claim({ orderId: 'O-9' }), known), { campaignId: 'ca_serat', linkId: null, credit: 'person', reason: '' })
+    assert.equal(creditOf(claim({ orderId: 'O-9', link: 'k7m2qd' }), known).campaignId, 'ca_kopi')
+    assert.deepEqual(creditOf(claim({ orderId: 'O-9', link: 'k7m2qd', clickedAt: NOW - 40 * DAY }), known), { campaignId: 'ca_serat', linkId: null, credit: 'person', reason: 'late' })
+    assert.equal(creditOf(claim({ orderId: 'O-8' }), known).credit, 'none')
+  })
+  it('gives a campaign only the products of its own brand', () => {
+    assert.equal(placeOf('zero', { id: 'ca_kopi', brand: 'zero' }), 'campaign')
+    assert.equal(placeOf('zfit', { id: 'ca_kopi', brand: 'zero' }), 'cross')
+    assert.equal(placeOf('zero', null), 'none')
+  })
+})
+
+/* ---- Rounding ---- */
+
+function dice(seed: number) {
+  let a = seed
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+const sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
+
+describe('dividing an amount', () => {
+  it('never loses or invents a rupiah', () => {
+    const roll = dice(7)
+    for (let n = 0; n < 2000; n++) {
+      const amount = Math.round((roll() - 0.3) * 10 ** Math.ceil(roll() * 9)) + 0
+      const weights = Array.from({ length: 1 + Math.floor(roll() * 6) }, () => (roll() < 0.2 ? 0 : Math.round(roll() * 1e6)))
+      const parts = divide(amount, weights)
+      assert.equal(sum(parts), amount)
+      assert.ok(parts.every(Number.isInteger))
+      if (sum(weights)) weights.forEach((w, i) => w || assert.equal(parts[i], 0))
+    }
+  })
+  it('gives the rest to the parts that lost the most, and everything to the first when there is nothing to go by', () => {
+    assert.deepEqual(divide(100, [1, 1, 1]), [34, 33, 33])
+    assert.deepEqual(divide(-100, [2, 1]), [-67, -33])
+    assert.deepEqual(divide(500, [0, 0]), [500, 0])
+    assert.deepEqual(divide(500, []), [])
+  })
+})
+
+/* ---- What is left ---- */
+
+const line = (brand: BrandId | '', net: number, cost: number | null = Math.round(net * 0.4), quantity = 1): OrderLine => ({ brand, sku: `${brand}-${net}`, name: 'Produk', quantity, net, cost, packing: 1000 * quantity, variable: null })
+const order = (id: string, lines: OrderLine[], more: Partial<OrderRecord> = {}): OrderRecord => ({ id, day: TODAY, customer: 'new', matchedBy: 'name', affiliate: false, campaign: null, linkId: null, lines, ...more })
+const charge = (id: string, amount: number, more: Partial<ChargeRecord> = {}): ChargeRecord => ({ id, brand: 'zero', day: TODAY, kind: 'ads', channel: 'meta', label: '', amount, counted: true, why: '', state: 'posted', source: 'accounting', given: [], ...more })
+const records = (more: Partial<Records> = {}): Records => ({ orders: [], refunded: new Map(), refunds: [], sales: [], charges: [], ...more })
+const kopi = { id: 'ca_kopi', brand: 'zero' as const }
+const given = (campaignId: string, amount: number, brand: BrandId = 'zero') => ({ code: campaignId, brand, campaignId, amount })
+const resultOf = (r: Records, test: (e: ReturnType<typeof entriesOf>[number]) => boolean = () => true) => add(entriesOf(r).filter(test))
+
+describe('contribution', () => {
+  it('is net sales minus refunds, products, packing, other costs per order, ads and campaign costs', () => {
+    const r = resultOf(
+      records({
+        orders: [order('A', [{ ...line('zero', 200_000, 80_000, 2), variable: 3_000 }], { campaign: kopi })],
+        refunds: [{ id: 'r', orderId: '', brand: 'zero', day: TODAY, amount: 20_000, label: '' }],
+        charges: [charge('a', 40_000), charge('c', 10_000, { kind: 'campaign_cost' })],
+      }),
+    )
+    assert.equal(r.net_sales, 180_000)
+    assert.equal(r.earned, 95_000)
+    assert.equal(r.contribution, 45_000)
+    assert.equal(r.margin, 0.25)
+    assert.equal(r.roas, 4.5)
+    assert.equal(r.cost_per_order, 50_000)
+    assert.equal(r.cac, 50_000)
+  })
+  it('does not count the website twice, once per order and once per day', () => {
+    const day = { day: TODAY, brand: 'zero' as const, orders: 1, units: 1, net: 100_000, cost: 40_000, packing: 1000, variable: null, unitsWithoutCost: 0 }
+    const r = resultOf(records({ orders: [order('A', [line('zero', 100_000)])], sales: [{ ...day, channel: 'website' }, { ...day, channel: 'shopee', orders: 3, net: 50_000, cost: 20_000 }] }))
+    assert.equal(r.net_sales, 150_000)
+    assert.equal(r.orders, 1)
+    assert.equal(r.all_orders, 4)
+  })
+  it('counts a bill once: its two payments count, the bill itself does not', () => {
+    const r = resultOf(
+      records({
+        charges: [
+          charge('bill:9', 1_000_000, { kind: 'campaign_cost', counted: false, why: 'Its payments are counted' }),
+          charge('billpay:1', 600_000, { kind: 'campaign_cost' }),
+          charge('billpay:2', 400_000, { kind: 'campaign_cost' }),
+        ],
+      }),
+    )
+    assert.equal(r.campaign_costs, 1_000_000)
+  })
+  it('never counts a wallet top-up, a void or a charge that waits for approval', () => {
+    const r = resultOf(records({ charges: [charge('d', 5_000_000, { kind: 'deposit' }), charge('v', 700_000, { state: 'void' }), charge('p', 300_000, { state: 'pending' }), charge('n', 200_000, { counted: false }), charge('ok', 100_000)] }))
+    assert.equal(r.ad_spend, 100_000)
+  })
+  it('follows Executive on whether the tax is part of the ad costs', () => {
+    assert.equal(resultOf(records({ charges: [charge('a', 100_000), charge('t', 11_000, { kind: 'tax' })] })).ad_spend, 111_000)
+    assert.equal(resultOf(records({ charges: [charge('a', 111_000), charge('t', 11_000, { kind: 'tax', counted: false })] })).ad_spend, 111_000)
+  })
+  it('does not take marketplace fees off again, because net sales are already without them', () => {
+    const r = resultOf(records({ sales: [{ day: TODAY, brand: 'zero', channel: 'shopee', orders: 2, units: 2, net: 172_000, cost: 80_000, packing: 2_000, variable: null, unitsWithoutCost: 0 }] }))
+    assert.equal(r.contribution, 90_000)
+    assert.equal(r.variable_costs, null)
+  })
+  it('takes a refund off the campaign that got the sale, on the day of the refund', () => {
+    const old = order('A', [line('zero', 90_000)], { day: '2026-05-02', campaign: kopi, linkId: 'li_1' })
+    const entries = entriesOf(records({ refunded: new Map([['A', old]]), refunds: [{ id: 'r', orderId: 'A', brand: '', day: TODAY, amount: 90_000, label: '' }] }))
+    assert.equal(entries.length, 1)
+    assert.equal(entries[0].day, TODAY)
+    assert.equal(entries[0].campaignId, 'ca_kopi')
+    assert.equal(entries[0].linkId, 'li_1')
+    const r = add(entries)
+    assert.deepEqual([r.sold, r.refunds, r.net_sales, r.contribution, r.orders], [0, 90_000, -90_000, -90_000, 0])
+  })
+  it('divides the refund of a mixed order over its brands to the last rupiah', () => {
+    const mixed = order('A', [line('zero', 89_000), line('zfit', 118_000), line('zero', 1)])
+    const parts = refundParts({ id: 'r', orderId: 'A', brand: '', day: TODAY, amount: 100_000, label: '' }, mixed)
+    assert.deepEqual(parts, [{ brand: 'zero', amount: 42_995 }, { brand: 'zfit', amount: 57_005 }])
+  })
+  it('keeps a refund without an order visible, with its brand or without one', () => {
+    const r = records({ refunds: [{ id: 'a', orderId: '', brand: 'zero', day: TODAY, amount: 10, label: '' }, { id: 'b', orderId: 'X-404', brand: '', day: TODAY, amount: 7, label: '' }] })
+    assert.equal(resultOf(r, (e) => e.brand === 'zero' && !e.campaignId).refunds, 10)
+    assert.equal(resultOf(r, (e) => e.brand === '').refunds, 7)
+  })
+  it('shows products of another brand there, and not in the campaign', () => {
+    const entries = entriesOf(records({ orders: [order('A', [line('zero', 100_000), line('zfit', 118_000)], { campaign: kopi })] }))
+    assert.equal(add(entries.filter((e) => e.campaignId === 'ca_kopi')).sold, 100_000)
+    const other = entries.filter((e) => e.brand === 'zfit')
+    assert.deepEqual([other[0].place, other[0].via, other[0].campaignId], ['cross', 'ca_kopi', null])
+  })
+  it('divides a shared bill and leaves the rest without a brand', () => {
+    const shared = charge('s', 2_100_000, { brand: '', kind: 'campaign_cost', given: [given('ca_kopi', 900_000), given('ca_serat', 600_000, 'zfit')] })
+    const by = (brand: string) => resultOf(records({ charges: [shared] }), (e) => e.brand === brand).campaign_costs
+    assert.deepEqual([by('zero'), by('zfit'), by('')], [900_000, 600_000, 600_000])
+  })
+  it('never spends more than was paid when too much was given away', () => {
+    const split = chargeParts(charge('s', 100, { given: [given('a', 100), given('b', 50), given('c', 50)] }))
+    assert.equal(split.over, true)
+    assert.equal(split.left, 0)
+    assert.deepEqual(split.parts.map((p) => p.amount), [50, 25, 25])
+  })
+  it('says how much has no product cost, and does not invent a result when no cost is known at all', () => {
+    const some = resultOf(records({ orders: [order('A', [line('zero', 100_000), line('zero', 60_000, null, 2)])] }))
+    assert.deepEqual(some.no_cost, { units: 2, net: 60_000 })
+    assert.equal(some.product_cost, 40_000)
+    const none = resultOf(records({ orders: [order('A', [line('zero', 60_000, null)])], charges: [charge('a', 10_000)] }))
+    assert.deepEqual([none.product_cost, none.earned, none.contribution, none.margin, none.break_even_roas], [null, null, null, null, null])
+  })
+  it('leaves exactly nothing at the break-even ROAS', () => {
+    const r = resultOf(records({ orders: [order('A', [line('zero', 400_000, 160_000, 4)], { campaign: kopi })], charges: [charge('a', 90_000), charge('c', 36_000, { kind: 'campaign_cost' })] }))
+    // 400.000 − 160.000 − 4.000 − 36.000 = 200.000 may go to ads.
+    assert.equal(r.break_even_roas, 2)
+    const atBreakEven = resultOf(records({ orders: [order('A', [line('zero', 400_000, 160_000, 4)])], charges: [charge('a', 400_000 / 2), charge('c', 36_000, { kind: 'campaign_cost' })] }))
+    assert.equal(atBreakEven.contribution, 0)
+    assert.equal(atBreakEven.roas, 2)
+  })
+  it('counts the orders that pay for the marketing, rounded up', () => {
+    const orders = ['A', 'B', 'C', 'D'].map((id) => order(id, [line('zero', 100_000, 39_000)]))
+    const r = resultOf(records({ orders, charges: [charge('a', 130_000)] }))
+    // Each order leaves 60.000, so two are not enough and three are.
+    assert.equal(r.break_even_orders, 3)
+  })
+  it('has no ratios without spend, orders or new customers, instead of zero or infinity', () => {
+    const empty = add([])
+    for (const value of [empty.roas, empty.cost_per_order, empty.cac, empty.aov, empty.margin, empty.break_even_roas, empty.break_even_orders]) assert.equal(value, null)
+    assert.equal(empty.contribution, 0)
+    const repeat = resultOf(records({ orders: [order('A', [line('zero', 100_000)], { customer: 'repeat' })], charges: [charge('a', 10_000)] }))
+    assert.equal(repeat.cac, null)
+    assert.equal(repeat.new_customers, 0)
+    assert.equal(repeat.cost_per_order, 10_000)
+  })
+  it('removes everything that shows a margin for people without the profit permission', () => {
+    const open = withoutCosts(resultOf(records({ orders: [order('A', [line('zero', 100_000)])], charges: [charge('a', 10_000)] })))
+    for (const field of ['product_cost', 'packing', 'variable_costs', 'earned', 'contribution', 'margin', 'break_even_roas', 'break_even_orders', 'no_cost'] as (keyof Result)[]) assert.equal(field in open, false, field)
+    assert.equal(open.roas, 10)
+  })
+})
+
+describe('the sum of the parts', () => {
+  it('is always the total: brands and “no brand”, campaigns and “no campaign”, day by day', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const roll = dice(seed)
+      const some = <T>(list: T[]) => list[Math.floor(roll() * list.length)]
+      const money = (most: number) => Math.round(roll() * most)
+      const brands: (BrandId | '')[] = [...BRAND_IDS, '']
+      const campaigns = [null, kopi, { id: 'ca_segar', brand: 'zero' as const }, { id: 'ca_serat', brand: 'zfit' as const }]
+      const days = Array.from({ length: 5 }, (_, i) => addDays(TODAY, -i))
+      const orders = Array.from({ length: 1 + money(20) }, (_, i) =>
+        order(`O-${i}`, Array.from({ length: 1 + money(3) }, () => line(some(brands), money(300_000), roll() < 0.1 ? null : money(120_000), 1 + money(3))), { day: some(days), campaign: some(campaigns), customer: some(['new', 'repeat', 'unknown'] as const) }),
+      )
+      const data = records({
+        orders,
+        refunded: new Map(orders.map((o) => [o.id, o])),
+        refunds: Array.from({ length: money(6) }, (_, i) => ({ id: `r${i}`, orderId: roll() < 0.7 ? some(orders).id : '', brand: roll() < 0.7 ? '' : some(brands), day: some(days), amount: money(200_000), label: '' })),
+        sales: Array.from({ length: money(8) }, () => ({ day: some(days), brand: some(brands), channel: some(['shopee', 'tiktok', 'website']), orders: money(9), units: money(20), net: money(900_000), cost: roll() < 0.1 ? null : money(400_000), packing: money(20_000), variable: roll() < 0.5 ? null : money(9_000), unitsWithoutCost: money(3) })),
+        charges: Array.from({ length: money(8) }, (_, i) =>
+          charge(`c${i}`, money(800_000), { brand: some(brands), day: some(days), kind: some(['ads', 'campaign_cost', 'tax', 'deposit']), counted: roll() < 0.8, given: Array.from({ length: money(3) }, () => given(some(['ca_kopi', 'ca_segar', 'ca_serat']), money(500_000), some(BRAND_IDS as unknown as BrandId[]))) }),
+        ),
+      })
+      const entries = entriesOf(data)
+      const total = add(entries)
+      const paid = sum(data.charges.filter((c) => c.counted && c.kind !== 'deposit').map((c) => c.amount))
+      assert.equal(total.ad_spend + total.campaign_costs, paid)
+      assert.equal(total.sold, sum(orders.flatMap((o) => o.lines.map((l) => l.net))) + sum(data.sales.filter((s) => s.channel !== 'website').map((s) => s.net)))
+      assert.equal(total.refunds, sum(data.refunds.map((r) => r.amount)))
+      for (const split of [(e: (typeof entries)[number]) => e.brand, (e: (typeof entries)[number]) => e.campaignId ?? 'none', (e: (typeof entries)[number]) => e.day, (e: (typeof entries)[number]) => e.channel]) {
+        const parts = [...new Set(entries.map(split))].map((key) => add(entries.filter((e) => split(e) === key)))
+        for (const field of ['sold', 'refunds', 'net_sales', 'ad_spend', 'campaign_costs', 'units'] as const) assert.equal(sum(parts.map((p) => p[field])), total[field], field)
+        for (const field of ['product_cost', 'packing', 'variable_costs'] as const) assert.equal(sum(parts.map((p) => p[field] ?? 0)), total[field] ?? 0, field)
+        assert.equal(sum(parts.map((p) => p.no_cost!.units)), total.no_cost!.units)
+      }
+    }
+  })
+})
+
+describe('advice for a campaign', () => {
+  const orders = (n: number, net: number) => Array.from({ length: n }, (_, i) => order(`O${i}`, [line('zero', net)], { campaign: kopi }))
+  const say = (n: number, net: number, spent: number, status = 'active', more: Partial<ChargeRecord> = {}) => {
+    const entries = entriesOf(records({ orders: orders(n, net), charges: spent ? [charge('a', spent, more)] : [] }))
+    return advise(add(entries), { status, blind: blindSpend(entries) })
+  }
+  it('names the loss and what break-even needs', () => {
+    const advice = say(20, 100_000, 1_600_000)
+    assert.equal(advice.tone, 'red')
+    assert.match(advice.text, /^Stop or change: loses \{loss\}\. Break-even needs ROAS \{need\}, it has \{roas\}\.$/)
+    // 20 × (100.000 − 40.000 − 1.000) = 1.180.000 earned, so 420.000 is missing.
+    assert.equal(advice.vars.loss, 420_000)
+    assert.equal(advice.vars.roas, 1.25)
+  })
+  it('lets a campaign grow only when it is clearly above break-even', () => {
+    assert.match(say(20, 100_000, 500_000).text, /^Can carry more budget/)
+    assert.match(say(20, 100_000, 1_100_000).text, /^Just above break-even/)
+  })
+  it('does not judge after a few orders or a small amount', () => {
+    assert.equal(say(2, 100_000, 400_000).tone, 'amber')
+    assert.match(say(0, 0, 90_000).text, /^Too early/)
+    assert.match(say(0, 0, 900_000).text, /^Stop or change: \{spent\} spent and no order/)
+  })
+  it('does not call marketplace ads a loss, because their orders cannot be traced', () => {
+    const advice = say(0, 0, 2_000_000, 'active', { channel: 'shopee' })
+    assert.equal(advice.tone, 'amber')
+    assert.match(advice.text, /cannot be traced/)
+  })
+  it('looks back at a campaign that is over', () => {
+    assert.match(say(20, 100_000, 1_600_000, 'ended').text, /^Ended with a loss/)
+    assert.match(say(20, 100_000, 100_000, 'ended').text, /Worth repeating/)
+  })
+})
+
+/* ---- With the fake Executive ---- */
+
+const open: (() => Promise<void> | void)[] = []
+after(async () => {
+  for (const close of open.reverse()) await close()
+})
+type Room = { kit: Seed; fake: FakeExecutive; world: World; sync: (far?: boolean) => ReturnType<typeof syncExecutive> }
+
+const feedLine = (brand: string, net: number, cost: number | null = Math.round(net * 0.4)) => ({ brand, sku: `${brand}-1`, name: 'Produk', quantity: 1, net, cost, packing: 1000, variable: null })
+const feedOrder = (id: string, day: Day, lines: ReturnType<typeof feedLine>[], link = '', more: object = {}) => ({
+  order_id: id, platform: lines.some((l) => l.brand === 'jenang-gemi') ? 'jenang_gemi_website' : 'zero_website', created_at: at(day, '10:00'), paid_at: at(day, '10:20'), net: sum(lines.map((l) => l.net)),
+  customer: { kind: 'new', matched_by: 'name' }, affiliate: false, attribution: link ? { link, campaign: '', at: at(day, '09:50') } : null, returned_units: 0, lines, ...more,
+})
+const feedCharge = (id: string, day: Day, amount: number, more: object = {}) => ({ id, brand: 'zero', day, month: monthOf(day), kind: 'ads', channel: 'meta', label: 'Meta Ads', amount, counted: true, why: '', state: 'posted', source: 'accounting', allocations: [], ...more })
+
+/** A small world that can be checked by hand. ZERO sells 4 orders, one of them with a ZFIT product. */
+function smallWorld(): World {
+  const d = (n: number) => addDays(TODAY, -n)
+  return {
+    from: d(100), to: TODAY,
+    orders: [
+      feedOrder('Z-1', d(3), [feedLine('zero', 100_000)], 'k7m2qd'),
+      feedOrder('Z-2', d(2), [feedLine('zero', 89_000), feedLine('zfit', 118_000)], 'k7m2qd'),
+      feedOrder('Z-3', d(2), [feedLine('zero', 68_000)]),
+      feedOrder('Z-4', d(1), [feedLine('zero', 79_000, null)]),
+      feedOrder('J-1', d(1), [feedLine('jenang-gemi', 72_000)], 'jr3mka'),
+      feedOrder('Z-0', d(80), [feedLine('zero', 90_000)], 'k7m2qd'),
+    ],
+    refunds: [{ id: 'txn:r1', order_id: 'Z-0', brand: '', day: d(1), amount: 30_000, label: 'Botol pecah' }],
+    sales: [
+      { day: d(2), brand: 'zero', channel: 'shopee', orders: 3, units: 4, net: 300_000, cost: 150_000, packing: 4000, variable: null, units_without_cost: 0 },
+      { day: d(3), brand: 'zero', channel: 'website', orders: 1, units: 1, net: 100_000, cost: 40_000, packing: 1000, variable: null, units_without_cost: 0 },
+      { day: d(2), brand: 'zero', channel: 'website', orders: 2, units: 2, net: 157_000, cost: 62_800, packing: 2000, variable: null, units_without_cost: 0 },
+      { day: d(1), brand: 'zero', channel: 'website', orders: 1, units: 1, net: 79_000, cost: 0, packing: 1000, variable: null, units_without_cost: 1 },
+    ],
+    spend: [
+      feedCharge('txn:1', d(2), 50_000, { allocations: [{ campaign: 'ZERO-0002', brand: 'zero', amount: 40_000 }] }),
+      feedCharge('txn:2', d(2), 1_000_000, { kind: 'deposit', counted: false, why: 'Topping up a wallet is not spending' }),
+      feedCharge('txn:3', d(1), 70_000, { state: 'void', counted: false, why: 'Voided' }),
+    ],
+    committed: [{ id: 'bill:1', brand: 'zero', label: 'Kreator', amount: 25_000, due: addDays(TODAY, 5), allocations: [{ campaign: 'ZERO-0002', brand: 'zero', amount: 25_000 }] }],
+    months: [{ month: '2026-06', complete: true, why: '', revenue: 1000, product_cost: 400, packing: 10, gross_profit: 590, ads: 100, other_marketing: 0, payroll: 200, operations: 50, fees: 5, net_profit: 235 }],
+    gaps: [],
+  }
+}
+async function room(world: World = smallWorld()): Promise<Room> {
+  const home = mkdtempSync(join(tmpdir(), 'profit-'))
+  const fake = await start(0, { world, now: () => NOW })
+  const kit = await openSeed({ APP_MODE: 'test', APP_HOME: home, ENDPOINT_EXECUTIVE: fake.url }, NOW)
+  shortCampaigns(kit)
+  open.push(async () => {
+    kit.app.db.close()
+    await fake.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  return { kit, fake, world, sync: (far) => syncExecutive(kit.app, { far }) }
+}
+const week = { from: addDays(TODAY, -6), to: TODAY }
+const ctxOf = (kit: Seed, actor: Actor, brand: BrandId): Ctx => kit.app.ctx(actor, brand)
+const agent = (scopes: Scope[], mayProfit: boolean): Actor => ({ type: 'agent', id: 'gr_test', name: 'Claude', userId: 'us_sari', userName: 'Sari', memberships: { zero: { role: 'manager', profit: mayProfit } }, scopes })
+const problem = (code: number, words?: RegExp) => (error: any) => error.status === code && (!words || words.test(error.message))
+
+describe('the copy of Executive', () => {
+  it('asks for windows of at most 90 days that touch each other, the newest first', () => {
+    const list = slices(TODAY, 200)
+    assert.equal(list[0].to, TODAY)
+    assert.equal(list.length, 3)
+    list.slice(1).forEach((s, i) => assert.equal(addDays(s.to, 1), list[i].from))
+    assert.equal(list.at(-1)!.from, addDays(TODAY, -199))
+  })
+  it('gives the numbers of a small world exactly', async () => {
+    const { kit, sync } = await room()
+    assert.equal((await sync(true)).state, 'ok')
+    const page = profit.profitPage(kit.ctx('zero', 'manager'), week)
+    const r = page.result
+    // Website 100.000 + 89.000 + 68.000 + 79.000, Shopee 300.000. The refund of an order from May comes off in this week.
+    assert.equal(r.sold, 636_000)
+    assert.equal(r.refunds, 30_000)
+    assert.equal(r.product_cost, 40_000 + 35_600 + 27_200 + 150_000)
+    assert.equal(r.packing, 8_000)
+    assert.equal(r.ad_spend, 50_000)
+    assert.equal(r.contribution, 606_000 - 252_800 - 8_000 - 50_000)
+    assert.equal(r.orders, 4)
+    assert.equal(r.all_orders, 7)
+    assert.deepEqual(r.no_cost, { units: 1, net: 79_000 })
+    assert.equal(page.complete, false)
+    const [campaign] = page.campaigns
+    assert.equal(campaign.code, 'ZERO-0002')
+    assert.equal(campaign.result.sold, 189_000)
+    assert.equal(campaign.result.refunds, 30_000)
+    assert.equal(campaign.result.ad_spend, 40_000)
+    assert.deepEqual(campaign.others, { sold: 118_000, orders: 1 })
+    assert.equal(campaign.committed, 25_000)
+    assert.deepEqual(page.unassigned.spend, { amount: 10_000, count: 1 })
+    assert.deepEqual(page.unassigned.orders, { count: 2, sold: 147_000 })
+    assert.deepEqual(page.deposits, { amount: 1_000_000, count: 1 })
+    const other = profit.profitPage(kit.ctx('zfit', 'manager'), week)
+    assert.deepEqual(other.unassigned.others, { count: 1, sold: 118_000 })
+    assert.equal(other.campaigns.length, 0)
+  })
+  it('changes nothing when Executive says the same again', async () => {
+    const { sync } = await room()
+    assert.equal((await sync(true)).changed, true)
+    assert.equal((await sync(true)).changed, false)
+  })
+  it('lets an order and a charge disappear, and come back', async () => {
+    const { kit, sync, world } = await room()
+    await sync()
+    const before = profit.profitPage(kit.ctx('zero', 'manager'), week).result
+    const [gone] = world.orders.splice(0, 1)
+    const [paid] = world.spend.splice(0, 1)
+    assert.equal((await sync()).changed, true)
+    const without = profit.profitPage(kit.ctx('zero', 'manager'), week).result
+    assert.equal(without.sold, before.sold - 100_000)
+    assert.equal(without.ad_spend, 0)
+    assert.throws(() => profit.getOrder(kit.ctx('zero', 'manager'), 'Z-1'), problem(404))
+    world.orders.unshift(gone)
+    world.spend.unshift(paid)
+    await sync()
+    assert.deepEqual(profit.profitPage(kit.ctx('zero', 'manager'), week).result, before)
+  })
+  it('follows a corrected order, a new refund and a void', async () => {
+    const { kit, sync, world } = await room()
+    await sync()
+    world.orders[3].lines[0].cost = 30_000
+    world.refunds.push({ id: 'txn:r2', order_id: 'Z-2', brand: '', day: TODAY, amount: 207_000, label: '' })
+    Object.assign(world.spend[0], { state: 'void', counted: false })
+    await sync()
+    const r = profit.profitPage(kit.ctx('zero', 'manager'), week).result
+    assert.equal(r.no_cost!.units, 0)
+    assert.equal(r.refunds, 119_000)
+    assert.equal(r.ad_spend, 0)
+    assert.equal(profit.profitPage(kit.ctx('zfit', 'manager'), week).result.refunds, 118_000)
+  })
+  it('keeps the old copy of a part that fails, refreshes the rest and says so', async () => {
+    const { kit, fake, sync, world } = await room()
+    await sync()
+    fake.broken.add('spend')
+    world.spend.length = 0
+    world.orders.splice(0, 1)
+    const run = await sync()
+    assert.equal(run.state, 'part')
+    assert.equal(run.parts.spend!.ok, false)
+    const page = profit.profitPage(kit.ctx('zero', 'manager'), week)
+    assert.equal(page.result.ad_spend, 50_000)
+    assert.equal(page.result.sold, 536_000)
+    assert.equal(page.fresh.state, 'part')
+    assert.ok(page.remarks.some((r) => r.key === 'part' && r.level === 'missing'))
+    assert.equal(freshness(kit.ctx('zero')).state, 'part')
+  })
+  it('stores nothing of an answer with one number that makes no sense', async () => {
+    const { kit, sync, world } = await room()
+    await sync()
+    world.spend[0].amount = 60_000
+    world.spend.push(feedCharge('txn:9', TODAY, 0.5))
+    const run = await sync()
+    assert.equal(run.parts.spend!.ok, false)
+    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).result.ad_spend, 50_000)
+  })
+  it('shows a difference between an order and its products instead of hiding it', async () => {
+    const { kit, sync, world } = await room()
+    world.orders[2].net += 5_000
+    await sync()
+    const entries = entriesOf(load(kit.app.db, week, null))
+    assert.equal(add(entries.filter((e) => e.source === 'order' && e.brand === '')).sold, 5_000)
+    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).unassigned.nobody.products.sold, 5_000)
+  })
+  it('stops when Executive is away, keeps its numbers, and never shows a key', async () => {
+    const { kit, fake, sync } = await room()
+    await sync()
+    await fake.close()
+    const run = await sync()
+    assert.equal(run.state, 'failed')
+    const state = profit.executiveState(kit.ctx('zero', 'manager'))
+    assert.equal(state.state, 'failed')
+    assert.ok(state.at)
+    assert.equal(JSON.stringify(state).includes('token'), false)
+    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).result.sold, 636_000)
+    assert.deepEqual(Object.keys(run.parts), ['status'])
+  })
+  it('reads more orders than fit in one answer', async () => {
+    const world = smallWorld()
+    world.orders = Array.from({ length: 950 }, (_, i) => feedOrder(`N-${i}`, addDays(TODAY, -(i % 20)), [feedLine('zero', 10_000)]))
+    const { kit, fake, sync } = await room(world)
+    await sync()
+    assert.equal(kit.app.db.get('SELECT count(*) AS n FROM ex_orders WHERE gone_at IS NULL')!.n, 950)
+    assert.equal(fake.calls.filter((c) => c === 'orders').length >= 3, true)
+  })
+  it('says when the numbers are old, and since when anything is known', async () => {
+    const { kit, sync } = await room()
+    assert.equal(freshnessOf(kit.app).state, 'never')
+    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), week).remarks[0].key, 'never')
+    await sync(true)
+    assert.equal(coveredFrom(kit.app.db), addDays(TODAY, -80))
+    assert.equal(profit.profitPage(kit.ctx('zero', 'manager'), { from: addDays(TODAY, -90), to: TODAY }).remarks.some((r) => r.key === 'from'), true)
+    const late = (hours: number) => kit.at(NOW + hours * HOUR, () => kit.app.attention.flatMap((look) => look(kit.ctx('zero', 'manager'))).some((a) => a.key === 'executive' && a.level === 'red'))
+    assert.deepEqual([late(5), late(7)], [false, true])
+  })
+  it('two people who refresh at once share one run', async () => {
+    const { sync, fake } = await room()
+    const [a, b] = await Promise.all([sync(), sync()])
+    assert.equal(a, b)
+    assert.equal(fake.calls.filter((c) => c === 'status').length, 1)
+  })
+})
+
+describe('the campaign list for Executive', () => {
+  it('sends what is new, once, and remembers what Executive confirmed', async () => {
+    const { kit, fake } = await room()
+    const all = kit.app.db.get('SELECT count(*) AS n FROM campaigns')!.n
+    assert.equal(await shareCampaigns(kit.app), all)
+    assert.equal(await shareCampaigns(kit.app), 0)
+    kit.app.db.run("UPDATE campaigns SET name='Kopi pagi', version=version+1 WHERE code='ZERO-0002'")
+    kit.app.db.run("UPDATE campaigns SET archived_at=1, version=version+1 WHERE code='JG-0001'")
+    assert.equal(await shareCampaigns(kit.app), 2)
+    assert.equal(fake.campaigns.get('ZERO-0002').name, 'Kopi pagi')
+    assert.equal(fake.campaigns.get('JG-0001').status, 'ended')
+    assert.equal(kit.app.db.get('SELECT count(*) AS n FROM campaigns WHERE version > shared_version')!.n, 0)
+  })
+  it('tries again when Executive does not answer', async () => {
+    const { kit, fake } = await room()
+    fake.broken.add('campaigns')
+    await assert.rejects(shareCampaigns(kit.app))
+    assert.equal(kit.app.db.get('SELECT max(shared_version) AS v FROM campaigns')!.v, 0)
+  })
+  it('gives the credit to a link that was made after the order came in', async () => {
+    const { kit, sync, world } = await room()
+    world.orders.push(feedOrder('Z-7', addDays(TODAY, -1), [feedLine('zero', 55_000)], 'new777'))
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    assert.equal(profit.getOrder(ctx, 'Z-7').reason, 'unknown')
+    kit.app.db.run("INSERT INTO links SELECT 'li_new', brand_id, campaign_id, 'new777', label, placement, platform, account_id, asset_id, dest_kind, dest_url, page_id, utm_source, utm_medium, utm_campaign, utm_content, utm_term, budget, status, created_by, created_at, updated_at, version FROM links WHERE code='k7m2qd'")
+    await shareCampaigns(kit.app)
+    assert.equal(profit.getOrder(ctx, 'Z-7').credit, 'link')
+  })
+})
+
+describe('who sees what', () => {
+  const COSTS = /"(product_cost|packing|variable_costs|earned|contribution|margin|break_even_roas|break_even_orders|no_cost|cost)":/
+  it('shows sales, orders, spend and ROAS to people without the profit permission, and no cost anywhere', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    for (const actor of [kit.ctx('zero', 'creator').actor, kit.ctx('zero', 'approver').actor, agent(['read', 'campaigns.write'], true), agent(['read', 'profit.read'], false)]) {
+      const ctx = ctxOf(kit, actor, 'zero')
+      const page = profit.profitPage(ctx, week)
+      assert.equal(page.sees, false)
+      assert.equal(page.result.sold, 636_000)
+      assert.equal(page.result.roas, 606_000 / 50_000)
+      assert.equal(page.company, null)
+      assert.ok(page.campaigns.every((c) => c.advice === null))
+      const everything = JSON.stringify([page, profit.listOrders(ctx, week), profit.getOrder(ctx, 'Z-2'), profit.listProducts(ctx, week), profit.profitDays(ctx, week), profit.campaignProfit(ctx, 'ca_zero_kopi', week), moneyOfBrand(ctx, week), [...moneyByCampaign(ctx, week)], [...moneyByLink(ctx, week)], moneyByDay(ctx, week)])
+      assert.equal(COSTS.exec(everything)?.[0], undefined)
+      for (const kind of profit.EXPORTS) assert.doesNotMatch(profit.exportCsv(ctx, kind, week).text, /Product cost|Contribution|Margin/)
+      assert.ok(kit.app.attention.flatMap((look) => look(ctx)).every((a) => !/loses money|product cost/.test(a.title)))
+    }
+  })
+  it('shows them to an agent only when both its person and the connection may see profit', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    const page = profit.profitPage(ctxOf(kit, agent(['read', 'profit.read'], true), 'zero'), week)
+    assert.equal(page.sees, true)
+    assert.equal(typeof page.result.contribution, 'number')
+  })
+  it('keeps the parts of the shared overhead for the owner', async () => {
+    const { kit, sync } = await room()
+    await sync(true)
+    const [mine] = profit.profitPage(kit.ctx('zero', 'manager'), week).company!
+    assert.equal(mine.shared, 255)
+    assert.equal(mine.net_profit, 235)
+    assert.equal('parts' in mine, false)
+    assert.deepEqual(profit.profitPage(kit.ctx('zero', 'owner'), week).company![0].parts, { payroll: 200, operations: 50, fees: 5 })
+  })
+  it('hides brands that somebody does not have, and shows only the amount of the other brand in a shared order', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    assert.throws(() => profit.profitPage(ctxOf(kit, kit.ctx('zero', 'creator').actor, 'jenang-gemi'), week), problem(404))
+    assert.throws(() => profit.getOrder(kit.ctx('zero', 'manager'), 'J-1'), problem(404))
+    const row = profit.getOrder(kit.ctx('zero', 'manager'), 'Z-2')
+    assert.deepEqual(row.others, [{ brand: 'zfit', net: 118_000 }])
+    assert.equal(row.lines.length, 1)
+    const other = profit.getOrder(kit.ctx('zfit', 'manager'), 'Z-2')
+    assert.deepEqual(other.campaign, { id: '', code: '', name: '', brand: 'zero' })
+    assert.equal(other.link, null)
+  })
+})
+
+describe('giving an order to a campaign', () => {
+  it('needs a reason, stays after a refresh, is in the log and can be taken back', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    const ctx = kit.ctx('zero', 'creator')
+    assert.throws(() => profit.assignOrder(ctx, 'Z-3', { campaignId: 'ca_zero_kopi', note: '  ' }), problem(400))
+    const row = profit.assignOrder(ctx, 'Z-3', { campaignId: 'ca_zero_kopi', note: 'Lewat chat setelah live' })
+    assert.deepEqual([row.credit, row.campaign?.id, row.decision?.note, row.decision?.by.name], ['person', 'ca_zero_kopi', 'Lewat chat setelah live', 'Putri'])
+    await sync()
+    assert.equal(moneyByCampaign(ctx, week).get('ca_zero_kopi')!.values.orders, 3)
+    const back = profit.releaseOrder(ctx, 'Z-3')
+    assert.deepEqual([back.credit, back.campaign, back.decision], ['none', null, null])
+    assert.deepEqual(kit.app.db.all("SELECT action, note FROM audit_log WHERE target_id='Z-3' ORDER BY id").map((a) => [a.action, a.note]), [['order.credit', 'Lewat chat setelah live'], ['order.credit-undo', 'Lewat chat setelah live']])
+  })
+  it('takes an order off the list when it belongs to no campaign', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    const ctx = kit.ctx('zero', 'creator')
+    assert.equal(profit.listOrders(ctx, { ...week, kind: 'open' }).total, 2)
+    profit.assignOrder(ctx, 'Z-4', { campaignId: null, note: 'Pesanan kantor yang rutin' })
+    assert.deepEqual(profit.listOrders(ctx, { ...week, kind: 'open' }).items.map((o) => o.id), ['Z-3'])
+    assert.equal(profit.listOrders(ctx, { ...week, kind: 'none' }).total, 2)
+  })
+  it('cannot change what a tracked link proves, or use a campaign of another brand', async () => {
+    const { kit, sync, world } = await room()
+    world.orders.push(feedOrder('M-1', TODAY, [feedLine('zero', 68_000), feedLine('zfit', 139_000)]))
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    assert.throws(() => profit.assignOrder(ctx, 'Z-1', { campaignId: null, note: 'Bukan dari kampanye' }), problem(409, /came through a campaign link/))
+    assert.throws(() => profit.assignOrder(ctx, 'Z-3', { campaignId: 'ca_zfit_serat', note: 'Salah merek' }), problem(404))
+    // The first team that explains a shared order keeps it, until it takes that back itself.
+    profit.assignOrder(ctx, 'M-1', { campaignId: 'ca_zero_kopi', note: 'Datang dari live' })
+    assert.throws(() => profit.assignOrder(kit.ctx('zfit', 'manager'), 'M-1', { campaignId: 'ca_zfit_serat', note: 'Punya kami' }), problem(409))
+    assert.throws(() => profit.releaseOrder(kit.ctx('zfit', 'manager'), 'M-1'), problem(409))
+  })
+  it('is not for people who may only look, nor for agents without that scope', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    const viewer: Actor = { type: 'user', id: 'us_v', name: 'V', owner: false, memberships: { zero: { role: 'viewer', profit: false } }, sessionId: 's' }
+    assert.throws(() => profit.assignOrder(ctxOf(kit, viewer, 'zero'), 'Z-3', { campaignId: null, note: 'Tidak boleh' }), problem(403))
+    assert.throws(() => profit.assignOrder(ctxOf(kit, agent(['read'], true), 'zero'), 'Z-3', { campaignId: null, note: 'Tidak boleh' }), problem(403))
+  })
+})
+
+describe('what the other parts get', () => {
+  it('has the same numbers as the page', async () => {
+    const { kit, sync, world } = await room()
+    world.orders[3].lines[0].cost = 30_000
+    world.spend.push(feedCharge('txn:p', TODAY, 15_000, { state: 'pending', counted: false }))
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    const page = profit.profitPage(ctx, week)
+    const brand = moneyOfBrand(ctx, week)
+    assert.equal(brand.values.contribution, page.result.contribution)
+    assert.equal(brand.values.net_sales, 606_000)
+    assert.equal(brand.website!.net_sales, 306_000)
+    assert.equal(brand.complete, false)
+    assert.ok(brand.notes.length)
+    assert.equal(sum(moneyByDay(ctx, week).map((d) => d.values.contribution!)), page.result.contribution)
+    assert.equal(moneyByLink(ctx, week).get('li_zero_kopi_bio')!.net_sales, 159_000)
+    assert.equal(moneyByCampaign(ctx, week).get('ca_zero_kopi')!.values.net_sales, 159_000)
+  })
+  it('knows nothing before the first refresh, and does not say zero', async () => {
+    const { kit } = await room()
+    const ctx = kit.ctx('zero', 'manager')
+    assert.deepEqual(moneyOfBrand(ctx, week).values, {})
+    assert.deepEqual(moneyByDay(ctx, week), [])
+    assert.equal(freshness(ctx).state, 'never')
+  })
+  it('gives tools that answer in the right scope', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    const tools = kit.app.tools
+    const reader = ctxOf(kit, agent(['read'], true), 'zero')
+    const all: any = tools.find('profit_brand')!.run(reader, week)
+    assert.equal(all.result.net_sales, 606_000)
+    assert.match(all.hidden, /left out/)
+    const full: any = tools.find('profit_campaigns')!.run(ctxOf(kit, agent(['read', 'profit.read'], true), 'zero'), week)
+    assert.match(full.campaigns[0].recommendation, /orders so far|break-even|budget/)
+    const open: any = tools.find('profit_unassigned')!.run(reader, week)
+    assert.equal(open.orders_in_total, 2)
+    assert.throws(() => tools.find('orders_assign_campaign')!.run(reader, { order_id: 'Z-3', campaign_id: 'ca_zero_kopi', reason: 'Dari chat' }), problem(403))
+    const writer = ctxOf(kit, agent(['read', 'campaigns.write'], true), 'zero')
+    const done: any = tools.find('orders_assign_campaign')!.run(writer, { order_id: 'Z-3', campaign_id: 'ca_zero_kopi', reason: 'Dari chat' })
+    assert.equal(done.credit, 'person')
+    assert.equal(kit.app.db.get("SELECT user_id FROM audit_log WHERE action='order.credit'")!.user_id, 'us_sari')
+  })
+  it('writes files that open well and run nothing', () => {
+    const text = profit.csv(['A', 'B'], [['=1+1', 1234.5], ['a;b "c"', null], ['-5', -5]])
+    assert.equal(text, '\uFEFFA;B\r\n\'=1+1;1234,5\r\n"a;b ""c""";\r\n\'-5;-5\r\n')
+  })
+})
+
+describe('the demo world', () => {
+  it('adds up: orders, daily sales, spend and the result of the company', async () => {
+    const { kit, sync } = await room({ from: '', to: '', orders: [], refunds: [], sales: [], spend: [], committed: [], months: [], gaps: [] })
+    const campaigns = kit.app.db.all('SELECT code, brand_id AS brand, name, status, starts_on AS startsOn, ends_on AS endsOn FROM campaigns ORDER BY code') as any[]
+    const links = kit.app.db.all('SELECT l.code, c.code AS campaign, l.brand_id AS brand, l.dest_kind AS kind, l.platform, l.placement, l.label FROM links l JOIN campaigns c ON c.id=l.campaign_id') as any[]
+    const world = makeWorld(NOW, campaigns, links)
+    const { kit: other, sync: again } = await room(world)
+    await sync(true)
+    assert.equal((await again(true)).state, 'ok')
+    const span = { from: world.from, to: TODAY }
+    const entries = entriesOf(load(other.app.db, span, null))
+    const total = add(entries)
+    const net = sum(world.months.map((m) => m.revenue))
+    assert.equal(total.net_sales, net)
+    assert.equal(total.product_cost, sum(world.months.map((m) => m.product_cost)))
+    assert.equal(total.ad_spend, sum(world.months.map((m) => m.ads)))
+    assert.equal(total.campaign_costs, sum(world.months.map((m) => m.other_marketing)))
+    // What each brand kept, and what belongs to no brand, is the profit of the company before the shared overhead.
+    const brands = BRAND_IDS.map((b) => profit.profitPage(other.ctx(b, 'owner'), span).result)
+    const nobody = add(entries.filter((e) => e.brand === ''))
+    assert.equal(sum(brands.map((b) => b.net_sales)) + nobody.net_sales, total.net_sales)
+    const shared = sum(world.months.map((m) => m.payroll + m.operations + m.fees))
+    const left = (r: Result) => r.net_sales - (r.product_cost ?? 0) - (r.packing ?? 0) - r.ad_spend - r.campaign_costs
+    assert.equal(sum(brands.map(left)) + left(nobody) - shared, sum(world.months.map((m) => m.net_profit)))
+  })
+})
