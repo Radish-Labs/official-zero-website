@@ -2,7 +2,7 @@ import { open } from 'node:fs/promises'
 import type { Config } from '../../core/config.ts'
 import type { PostContent } from '../../../shared/posts.ts'
 import type { Platform } from '../../../shared/platforms.ts'
-import { remindsOnly, type Channel } from '../../../shared/publish.ts'
+import { remindsOnly, type Channel, type PublishOptions } from '../../../shared/publish.ts'
 
 /**
  * Buffer's API, and the only file that knows its names. Two kinds of failure, and everything else rests on keeping them apart:
@@ -381,17 +381,16 @@ export async function readFiles(line: Line, organizationId: string, ids: string[
 
 /* ---- Changing something ---- */
 
-type Option = Record<string, string | number | boolean>
-const yes = (options: Option, name: string) => options[name] === true
-
 /** Exactly the approved post, in the fields that its network needs. */
 export function postInput(content: PostContent & { platform: Platform }, channel: Pick<Channel, 'id' | 'service' | 'type'>, files: string[], at: number | null): Record<string, unknown> {
-  const { format, options } = content
+  const { format } = content
+  // Anybody can write anything into these, so each one is checked where it is used.
+  const options = content.options as PublishOptions
   const reminder = remindsOnly(channel.service, channel.type)
   const story = format === 'story'
   const comment = content.firstComment.trim() ? { firstComment: content.firstComment } : {}
   const card = content.link && !content.media.length ? { linkAttachment: { url: content.link } } : {}
-  const ai = yes(options, 'aiGenerated') ? { isAiGenerated: true } : {}
+  const ai = options.aiGenerated === true ? { isAiGenerated: true } : {}
   const metadata = ((): Record<string, unknown> | null => {
     switch (channel.service) {
       case 'instagram':
@@ -401,7 +400,7 @@ export function postInput(content: PostContent & { platform: Platform }, channel
         if (format === 'reel' || story) return { facebook: { type: format } }
         return { facebook: { type: 'post', ...(reminder ? {} : { ...comment, ...card }) } }
       case 'tiktok': {
-        const tiktok = { ...ai, ...(yes(options, 'paidPartnership') ? { isBrandedContent: true } : yes(options, 'ownBusiness') ? { isBrandOrganic: true } : {}) }
+        const tiktok = { ...ai, ...(options.paidPartnership === true ? { isBrandedContent: true } : options.ownBusiness === true ? { isBrandOrganic: true } : {}) }
         return Object.keys(tiktok).length ? { tiktok } : null
       }
       case 'youtube':
@@ -411,7 +410,7 @@ export function postInput(content: PostContent & { platform: Platform }, channel
             title: content.title,
             categoryId: /^\d{1,2}$/.test(String(options.category ?? '')) ? String(options.category) : '26',
             privacy: ['public', 'unlisted', 'private'].includes(String(options.privacy)) ? options.privacy : 'public',
-            madeForKids: yes(options, 'madeForKids'),
+            madeForKids: options.madeForKids === true,
             notifySubscribers: options.notifySubscribers !== false,
             ...ai,
           },
