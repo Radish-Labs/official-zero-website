@@ -1,0 +1,1147 @@
+import { after, before, beforeEach, describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { deflateRawSync } from 'node:zlib'
+import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
+import type { Ctx } from '../../server/core/ctx.ts'
+import { Problem } from '../../server/core/errors.ts'
+import { seal } from '../../server/core/seal.ts'
+import { accept } from '../../server/core/tools.ts'
+import type { BrandId } from '../../shared/brands.ts'
+import { DAY, HOUR, addDays, at, dayOf, type Day } from '../../shared/time.ts'
+import { ACCOUNT_KEYS, comparison, median } from '../../shared/analytics.ts'
+import { METRICS, METRIC_KEYS, ratio, type MetricKey } from '../../shared/metrics.ts'
+import { FormulaError, formulaNotes, parseFormula, runFormula } from '../../shared/formula.ts'
+import { dateOrder, decimalMark, decodeText, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../shared/csv.ts'
+import type { ImportSettings } from '../../shared/imports.ts'
+import { accountValues, postValues, saveCoverage, savePoints, siteValues } from '../../server/modules/metrics/facade.ts'
+import { growthOf } from '../../server/modules/metrics/grid.ts'
+import { report, saveStrip, series } from '../../server/modules/metrics/service.ts'
+import { content, postReport, works } from '../../server/modules/metrics/content.ts'
+import { addCustom, changeCustom, listCustom, mixesChannels, ownPart, testFormula, valuesOf } from '../../server/modules/metrics/custom.ts'
+import { ask, buckets, definitions } from '../../server/modules/metrics/question.ts'
+import { guessRole, listImports, previewImport, saveImport, template, undoImport, unstack } from '../../server/modules/metrics/import.ts'
+import { exportCsv } from '../../server/modules/metrics/export.ts'
+import { addNumbers } from '../../server/modules/metrics/manual.ts'
+import { attention } from '../../server/modules/metrics/attention.ts'
+import { assign } from '../../server/modules/metrics/match.ts'
+import { word } from '../../server/modules/metrics/words.ts'
+import { rateOf } from '../../server/modules/metrics/scope.ts'
+import { due } from '../../server/modules/metrics/collect/net.ts'
+import { readMetrics } from '../../server/modules/metrics/collect/buffer.ts'
+import { readAccount, readNow, sources } from '../../server/modules/metrics/collect/run.ts'
+import { moneyOfBrand } from '../../server/modules/profit/facade.ts'
+
+type Who = Parameters<typeof actorFor>[1]
+const NOW = at('2026-12-28', '15:00')
+const ZERO = { ig: 'ac_zero_ig', tt: 'ac_zero_tt', fb: 'ac_zero_fb', yt: 'ac_zero_yt' }
+
+let home: string
+let kit: Seed
+let outside: Server
+/** What the stand-in networks answer. Each test puts its own answers here. */
+let answers: (path: string, params: URLSearchParams, body: any, req: IncomingMessage) => { status?: number; headers?: Record<string, string>; body: unknown }
+let asked: string[] = []
+const realError = console.error
+
+const ctx = (brand: BrandId = 'zero', who: Who = 'manager'): Ctx => kit.app.ctx(actorFor(brand, who), brand)
+const db = () => kit.app.db
+function refuses(work: () => unknown, code: number | RegExp) {
+  assert.throws(work, (error: unknown) => {
+    assert.ok(error instanceof Problem, String((error as Error)?.stack ?? error))
+    if (typeof code === 'number') assert.equal(error.status, code, error.message)
+    else assert.match(error.message, code)
+    return true
+  })
+}
+
+/** Numbers of an account, one per day from `from` on. null is a day that nobody reported. */
+function days(account: string, metric: string, from: Day, values: (number | null)[], { kind = 'day', part = false, brand = 'zero' as BrandId, source = 'test' }: { kind?: 'day' | 'total'; part?: boolean; brand?: BrandId; source?: string } = {}) {
+  const list = values.map((value, i) => ({ day: addDays(from, i), value })).filter((v): v is { day: Day; value: number } => v.value !== null)
+  savePoints(ctx(brand, 'system'), source, list.map(({ day, value }) => ({ subject: 'account', subjectId: account, accountId: account, metric, kind, day, value })))
+  saveCoverage(ctx(brand, 'system'), account, source, list.map(({ day }) => ({ day, part })))
+}
+let made = 0
+type PostInput = { account?: string; brand?: BrandId; format?: string; live?: number; title?: string; caption?: string; url?: string; external?: string; campaign?: string | null }
+function post({ account = ZERO.ig, brand = 'zero', format = 'reel', live = NOW - 5 * DAY, title = `Posting ${++made}`, caption = '', url = '', external = '', campaign = null }: PostInput = {}): string {
+  const id = `po_${String(++made).padStart(16, '0')}`
+  db().run(
+    `INSERT INTO posts (id, brand_id, set_id, account_id, format, title, caption, status, digest, delivery, live_at, live_url, external_id, campaign_id, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', 'x', 'live', ?, ?, ?, ?, '{}', ?, ?)`,
+    id, brand, id, account, format, title, caption, live, url, external || null, campaign, live, live,
+  )
+  return id
+}
+/** What a post had collected on each of these days since it went live: { 1: 100, 7: 900 }. */
+function collected(id: string, metric: string, values: Record<number, number>, brand: BrandId = 'zero') {
+  const row = db().get('SELECT account_id, live_at FROM posts WHERE id=?', id)!
+  savePoints(ctx(brand, 'system'), 'test', Object.entries(values).map(([age, value]) => ({ subject: 'post', subjectId: id, accountId: row.account_id, metric, kind: 'total', day: addDays(dayOf(row.live_at), Number(age)), value })))
+}
+function campaign(name: string, code: string, brand: BrandId = 'zero'): string {
+  const id = `ca_${String(++made).padStart(16, '0')}`
+  db().run("INSERT INTO campaigns (id, brand_id, seq, code, name, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', '{}', ?, ?)", id, brand, made, code, name, NOW, NOW)
+  return id
+}
+function link(campaignId: string, code: string, account: string | null, brand: BrandId = 'zero'): string {
+  const id = `li_${String(++made).padStart(16, '0')}`
+  db().run("INSERT INTO links (id, brand_id, campaign_id, code, label, placement, account_id, dest_kind, dest_url, utm_source, utm_medium, utm_campaign, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'Bio', 'bio', ?, 'url', 'https://example.com/', 'instagram', 'social', 'x', '{}', ?, ?)", id, brand, campaignId, code, account, NOW, NOW)
+  return id
+}
+const visits = (day: Day, code: string, n: number, event = 'visit', brand: BrandId = 'zero') => db().run('INSERT INTO site_counts (brand_id, day, link_code, event, page_id, n) VALUES (?, ?, ?, ?, ?, ?)', brand, day, code, event, '', n)
+const file = (...rows: string[]) => Buffer.from(rows.join('\r\n') + '\r\n')
+const bring = (bytes: Buffer, name: string, wish: Partial<ImportSettings> = {}, who: Who = 'manager', brand: BrandId = 'zero') => {
+  const look = previewImport(ctx(brand, who), bytes, name, wish)
+  return saveImport(ctx(brand, who), bytes, name, look.settings)
+}
+const point = (subject: string, id: string, metric: string, day: Day): number | null => db().get<{ value: number }>('SELECT value FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND day=?', subject, id, metric, day)?.value ?? null
+
+before(async () => {
+  outside = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c) => chunks.push(c)).on('end', () => {
+      const url = new URL(req.url!, 'http://x')
+      asked.push(url.pathname + url.search)
+      const text = Buffer.concat(chunks).toString()
+      const answer = answers(url.pathname, url.searchParams, text ? JSON.parse(text) : null, req)
+      res.writeHead(answer.status ?? 200, { 'Content-Type': 'application/json', ...answer.headers }).end(JSON.stringify(answer.body))
+    })
+  })
+  await new Promise<void>((done) => outside.listen(0, '127.0.0.1', done))
+  const there = `http://127.0.0.1:${(outside.address() as AddressInfo).port}`
+  home = mkdtempSync(join(tmpdir(), 'zfm-analytics-'))
+  kit = await openSeed({ APP_MODE: 'test', APP_HOME: home, APP_ORIGIN: 'http://localhost:4549', ENDPOINT_BUFFER: `${there}/buffer`, ENDPOINT_META: there + '/meta', ENDPOINT_YOUTUBE: there + '/yt', ENDPOINT_YOUTUBEANALYTICS: there + '/yta', ENDPOINT_TIKTOK: there + '/tt' }, NOW)
+})
+after(async () => {
+  console.error = realError
+  await new Promise<void>((done) => outside.close(() => done()))
+  db().raw.close()
+  rmSync(home, { recursive: true, force: true })
+})
+beforeEach(() => {
+  asked = []
+  answers = () => ({ status: 500, body: {} })
+  for (const table of ['metric_points', 'metric_coverage', 'sync_runs', 'custom_metrics', 'site_counts', 'links', 'posts', 'campaigns', 'jobs']) db().run(`DELETE FROM ${table}`)
+  db().run("DELETE FROM settings WHERE name LIKE 'strip:%' OR name LIKE 'undo:%' OR name LIKE 'metrics:%'")
+  db().run('UPDATE accounts SET connection_id=NULL, external_id=NULL, archived_at=NULL')
+  db().run('DELETE FROM connections')
+  db().run('DELETE FROM limits WHERE 1')
+})
+
+describe('periods', () => {
+  it('compares whole months with whole months, also over short ones and the turn of the year', () => {
+    assert.deepEqual(comparison({ from: '2026-03-01', to: '2026-03-31' }, 'before'), { from: '2026-02-01', to: '2026-02-28' })
+    assert.deepEqual(comparison({ from: '2027-01-01', to: '2027-01-31' }, 'before'), { from: '2026-12-01', to: '2026-12-31' })
+    assert.deepEqual(comparison({ from: '2026-10-01', to: '2026-12-31' }, 'before'), { from: '2026-07-01', to: '2026-09-30' })
+    assert.deepEqual(comparison({ from: '2026-02-01', to: '2026-02-28' }, 'before'), { from: '2026-01-01', to: '2026-01-31' })
+  })
+  it('compares a month that is still running with the same days of the month before', () => {
+    assert.deepEqual(comparison({ from: '2026-12-01', to: '2026-12-28' }, 'before'), { from: '2026-11-01', to: '2026-11-28' })
+    assert.deepEqual(comparison({ from: '2026-03-01', to: '2026-03-30' }, 'before'), { from: '2026-02-01', to: '2026-02-28' })
+  })
+  it('compares everything else with the same number of days just before, or a year earlier', () => {
+    assert.deepEqual(comparison({ from: '2026-12-22', to: '2026-12-28' }, 'before'), { from: '2026-12-15', to: '2026-12-21' })
+    assert.deepEqual(comparison({ from: '2028-02-01', to: '2028-02-29' }, 'year'), { from: '2027-02-01', to: '2027-02-28' })
+    assert.deepEqual(comparison({ from: '2026-12-22', to: '2026-12-28' }, 'year'), { from: '2025-12-22', to: '2025-12-28' })
+    assert.equal(comparison({ from: '2026-12-22', to: '2026-12-28' }, 'none'), null)
+  })
+  it('cuts a period into months without losing a day', () => {
+    assert.deepEqual(buckets({ from: '2026-10-15', to: '2026-12-03' }, 'month'), [{ from: '2026-10-15', to: '2026-10-31' }, { from: '2026-11-01', to: '2026-11-30' }, { from: '2026-12-01', to: '2026-12-03' }])
+  })
+  it('refuses a period that makes no sense and ends a running one today', () => {
+    refuses(() => report(ctx(), { from: '2026-12-10', to: '2026-12-01' }), /comes after/)
+    refuses(() => report(ctx(), { from: '2027-02-01', to: '2027-02-02' }), /not started/)
+    refuses(() => report(ctx(), { from: '2020-01-01', to: '2026-12-01' }), /shorter period/)
+    assert.equal(report(ctx(), { from: '2026-12-01', to: '2026-12-31' }).period.to, '2026-12-28')
+  })
+})
+
+describe('adding up', () => {
+  const span = { from: '2026-12-01', to: '2026-12-04', compare: 'none' as const }
+  it('adds what may be added, and says which days and accounts are in it', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [100, 200, 300, 400])
+    days(ZERO.tt, 'views', '2026-12-01', [10, null, 30, null])
+    const { totals, accounts } = report(ctx(), span)
+    assert.equal(totals.views.value, 1040)
+    assert.deepEqual(totals.views.from, [ZERO.ig, ZERO.tt])
+    assert.equal(totals.views.days, 6)
+    assert.equal(totals.views.of, 16)
+    assert.equal(accounts.find((a) => a.id === ZERO.tt)!.known, 2)
+    assert.equal(accounts.find((a) => a.id === ZERO.tt)!.of, 4)
+  })
+  it('never adds people: the highest single day, or the number of the network for the whole period', () => {
+    days(ZERO.ig, 'reach', '2026-12-01', [80, 90, 70, 60])
+    days(ZERO.fb, 'reach', '2026-12-01', [50, 40, 95, 20])
+    const best = report(ctx(), span).totals.reach
+    assert.equal(best.value, 95)
+    assert.equal(best.how, 'best')
+    assert.deepEqual(best.best, { account: ZERO.fb, day: '2026-12-03' })
+    const week = { from: '2026-12-08', to: '2026-12-14', compare: 'before' as const }
+    days(ZERO.ig, 'reach:7', '2026-12-14', [210])
+    days(ZERO.ig, 'reach:7', '2026-12-07', [200])
+    const own = report(ctx(), week).totals.reach
+    assert.equal(own.value, 210)
+    assert.equal(own.how, 'period')
+    assert.equal(own.before, 200)
+  })
+  it('does not compare the best day with a number for a whole period', () => {
+    days(ZERO.ig, 'reach', '2026-11-24', [80, 90, 70, 60, 50, 40, 30])
+    days(ZERO.ig, 'reach:7', '2026-12-07', [210])
+    const cell = report(ctx(), { from: '2026-12-01', to: '2026-12-07' }).totals.reach
+    assert.equal(cell.value, 210)
+    assert.equal(cell.before, null)
+    assert.equal(cell.fair, null)
+  })
+  it('keeps unknown apart from zero', () => {
+    days(ZERO.ig, 'saves', '2026-12-01', [0, 0, 0, 0])
+    const { totals } = report(ctx(), span)
+    assert.equal(totals.saves.value, 0)
+    assert.equal(totals.shares.value, null)
+    // Facebook has no saves at all, so it is not a gap.
+    assert.ok(totals.saves.silent.includes(ZERO.fb))
+    const line = series(ctx(), span, 'saves').accounts
+    assert.deepEqual(line.map((l) => l.values), [[0, 0, 0, 0]])
+    days(ZERO.tt, 'views', '2026-12-01', [5, null, 0, 7])
+    assert.deepEqual(series(ctx(), { ...span, accounts: [ZERO.tt] }, 'views').accounts[0].values, [5, null, 0, 7])
+  })
+  it('works rates out from sums, and only over accounts and days that know both parts', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [1000, 10, 500, 500])
+    days(ZERO.ig, 'interactions', '2026-12-01', [10, 5, null, null])
+    // Views without interactions must not make the rate smaller.
+    days(ZERO.yt, 'views', '2026-12-01', [90_000, 90_000, 90_000, 90_000])
+    const cell = report(ctx(), span).totals.engagement
+    assert.equal(cell.value, 15 / 1010)
+    assert.deepEqual(cell.from, [ZERO.ig])
+    assert.notEqual(cell.value, (10 / 1000 + 5 / 10) / 2)
+  })
+  it('adds likes, comments, shares and saves when a network has no number for all interactions', () => {
+    days(ZERO.tt, 'likes', '2026-12-01', [10, 20])
+    days(ZERO.tt, 'comments', '2026-12-01', [1, 2])
+    assert.equal(report(ctx(), span).totals.interactions.value, 33)
+    // Likes alone are not all the interactions.
+    days(ZERO.yt, 'likes', '2026-12-01', [500, 500])
+    assert.equal(report(ctx(), { ...span, accounts: [ZERO.yt] }).totals.interactions.value, null)
+  })
+  it('compares only days that both periods know', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [100, 100, 100, 100, 100, 100])
+    days(ZERO.ig, 'views', '2026-11-25', [50, 50, null, 50, 50, 50])
+    const cell = report(ctx(), { from: '2026-12-01', to: '2026-12-06' }).totals.views
+    // 1 to 6 December is a running month and is measured against 1 to 6 November, which nobody reported.
+    assert.equal(cell.fair, null)
+    const own = report(ctx(), { from: '2026-12-02', to: '2026-12-06' }).totals.views
+    assert.equal(own.value, 500)
+    // 27 November is unknown, so 2 December is left out of the change as well.
+    assert.equal(own.before, 250)
+    assert.deepEqual(own.fair, { now: 400, before: 250, days: 4, all: false })
+  })
+  it('does not call an unfinished day a loss', () => {
+    days(ZERO.ig, 'views', '2026-12-21', [100, 100, 100, 100, 100, 100, 100])
+    days(ZERO.ig, 'views', '2026-12-28', [3], { part: true })
+    days(ZERO.ig, 'views', '2026-12-13', [100, 100, 100, 100, 100, 100, 100, 100])
+    const cell = report(ctx(), { from: '2026-12-21', to: '2026-12-28' }).totals.views
+    assert.equal(cell.value, 703)
+    assert.deepEqual(cell.fair, { now: 700, before: 700, days: 7, all: false })
+    const line = series(ctx(), { from: '2026-12-21', to: '2026-12-28', accounts: [ZERO.ig] }, 'views')
+    assert.equal(line.accounts[0].openFrom, 7)
+  })
+  it('leaves a gap in the common line when one account is missing', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [100, 100, 100, 100])
+    days(ZERO.tt, 'views', '2026-12-01', [10, null, 10, 10])
+    const line = series(ctx(), span, 'views')
+    assert.deepEqual(line.together!.values, [110, null, 110, 110])
+    assert.deepEqual(line.missing, { '2026-12-02': ['TikTok'] })
+  })
+})
+
+describe('growth from running totals', () => {
+  const period = { from: '2026-12-01', to: '2026-12-05' }
+  const read = (...list: [Day, number][]) => list.map(([day, value]) => ({ day, value }))
+  it('takes the reading before away, and lets a total fall', () => {
+    const line = growthOf(read(['2026-12-01', 1010], ['2026-12-02', 1005], ['2026-12-03', 1005], ['2026-12-04', 990], ['2026-12-05', 1000]), { day: '2026-11-30', value: 1000 }, period)
+    assert.deepEqual(line.values, [10, -5, 0, -15, 10])
+    assert.equal(line.sum, 0)
+  })
+  it('knows several days between two readings only together', () => {
+    const line = growthOf(read(['2026-12-01', 1010], ['2026-12-04', 1040]), { day: '2026-11-30', value: 1000 }, period)
+    assert.deepEqual(line.values, [10, null, null, null, null])
+    assert.deepEqual(line.covered, [true, true, true, true, false])
+    assert.equal(line.sum, 40)
+  })
+  it('leaves out a step that began before the period, and a first reading is no growth', () => {
+    assert.equal(growthOf(read(['2026-12-02', 1010], ['2026-12-03', 1020]), { day: '2026-11-20', value: 0 }, period).sum, 10)
+    assert.equal(growthOf(read(['2026-12-02', 1010]), null, period).sum, null)
+  })
+  it('makes follower growth from the level, and the level is the newest value', () => {
+    days(ZERO.ig, 'followers', '2026-11-30', [1000, 1010, 1005, 1020], { kind: 'total' })
+    days(ZERO.tt, 'followers', '2026-11-30', [500, 510, 520, 530], { kind: 'total' })
+    const { totals } = report(ctx(), { from: '2026-12-01', to: '2026-12-03', compare: 'none' })
+    assert.equal(totals.growth.value, 50)
+    assert.equal(totals.followers.value, 1550)
+  })
+  it('counts what older posts collected in the period and not their whole life', () => {
+    const old = post({ account: ZERO.yt, format: 'short', live: at('2026-11-01', '10:00') })
+    savePoints(ctx('zero', 'system'), 'test', [['2026-11-30', 900], ['2026-12-01', 910], ['2026-12-02', 930]].map(([day, value]) => ({ subject: 'post', subjectId: old, accountId: ZERO.yt, metric: 'shares', kind: 'total', day: day as Day, value: value as number })))
+    const cell = report(ctx(), { from: '2026-12-01', to: '2026-12-02', compare: 'none', accounts: [ZERO.yt] }).totals.shares
+    assert.equal(cell.value, 30)
+    assert.equal(cell.posts, true)
+  })
+})
+
+describe('posts', () => {
+  /** Eight reels with 100, 200, … 800 views after 7 days. */
+  const reels = (n = 8, account = ZERO.ig) =>
+    Array.from({ length: n }, (_, i) => {
+      const id = post({ account, live: at(addDays('2026-11-02', i * 3), '19:00') })
+      collected(id, 'views', { 1: (i + 1) * 40, 7: (i + 1) * 100, 28: (i + 1) * 150 })
+      return id
+    })
+  it('gives the newest total of each number and works out the rates', () => {
+    const id = post()
+    collected(id, 'views', { 0: 10, 1: 100, 3: 250 })
+    collected(id, 'likes', { 1: 5, 3: 20 })
+    collected(id, 'comments', { 3: 5 })
+    const values = postValues(ctx(), [id]).get(id)!
+    assert.equal(values.views, 250)
+    assert.equal(values.interactions, 25)
+    assert.equal(values.engagement, 0.1)
+    assert.equal(values.saves ?? null, null)
+  })
+  it('measures a post against the usual one at the same age, and only with enough others', () => {
+    reels(5)
+    const young = post({ live: at('2026-12-26', '10:00'), title: 'Baru' })
+    collected(young, 'views', { 0: 50, 1: 360, 2: 500 })
+    const row = content(ctx(), { from: '2026-12-20', to: '2026-12-28' }).rows[0]
+    // The middle of 40, 80, 120, 160 and 200 after one day.
+    assert.deepEqual(row.usual, { times: 3, n: 5, age: 1 })
+    db().run("DELETE FROM posts WHERE id=(SELECT id FROM posts WHERE title<>'Baru' LIMIT 1)")
+    assert.equal(content(ctx(), { from: '2026-12-20', to: '2026-12-28' }).rows[0].usual, null)
+  })
+  it('sorts by any number and keeps unknown ones at the end', () => {
+    const [a, b, c] = [post({ title: 'Satu' }), post({ title: 'Dua' }), post({ title: 'Tiga' })]
+    collected(a, 'saves', { 1: 5 })
+    collected(b, 'saves', { 1: 9 })
+    collected(c, 'views', { 1: 9 })
+    assert.deepEqual(content(ctx(), { sort: 'saves' }).rows.map((r) => r.id), [b, a, c])
+    assert.deepEqual(content(ctx(), { sort: 'saves', order: 'up' }).rows.map((r) => r.id), [a, b, c])
+    assert.deepEqual(content(ctx(), { q: 'dua' }).rows.map((r) => r.id), [b])
+  })
+  it('says what works only when there are enough posts, and shows how many', () => {
+    for (let i = 0; i < 6; i++) {
+      const [morning, evening] = [post({ live: at(addDays('2026-11-02', i * 5), '07:00'), format: 'feed' }), post({ live: at(addDays('2026-11-03', i * 5), '19:00') })]
+      collected(morning, 'views', { 1: 40, 7: 100 })
+      collected(evening, 'views', { 1: 90, 7: 300 })
+    }
+    const found = works(ctx(), {})
+    assert.equal(found.posts, 12)
+    assert.equal(found.sameAge, true)
+    const formats = found.sets.find((s) => s.id === 'format')!
+    assert.equal(formats.best, 'reel')
+    assert.deepEqual(formats.groups.map((g) => [g.key, g.n, g.times]).sort(), [['feed', 6, 0.5], ['reel', 6, 1.5]])
+    db().run("DELETE FROM posts WHERE id=(SELECT id FROM posts LIMIT 1)")
+    const less = works(ctx(), {})
+    assert.equal(less.posts, 11)
+    assert.ok(less.sets.every((s) => s.best === null && s.groups.every((g) => g.times === null)))
+  })
+  it('looks back 90 days for a pattern, whatever the chosen period', () => {
+    reels(8)
+    const found = works(ctx(), { from: '2026-12-22', to: '2026-12-28' })
+    assert.deepEqual(found.period, { from: '2026-09-30', to: '2026-12-28' })
+    assert.equal(found.posts, 8)
+  })
+  it('shows a post over time since it went live, next to the usual one', () => {
+    reels(6)
+    const id = post({ live: at('2026-12-20', '10:00'), title: 'Kopi susu' })
+    collected(id, 'views', { 0: 10, 1: 100, 2: 180, 3: 240 })
+    const found = postReport(ctx(), id)
+    assert.equal(found.post.title, 'Kopi susu')
+    assert.equal(found.post.values.views, 240)
+    refuses(() => postReport(ctx('jenang-gemi'), id), 404)
+  })
+  it('gives only the posts of a format or a campaign, and no numbers that cannot be split', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const [mine, other] = [post({ campaign: launch, live: at('2026-12-10', '10:00') }), post({ format: 'feed', live: at('2026-12-10', '10:00') })]
+    collected(mine, 'views', { 0: 100, 1: 300 })
+    collected(other, 'views', { 0: 50, 1: 70 })
+    days(ZERO.ig, 'views', '2026-12-10', [5000, 5000])
+    days(ZERO.ig, 'growth', '2026-12-10', [5, 5])
+    visits('2026-12-10', '', 40)
+    const span = { from: '2026-12-01', to: '2026-12-28' }
+    const byCampaign = report(ctx(), { ...span, campaign: launch })
+    assert.equal(byCampaign.basis, 'posts')
+    assert.equal(byCampaign.totals.views.value, 300)
+    assert.equal(byCampaign.totals.growth.value, null)
+    const byFormat = report(ctx(), { ...span, formats: ['feed'] })
+    assert.equal(byFormat.totals.views.value, 70)
+    assert.equal(byFormat.totals.visits?.value ?? null, null)
+    assert.equal(report(ctx(), span).totals.views.value, 10_000)
+    const table = ask(ctx(), { ...span, by: 'campaign', measures: ['views'] })
+    assert.deepEqual(table.rows.map((r) => [r.label, r.values.views.value]), [['ZERO-0001 Peluncuran', 300]])
+  })
+  it('finds the post that a network talks about by address, number, minute or first words, and never guesses', () => {
+    const list = [
+      { id: 'a', url: 'https://www.instagram.com/reel/DAbc_123/', externalId: '', bornAt: 1_000_000_000, title: 'Kopi susu rasa karamel', caption: '' },
+      { id: 'b', url: 'https://www.tiktok.com/@x/video/7300000000000000001', externalId: '', bornAt: 2_000_000_000, title: 'Tiga cara pakai sirup', caption: 'Tiga cara pakai sirup tanpa gula' },
+      { id: 'c', url: '', externalId: '123_456789012', bornAt: 2_000_100_000, title: 'Tiga cara pakai sirup', caption: '' },
+    ]
+    const find = (...clues: Parameters<typeof assign>[1]) => assign(list, clues).map((f) => f.post?.id ?? (f.unsure ? '?' : null))
+    assert.deepEqual(find({ url: 'https://instagram.com/p/DAbc_123?igsh=1' }), ['a'])
+    assert.deepEqual(find({ url: 'https://m.tiktok.com/@y/video/7300000000000000001?lang=id' }), ['b'])
+    assert.deepEqual(find({ id: '456789012' }), ['c'])
+    assert.deepEqual(find({ at: 1_000_060_000 }), ['a'])
+    assert.deepEqual(find({ text: 'Kopi susu rasa karamel' }), ['a'])
+    // Two posts begin with the same words, and two went live within minutes.
+    assert.deepEqual(find({ text: 'Tiga cara pakai sirup' }), [null])
+    assert.deepEqual(find({ at: 2_000_050_000 }), [null])
+    // Another address is another post, even in the same minute.
+    assert.deepEqual(find({ url: 'https://instagram.com/p/ZZZ_999', at: 1_000_060_000 }), [null])
+    // A row that names the post wins, wherever it stands. Two rows that are equally unsure mean none.
+    assert.deepEqual(find({ id: 'x1', at: 1_000_000_000 }, { url: 'https://instagram.com/p/DAbc_123' }), [null, 'a'])
+    assert.deepEqual(find({ id: 'x1', at: 1_000_000_000 }, { id: 'x2', at: 1_000_010_000 }), ['?', '?'])
+    assert.deepEqual(find({ at: 1_000_000_000, spot: '2026-12-01' }, { at: 1_000_000_000, spot: '2026-12-02' }), ['a', 'a'])
+  })
+})
+
+describe('formulas', () => {
+  const run = (text: string, values: Partial<Record<MetricKey, number | null>>) => runFormula(parseFormula(text), values)
+  it('works a formula out from values', () => {
+    assert.equal(run('(shares + saves) / views * 1000', { shares: 30, saves: 20, views: 10_000 }), 5)
+    assert.equal(run('shares × 2 ÷ views', { shares: 5, views: 100 }), 0.1)
+    assert.equal(run('0,5 * views - -likes', { views: 10, likes: 1 }), 6)
+    assert.equal(run('views - likes - comments', { views: 10, likes: 3, comments: 2 }), 5)
+    assert.equal(run('VIEWS / likes / comments', { views: 100, likes: 5, comments: 2 }), 10)
+  })
+  it('gives nothing when a part is unknown or something is divided by zero', () => {
+    assert.equal(run('(shares + saves) / views', { shares: 30, views: 100 }), null)
+    assert.equal(run('(shares + saves) / views', { shares: 30, saves: null, views: 100 }), null)
+    assert.equal(run('shares / views', { shares: 30, views: 0 }), null)
+    assert.equal(run('shares / views', { shares: 0, views: 30 }), 0)
+  })
+  it('is never code, and says in words what is wrong', () => {
+    const bad = ['', 'views;', 'views; process.exit()', 'constructor', '__proto__', 'toString', 'views.constructor', 'require("fs")', 'views ** 2', '`x`', 'views[0]', 'views = 1', '=views', 'views views', '(views', 'views)', 'views +', '*', '5 / 2', 'x'.repeat(301), '('.repeat(13) + 'views' + ')'.repeat(13), Array(40).fill('views').join('+')]
+    for (const text of bad) {
+      assert.throws(() => parseFormula(text), (e: unknown) => e instanceof FormulaError && /^[A-Z“]/.test(e.message) && e.message.endsWith('.'), text)
+      if (text) refuses(() => addCustom(ctx(), { name: 'Coba', formula: text }), 400)
+    }
+    assert.equal(db().get<{ n: number }>('SELECT count(*) AS n FROM custom_metrics')!.n, 0)
+  })
+  it('warns about people and about the claims of a platform', () => {
+    assert.match(formulaNotes(parseFormula('likes / reach'))[0], /cannot be added up/)
+    assert.match(formulaNotes(parseFormula('est_orders / views'))[0], /not confirmed/)
+    assert.deepEqual(formulaNotes(parseFormula('likes / views')), [])
+  })
+  it('adds every part up for the period first, over accounts that know all of them', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [1000, 100])
+    days(ZERO.ig, 'saves', '2026-12-01', [10, 10])
+    days(ZERO.fb, 'views', '2026-12-01', [9000, 9000])
+    const span = { from: '2026-12-01', to: '2026-12-02', compare: 'none' as const }
+    const own = addCustom(ctx(), { name: 'Disimpan per 1.000', formula: 'saves / views * 1000' })
+    const cell = report(ctx(), span).totals[own.id]
+    assert.equal(cell.value, (20 / 1100) * 1000)
+    assert.deepEqual(cell.from, [ZERO.ig])
+    const tried = testFormula(ctx(), { ...span, formula: 'saves / views * 1000' })
+    assert.equal(tried.value, cell.value)
+    assert.deepEqual(tried.parts, [{ key: 'saves', value: 20 }, { key: 'views', value: 1100 }])
+    assert.deepEqual(tried.silent.find((x) => x.account.startsWith('Facebook')), { account: 'Facebook ZERO Foods Demo', lacks: ['saves'] })
+    assert.equal(db().get<{ n: number }>('SELECT count(*) AS n FROM custom_metrics')!.n, 1)
+  })
+  it('is changed, put away and brought back, and never over the change of somebody else', () => {
+    const own = addCustom(ctx(), { name: 'Obrolan', formula: 'comments / views' })
+    refuses(() => addCustom(ctx(), { name: 'obrolan', formula: 'likes / views' }), 409)
+    const changed = changeCustom(ctx('zero', 'creator'), own.id, { version: 1, formula: 'comments / likes' })
+    assert.equal(changed.version, 2)
+    refuses(() => changeCustom(ctx(), own.id, { version: 1, name: 'Lain' }), 409)
+    const away = changeCustom(ctx(), own.id, { version: 2, archived: true })
+    assert.equal(report(ctx(), {}).totals[own.id], undefined)
+    assert.ok(report(ctx(), {}).custom.some((m) => m.id === own.id && m.archived))
+    addCustom(ctx(), { name: 'Obrolan', formula: 'likes / views' })
+    refuses(() => changeCustom(ctx(), own.id, { version: away.version, archived: false }), 409)
+    refuses(() => changeCustom(ctx('zfit'), own.id, { version: away.version, name: 'Curi' }), 404)
+    refuses(() => addCustom(ctx('zero', 'viewer'), { name: 'x', formula: 'views' }), 400)
+    assert.deepEqual(db().all<{ action: string }>("SELECT action FROM audit_log WHERE target_id=? ORDER BY id", own.id).map((r) => r.action), ['metric.added', 'metric.changed', 'metric.archived'])
+  })
+  it('uses the sales of the website when a formula also needs what only the website counts', () => {
+    assert.equal(mixesChannels(['net_sales', 'visits']), true)
+    assert.equal(mixesChannels(['net_sales', 'ad_spend']), false)
+    assert.match(testFormula(ctx(), { formula: 'net_sales / visits' }).notes.join(' '), /only known for our own website/)
+    const website = { net_sales: 400, contribution: 200, ad_spend: 0, campaign_costs: 0 }
+    const all = { net_sales: 1000, contribution: 300, ad_spend: 100, campaign_costs: 20, visits: 50 }
+    assert.equal(ownPart(['net_sales', 'visits'], all, website).net_sales, 400)
+    assert.equal(ownPart(['contribution', 'visits'], all, website).contribution, 80)
+    assert.equal(ownPart(['net_sales', 'ad_spend'], all, website).net_sales, 1000)
+  })
+  it('takes rates over money as the profit part gives them', () => {
+    assert.equal(rateOf('roas', { roas: 2, net_sales: 100, ad_spend: 10 }), 2)
+    assert.equal(rateOf('roas', { roas: null, net_sales: 100, ad_spend: 10 }), null)
+    assert.deepEqual(valuesOf('cac * 2').brand, ['cac'])
+    assert.deepEqual(new Set(valuesOf('engagement * 2').platform), new Set(['interactions', 'views']))
+  })
+})
+
+describe('reading a file', () => {
+  it('reads numbers in every spelling, and nothing is not zero', () => {
+    const same: [string, number | null][] = [['1.234', 1234], ['1,234', 1234], ['1.234.567', 1234567], ['1,234.5', 1234.5], ['1.234,5', 1234.5], ['12,5%', 0.125], ['4,2 rb', 4200], ['1.2K', 1200], ['3 jt', 3e6], ['Rp 15.000', 15000], ['-20', -20], ['0', 0], ['', null], ['-', null], ['n/a', null], ['abc', null], ['12 kucing', null]]
+    for (const [text, value] of same) assert.equal(readNumber(text), value, text)
+    assert.equal(readNumber('1.234', '.'), 1.234)
+    assert.equal(decimalMark(['1.234', '12,5']), ',')
+    assert.equal(decimalMark(['1,234', '12.5']), '.')
+    assert.equal(decimalMark(['1.234', '2.345']), '')
+  })
+  it('reads lengths of time', () => {
+    assert.equal(readDuration('0:12'), 12_000)
+    assert.equal(readDuration('1:02:03'), 3_723_000)
+    assert.equal(readDuration('1h 3m'), 3_780_000)
+    assert.equal(readDuration('2 jam 5 menit'), 7_500_000)
+    assert.equal(readDuration('12.5', 's'), 12_500)
+    assert.equal(readDuration('1,5', 'h', ','), 5_400_000)
+    assert.equal(readDuration('', 'h'), null)
+  })
+  it('reads dates in the spellings of the networks and of Excel', () => {
+    const day = (text: string, order: 'dmy' | 'mdy' = 'dmy') => readDate(text, order, '2026-12-28')?.day ?? null
+    for (const text of ['2026-12-03', '03/12/2026', '3.12.26', '3 Desember 2026', '03 Des 2026', 'Dec 3, 2026', 'December 3', '20261203', '2026-12-03T10:15:00+0000', 'Kamis, 3 Desember 2026']) assert.equal(day(text), '2026-12-03', text)
+    assert.equal(day('12/03/2026', 'mdy'), '2026-12-03')
+    assert.equal(day('46359'), '2026-12-03')
+    // A day without a year that would be in the future belongs to last year.
+    assert.equal(day('December 30'), '2025-12-30')
+    for (const text of ['31/02/2026', '2026-13-01', 'kemarin', '99/99/2026']) assert.equal(day(text), null, text)
+    assert.deepEqual(readDate('12/03/2026 09:05 PM', 'mdy'), { day: '2026-12-03', clock: '21:05', zone: null })
+  })
+  it('finds out whether the day or the month comes first', () => {
+    assert.deepEqual(dateOrder(['03/04/2026', '13/04/2026']), { order: 'dmy', sure: true })
+    assert.deepEqual(dateOrder(['04/03/2026', '04/13/2026']), { order: 'mdy', sure: true })
+    assert.deepEqual(dateOrder(['04/03/2026', '04/04/2026', '04/05/2026']), { order: 'mdy', sure: true })
+    assert.deepEqual(dateOrder(['04/03/2026']), { order: 'dmy', sure: false })
+  })
+  it('knows the clock of California in summer and in winter', () => {
+    assert.equal(new Date(momentIn('America/Los_Angeles', '2026-07-01', '00:00')).toISOString(), '2026-07-01T07:00:00.000Z')
+    assert.equal(new Date(momentIn('America/Los_Angeles', '2026-12-01', '00:00')).toISOString(), '2026-12-01T08:00:00.000Z')
+    assert.equal(new Date(momentIn('Asia/Jakarta', '2026-12-01', '00:00')).toISOString(), '2026-11-30T17:00:00.000Z')
+  })
+  it('writes files that an Indonesian Excel opens, and that cannot run a formula', () => {
+    const csv = toCsv([['Judul', 'Tayangan', 'Rasio'], ['=HYPERLINK("x")', 1234567, 0.125], ['Halo; "dunia"', null, -3]])
+    assert.ok(csv.startsWith('\ufeff'))
+    assert.deepEqual(csv.slice(1).split('\r\n'), ['Judul;Tayangan;Rasio', `"'=HYPERLINK(""x"")";1234567;0,125`, '"Halo; ""dunia""";;-3', ''])
+    assert.deepEqual(readCsv(csv)[2], ['Halo; "dunia"', '', '-3'])
+  })
+  it('knows columns in English and Indonesian', () => {
+    for (const [name, role] of [['Tayangan', 'views'], ['Jangkauan Instagram', 'reach'], ['Video views', 'views'], ['Disimpan', 'saves'], ['Watch time (hours)', 'watch_ms'], ['Tanggal tayang', 'posted'], ['Tanggal', 'day'], ['Berat badan', 'skip']] as const) assert.equal(guessRole(name, 'instagram'), role, name)
+    assert.equal(guessRole('Subscribers', 'youtube'), 'growth')
+    assert.equal(guessRole('Subscribers', 'instagram'), 'followers')
+  })
+})
+
+/** A small but real workbook, so that the reader is tested on what Excel writes. */
+function workbook(sheets: Record<string, (string | number)[][]>): Buffer {
+  const names = Object.keys(sheets)
+  const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  const letter = (i: number) => String.fromCharCode(65 + i)
+  const parts: [string, string][] = [
+    ['xl/workbook.xml', `<workbook xmlns:r="r"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<Relationships>${names.map((_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`],
+    ...names.map((n, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, `<worksheet><sheetData>${sheets[n].map((row, y) => `<row r="${y + 1}">${row.map((v, x) => (typeof v === 'number' ? `<c r="${letter(x)}${y + 1}"><v>${v}</v></c>` : `<c r="${letter(x)}${y + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`)).join('')}</row>`).join('')}</sheetData></worksheet>`]),
+  ]
+  const locals: Buffer[] = []
+  const heads: Buffer[] = []
+  let at = 0
+  for (const [name, text] of parts) {
+    const raw = Buffer.from(text)
+    const data = deflateRawSync(raw)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(8, 8)
+    local.writeUInt32LE(data.length, 18)
+    local.writeUInt32LE(raw.length, 22)
+    local.writeUInt16LE(name.length, 26)
+    const head = Buffer.alloc(46)
+    head.writeUInt32LE(0x02014b50, 0)
+    head.writeUInt16LE(8, 10)
+    head.writeUInt32LE(data.length, 20)
+    head.writeUInt32LE(raw.length, 24)
+    head.writeUInt16LE(name.length, 28)
+    head.writeUInt32LE(at, 42)
+    locals.push(local, Buffer.from(name), data)
+    heads.push(head, Buffer.from(name))
+    at += 30 + name.length + data.length
+  }
+  const index = Buffer.concat(heads)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(parts.length, 10)
+  end.writeUInt32LE(index.length, 12)
+  end.writeUInt32LE(at, 16)
+  return Buffer.concat([...locals, index, end])
+}
+
+describe('importing', () => {
+  const daily = file('Tanggal;Tayangan;Suka;Pengikut', '01/12/2026;1.200;45;10.050', '02/12/2026;1.350;;10.075', '03/12/2026;0;-;', 'Total;2.550;45;')
+  it('brings in days from an Indonesian Excel file; an empty cell stays unknown and a 0 stays a 0', () => {
+    const look = previewImport(ctx(), daily, 'rekap.csv', { accountId: ZERO.ig })
+    assert.equal(look.settings.kind, 'days')
+    assert.deepEqual(look.counts, { rows: 3, ready: 3, values: 6, left: 0, replaced: 0, same: 0, twice: 0 })
+    assert.equal(db().get<{ n: number }>('SELECT count(*) AS n FROM metric_points')!.n, 0)
+    const done = bring(daily, 'rekap.csv', { accountId: ZERO.ig })
+    assert.equal(done.values, 6)
+    assert.deepEqual(done.span, { from: '2026-12-01', to: '2026-12-03' })
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-01'), 1200)
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-03'), 0)
+    assert.equal(point('account', ZERO.ig, 'likes', '2026-12-02'), null)
+    assert.equal(point('account', ZERO.ig, 'followers', '2026-12-02'), 10_075)
+    assert.equal(report(ctx(), { from: '2026-12-01', to: '2026-12-03', accounts: [ZERO.ig] }).accounts.find((a) => a.id === ZERO.ig)!.known, 3)
+  })
+  it('replaces what a day already had, never doubles it, and can be undone', () => {
+    bring(daily, 'satu.csv', { accountId: ZERO.ig })
+    refuses(() => bring(daily, 'satu lagi.csv', { accountId: ZERO.ig }), /already here/)
+    const second = bring(file('Tanggal;Tayangan', '01/12/2026;1.500', '04/12/2026;900'), 'dua.csv', { accountId: ZERO.ig })
+    assert.equal(second.replaced, 1)
+    const third = bring(file('Tanggal;Tayangan', '01/12/2026;1.700'), 'tiga.csv', { accountId: ZERO.ig })
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-01'), 1700)
+    // The middle file goes first, so the last one has to bring back what the first file said.
+    assert.deepEqual(undoImport(ctx(), second.run), { removed: 1, restored: 0 })
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-01'), 1700)
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-04'), null)
+    assert.deepEqual(undoImport(ctx(), third.run), { removed: 1, restored: 1 })
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-01'), 1200)
+    refuses(() => undoImport(ctx('zfit'), third.run), 404)
+    assert.equal(listImports(ctx()).length, 3)
+    assert.equal(listImports(ctx('zfit')).length, 0)
+  })
+  it('reads the files of Meta: UTF-16, a table per number under each other', () => {
+    const text = ['sep=,', '"Views"', '"Date","Primary"', '"2026-12-01T00:00:00","1200"', '"2026-12-02T00:00:00","1300"', '', '"Reach"', '"Date","Primary"', '"2026-12-01T00:00:00","800"', '"2026-12-02T00:00:00","900"', ''].join('\r\n')
+    const bytes = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])
+    assert.ok(decodeText(bytes).includes('Primary'))
+    assert.deepEqual(unstack([['Views'], ['Date', 'Primary'], ['2026-12-01', '5'], ['Reach'], ['Date', 'Primary'], ['2026-12-01', '3']]), [['Date', 'Views', 'Reach'], ['2026-12-01', '5', '3']])
+    const done = bring(bytes, 'Instagram insights.csv')
+    assert.equal(done.values, 4)
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-02'), 1300)
+    assert.equal(point('account', ZERO.ig, 'reach', '2026-12-02'), 900)
+  })
+  it('finds posts by link, by the minute or by their first words, and leaves out the ones it does not know', () => {
+    const [a, b] = [post({ url: 'https://www.instagram.com/reel/DAbc_123/', title: 'Kopi susu' }), post({ title: 'Tiga cara membuat sirup lebih segar', live: NOW - 9 * DAY })]
+    const done = bring(file('Post ID,Description,Permalink,Publish time,Date,Views,Saves', '1799,"Kopi, susu",https://www.instagram.com/p/DAbc_123/,12/23/2026 03:00,Lifetime,"5,200",31', '1800,Tiga cara membuat sirup lebih segar,,,Lifetime,"1,100",', '1801,Milik orang lain,https://www.instagram.com/p/ZZZZZZZ/,,Lifetime,9,9'), 'Instagram posts.csv')
+    assert.equal(done.rows, 2)
+    assert.equal(postValues(ctx(), [a]).get(a)!.views, 5200)
+    assert.equal(postValues(ctx(), [b]).get(b)!.views, 1100)
+    assert.equal(postValues(ctx(), [b]).get(b)!.saves ?? null, null)
+    const look = previewImport(ctx(), file('Permalink,Views', 'https://www.instagram.com/p/ZZZZZZZ/,9'), 'Instagram posts.csv')
+    assert.equal(look.counts.left, 1)
+    assert.ok(look.problems.some((p) => p.text === 'This post is not in the dashboard.'))
+    // The post of somebody else began with the same words. The row with the right link counts, although it comes first.
+    const both = previewImport(ctx(), file('Description,Permalink,Views', 'Tiga cara membuat sirup lebih segar,https://www.instagram.com/p/DAbc_123/,70', 'Tiga cara membuat sirup lebih segar,,50', 'Tiga cara membuat sirup lebih segar,,60'), 'Instagram posts.csv')
+    assert.deepEqual(both.rows.map((r) => r.postId), [a, null, null])
+    assert.ok(both.problems.some((p) => p.text.startsWith('Several rows could be the same post.') && p.n === 2))
+  })
+  it('opens a workbook at the sheet with the numbers and reads the days of Excel', () => {
+    const done = bring(workbook({ Catatan: [['Dibuat oleh tim & admin']], Data: [['Date', 'Video views', 'Watch time (hours)'], [46357, 1200, 3.5], [46358, 1300, 4]] }), 'tiktok.xlsx', { accountId: ZERO.tt })
+    assert.equal(done.values, 4)
+    assert.equal(point('account', ZERO.tt, 'views', '2026-12-01'), 1200)
+    assert.equal(point('account', ZERO.tt, 'watch_ms', '2026-12-02'), 4 * 3_600_000)
+  })
+  it('reads its own template back, for the right account', () => {
+    const empty = template(ctx(), { accountId: ZERO.tt, kind: 'days', lang: 'id' })
+    refuses(() => bring(Buffer.from(empty.csv), empty.name), /nothing to import/)
+    const lines = empty.csv.trim().split('\r\n')
+    const at = readCsv(empty.csv)[0].findIndex((n) => guessRole(n, 'tiktok') === 'views')
+    assert.ok(at > 0)
+    const cells = lines[1].split(';')
+    cells[at] = '1500'
+    const done = bring(Buffer.from([lines[0], cells.join(';')].join('\r\n')), empty.name)
+    assert.equal(done.values, 1)
+    assert.equal(point('account', ZERO.tt, 'views', cells[0]), 1500)
+  })
+  it('says what is wrong with a row and never guesses', () => {
+    const look = previewImport(ctx(), file('Tanggal;Tayangan;Suka', '01/12/2026;banyak;3', '01/02/2027;5;5', 'kemarin;5;5', '02/12/2026;-5;1'), 'x.csv', { accountId: ZERO.ig })
+    assert.equal(look.counts.ready, 2)
+    assert.equal(look.counts.left, 2)
+    assert.deepEqual(look.problems.map((p) => p.text).sort(), ['This day is in the future.', 'This is not a date.', '{column}: a number below zero cannot be right.', '{column}: “{value}” is not a number.'])
+    assert.deepEqual(previewImport(ctx(), file('Date,Views', '04/03/2026,5'), 'x.csv', { accountId: ZERO.ig }).unsure, ['order'])
+  })
+  it('refuses what is not a table', () => {
+    refuses(() => previewImport(ctx(), Buffer.alloc(0), 'x.csv'), /empty/)
+    refuses(() => previewImport(ctx(), Buffer.from('a'), 'x.csv'), 400)
+    refuses(() => previewImport(ctx(), Buffer.from('%PDF-1.7 something'), 'x.pdf'), /PDF/)
+    refuses(() => previewImport(ctx(), Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2]), 'x.xls'), /old Excel/)
+    refuses(() => previewImport(ctx(), Buffer.from('PK\x03\x04 broken'), 'x.xlsx'), 400)
+    refuses(() => previewImport(ctx(), daily, 'x.csv', { roles: { 1: 'views', 2: 'views' } }), /same meaning/)
+  })
+  it('keeps numbers that a person types, and marks who gave them', () => {
+    assert.equal(addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 500, followers: 9000 } }).saved, 2)
+    assert.equal(addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 600 } }).replaced, 1)
+    assert.equal(point('account', ZERO.tt, 'views', '2026-12-20'), 600)
+    assert.equal(db().get("SELECT source FROM metric_points WHERE metric='views'")!.source, 'person')
+    addNumbers(ctx(), { accountId: ZERO.ig, day: '2026-12-20', reachDays: 28, values: { reach: 4000 } })
+    assert.equal(point('account', ZERO.ig, 'reach:28', '2026-12-20'), 4000)
+    refuses(() => addNumbers(ctx(), { accountId: ZERO.tt, day: '2027-01-01', values: { views: 1 } }), /future/)
+    refuses(() => addNumbers(ctx(), { accountId: ZERO.tt, values: { views: -1 } }), /below zero/)
+    refuses(() => addNumbers(ctx(), { accountId: ZERO.tt, values: { net_sales: 1 } }), /cannot be typed/)
+    refuses(() => addNumbers(ctx(), { accountId: 'ac_zfit_ig', values: { views: 1 } }), 404)
+    const old = post({ live: at('2026-12-20', '10:00') })
+    refuses(() => addNumbers(ctx(), { postId: old, day: '2026-12-19', values: { views: 1 } }), /not live yet/)
+  })
+})
+
+describe('exporting', () => {
+  const rows = (csv: string) => readCsv(csv)
+  it('writes what is on the screen with period, coverage and definitions, in the language of the reader', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [1000, 2000, 3000])
+    days(ZERO.ig, 'interactions', '2026-12-01', [100, 100, 100])
+    days(ZERO.fb, 'views', '2026-12-01', [500, null, 500])
+    const { name, csv } = exportCsv(ctx(), { from: '2026-12-01', to: '2026-12-03', compare: 'none' }, 'overview', 'id')
+    assert.match(name, /^zero-.*-2026-12-01-2026-12-03\.csv$/)
+    assert.ok(csv.startsWith('\ufeff'))
+    const table = rows(csv)
+    const line = (key: MetricKey) => table.find((r) => r[0] === word(METRICS[key].label, 'id'))!
+    const views = line('views')
+    assert.equal(views[2], '7000')
+    assert.deepEqual(views.slice(5, 7), ['5', '12'])
+    assert.equal(line('engagement')[2], '5')
+    // Nobody reported shares, so the cell is empty and not 0.
+    assert.equal(line('shares')[2], '')
+    assert.equal(line('shares').at(-1), 'Tidak ada yang melaporkan ini.')
+    assert.ok(table.some((r) => r[0] === 'Instagram zerofoods.demo' && r[1] === '3' && r[2] === '3'))
+    assert.ok(table.some((r) => r[0] === views[0] && r.length === 2 && r[1].length > 20))
+  })
+  it('leaves days without numbers empty, and a title cannot run in Excel', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [1000, null, 0])
+    const byDay = rows(exportCsv(ctx(), { from: '2026-12-01', to: '2026-12-03', accounts: [ZERO.ig] }, 'days', 'en').csv).filter((r) => r[1] === 'zerofoods.demo')
+    assert.deepEqual(byDay.map((r) => [r[0], r[3], r[4] ?? '']), [['2026-12-01', 'yes', '1000'], ['2026-12-02', 'no numbers', ''], ['2026-12-03', 'yes', '0']])
+    const id = post({ title: '=1+1', live: at('2026-12-02', '10:00') })
+    collected(id, 'views', { 1: 1500 })
+    const { csv } = exportCsv(ctx(), { from: '2026-12-01', to: '2026-12-03' }, 'posts', 'en')
+    assert.ok(csv.includes("\r\n'=1+1;"))
+  })
+  it('is written down, and holds no margin for people without the permission', () => {
+    addCustom(ctx(), { name: 'Laba per kunjungan', formula: 'contribution / visits', unit: 'idr' })
+    const secret = exportCsv(ctx('zero', 'approver'), {}, 'overview', 'en').csv
+    assert.ok(!/Laba per kunjungan|margin|Contribution|Product cost/i.test(secret))
+    assert.ok(exportCsv(ctx(), {}, 'overview', 'en').csv.includes('Laba per kunjungan'))
+    assert.ok(db().get("SELECT 1 FROM audit_log WHERE action='metrics.exported'"))
+  })
+})
+
+describe('who sees what', () => {
+  it('shows profit numbers only with the permission, and to an agent only with the scope as well', () => {
+    const own = addCustom(ctx(), { name: 'Laba per pesanan', formula: 'contribution / orders', unit: 'idr' })
+    assert.ok('contribution' in report(ctx(), {}).totals)
+    for (const who of ['approver', 'creator'] as const) {
+      const shown = report(ctx('zero', who), {})
+      assert.deepEqual(Object.keys(shown.totals).filter((k) => METRICS[k as MetricKey]?.profit), [])
+      assert.equal(shown.totals[own.id], undefined)
+      assert.ok(!shown.custom.some((m) => m.id === own.id))
+      assert.deepEqual(listCustom(ctx('zero', who)), [])
+      refuses(() => series(ctx('zero', who), {}, 'contribution'), 403)
+      refuses(() => ask(ctx('zero', who), { measures: ['margin'] }), 403)
+      refuses(() => ask(ctx('zero', who), { measures: [own.id] }), 400)
+      refuses(() => testFormula(ctx('zero', who), { formula: 'contribution / visits' }), 403)
+      refuses(() => addCustom(ctx('zero', who), { name: 'Intip', formula: 'product_cost * 1' }), 403)
+      refuses(() => changeCustom(ctx('zero', who), own.id, { version: 1, name: 'Intip' }), 404)
+      assert.ok(!definitions(ctx('zero', who)).metrics.some((m) => METRICS[m.key as MetricKey].profit))
+    }
+    const manager = PEOPLE_ACTOR(['read'])
+    refuses(() => ask(kit.app.ctx(manager, 'zero'), { measures: ['contribution'] }), 403)
+    assert.equal(report(kit.app.ctx(manager, 'zero'), {}).totals.contribution, undefined)
+    assert.ok('contribution' in report(kit.app.ctx(PEOPLE_ACTOR(['read', 'profit.read']), 'zero'), {}).totals)
+  })
+  /** Claude for a manager who may see profit, with only some scopes. */
+  const PEOPLE_ACTOR = (scopes: ('read' | 'profit.read' | 'metrics.write')[]) => {
+    const person = actorFor('zero', 'manager') as Extract<ReturnType<typeof actorFor>, { type: 'user' }>
+    return { type: 'agent' as const, id: 'gr_test', name: 'Claude', userId: person.id, userName: person.name, memberships: person.memberships, scopes }
+  }
+  it('lets an agent write numbers only with the scope for it', () => {
+    refuses(() => addNumbers(kit.app.ctx(PEOPLE_ACTOR(['read']), 'zero'), { accountId: ZERO.ig, values: { views: 5 } }), 403)
+    addNumbers(kit.app.ctx(PEOPLE_ACTOR(['read', 'metrics.write']), 'zero'), { accountId: ZERO.ig, values: { views: 5 } })
+    assert.equal(db().get("SELECT source FROM metric_points WHERE metric='views'")!.source, 'assistant')
+  })
+  it('keeps brands apart in every question', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [1000])
+    days('ac_zfit_ig', 'views', '2026-12-01', [7], { brand: 'zfit' })
+    const launch = campaign('Rahasia', 'ZERO-0001')
+    const mine = post({ campaign: launch, live: at('2026-12-01', '10:00') })
+    collected(mine, 'views', { 0: 50 })
+    visits('2026-12-01', '', 99)
+    const span = { from: '2026-12-01', to: '2026-12-03', compare: 'none' as const }
+    const other = ctx('zfit')
+    assert.equal(report(other, span).totals.views.value, 7)
+    assert.equal(report(other, span).totals.visits?.value ?? null, null)
+    assert.deepEqual(content(other, span).rows, [])
+    assert.equal(accountValues(other, span).has(ZERO.ig), false)
+    assert.equal(postValues(other, [mine]).size, 0)
+    refuses(() => report(other, { ...span, accounts: [ZERO.ig] }), 404)
+    refuses(() => report(other, { ...span, campaign: launch }), 404)
+    refuses(() => report(other, { ...span, campaign: 'ZERO-0001' }), 404)
+    refuses(() => previewImport(other, file('Date,Views', '2026-12-01,5'), 'x.csv', { accountId: ZERO.ig }), 404)
+    refuses(() => template(other, { accountId: ZERO.ig, kind: 'days', lang: 'en' }), 404)
+    refuses(() => readNow(other, ZERO.ig), 404)
+    refuses(() => addNumbers(other, { postId: mine, values: { views: 1 } }), 404)
+    // Even a mistake in another part of the app cannot write over the numbers of a different brand.
+    savePoints(other, 'test', [{ subject: 'account', subjectId: ZERO.ig, accountId: ZERO.ig, metric: 'views', kind: 'day', day: '2026-12-01', value: 1 }])
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-01'), 1000)
+    // Somebody from another brand does not even learn that this one exists.
+    refuses(() => report(kit.app.ctx(actorFor('jenang-gemi', 'manager'), 'zero'), span), 404)
+  })
+  it('refuses names that nobody defined, so a typing mistake cannot vanish', () => {
+    assert.throws(() => savePoints(ctx('zero', 'system'), 'test', [{ subject: 'account', subjectId: ZERO.ig, metric: 'veiws', kind: 'day', day: '2026-12-01', value: 1 }]), /No such number/)
+    savePoints(ctx('zero', 'system'), 'test', [{ subject: 'account', subjectId: ZERO.ig, metric: 'views', kind: 'day', day: '2026-12-01', value: NaN }])
+    assert.equal(point('account', ZERO.ig, 'views', '2026-12-01'), null)
+  })
+  it('keeps the choice of numbers for each person', () => {
+    saveStrip(ctx(), ['saves', 'views'])
+    assert.deepEqual(report(ctx(), {}).strip, ['saves', 'views'])
+    assert.notDeepEqual(report(ctx('zero', 'approver'), {}).strip, ['saves', 'views'])
+  })
+})
+
+describe('reading the networks', () => {
+  /** A signed-in account, the way the parts that sign in store it. */
+  function connect(account: string, provider: string, channel: string, { secret = 'geheim', info = {}, brand = 'zero' as BrandId, main = true }: { secret?: string; info?: object; brand?: BrandId; main?: boolean } = {}): string {
+    const id = `co_${String(++made).padStart(16, '0')}`
+    db().run("INSERT INTO connections (id, brand_id, provider, label, secret, info, state, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', '{}', ?)", id, brand, provider, provider, seal(kit.app.config.key, secret, provider === 'buffer' ? `buffer:${id}` : `connection:${id}`), JSON.stringify({ ...info, ...(main ? {} : { accountId: account, channel }) }), NOW)
+    if (main) db().run('UPDATE accounts SET connection_id=?, external_id=? WHERE id=?', id, channel, account)
+    return id
+  }
+  const lastRun = (account: string) => db().get('SELECT source, state, note, counts FROM sync_runs WHERE scope=? ORDER BY id DESC LIMIT 1', account)!
+  const graph = (rows: object[]) => ({ body: { data: rows } })
+  const metaError = (code: number, message: string, more = {}) => ({ status: 400, body: { error: { message, type: 'OAuthException', code, ...more } } })
+
+  it('does nothing without a connection, and says what to do', async () => {
+    await readAccount(kit.app, ZERO.ig)
+    assert.deepEqual(asked, [])
+    refuses(() => readNow(ctx()), /No account is connected yet/)
+    assert.equal(sources(ctx()).find((s) => s.accountId === ZERO.ig)!.state, 'off')
+  })
+  it('never uses the connection of another brand', async () => {
+    connect(ZERO.ig, 'instagram', '178', { brand: 'zfit', main: false })
+    await readAccount(kit.app, ZERO.ig)
+    assert.deepEqual(asked, [])
+  })
+
+  describe('Buffer', () => {
+    const node = (id: string, metrics: [string, number][], more = {}) => ({ node: { id, text: '', dueAt: '2026-12-20T03:00:00.000Z', channelId: 'ch1', metrics: metrics.map(([type, value]) => ({ type, name: type, value, unit: 'count' })), metricsUpdatedAt: '2026-12-27T05:00:00.000Z', ...more } })
+    const info = { organizations: [{ id: 'org1' }], channels: [{ id: 'ch1', organizationId: 'org1' }] }
+    it('takes the numbers of posts over, and knows that its 0 can mean "not reported"', () => {
+      assert.deepEqual(readMetrics('instagram', [{ type: 'views', value: 0 }, { type: 'reactions', value: 0 }]), {})
+      assert.deepEqual(readMetrics('instagram', [{ type: 'views', value: 900 }, { type: 'reactions', value: 40 }, { type: 'likes', value: 40 }, { type: 'comments', value: 0 }, { type: 'shares', value: 3 }, { type: 'reposts', value: 2 }, { type: 'engagementRate', value: 5 }]), { views: 900, likes: 40, comments: 0, shares: 5 })
+      // YouTube tells Buffer nothing about saves, so a 0 there is no zero.
+      assert.equal('saves' in readMetrics('youtube', [{ type: 'views', value: 9 }, { type: 'saves', value: 0 }]), false)
+      assert.deepEqual(readMetrics('tiktok', [{ type: 'views', value: 100 }, { type: 'totalTimeWatched', value: 10 }, { type: 'averageTimeWatched', value: 6 }]), { views: 100, watch_ms: 600_000, plays: 100 })
+    })
+    it('reads page after page and dates each value with the day on which Buffer read it', async () => {
+      connect(ZERO.ig, 'buffer', 'ch1', { info })
+      const [a, b] = [post({ external: 'b1', live: at('2026-12-20', '10:00') }), post({ external: 'b2', live: at('2026-12-19', '10:00') })]
+      const seen: any[] = []
+      answers = (_path, _params, body, req) => {
+        assert.equal(req.headers.authorization, 'Bearer geheim')
+        seen.push(body.variables)
+        const first = !body.variables.after
+        return { body: { data: { posts: { edges: first ? [node('b1', [['views', 900], ['reactions', 12], ['saves', 0]])] : [node('b2', [['views', 100]]), node('x', [['views', 5]])], pageInfo: { endCursor: 'next', hasNextPage: first } } } } }
+      }
+      await readAccount(kit.app, ZERO.ig)
+      assert.deepEqual(seen, [null, 'next'].map((after) => ({ after, input: { organizationId: 'org1', filter: { status: ['sent'], channelIds: ['ch1'] } } })))
+      assert.equal(point('post', a, 'views', '2026-12-27'), 900)
+      assert.equal(point('post', a, 'saves', '2026-12-27'), 0)
+      assert.equal(point('post', b, 'views', '2026-12-27'), 100)
+      assert.equal(lastRun(ZERO.ig).state, 'ok')
+      assert.equal(JSON.parse(lastRun(ZERO.ig).counts).posts, 2)
+      const [mine] = sources(ctx())
+      assert.deepEqual([mine.via, mine.state, mine.account], ['buffer', 'ok', false])
+    })
+    it('waits as long as it is asked to, and tells when the key ended', async () => {
+      connect(ZERO.ig, 'buffer', 'ch1', { info })
+      answers = () => ({ status: 429, headers: { 'Retry-After': '1800' }, body: {} })
+      assert.equal(await readAccount(kit.app, ZERO.ig), NOW + 1800_000)
+      answers = () => ({ status: 401, body: {} })
+      assert.equal(await readAccount(kit.app, ZERO.ig), undefined)
+      assert.equal(lastRun(ZERO.ig).state, 'failed')
+      assert.equal(JSON.parse(lastRun(ZERO.ig).counts).why, 'key')
+      answers = () => ({ status: 502, body: {} })
+      assert.equal(await readAccount(kit.app, ZERO.ig), NOW + 1800_000)
+      assert.equal(db().get<{ n: number }>('SELECT count(*) AS n FROM metric_points')!.n, 0)
+    })
+  })
+
+  describe('Instagram', () => {
+    it('reads days, period reach and posts, asks refused names one by one, and never turns "nothing" into 0', async () => {
+      connect(ZERO.ig, 'instagram', '178', { secret: JSON.stringify({ access: 'tok', until: null }), main: false })
+      const reel = post({ url: 'https://www.instagram.com/reel/DAbc_123/', live: at('2026-12-25', '10:00') })
+      answers = (path, q, _body, req) => {
+        assert.equal(req.headers.authorization, 'Bearer tok')
+        assert.ok(!q.has('access_token'))
+        const names = (q.get('metric') ?? '').split(',')
+        if (path.endsWith('/v27.0/178')) return { body: { followers_count: 10_250, username: 'zerofoods.demo', id: '178' } }
+        if (path.endsWith('/178/media')) return { body: { data: [{ id: '1799', permalink: 'https://www.instagram.com/reel/DAbc_123/', timestamp: '2026-12-25T03:00:00+0000', caption: 'Kopi', media_product_type: 'REELS' }], paging: {} } }
+        if (path.endsWith('/1799/insights')) return graph(names.map((name) => ({ name, period: 'lifetime', values: [{ value: { views: 1840, reach: 1500, likes: 90, comments: 4, saved: 11, shares: 7, total_interactions: 112, ig_reels_avg_watch_time: 6000, ig_reels_video_view_total_time: 1_200_000 }[name] }] })))
+        if (q.get('period') === 'week' || q.get('period') === 'days_28') return graph([{ name: 'reach', period: q.get('period'), values: [{ value: q.get('period') === 'week' ? 5000 : 14_000, end_time: '2026-12-28T08:00:00+0000' }] }])
+        if (names.includes('follower_count')) return metaError(100, 'follower_count is not available')
+        if (names[0] === 'reach') return graph([{ name: 'reach', period: 'day', values: [{ value: 420, end_time: '2026-12-26T08:00:00+0000' }, { value: 395, end_time: '2026-12-27T08:00:00+0000' }] }])
+        // One name that Meta does not know spoils the whole question.
+        if (names.includes('website_clicks')) return metaError(100, 'metric[7] must be one of the following values')
+        assert.equal(q.get('metric_type'), 'total_value')
+        const day = new Date(Number(q.get('since')) * 1000).toISOString()
+        assert.match(day, /T08:00:00/)
+        return graph(day.startsWith('2026-12-26') ? names.map((name) => ({ name, period: 'day', total_value: { value: name === 'saves' ? 0 : 30 } })) : [])
+      }
+      await readAccount(kit.app, ZERO.ig)
+      assert.equal(point('account', ZERO.ig, 'followers', '2026-12-28'), 10_250)
+      // end_time is midnight in California after the day it counts.
+      assert.equal(point('account', ZERO.ig, 'reach', '2026-12-25'), 420)
+      assert.equal(point('account', ZERO.ig, 'reach', '2026-12-26'), 395)
+      assert.equal(point('account', ZERO.ig, 'reach:7', '2026-12-27'), 5000)
+      assert.equal(point('account', ZERO.ig, 'reach:28', '2026-12-27'), 14_000)
+      assert.equal(point('account', ZERO.ig, 'views', '2026-12-26'), 30)
+      assert.equal(point('account', ZERO.ig, 'saves', '2026-12-26'), 0)
+      assert.equal(point('account', ZERO.ig, 'views', '2026-12-24'), null)
+      assert.equal(point('account', ZERO.ig, 'clicks', '2026-12-26'), null)
+      const values = postValues(ctx(), [reel]).get(reel)!
+      assert.deepEqual([values.views, values.saves, values.interactions, values.avg_watch_ms], [1840, 11, 112, 6000])
+      const stored = db().all<{ day: string }>('SELECT day FROM metric_coverage WHERE account_id=? ORDER BY day', ZERO.ig).map((r) => r.day)
+      assert.deepEqual(stored, ['2026-12-25', '2026-12-26'])
+    })
+    it('asks for the past step by step and for the newest days again', async () => {
+      connect(ZERO.ig, 'instagram', '178', { secret: JSON.stringify({ access: 'tok' }), main: false })
+      const spans: string[] = []
+      answers = (path, q) => {
+        if (path.endsWith('/v27.0/178')) return { body: { followers_count: 10 } }
+        if (q.get('metric') !== 'reach' || q.get('period') !== 'day') return graph([])
+        const [a, b] = ['since', 'until'].map((k) => new Date(Number(q.get(k)) * 1000).toISOString().slice(0, 10))
+        spans.push(`${a} ${b}`)
+        return graph([{ name: 'reach', period: 'day', values: [{ value: 5, end_time: new Date(Number(q.get('until')) * 1000).toISOString().replace('.000Z', '+0000') }] }])
+      }
+      const next = await readAccount(kit.app, ZERO.ig)
+      assert.deepEqual(spans, ['2026-12-01 2026-12-29', '2026-11-03 2026-12-01'])
+      assert.equal(next, NOW + 600_000)
+      // The page tells how the newest numbers arrive, not how a visit to November went.
+      assert.equal(JSON.parse(lastRun(ZERO.ig).counts).past, true)
+      db().run("UPDATE sync_runs SET state='failed', note='x' WHERE json_extract(counts, '$.past')")
+      assert.equal(sources(ctx())[0].state, 'ok')
+      spans.length = 0
+      await readAccount(kit.app, ZERO.ig)
+      // Three days again, then one more stretch of the past.
+      assert.deepEqual(spans, ['2026-12-25 2026-12-29', '2026-10-06 2026-11-03'])
+      spans.length = 0
+      await readAccount(kit.app, ZERO.ig)
+      assert.deepEqual(spans, ['2026-12-25 2026-12-29', '2026-10-01 2026-10-06'])
+      spans.length = 0
+      assert.equal(await readAccount(kit.app, ZERO.ig), undefined)
+      assert.equal(spans.length, 1)
+    })
+    it('asks people to connect again when Meta ended the key, and falls back to Buffer for the posts', async () => {
+      connect(ZERO.ig, 'buffer', 'ch1', { info: { organizations: [{ id: 'org1' }] } })
+      connect(ZERO.ig, 'instagram', '178', { secret: JSON.stringify({ access: 'tok' }), main: false })
+      answers = (path) => (path.startsWith('/meta') ? metaError(190, 'Error validating access token') : { body: { data: { posts: { edges: [], pageInfo: { hasNextPage: false } } } } })
+      await readAccount(kit.app, ZERO.ig)
+      assert.deepEqual(db().all<{ source: string; state: string }>('SELECT source, state FROM sync_runs ORDER BY id').map((r) => `${r.source} ${r.state}`), ['meta failed', 'buffer ok'])
+      const found = attention(ctx()).find((a) => a.key === `metrics-key:${ZERO.ig}`)!
+      assert.equal(found.need, 'manage')
+      assert.equal(found.vars!.account, 'Instagram zerofoods.demo')
+    })
+  })
+
+  it('reads a Facebook Page: days, unknown names, link clicks and shares that are only missing when there are none', async () => {
+    connect(ZERO.fb, 'facebook', '55', { secret: JSON.stringify({ access: 'tok' }), main: false })
+    const id = post({ account: ZERO.fb, format: 'feed', url: 'https://www.facebook.com/55/posts/1234567890', live: at('2026-12-20', '10:00') })
+    answers = (path, q) => {
+      if (path.endsWith('/v27.0/55')) return { body: { followers_count: 3200 } }
+      if (path.endsWith('/55/published_posts')) return { body: { data: [{ id: '55_1234567890', permalink_url: 'https://www.facebook.com/55/posts/1234567890', created_time: '2026-12-20T03:00:00+0000', message: 'Halo' }] } }
+      if (path.endsWith('/55_1234567890')) return { body: { comments: { summary: { total_count: 3 } } } }
+      if (path.endsWith('/55_1234567890/insights')) return graph([{ name: 'post_media_view', values: [{ value: 812 }] }, { name: 'post_clicks_by_type', values: [{ value: { 'link clicks': 14, 'other clicks': 90 } }] }, { name: 'post_reactions_by_type_total', values: [{ value: { like: 20, love: 5 } }] }, { name: 'post_video_view_time', values: [{ value: 0 }] }])
+      if (q.get('period') !== 'day') return graph([])
+      return graph([{ name: 'page_media_view', values: [{ value: 640, end_time: '2026-12-26T08:00:00+0000' }] }, { name: 'page_follows', values: [{ value: 3199, end_time: '2026-12-26T08:00:00+0000' }] }, { name: 'page_daily_unfollows_unique', values: [] }])
+    }
+    await readAccount(kit.app, ZERO.fb)
+    assert.equal(point('account', ZERO.fb, 'views', '2026-12-25'), 640)
+    assert.equal(point('account', ZERO.fb, 'followers', '2026-12-25'), 3199)
+    assert.equal(point('account', ZERO.fb, 'unfollows', '2026-12-25'), null)
+    const values = postValues(ctx(), [id]).get(id)!
+    assert.deepEqual([values.views, values.clicks, values.likes, values.comments, values.shares], [812, 14, 25, 3, 0])
+    assert.equal(values.watch_ms ?? null, null)
+    assert.equal(values.saves ?? null, null)
+  })
+
+  it('reads YouTube by the names of its columns, in minutes, and marks the newest days as open', async () => {
+    connect(ZERO.yt, 'youtube', 'UC1', { secret: JSON.stringify({ access: 'tok', until: NOW + HOUR }), main: false })
+    const id = post({ account: ZERO.yt, format: 'short', url: 'https://youtube.com/shorts/abcdefghijk', live: at('2026-12-10', '10:00') })
+    answers = (path, q) => {
+      if (path === '/yt/channels') return { body: { items: [{ statistics: { subscriberCount: '4210', hiddenSubscriberCount: false } }] } }
+      if (path === '/yt/videos') return { body: { items: [{ id: 'abcdefghijk', statistics: { viewCount: '5100', commentCount: '9' } }] } }
+      if (q.get('dimensions') === 'video') return { body: { columnHeaders: [{ name: 'averageViewPercentage' }, { name: 'video' }, { name: 'estimatedMinutesWatched' }, { name: 'engagedViews' }], rows: [[64.5, 'abcdefghijk', 1000, 4000]] } }
+      return { body: { columnHeaders: [{ name: 'estimatedMinutesWatched' }, { name: 'day' }, { name: 'views' }, { name: 'subscribersGained' }, { name: 'subscribersLost' }], ...(q.get('endDate') === '2026-12-28' ? { rows: [[655, '2026-12-24', 412, 9, 2], [610, '2026-12-26', 398, 0, 0]] } : {}) } }
+    }
+    await readAccount(kit.app, ZERO.yt)
+    assert.equal(point('account', ZERO.yt, 'views', '2026-12-24'), 412)
+    assert.equal(point('account', ZERO.yt, 'watch_ms', '2026-12-24'), 655 * 60_000)
+    assert.equal(point('account', ZERO.yt, 'follows', '2026-12-26'), 0)
+    assert.equal(point('account', ZERO.yt, 'views', '2026-12-25'), null)
+    const values = postValues(ctx(), [id]).get(id)!
+    assert.deepEqual([values.views, values.comments, values.retention, values.avg_watch_ms], [5100, 9, 0.645, 15_000])
+    // The channel hides its likes. That is not zero.
+    assert.equal(values.likes ?? null, null)
+    assert.deepEqual(db().all('SELECT day, part FROM metric_coverage WHERE account_id=? ORDER BY day', ZERO.yt).map((r) => [r.day, r.part]), [['2026-12-24', 0], ['2026-12-26', 1]])
+  })
+  it('does not use a key of YouTube that has ended', async () => {
+    connect(ZERO.yt, 'youtube', 'UC1', { secret: JSON.stringify({ access: 'tok', until: NOW - 1 }), main: false })
+    await readAccount(kit.app, ZERO.yt)
+    assert.deepEqual(asked, [])
+    assert.equal(JSON.parse(lastRun(ZERO.yt).counts).why, 'key')
+  })
+
+  it('reads TikTok, whose mistakes arrive as a normal answer, and goes on without watch time when it may not see it', async () => {
+    connect(ZERO.tt, 'tiktok', 'open1', { secret: JSON.stringify({ access: 'tok' }), main: false })
+    const id = post({ account: ZERO.tt, format: 'video', url: 'https://www.tiktok.com/@zerofoods.demo/video/7300000000000000001', live: at('2026-12-20', '10:00') })
+    let refused = 0
+    answers = (path, q, _body, req) => {
+      assert.equal(req.headers['access-token'], 'tok')
+      assert.equal(q.get('business_id'), 'open1')
+      if (path.endsWith('/business/get/')) return { body: { code: 0, message: 'OK', data: { followers_count: 1520, metrics: [{ date: '2026-12-24', video_views: 940, unique_video_views: 610, likes: 0, daily_new_followers: 14, daily_lost_followers: 3 }, { date: '2026-12-27' }] } } }
+      if (JSON.parse(q.get('fields')!).includes('total_time_watched')) return refused++, { body: { code: 40002, message: 'No permission for field' } }
+      return { body: { code: 0, message: 'OK', data: { videos: [{ item_id: '7300000000000000001', create_time: '1766199600', share_url: 'https://www.tiktok.com/@zerofoods.demo/video/7300000000000000001?utm=1', caption: 'x', video_views: 12_000, likes: 300, comments: 12, shares: 40, favorites: 25 }], has_more: false } } }
+    }
+    await readAccount(kit.app, ZERO.tt)
+    assert.equal(refused, 1)
+    assert.equal(point('account', ZERO.tt, 'views', '2026-12-24'), 940)
+    assert.equal(point('account', ZERO.tt, 'reach', '2026-12-24'), 610)
+    assert.equal(point('account', ZERO.tt, 'likes', '2026-12-24'), 0)
+    assert.equal(point('account', ZERO.tt, 'views', '2026-12-27'), null)
+    assert.deepEqual([postValues(ctx(), [id]).get(id)!.views, postValues(ctx(), [id]).get(id)!.saves], [12_000, 25])
+    assert.equal(lastRun(ZERO.tt).state, 'part')
+    assert.match(lastRun(ZERO.tt).note, /does not allow/)
+    answers = () => ({ body: { code: 40105, message: 'Access token is incorrect' } })
+    await readAccount(kit.app, ZERO.tt)
+    assert.equal(JSON.parse(lastRun(ZERO.tt).counts).why, 'key')
+  })
+
+  it('looks at young posts more often than at old ones', () => {
+    assert.equal(due({ readAt: null, bornAt: NOW - 80 * DAY }, NOW), true)
+    assert.equal(due({ readAt: NOW - 6 * HOUR, bornAt: NOW - DAY }, NOW), true)
+    assert.equal(due({ readAt: NOW - 6 * HOUR, bornAt: NOW - 5 * DAY }, NOW), false)
+    assert.equal(due({ readAt: NOW - 24 * HOUR, bornAt: NOW - 30 * DAY }, NOW), false)
+  })
+  it('lets people ask for new numbers, but not without end', () => {
+    connect(ZERO.ig, 'instagram', '178', { main: false })
+    assert.deepEqual(readNow(ctx()), { asked: 1 })
+    assert.equal(db().get<{ n: number }>("SELECT count(*) AS n FROM jobs WHERE kind='metrics-account'")!.n, 1)
+    for (let i = 0; i < 5; i++) readNow(ctx())
+    refuses(() => readNow(ctx()), 429)
+  })
+})
+
+describe('what Claude and ChatGPT can ask', () => {
+  const use = (name: string, input: object, who: Who = 'claude') => {
+    const tool = kit.app.tools.find(name)!
+    assert.ok(tool, name)
+    // What comes back travels as JSON, so this is what an agent sees.
+    return JSON.parse(JSON.stringify(tool.run(ctx('zero', who), accept(tool.input, input))))
+  }
+  it('answers with units, coverage, sample size and warnings, and says "unknown" instead of 0', () => {
+    days(ZERO.ig, 'views', '2026-12-01', [1000, 2000])
+    days(ZERO.tt, 'views', '2026-12-01', [500, null])
+    days(ZERO.ig, 'reach', '2026-12-01', [400, 300])
+    const span = { from: '2026-12-01', to: '2026-12-02', compare: 'none' }
+    const found = use('analytics_question', { ...span, measures: ['views', 'reach', 'shares'], by: 'account' })
+    const [ig, tt] = found.rows
+    assert.deepEqual([ig.label, ig.values.views.value, ig.values.views.text, ig.values.views.days, ig.values.views.of], ['Instagram zerofoods.demo', 3000, '3.000', 2, 2])
+    assert.deepEqual([tt.values.views.days, tt.values.views.of], [1, 2])
+    assert.equal(ig.values.shares.value, null)
+    assert.match(ig.values.shares.about, /unknown and not zero/)
+    assert.ok(found.warnings.some((w: string) => /never added up/.test(w)))
+    assert.deepEqual(found.coverage[1], { account: 'TikTok zerofoods.demo', days: 1, of: 2, newest: '2026-12-01' })
+    const whole = use('analytics_question', { ...span, measures: ['reach'] })
+    assert.equal(whole.rows[0].values.reach.value, 400)
+    const byDay = use('analytics_question', { ...span, measures: ['views'], by: 'day' })
+    // The newest day of a slow network is not a drop: it says what is missing.
+    assert.deepEqual(byDay.rows.map((r: any) => r.values.views.value), [1500, 2000])
+    assert.deepEqual([byDay.rows[1].values.views.about, byDay.rows[1].values.views.without], ['Not complete yet.', ['TikTok']])
+  })
+  it('gives groups by weekday and hour only with enough posts', () => {
+    for (let i = 0; i < 5; i++) collected(post({ live: at(addDays('2026-11-30', i * 7), '19:00') }), 'views', { 0: 100 + i })
+    const found = use('analytics_question', { from: '2026-11-25', to: '2026-12-28', measures: ['views'], by: 'weekday' })
+    const [monday, tuesday] = found.rows
+    assert.deepEqual([monday.posts, monday.values.views.value], [5, 102])
+    assert.deepEqual([tuesday.posts, tuesday.values.views.value], [0, null])
+    assert.match(tuesday.values.views.about, /At least 5 are needed/)
+  })
+  it('gives the overview, the posts and the definitions without a single missing word', () => {
+    days(ZERO.ig, 'views', '2026-12-20', [1000, 2000])
+    collected(post({ title: 'Kopi susu', live: at('2026-12-20', '10:00') }), 'views', { 1: 900 })
+    for (const [name, input] of [['analytics_overview', {}], ['analytics_content', { sort: 'views', search: 'kopi' }], ['analytics_definitions', {}]] as const) {
+      const text = JSON.stringify(use(name, input))
+      assert.doesNotMatch(text, /undefined|NaN|\[object|\{\w+\}/, name)
+    }
+    assert.equal(use('analytics_overview', {}).numbers.find((n: any) => n.key === 'views').value, 3000)
+    assert.equal(use('analytics_overview', {}).what_works.sets.every((s: any) => s.best === 'no clear winner'), true)
+    assert.equal(use('analytics_content', { search: 'teh' }).total, 0)
+  })
+  it('saves numbers from a chat, and refuses names and arguments that it does not know', () => {
+    assert.deepEqual(use('metrics_add', { account_id: ZERO.tt, day: '2026-12-20', numbers: [{ metric: 'views', value: 1234 }] }), { saved: 1, replaced: 0, about: 'TikTok zerofoods.demo' })
+    assert.equal(point('account', ZERO.tt, 'views', '2026-12-20'), 1234)
+    refuses(() => use('metrics_add', { account_id: ZERO.tt, numbers: [{ metric: 'veiws', value: 1 }] }), 400)
+    refuses(() => use('analytics_question', { measures: ['views'], brand_id: 'zfit' }), 400)
+    refuses(() => use('analytics_question', { measures: ['kucing'] }), /no number called/)
+    for (const tool of kit.app.tools.list.filter((t) => /^(analytics|metrics)_/.test(t.name))) assert.equal(tool.brand, 'one')
+  })
+})
+
+describe('what needs attention', () => {
+  const keys = (who: Who = 'manager') => attention(ctx('zero', who)).map((a) => a.key)
+  it('names an account without new numbers for more than three days, and only one that had some', () => {
+    days(ZERO.ig, 'views', '2026-12-20', [1, 2, 3, 4, 5, 6])
+    days(ZERO.tt, 'views', '2026-12-20', [1, 2, 3, 4, 5])
+    assert.deepEqual(keys(), [`metrics-old:${ZERO.tt}`])
+    assert.equal(attention(ctx())[0].vars!.n, 4)
+  })
+  it('names a week in which followers left, and not a normal wobble', () => {
+    const level = (list: number[]) => days(ZERO.ig, 'followers', '2026-12-19', list, { kind: 'total' })
+    level([10_000, 9990, 9980, 9960, 9950, 9940, 9930, 9920, 9900])
+    assert.deepEqual(keys(), [`followers:${ZERO.ig}:2026-12`])
+    level([10_000, 9999, 9998, 9997, 9996, 9995, 9994, 9993, 9990])
+    assert.deepEqual(keys(), [])
+  })
+  it('points at a post that does far better than usual', () => {
+    for (let i = 0; i < 5; i++) collected(post({ live: at(addDays('2026-11-10', i), '10:00') }), 'views', { 0: 10, 1: 60, 2: 80, 3: 100 })
+    const star = post({ title: 'Kopi susu', live: at('2026-12-24', '10:00') })
+    collected(star, 'views', { 0: 50, 1: 200, 2: 300, 3: 350 })
+    const [found] = attention(ctx())
+    assert.deepEqual([found.key, found.level, found.vars!.times, found.to], [`metrics-great:${star}`, 'info', '3,5', `/analytics/post/${star}`])
+  })
+})
+
+describe('website and money', () => {
+  const span = { from: '2026-12-01', to: '2026-12-03', compare: 'none' as const }
+  it('counts visits of the whole website, and only those through its links for a campaign', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    link(launch, 'abc12', ZERO.ig)
+    visits('2026-12-01', '', 40)
+    visits('2026-12-01', 'abc12', 10)
+    visits('2026-12-02', 'abc12', 5)
+    visits('2026-12-02', 'abc12', 2, 'checkout')
+    assert.equal(report(ctx(), span).totals.visits.value, 55)
+    assert.equal(report(ctx(), { ...span, campaign: launch }).totals.visits.value, 15)
+    assert.equal(report(ctx(), { ...span, accounts: [ZERO.ig] }).totals.visits.value, 15)
+    assert.equal(report(ctx(), { ...span, accounts: [ZERO.tt] }).totals.visits.value, 0)
+    assert.equal(siteValues(ctx(), span).byLink.get('abc12')!.checkouts, 2)
+    // Before the website counted anything the number is unknown.
+    assert.equal(report(ctx(), { from: '2026-11-01', to: '2026-11-30', compare: 'none' }).totals.visits.value, null)
+    assert.deepEqual(series(ctx(), { ...span, from: '2026-11-30' }, 'visits').together!.values, [null, 50, 5, 0])
+  })
+  it('passes on what the profit part knows and nothing else', () => {
+    const { values } = moneyOfBrand(ctx(), { from: span.from, to: span.to })
+    const { totals } = report(ctx(), span)
+    for (const key of ['orders', 'net_sales', 'ad_spend', 'contribution'] as MetricKey[]) assert.equal(totals[key].value, values[key] ?? null, key)
+    assert.equal(rateOf('aov', { net_sales: 100, orders: 4 }), 25)
+    assert.equal(ratio('margin', { contribution: 20, net_sales: 80 }), 0.25)
+  })
+})
+
+describe('the list of numbers', () => {
+  it('has a meaning, a unit and an adding rule for every number', () => {
+    for (const key of METRIC_KEYS) {
+      const m = METRICS[key]
+      assert.ok(m.label && m.about.length > 10 && m.about.endsWith('.'), key)
+      assert.equal(m.sum === 'ratio', !!m.parts, key)
+    }
+    assert.ok(ACCOUNT_KEYS.every((k) => k in METRICS))
+    assert.equal(median([3, 1, 2]), 2)
+    assert.equal(median([4, 1, 2, 3]), 2.5)
+    assert.equal(median([]), null)
+  })
+})

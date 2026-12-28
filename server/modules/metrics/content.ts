@@ -208,6 +208,7 @@ export function works(ctx: Ctx, ask: Ask & { metric?: string }): Works {
   const [start, end] = inPeriod({ ...scope, period })
   const only = scope.posts && new Set(scope.posts)
   const old = history.posts.filter((p) => daysBetween(p.born, today) > AGE && scope.accounts.some((a) => a.id === p.account))
+  let sameAge = true
   const scores: { times: number; format: string; bornAt: number; duration: number | null; platform: string }[] = []
   for (const account of new Set(old.map((p) => p.account))) {
     const mine = old.filter((p) => p.account === account)
@@ -218,6 +219,7 @@ export function works(ctx: Ctx, ask: Ask & { metric?: string }): Works {
     const values = same ? week : now
     const middle = median(values.filter((v): v is number => v !== null))
     if (!middle) continue
+    if (!same) sameAge = false
     mine.forEach((p, i) => {
       if (values[i] === null || p.bornAt < start || p.bornAt >= end || (only && !only.has(p.id))) return
       scores.push({ times: values[i]! / middle, format: p.format, bornAt: p.bornAt, duration: p.duration, platform: p.platform })
@@ -240,6 +242,7 @@ export function works(ctx: Ctx, ask: Ask & { metric?: string }): Works {
     metric,
     period,
     posts: scores.length,
+    sameAge,
     need: { group: ENOUGH.group, total: ENOUGH.total },
     sets: [
       group('format', 'Format', formats, (s) => s.format),

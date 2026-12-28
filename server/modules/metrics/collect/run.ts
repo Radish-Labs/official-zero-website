@@ -67,14 +67,17 @@ function livePosts(app: App, account: Row, source: string): LivePost[] {
     .map((p) => ({ id: p.id, url: p.live_url ?? '', externalId: p.external_id ?? '', format: p.format, bornAt: p.live_at, title: p.title, caption: p.caption, readAt: p.read_at }))
 }
 
+/** Visits to the past are left out when somebody asks how an account is doing. */
+export const NEWEST = "json_extract(counts, '$.past') IS NULL"
+
 /** One visit: asks, keeps what came, and writes down how it went. Nothing is ever added to an older reading; it is replaced. */
-async function visit(app: App, account: Row, route: Route, from: Day, to: Day, posts: LivePost[]): Promise<{ ok: boolean; trouble?: Trouble; found?: Found }> {
+async function visit(app: App, account: Row, route: Route, from: Day, to: Day, posts: LivePost[], past = false): Promise<{ ok: boolean; trouble?: Trouble; found?: Found }> {
   const { collector, connection } = route
   const brand = account.brand_id as BrandId
   const started = app.now()
-  app.db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, state) VALUES (?, ?, ?, ?, 'running')", collector.source, account.id, brand, started)
+  app.db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, state, counts) VALUES (?, ?, ?, ?, 'running', ?)", collector.source, account.id, brand, started, JSON.stringify(past ? { past } : {}))
   const run = app.db.get<{ id: number }>('SELECT max(id) AS id FROM sync_runs WHERE scope=? AND source=?', account.id, collector.source)!.id
-  const end = (state: 'ok' | 'part' | 'failed', note: string, counts: object) => app.db.run('UPDATE sync_runs SET ended_at=?, state=?, note=?, counts=? WHERE id=?', app.now(), state, note, JSON.stringify(counts), run)
+  const end = (state: 'ok' | 'part' | 'failed', note: string, counts: object) => app.db.run('UPDATE sync_runs SET ended_at=?, state=?, note=?, counts=? WHERE id=?', app.now(), state, note, JSON.stringify({ ...counts, ...(past ? { past } : {}) }), run)
   try {
     const token = await tokenOf(app, connection)
     const job: Visit = { app, brand, now: started, account: { id: account.id, platform: account.platform, handle: account.handle }, channel: route.channel, info: json(connection.info, {}), token, from, to, posts, until: started + LONGEST }
@@ -126,7 +129,7 @@ export async function readAccount(app: App, accountId: string): Promise<number |
     keepMark(app, account.brand_id, name, { since })
     if (since > oldest) {
       const start = [oldest, addDays(since, -collector.stretch)].sort().at(-1)!
-      const older = await visit(app, account, route, start, addDays(since, -1), [])
+      const older = await visit(app, account, route, start, addDays(since, -1), [], true)
       if (older.ok) keepMark(app, account.brand_id, name, { since: start })
       if (start > oldest || !older.ok) return app.now() + (older.trouble?.wait ?? 10 * MINUTE)
     }
@@ -175,7 +178,7 @@ export function sources(ctx: Ctx): SourceView[] {
   return ctx.db.all<Row>('SELECT * FROM accounts WHERE brand_id=? AND archived_at IS NULL ORDER BY sort, created_at, id', ctx.brand).map((a) => {
     const routes = routesOf(ctx.app, a)
     const best = routes[0]
-    const run = best && ctx.db.get<Row>('SELECT * FROM sync_runs WHERE scope=? AND source IN (' + routes.map(() => '?').join(',') + ') ORDER BY id DESC LIMIT 1', a.id, ...routes.map((r) => r.collector.source))
+    const run = best && ctx.db.get<Row>(`SELECT * FROM sync_runs WHERE scope=? AND ${NEWEST} AND source IN (` + routes.map(() => '?').join(',') + ') ORDER BY id DESC LIMIT 1', a.id, ...routes.map((r) => r.collector.source))
     const platform = PLATFORMS[a.platform as Platform]?.name ?? a.platform
     return {
       accountId: a.id,

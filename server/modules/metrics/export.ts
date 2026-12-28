@@ -57,7 +57,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     table.push([w('Number'), w('Unit'), w('Value'), w('Period before'), w('Change in %'), w('Days with numbers'), w('Possible days'), w('Not included'), w('How it is counted')])
     const line = (key: string, label: string, unit: Unit, cell: Cell | undefined) => {
       if (!cell) return
-      const missing = scope.accounts.filter((a) => cell.of > 0 && !cell.from.includes(a.id) && cell.from.length + cell.silent.length > 0)
+      const missing = scope.accounts.filter((a) => cell.value !== null && cell.of > 0 && !cell.from.includes(a.id) && cell.from.length + cell.silent.length > 0)
       const how = cell.how === 'period' ? 'People counted by the network for the whole period: {account}' : cell.how === 'best' && cell.best ? 'At least this many: the best single day, {day}, {account}' : ADDING[isMetric(key) ? METRICS[key].sum : 'ratio']
       const change = cell.fair && cell.fair.before ? Math.round(((cell.fair.now - cell.fair.before) / Math.abs(cell.fair.before)) * 1000) / 10 : null
       table.push([label, w(unitOf(unit, key)), plain(cell.value, unit, key), plain(cell.before, unit, key), change, cell.of ? cell.days : null, cell.of || null, missing.map((a) => who(a.id)).join(', '), cell.value === null ? w('Nobody reported this.') : w(how, cell.best ? { account: who(cell.best.account), day: cell.best.day } : undefined)])
