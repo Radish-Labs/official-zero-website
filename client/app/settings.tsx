@@ -1,29 +1,32 @@
-import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../ui/icons.tsx'
-import { Button, IconButton, Select, Switch, TextField, CopyButton, DangerButton } from '../ui/controls.tsx'
-import { Dialog } from '../ui/overlay.tsx'
+import { Button, IconButton, Segmented, Select, Switch, TextField, CopyButton, DangerButton } from '../ui/controls.tsx'
+import { Dialog, Scrim, useLayer } from '../ui/overlay.tsx'
 import { Dot, Ready, ago, initials } from '../ui/data.tsx'
+import { Net } from '../ui/net.tsx'
 import { toast, toastError } from '../ui/toast.tsx'
 import { api, forgetAll, send, useAction, useApi } from './api.ts'
-import { useAt, useBrand, useCan, useMe } from './session.tsx'
+import { BrandContext, useAt, useBrand, useCan, useMe } from './session.tsx'
 import { changeLang } from './lang.ts'
 import { lang, t } from './i18n.ts'
 import { ROLE, setTheme, type ThemeChoice } from './shell.tsx'
 import type { Role } from '../../shared/access.ts'
+import { BRANDS } from '../../shared/brands.ts'
 import { AgentSettings } from '../features/agents/settings.tsx'
 
 export type SettingsTab = 'look' | 'language' | 'team' | 'agents' | 'account'
 
 export function Settings({ start, close }: { start: SettingsTab; close: () => void }) {
-  const can = useCan()
-  const brand = useBrand()
   const me = useMe()
+  // The page with all brands belongs to none of them. There the parts that do belong to one ask for it.
+  const here = useContext(BrandContext)
+  const [brand, setBrand] = useState(here ?? me.brands[0].id)
+  const which = !here && me.brands.length > 1 && <Segmented label={t('Which brand?')} value={brand} onChange={setBrand} options={me.brands.map((b) => ({ value: b.id, label: b.name }))} />
   const [tab, setTab] = useState(start)
   const tabs: { id: SettingsTab; label: string; note: string; icon: IconName; about?: string }[] = [
     { id: 'look', label: t('Theme'), note: t('Light or dark'), icon: 'moon', about: t('How the dashboard looks on this device.') },
     { id: 'language', label: t('Language'), note: t('English or Indonesian'), icon: 'globe', about: t('Your choice, on all your devices.') },
-    { id: 'team', label: t('Team'), note: brand.name, icon: 'team' },
+    { id: 'team', label: t('Team'), note: BRANDS[brand].name, icon: 'team' },
     { id: 'agents', label: 'Claude & ChatGPT', note: t('Apps that help you'), icon: 'bot', about: t('What Claude and ChatGPT may do here, and what they did.') },
     { id: 'account', label: t('Your account'), note: me.name, icon: 'person', about: t('Your name, password and devices.') },
   ]
@@ -56,6 +59,7 @@ export function Settings({ start, close }: { start: SettingsTab; close: () => vo
               role="tab"
               className="settings-tab"
               aria-selected={one.id === tab}
+              data-autofocus={one.id === tab || undefined}
               tabIndex={one.id === tab ? 0 : -1}
               onClick={() => setTab(one.id)}
               onKeyDown={(e) => {
@@ -87,42 +91,34 @@ export function Settings({ start, close }: { start: SettingsTab; close: () => vo
           <IconButton icon="close" label={t('Close')} onClick={close} />
         </header>
         <div>
-          {tab === 'look' && <Look />}
-          {tab === 'language' && <Language />}
-          {tab === 'team' && <Team manager={can('manage')} />}
-          {tab === 'agents' && <AgentSettings />}
-          {tab === 'account' && <Account />}
+          <Net part at={brand}>
+            <BrandContext.Provider value={brand}>
+              {tab === 'look' && <Look />}
+              {tab === 'language' && <Language />}
+              {tab === 'team' && <Team which={which} />}
+              {tab === 'agents' && <AgentSettings which={which} />}
+              {tab === 'account' && <Account />}
+            </BrandContext.Provider>
+          </Net>
         </div>
       </section>
     </Frame>
   )
 }
 
-function Frame({ children, close }: { children: React.ReactNode; close: () => void }) {
+function Frame({ children, close }: { children: ReactNode; close: () => void }) {
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
-    box.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus()
-    const keys = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('.scrim ~ .scrim, .pop, .menu')) close()
-    }
-    document.addEventListener('keydown', keys)
-    return () => {
-      document.removeEventListener('keydown', keys)
-      before?.focus?.()
-    }
-  }, [close])
-  return createPortal(
-    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-      <div ref={box} className="settings" role="dialog" aria-modal="true" aria-label={t('Settings')}>
+  useLayer(box, close)
+  return (
+    <Scrim close={close}>
+      <div ref={box} className="settings" role="dialog" aria-modal="true" aria-label={t('Settings')} tabIndex={-1}>
         {children}
       </div>
-    </div>,
-    document.body,
+    </Scrim>
   )
 }
 
-function Choices({ value, onChange, options, label }: { value: string; onChange: (value: string) => void; label: string; options: { value: string; title: string; note?: string; picture?: React.ReactNode }[] }) {
+function Choices({ value, onChange, options, label }: { value: string; onChange: (value: string) => void; label: string; options: { value: string; title: string; note?: string; picture?: ReactNode }[] }) {
   return (
     <div className={'choices' + (options.length === 2 ? ' is-two' : '')} role="radiogroup" aria-label={label}>
       {options.map((o) => (
@@ -180,15 +176,17 @@ const ABOUT: Record<Role, string> = {
 }
 const roles = () => (Object.keys(ROLE) as Role[]).map((role) => ({ value: role, label: t(ROLE[role]) }))
 
-function Team({ manager }: { manager: boolean }) {
+function Team({ which }: { which: ReactNode }) {
   const at = useAt()
   const brand = useBrand()
   const me = useMe()
+  const manager = useCan()('manage')
   const team = useApi<Member[]>(at('/team'))
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<Member | null>(null)
   return (
     <div className="stack">
+      {which}
       <div className="row">
         <p className="soft grow">{t('Everybody here works on {brand}. The other brands stay closed to them.', { brand: brand.name })}</p>
         {manager && (

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useApi } from '../../app/api.ts'
 import { t, tn } from '../../app/i18n.ts'
 import { useMe } from '../../app/session.tsx'
@@ -16,8 +16,8 @@ import './agents.css'
 
 type Part = 'connections' | 'activity' | 'voice'
 
-/** Settings → Claude & ChatGPT. */
-export function AgentSettings() {
+/** Settings → Claude & ChatGPT. An app can work for several brands; what happened and the voice belong to one, which `which` asks for. */
+export function AgentSettings({ which }: { which: ReactNode }) {
   const [part, setPart] = useState<Part>('connections')
   return (
     <div className="stack loose ag-tab">
@@ -31,6 +31,7 @@ export function AgentSettings() {
           { value: 'voice', label: t('Brand voice') },
         ]}
       />
+      {part !== 'connections' && which}
       {part === 'connections' && <Connections />}
       {part === 'activity' && <Activity />}
       {part === 'voice' && <VoiceEditor />}

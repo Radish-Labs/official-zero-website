@@ -4,6 +4,7 @@ export const shell: Record<string, string> = {
   'No connection. Check your internet and try again.': 'Tidak ada koneksi. Periksa internet Anda, lalu coba lagi.',
   'Something went wrong. Try again in a moment.': 'Ada yang tidak beres. Coba lagi sebentar lagi.',
   'This page could not be drawn.': 'Halaman ini tidak bisa ditampilkan.',
+  'This part could not be drawn.': 'Bagian ini tidak bisa ditampilkan.',
   'Your data is safe. Load the page again.': 'Data Anda aman. Muat ulang halaman ini.',
   'Load again': 'Muat ulang',
   'No connection': 'Tidak ada koneksi',

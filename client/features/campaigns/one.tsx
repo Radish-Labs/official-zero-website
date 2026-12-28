@@ -340,7 +340,7 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
                 <Thumb media={post.cover} count={post.mediaCount} alt="" />
                 <strong className="lines2">{post.title || post.excerpt || t('Without text')}</strong>
                 <small>
-                  <PlatformIcon platform={post.platform} size={13} />
+                  <PlatformIcon platform={post.platform} size={13} named />
                   <span className="clip">
                     {post.board === 'draft' ? t('Draft') : t(BOARD.find((b) => b.id === post.board)!.label)}
                     {day(post) ? ` · ${dayLabel(dayOf(day(post)!), l, today())}` : ''}

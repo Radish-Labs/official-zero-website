@@ -163,7 +163,7 @@ export function Details({ id, first, tags, close, before, after, onChange, onArc
             <div className="lib-uses">
               {posts.map((post) => (
                 <Link key={post.id} to={go(`/review/${post.id}`)}>
-                  <PlatformIcon platform={post.platform} size={17} />
+                  <PlatformIcon platform={post.platform} size={17} named />
                   <span>
                     <strong className="clip">{post.title}</strong>
                     <small>

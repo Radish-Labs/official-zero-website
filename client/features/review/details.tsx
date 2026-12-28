@@ -123,7 +123,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
             <dd className="rv-also">
               {post.siblings.map((one) => (
                 <button key={one.id} type="button" onClick={() => onOpen(one.id)}>
-                  <PlatformIcon platform={one.platform} size={16} />
+                  <PlatformIcon platform={one.platform} size={16} named />
                   <span className="clip">{one.handle}</span>
                   <State board={one.board} />
                 </button>
