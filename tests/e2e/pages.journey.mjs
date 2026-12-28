@@ -43,6 +43,22 @@ export async function run({ demo, as, phone, picture }) {
   await button('Send back').click()
   const back = sari.getByRole('dialog', { name: 'Send back' })
   await back.getByLabel('What should change?').fill('Tulis takaran sirupnya juga.')
+
+  // While she writes, Claude changes the page. Her note is about other words then, so she looks at the new ones first.
+  const open = await claude.call('pages_get', { brand: 'zero', page_id: id })
+  await claude.call('pages_save', { brand: 'zero', page_id: id, version: open.version, blocks: open.page.blocks.map((block) => (block.type === 'hero' ? { ...block, eyebrow: 'Resep rumahan' } : block)) })
+  const news = sari.getByRole('dialog', { name: 'What changed' })
+  const seen = async (words) => {
+    await news.locator('ins').filter({ hasText: words }).first().waitFor()
+    await news.getByRole('button', { name: 'I have seen it' }).click()
+    await news.waitFor({ state: 'detached' })
+  }
+  await sari.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await sari.getByText('This page changed while you were looking at it.').first().waitFor()
+  await back.getByRole('button', { name: 'Send back' }).click()
+  await seen('rumahan')
+  await button('Send back').click()
+  check((await back.getByLabel('What should change?').inputValue()) === 'Tulis takaran sirupnya juga.', 'the note is still there')
   await back.getByRole('button', { name: 'Send back' }).click()
   await back.waitFor({ state: 'detached' })
 
@@ -85,10 +101,7 @@ export async function run({ demo, as, phone, picture }) {
   check((await button('Approve').count()) === 0, 'nobody approves words that came while they were reading others')
   await picture(sari, '4-replaced')
   await button('See what changed').click()
-  const news = sari.getByRole('dialog', { name: 'What changed' })
-  await news.locator('ins').filter({ hasText: 'Empat' }).first().waitFor()
-  await news.getByRole('button', { name: 'I have seen it' }).click()
-  await news.waitFor({ state: 'detached' })
+  await seen('Empat')
   await button('Approve').click()
   await button('Publish…').click()
   await sari.getByRole('button', { name: /^Publish on / }).click()
