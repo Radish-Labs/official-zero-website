@@ -182,7 +182,8 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
 
       {!captionShown && (
         <Part title={t('Caption')} aside={post.caption.trim() ? tn([...post.caption].length, '{n} character', '{n} characters') : undefined}>
-          {post.caption.trim() ? <p className="rv-words">{rich(post.caption, 'facebook')}</p> : <p className="faint">{t('There is no caption yet.')}</p>}
+          {post.caption.trim() ? <p className="rv-words">{rich(post.caption, 'facebook')}</p> : <p className="faint">{post.format === 'story' ? t('A story needs no caption.') : t('There is no caption yet.')}</p>}
+          {post.format === 'story' && !!post.caption.trim() && <p className="faint">{t('A story shows no caption. Only the team sees this text.')}</p>}
         </Part>
       )}
       {post.firstComment.trim() && !(compared && compared.firstComment !== post.firstComment) && (

@@ -85,7 +85,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
         text = post.canPublish.why ? t(post.canPublish.why) : t('This account is only for planning, so nothing goes out from here.')
         buttons = [mark()]
       } else if (ahead) {
-        text = account?.auto ? t('It goes in line by itself in a moment.') : t('Buffer sends it {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt!, now) })
+        text = account?.auto ? t('It goes in line by itself in a moment.') : t('Not scheduled yet. Press Schedule, and Buffer sends it {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt!, now) })
         buttons = [step('schedule', t('Schedule'), true), postNow()]
       } else {
         text = post.scheduledAt === null ? t('It has no date yet. Choose one, or post it now.') : t('Its time has passed. Choose a new one, or post it now.')
