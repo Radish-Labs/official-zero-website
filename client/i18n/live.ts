@@ -150,12 +150,31 @@ export const live: Record<string, string> = {
   'We are done': 'Kami sudah selesai',
   'Yes, write down the results': 'Ya, catat hasilnya',
   'No, it did not': 'Tidak jadi',
+  'Still running?': 'Masih berjalan?',
+  'The planned time is over. Is the live still running in {platform}? If not, say when it ended.':
+    'Waktu yang direncanakan sudah habis. Apakah live masih berjalan di {platform}? Kalau tidak, catat kapan selesainya.',
+  'The planned time is over. Nobody has said yet when the live ended.': 'Waktu yang direncanakan sudah habis. Belum ada yang mencatat kapan live-nya selesai.',
+  'When did the live end?': 'Kapan live-nya selesai?',
+  'It started {when}. Nobody has pressed “We are done” yet.': 'Live dimulai {when}. Belum ada yang menekan “Kami sudah selesai”.',
+  'It ended just now': 'Baru saja selesai',
+  'It ended at this time': 'Selesai pada waktu ini',
+  'Choose a time between the start of the live and now.': 'Pilih waktu antara mulainya live dan sekarang.',
+
+  // What somebody changed at the platform
+  'Somebody changed this live at {platform}. This is what it says there:': 'Ada yang mengubah live ini di {platform}. Ini yang tertulis di sana:',
+  'Somebody changed this live at {platform}. Open it to see both sides.': 'Ada yang mengubah live ini di {platform}. Buka untuk melihat perbedaannya.',
+  'Take that over': 'Pakai yang di sana',
+  'Send ours again': 'Kirim lagi rencana kita',
+  'The plan is now the same as at {platform}.': 'Rencananya sekarang sama dengan yang di {platform}.',
+  '{platform} shows the plan again.': '{platform} kembali menampilkan rencana kita.',
+  'A reviewer or manager decides whether that counts or the plan.': 'Penyetuju atau manajer yang menentukan apakah itu yang berlaku atau rencananya.',
   'Write down the results': 'Catat hasil',
   '{platform} said so {when}': 'menurut {platform}, {when}',
   'says your team': 'menurut tim Anda',
   'Host: {name}': 'Host: {name}',
   Watch: 'Tonton',
   'on air of {length}': 'berjalan dari {length}',
+  'since the start': 'sejak mulai',
   'of {length}': 'dari {length}',
   '{n} watching': '{n} menonton',
   'until the start': 'menuju mulai',
@@ -230,6 +249,8 @@ export const live: Record<string, string> = {
   'Title and description': 'Judul dan deskripsi',
   'The description is still empty.': 'Deskripsinya masih kosong.',
   'Without a cover, YouTube takes a picture out of the live.': 'Tanpa cover, YouTube mengambil gambar dari live.',
+  'YouTube still shows the old cover, because there is no way to take one away from here. Choose another picture, or change it in YouTube Studio.':
+    'YouTube masih menampilkan cover lama, karena cover tidak bisa dihapus dari sini. Pilih gambar lain, atau ubah di YouTube Studio.',
   'YouTube needs a JPG or PNG of 2 MB at most.': 'YouTube perlu JPG atau PNG, maksimal 2 MB.',
   'YouTube did not accept the cover. Verify the channel, or set the cover in YouTube Studio.': 'YouTube tidak menerima cover ini. Verifikasi channel, atau pasang cover di YouTube Studio.',
   'Save it on the phone, and choose it in the app.': 'Simpan di ponsel, lalu pilih di aplikasinya.',
@@ -405,6 +426,7 @@ export const live: Record<string, string> = {
   'Show everything': 'Tampilkan semua',
   Changed: 'Diubah',
   'Moved to {when}': 'Dipindahkan ke {when}',
+  'Sent the plan to {platform} again': 'Mengirim lagi rencananya ke {platform}',
   'Asked {platform} to make the live': 'Meminta {platform} membuat live',
   '{platform} made the live': '{platform} sudah membuat live',
   '{platform} said no': '{platform} menolak',
@@ -512,6 +534,8 @@ export const live: Record<string, string> = {
   '{time}, minute {minute}': '{time}, menit {minute}',
   'The results are saved.': 'Hasilnya sudah disimpan.',
   'Saving this also says that the live took place.': 'Dengan menyimpan ini, live dicatat jadi dilakukan.',
+  'Saving this also says that the live took place. YouTube still shows the planned one until somebody deletes it in YouTube Studio.':
+    'Dengan menyimpan ini, live dicatat jadi dilakukan. YouTube tetap menampilkan yang direncanakan sampai ada yang menghapusnya di YouTube Studio.',
   'Leave empty what you do not know. An empty field is never a zero.': 'Kosongkan yang tidak Anda ketahui. Kolom kosong tidak dihitung nol.',
   'Minutes on air': 'Menit siaran',
   'From {platform}. Type a number to replace it.': 'Dari {platform}. Ketik angka untuk menggantinya.',
@@ -622,6 +646,12 @@ export const live: Record<string, string> = {
   'This live is on air at {platform}. End it there first.': 'Live ini sedang berjalan di {platform}. Akhiri dulu di sana.',
   '{platform} did not answer, so the live was not cancelled. Try again in a moment.': '{platform} tidak menjawab, jadi live belum dibatalkan. Coba lagi sebentar lagi.',
   'Results come after the live.': 'Hasil diisi setelah live.',
+  'This live is on air right now. End it first.': 'Live ini sedang berjalan. Akhiri dulu.',
+  'Nobody has said yet whether this live took place. A person answers that on its page, then the results can be written down.':
+    'Belum ada yang mencatat apakah live ini jadi. Seseorang menjawabnya di halaman live ini, setelah itu hasilnya bisa dicatat.',
+  'This live did not run through the dashboard, so {platform} has no numbers for it here. Type them in.':
+    'Live ini tidak dijalankan lewat dashboard, jadi {platform} tidak punya angkanya di sini. Ketik sendiri angkanya.',
+  'We do not know yet whether {platform} made this live. Try again in a few minutes.': 'Kami belum tahu apakah {platform} sudah membuat live ini. Coba lagi beberapa menit lagi.',
 
   // The server says no: the plan
   'This live is not here any more.': 'Live ini sudah tidak ada.',
@@ -644,6 +674,8 @@ export const live: Record<string, string> = {
   'Each step needs a minute from 0 on.': 'Setiap langkah perlu menit, mulai dari 0.',
   'A checklist can have {max} points at most.': 'Checklist maksimal {max} poin.',
   'This live was cancelled. Plan a new one.': 'Live ini sudah dibatalkan. Rencanakan yang baru.',
+  'We are asking {platform} for this live right now. Title, description, time, privacy and cover can change again in a few minutes.':
+    'Kami sedang meminta {platform} membuat live ini. Judul, deskripsi, waktu, privasi, dan cover bisa diubah lagi beberapa menit lagi.',
   'The account cannot change any more. Cancel this live and plan a new one.': 'Akunnya tidak bisa diganti lagi. Batalkan live ini dan rencanakan yang baru.',
   'This live is over, so its time and account stay as they were.': 'Live ini sudah selesai, jadi waktu dan akunnya tidak berubah.',
   'This live is running, so its time and account stay as they are.': 'Live ini sedang berjalan, jadi waktu dan akunnya tidak bisa diubah.',
@@ -666,6 +698,11 @@ export const live: Record<string, string> = {
   '“{title}” has a problem at {platform}': '“{title}” bermasalah di {platform}',
   'Did “{title}” take place?': 'Apakah “{title}” jadi dilakukan?',
   '“{title}” starts {when} and is not ready': '“{title}” mulai {when} dan belum siap',
+  'Is “{title}” still running on {platform}?': 'Apakah “{title}” masih berjalan di {platform}?',
+  'The planned time is over. If it has ended, say when.': 'Waktu yang direncanakan sudah habis. Kalau sudah selesai, catat kapan.',
+  'The picture of “{title}” arrives, but it is not on air': 'Gambar “{title}” sudah masuk, tetapi live belum dimulai',
+  '{platform} shows “{title}” in another way than the plan': '“{title}” di {platform} berbeda dari rencana',
+  'Somebody changed it at {platform}. Take that over, or send ours again.': 'Ada yang mengubahnya di {platform}. Pakai yang di sana, atau kirim lagi rencana kita.',
   'Write down the results of “{title}”': 'Catat hasil “{title}”',
   '{platform} is not connected for live streams any more': '{platform} tidak lagi terhubung untuk live streaming',
 

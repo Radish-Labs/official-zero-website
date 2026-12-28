@@ -39,7 +39,7 @@ async function call(link: Link, input: Omit<Ask, 'place' | 'token'>) {
 
 // PROCESSING means that the live is over and Facebook works on the recording.
 const STATUS: Record<string, Broadcast> = { UNPUBLISHED: 'waiting', LIVE: 'live', LIVE_STOPPED: 'ending', PROCESSING: 'ended', VOD: 'ended', SCHEDULED_EXPIRED: 'gone', SCHEDULED_CANCELED: 'gone' }
-const FIELDS = 'id,status,live_views,permalink_url,video{id},ingest_streams{stream_id,is_master,stream_health}'
+const FIELDS = 'id,status,title,description,live_views,permalink_url,video{id},ingest_streams{stream_id,is_master,stream_health}'
 
 /** OBS wants the address and the key in two boxes: everything up to /rtmp/, and the rest with its question mark. */
 export function splitAddress(address: string): { server: string; key: string } | null {
@@ -79,7 +79,7 @@ export const facebook: Adapter = {
       if (!live?.id) throw new Unclear('live_videos without an id')
       // The address of this answer counts. A later question can give another one.
       const address = splitAddress(String(live.secure_stream_url ?? live.stream_url ?? ''))
-      save((made = { ...made, externalId: String(live.id), until: now + 24 * HOUR, ...(address ?? {}) }))
+      save((made = { ...made, externalId: String(live.id), until: now + 24 * HOUR, shown: { title: plan.title, description: plan.description }, ...(address ?? {}) }))
       if (!address) throw new Refused('other', 'live_videos without an address')
     }
     if (!made.watchUrl) {
@@ -93,8 +93,11 @@ export const facebook: Adapter = {
   find: async () => 'unknown',
 
   async change(link, plan, made, what) {
-    if (what.words) await call(link, { method: 'POST', path: `/${made.externalId}`, form: { title: plan.title, description: plan.description } })
-    return made
+    // A hidden preview has no time, and a Page is always public, so only the words go there.
+    const words = { ...(what.title ? { title: plan.title } : {}), ...(what.description ? { description: plan.description } : {}) }
+    if (!Object.keys(words).length) return made
+    await call(link, { method: 'POST', path: `/${made.externalId}`, form: words })
+    return { ...made, shown: { ...made.shown, ...words } }
   },
 
   async read(link, made) {
@@ -116,6 +119,7 @@ export const facebook: Adapter = {
     return {
       broadcast,
       word,
+      shown: { ...(typeof one?.title === 'string' ? { title: one.title } : {}), ...(typeof one?.description === 'string' ? { description: one.description } : {}) },
       signal: known === 'waiting' || known === 'live' ? signal : null,
       health,
       viewers: broadcast === 'live' ? number(one.live_views) : null,

@@ -275,6 +275,7 @@ export const agents: Record<string, string> = {
   'Planned a live stream': 'Merencanakan siaran live',
   'Changed a live stream': 'Mengubah siaran live',
   'Moved a live stream': 'Memindahkan siaran live',
+  'Sent the plan of a live stream to the platform again': 'Mengirim lagi rencana siaran live ke platform',
   'Cancelled a live stream': 'Membatalkan siaran live',
   'Went live': 'Mulai siaran live',
   'Ended a live stream': 'Mengakhiri siaran live',
