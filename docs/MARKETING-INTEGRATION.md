@@ -30,6 +30,20 @@ Check it after you save the file:
 2. Open a published page, `https://zerofoods.id/p/<slug>/`. Add a product to the cart. The price is the same as in the catalog.
 3. Open a campaign link, `https://zerofoods.id/go/<code>`. It leads to the right page.
 4. `https://zerofoods.id/articles/` still shows the old articles.
+5. `https://zerofoods.id/sitemap.xml` names `sitemap-landing.xml`. If it does not, give `https://zerofoods.id/sitemap-landing.xml` to
+   Google Search Console by hand.
+
+## Try it on a staging address first
+
+1. Put this version on a web address of its own, for example `staging.zerofoods.id`. Do not merge it into `master` for that:
+   when the repository variable `ZERO_AUTO_DEPLOY` is `true`, a merge releases the live website.
+2. Make `zero-marketing/config.php` next to the web root of the staging address. It can name a test copy of Marketing.
+3. Tell that copy of Marketing the staging address, in its settings `SITE_ZERO` and `SITE_ZFIT`. Otherwise its links lead to the live
+   website, and it refuses the reports of the staging address.
+4. Go through the checks above with the staging address.
+
+Two things are different there. Nobody can place an order, because the shop only knows its order address on zerofoods.id. And the pages
+name zerofoods.id as their real address, so search engines do not list the staging address.
 
 ## Switch it off (rollback)
 

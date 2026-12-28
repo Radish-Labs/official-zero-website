@@ -132,6 +132,16 @@ foreach ([null, '', 'http://shopee.co.id/', 'javascript:alert(1)', '//evil.test'
 }
 check(zero_go_page('https://zerofoods.id/p/kopi-tanpa-gula/?mk=a') === 'landing/kopi-tanpa-gula' && zero_go_page('https://evil.test/p/kopi/') === '' && zero_go_page('https://zerofoods.id/p/preview/?token=x') === '', 'Only our own pages are named.');
 check(zero_go_page('https://zerofoods.id/articles/healthy-eating/es-kopi-susu/') === 'article/es-kopi-susu' && zero_go_page('https://zerofoods.id/articles/healthy-eating/') === '', 'An article is named too.');
+// A copy of this website on another address names itself. A strange host name changes nothing.
+foreach (['zerofoods.id' => 'https://zerofoods.id', 'www.zerofoods.id' => 'https://zerofoods.id', 'staging.zerofoods.id' => 'https://staging.zerofoods.id', 'localhost:4351' => 'http://localhost:4351', "a b\r\nX: 1" => 'https://zerofoods.id', '' => 'https://zerofoods.id'] as $host => $origin) {
+    $_SERVER['HTTP_HOST'] = $host;
+    check(zero_marketing_origin() === $origin, 'Origin on ' . json_encode($host));
+    $local = $host === 'localhost:4351';
+    check((zero_go_target('http://localhost:4351/p/kopi/?mk=k7m2qd') !== null) === $local, 'Plain http only leads to this website on the same computer: ' . json_encode($host));
+    check(zero_go_target('http://localhost:4351/go/k7m2qd') === null && zero_go_target('http://localhost:9/') === null && zero_go_target('http://evil.test/') === null, 'Still refused on ' . json_encode($host));
+    check(zero_go_page('http://localhost:4351/p/kopi/') === ($local ? 'landing/kopi' : ''), 'The page is only named by its own website: ' . json_encode($host));
+}
+unset($_SERVER['HTTP_HOST']);
 check(zero_go_is_robot('facebookexternalhit/1.1') && zero_go_is_robot('') && !zero_go_is_robot('Mozilla/5.0 (Linux; Android 14; CUBOT P80) Chrome/130 Mobile Safari/537.36') && !zero_go_is_robot('Mozilla/5.0 (iPhone) AppleWebKit Instagram 300.0'), 'Robots are told apart from people.');
 
 // 4. Landing pages.

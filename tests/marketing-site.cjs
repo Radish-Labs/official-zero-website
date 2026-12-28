@@ -158,8 +158,11 @@ const checkOut = async (page, duitku = false) => {
     await page.locator('#zero-cart-get-rates').click();
     await page.locator('input[name="zero-shipping-rate"]').check();
   }
-  await page.locator('#zero-checkout-form button[type=submit]').click();
-  await page.waitForFunction(() => window.testCheckout);
+  // The button moves down when the total appears above it, so it is pressed with the keyboard.
+  await page.locator('#zero-checkout-form button[type=submit]').press('Enter');
+  await page.waitForFunction(() => window.testCheckout, null, { timeout: 15000 }).catch(async () => {
+    assert.fail(`The checkout did not open. The dialog says: ${await page.locator('#zero-checkout-dialog').innerText()}`);
+  });
 };
 
 const eventually = async (check, message) => {
@@ -285,7 +288,7 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   await site.get('/go/k7m2qd', { headers: { 'User-Agent': 'facebookexternalhit/1.1' } });
   await eventually(() => fake.events.length === 4, `Only real visitors on their way to a marketplace or WhatsApp count (${fake.events.length}).`);
   assert.deepEqual(fake.events.map(({ event, link, page, brand }) => [event, link, page, brand]).sort(), [['handoff', 'k7m2qd', '', 'zero'], ['handoff', 'k7m2qd', '', 'zero'], ['handoff', 'k7m2qd', 'landing/kopi-tanpa-gula', 'zero'], ['handoff', 'w4x5yz', '', 'zfit']]);
-  assert.ok(fake.events.every((event) => /^[0-9a-f]{24}$/.test(event.mark)) && fake.origins.every((origin) => origin.startsWith('https://zerofoods.id text/plain')));
+  assert.ok(fake.events.every((event) => /^[0-9a-f]{24}$/.test(event.mark)) && fake.origins.every((origin) => origin.startsWith(`${site.base} text/plain`)), 'A copy of the website counts under its own address.');
   fake.mode = 'down';
   site.age(301, 20 * 86400);
   assert.equal((await site.get('/go/k7m2qd')).target, targets['/go/k7m2qd'], 'Links keep working for 30 days without Marketing.');

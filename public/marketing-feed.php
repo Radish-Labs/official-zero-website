@@ -59,6 +59,15 @@ function zero_marketing_base(): string
     return $base = $address === '' ? '' : $address . '/api/site/zero';
 }
 
+/** The address of this website. A copy on a test address names itself, so its visits never mix with those of the live shop. */
+function zero_marketing_origin(): string
+{
+    $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $valid = preg_match('~^[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$~D', $host) === 1;
+    if (!$valid || in_array($host, ['zerofoods.id', 'www.zerofoods.id'], true)) return ZERO_MARKETING_ORIGIN;
+    return (preg_match('~^(?:localhost|127\.0\.0\.1)(?::|$)~D', $host) === 1 ? 'http://' : 'https://') . $host;
+}
+
 /** @return array{0:int, 1:?array} the HTTP status (0: no answer) and the JSON answer */
 function zero_marketing_request(string $path, ?array $body = null): array
 {
@@ -66,7 +75,7 @@ function zero_marketing_request(string $path, ?array $body = null): array
     // Callers build $path from checked values. A visitor never chooses the address.
     $url = zero_marketing_base() . $path;
     $headers = ['Accept: application/json', 'User-Agent: ZERO-Storefront/1.0'];
-    if ($body !== null) array_push($headers, 'Content-Type: text/plain;charset=UTF-8', 'Origin: ' . ZERO_MARKETING_ORIGIN);
+    if ($body !== null) array_push($headers, 'Content-Type: text/plain;charset=UTF-8', 'Origin: ' . zero_marketing_origin());
     if (function_exists('curl_init')) {
         $curl = curl_init($url);
         curl_setopt_array($curl, [
