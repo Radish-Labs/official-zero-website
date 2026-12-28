@@ -20,7 +20,7 @@ export const PASSWORD = 'demo-marketing'
 type Who = 'owner' | 'manager' | 'approver' | 'creator' | 'viewer' | 'claude' | 'system'
 
 export const PEOPLE: { id: string; login: string; name: string; owner?: boolean; roles: Partial<Record<BrandId, [Role, profit: boolean]>> }[] = [
-  { id: 'us_owner', login: 'owner', name: 'Branda', owner: true, roles: {} },
+  { id: 'us_owner', login: 'owner', name: 'Ratna', owner: true, roles: {} },
   { id: 'us_sari', login: 'sari', name: 'Sari', roles: { zero: ['manager', true], zfit: ['manager', true] } },
   { id: 'us_dimas', login: 'dimas', name: 'Dimas', roles: { zero: ['approver', false], zfit: ['approver', false] } },
   { id: 'us_putri', login: 'putri', name: 'Putri', roles: { zero: ['creator', false] } },

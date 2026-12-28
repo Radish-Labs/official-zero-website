@@ -21,12 +21,14 @@ Open http://localhost:4300. The password for everybody is `demo-marketing`.
 | Sign in as | Can do |
 |---|---|
 | `owner` | everything, all brands |
-| `sari` | manager of ZERO, approver of ZFIT |
-| `dimas`, `putri` | create and send for review, but not approve |
-| `wulan` | approver of Jenang Gemi |
-| `agus` | reads Jenang Gemi only |
+| `sari` | manager of ZERO and ZFIT, sees profit |
+| `dimas` | approves for ZERO and ZFIT |
+| `putri` | makes ZERO posts, campaigns and pages, but cannot approve |
+| `rani` | the same for ZFIT |
+| `wulan` | manager of Jenang Gemi, sees profit |
+| `agus` | makes posts, campaigns and pages for Jenang Gemi |
 
-`npm run demo -- --fresh` starts again with new data.
+Every start begins with fresh data. `npm run demo -- --keep` goes on where you stopped.
 
 ## Day to day
 
