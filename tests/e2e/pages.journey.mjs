@@ -1,0 +1,106 @@
+import { app, check } from './kit.mjs'
+
+/**
+ * A landing page that Claude writes and people decide about. The website only ever sees the version that a person published, and an
+ * older version is back with one button. `feed` reads what the website reads.
+ */
+export const name = 'landing page by Claude, review, publish, back to the old version'
+
+const TITLE = 'Es kopi rumahan tanpa gula'
+
+export async function run({ demo, as, phone, picture }) {
+  const claude = await app(demo, 'putri', { brands: ['zero'] })
+  const tools = await claude.tools()
+  check(tools.includes('pages_submit') && !tools.some((tool) => /approve|publish_page|pages_(publish|approve|roll)/.test(tool)), 'an app can hand in, not approve or publish', tools.filter((tool) => tool.startsWith('page')))
+
+  // Claude reads the guide, writes a draft and hands it in.
+  const guide = await claude.call('page_guide', { brand: 'zero' })
+  const product = guide.products[0].key ?? guide.products[0].id
+  const blocks = [
+    { type: 'hero', eyebrow: 'Resep', title: TITLE, text: 'Tiga bahan, lima menit, dan manisnya tetap terasa.', buttons: [{ label: 'Lihat produk', kind: 'product', value: product }] },
+    { type: 'steps', title: 'Cara membuat', items: [{ title: 'Seduh', text: 'Seduh dua sendok kopi dengan 60 ml air panas.' }, { title: 'Campur', text: 'Tambahkan es, susu, dan sirup ZERO.' }] },
+    { type: 'products', title: 'Pilih produk Anda', keys: [product] },
+  ]
+  const made = await claude.call('pages_create', { brand: 'zero', kind: 'landing', title: TITLE, slug: 'es-kopi-rumahan', summary: 'Resep es kopi susu tanpa gula untuk di rumah.', blocks })
+  const id = made.id ?? made.page?.id
+  const sent = await claude.call('pages_submit', { brand: 'zero', page_id: id, version: made.version ?? made.page?.version, note: 'Mohon cek langkahnya.' })
+  check(/review/.test(JSON.stringify(sent)), 'the draft waits for a person', sent)
+
+  const feed = async () => {
+    const res = await fetch(`${demo.url}/api/site/zero/page?kind=landing&slug=es-kopi-rumahan`)
+    return { status: res.status, page: res.ok ? (await res.json()).page : null }
+  }
+  check((await feed()).status === 404, 'the website does not know a draft')
+
+  // Sari finds it in the list and sends it back.
+  const sari = await as('sari')
+  const button = (name) => sari.getByRole('button', { name, exact: true }).first()
+  await sari.goto('/zero/pages?status=review')
+  await sari.getByText(TITLE).first().click()
+  await sari.waitForURL(new RegExp(id))
+  await sari.frameLocator('iframe').first().getByText('Tiga bahan').waitFor()
+  await picture(sari, '1-review')
+  await button('Send back').click()
+  const back = sari.getByRole('dialog', { name: 'Send back' })
+  await back.getByLabel('What should change?').fill('Tulis takaran sirupnya juga.')
+  await back.getByRole('button', { name: 'Send back' }).click()
+  await back.waitFor({ state: 'detached' })
+
+  // Claude reads the note, changes only that, and hands it in again.
+  const read = await claude.call('pages_get', { brand: 'zero', page_id: id })
+  check(JSON.stringify(read).includes('takaran sirup'), 'Claude can read what the reviewer wants', read)
+  const old = read.blocks ?? read.page?.blocks
+  const next = old.map((block) => (block.type === 'steps' ? { ...block, items: [block.items[0], { title: 'Campur', text: 'Tambahkan es, 150 ml susu, dan 15 ml sirup ZERO.' }] } : block))
+  const saved = await claude.call('pages_save', { brand: 'zero', page_id: id, version: read.version ?? read.page?.version, blocks: next, note: 'Takaran susu dan sirup sudah ditulis.' })
+  await claude.call('pages_submit', { brand: 'zero', page_id: id, version: saved.version ?? saved.page?.version, note: 'Takaran sudah ada.' })
+
+  // Approved is not published yet.
+  await sari.goto('/zero/pages?status=review')
+  await sari.getByText(TITLE).first().click()
+  await sari.frameLocator('iframe').first().getByText('15 ml sirup').waitFor()
+  await picture(sari, '2-changed')
+  await button('Approve').click()
+  await button('Publish…').waitFor()
+  check((await feed()).status === 404, 'approved is not published')
+  await button('Publish…').click()
+  await picture(sari, '3-publish')
+  await sari.getByRole('button', { name: /^Publish on / }).click()
+  await sari.getByRole('dialog').waitFor({ state: 'detached' })
+  const first = await feed()
+  check(first.status === 200 && first.page.html.includes('15 ml sirup') && first.page.brand === 'zero', 'the website gets the published version', first)
+
+  // A new version by Claude does not touch what is online, and a person has to approve it again.
+  const now = await claude.call('pages_get', { brand: 'zero', page_id: id })
+  const newer = (now.blocks ?? now.page?.blocks).map((block) => (block.type === 'hero' ? { ...block, text: 'Empat bahan, dan busa susu di atasnya.' } : block))
+  const again = await claude.call('pages_save', { brand: 'zero', page_id: id, version: now.version ?? now.page?.version, blocks: newer, note: 'Pembuka baru.' })
+  check((await feed()).page.html.includes('Tiga bahan'), 'a change does not touch what is online')
+  sari.expect(/^409 POST .*\/publish/)
+  const early = await sari.api(`/api/b/zero/pages/${id}/publish`, 'POST', { version: again.version ?? again.page?.version, revision: (await sari.api(`/api/b/zero/pages/${id}`)).body.revision })
+  check(early.status === 409, 'a new version cannot be published without a new approval', early)
+  await claude.call('pages_submit', { brand: 'zero', page_id: id, version: again.version ?? again.page?.version, note: 'Pembuka baru.' })
+  await sari.reload()
+  await button('Approve').click()
+  await button('Publish…').click()
+  await sari.getByRole('button', { name: /^Publish on / }).click()
+  await sari.getByRole('dialog').waitFor({ state: 'detached' })
+  check((await feed()).page.html.includes('Empat bahan'), 'the new version is online')
+
+  // One button brings the old version back.
+  if (phone) {
+    await sari.getByRole('button', { name: /^More/ }).first().click()
+    await sari.getByRole('menuitem', { name: 'Versions and history' }).click()
+  } else await button('History').click()
+  const versions = sari.locator('.pg-versions li')
+  await versions.filter({ hasNotText: 'Online' }).filter({ hasText: 'Approved' }).first().getByRole('button', { name: /^More/ }).click()
+  await sari.getByRole('menuitem', { name: 'Put this version online again' }).click()
+  await picture(sari, '4-back')
+  await sari.getByRole('button', { name: 'Put it online' }).click()
+  await sari.getByText(/is online again/).first().waitFor()
+  check((await feed()).page.html.includes('Tiga bahan'), 'the old version is online again')
+
+  // Taken off the website: gone, not only missing, so that the website throws its copy away.
+  const page = (await sari.api(`/api/b/zero/pages/${id}`)).body
+  const off = await sari.api(`/api/b/zero/pages/${id}/offline`, 'POST', { version: page.version })
+  check(off.status === 200 && (await feed()).status === 410, 'an offline page is gone for the website', [off.status, (await feed()).status])
+  await claude.leave()
+}

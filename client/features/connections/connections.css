@@ -37,6 +37,7 @@
 .cn-group { display: flex; flex-direction: column; gap: 8px; }
 .cn-group h3 { padding-left: 4px; color: var(--so-ink3); font-size: 12px; font-weight: 500; }
 .cn-group .setting { padding-inline: 14px 12px; }
+.cn-service small { display: flex; align-items: baseline; gap: 7px; }
 
 /* Deliveries */
 .cn-deliveries { display: grid; /* The first and the last column hold the padding of a row too. */ grid-template-columns: 58px minmax(150px, 1.5fr) minmax(112px, 0.6fr) 96px minmax(190px, 1.6fr) minmax(142px, auto); column-gap: 16px; border: 1px solid var(--so-line); border-radius: 22px; background: var(--so-card); overflow: hidden; }

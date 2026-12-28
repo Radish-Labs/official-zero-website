@@ -292,6 +292,8 @@ html[data-device='phone'] .pg-compare .icb { width: 30px; height: 38px; }
 .is-phone .pg-pane.is-view > .pg-top:not(:empty) { padding: 12px; border-bottom: 1px solid var(--so-line2); }
 .is-phone .pg-actions { display: flex; gap: 8px; flex: none; padding: 10px 12px calc(10px + var(--safe-b)); border-top: 1px solid var(--so-line2); background: var(--so-panel); }
 .is-phone .pg-actions .btn { flex: 1; min-height: 50px; font-size: 15px; }
+/* A message never covers the button that comes next. */
+html[data-device='phone'] .pg-editor:has(.pg-actions) ~ .toasts { bottom: calc(84px + var(--safe-b)); }
 .is-phone .pg-block-head { min-height: 60px; }
 .is-phone .pg-grip { width: 50px; height: 58px; }
 .is-phone .pg-block-name strong { font-size: 15px; }

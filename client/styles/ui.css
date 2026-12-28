@@ -244,6 +244,8 @@ html[data-device='phone'] .pop.is-sheet { position: relative; inset: auto; width
 .toast small { display: block; color: var(--so-ink2); font-size: 12.5px; line-height: 1.35; }
 html[data-device='phone'] .toasts { bottom: calc(90px + var(--safe-b)); }
 html[data-device='phone'] .no-dock ~ .toasts { bottom: calc(14px + var(--safe-b)); }
+/* A dialog has its buttons at the bottom, so while one is open the messages stand at the top. This wins over the places that single pages choose. */
+html:has(body > .scrim) .toasts { top: calc(14px + var(--safe-t)); bottom: auto !important; }
 .alert { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px 12px 16px; border: 1px solid var(--so-line2); border-radius: 16px; font-size: 13px; }
 .alert > svg { width: 17px; height: 17px; margin-top: 1px; color: var(--so-ink2); }
 .alert > div { flex: 1; min-width: 0; }
