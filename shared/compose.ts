@@ -278,6 +278,19 @@ export function fixFor(issue: Issue, version: Version): Fix | null {
   return null
 }
 
+/**
+ * Solves a problem that these accounts have. When it is about files, and every account that shares them has it, the shared files change;
+ * otherwise only these accounts get something of their own.
+ */
+export function solved(draft: Draft, all: Target[], hit: Target[], fix: Fix, now: number): Draft {
+  const ids = hit.map((one) => one.id)
+  if (fix.leave || !fix.own) return { ...draft, accountIds: draft.accountIds.filter((id) => !ids.includes(id)) }
+  const sharing = all.filter((one) => !draft.own[one.id]?.media)
+  const together = !!fix.own.media && sharing.length > 0 && sharing.every((one) => ids.includes(one.id))
+  const rest = together ? hit.filter((one) => draft.own[one.id]?.media) : hit
+  return rest.reduce((old, target) => adapt(old, target, fix.own!, now), together ? setMedia(draft, fix.own.media!, all) : draft)
+}
+
 /** How full a caption is on its network, together with a link that stands under it. */
 export function countOf(version: Version) {
   const rule = PLATFORMS[version.platform]

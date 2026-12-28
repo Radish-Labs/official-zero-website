@@ -34,6 +34,7 @@ import {
   outcomeOf,
   patchOf,
   setMedia,
+  solved,
   spotOf,
   startMoment,
   takesComment,
@@ -53,7 +54,7 @@ import { known, remember } from '../library/tile.tsx'
 import { AccountChips, AccountRow, accountName, sharing } from './accounts.tsx'
 import { Counters, Label, Remarks, names, platformNames } from './bits.tsx'
 import { Campaign, LinkField, LinkPlaces } from './campaign.tsx'
-import { Files } from './files.tsx'
+import { Files, Lost } from './files.tsx'
 import { When } from './when.tsx'
 import { dropKept, keep, kept, lastAccounts, rememberAccounts, type Kept } from './keep.ts'
 import './composer.css'
@@ -209,7 +210,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const accountOf = (id: string) => list.find((one) => one.id === id)!
   const change = useCallback((patch: Partial<Draft['shared']>) => setDraft((old) => ({ ...old, shared: { ...old.shared, ...patch } })), [])
   const own = (target: Target, patch: Own) => setDraft((old) => adapt(old, target, patch, Date.now()))
-  const solve = (target: Target, fix: Fix) => (fix.leave ? setDraft((old) => ({ ...old, accountIds: old.accountIds.filter((id) => id !== target.id) })) : own(target, fix.own!))
+  const solve = (hit: Target[], fix: Fix) => setDraft((old) => solved(old, targets, hit, fix, Date.now()))
 
   /* An existing post: how it was, how it is now, and what saving does to it. */
   const shot = (from: PostFull): Shot => ({ ...versionOf(draftOf(from), accountOf(from.accountId) ?? { id: from.accountId, platform: from.platform, slots: [] }, 0), campaignId: from.campaign?.id ?? null })
@@ -218,7 +219,9 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const changes = base && mine ? changesOf(base.shot, mine) : []
   const outcome = post ? outcomeOf(post, changes, can('approve')) : null
   const relinked = !!base && !!mine && base.shot.linkId !== mine.linkId
-  const dirty = post ? changes.length > 0 || relinked || !!reply.trim() : !isBlank(draft) && JSON.stringify(draft) !== JSON.stringify(start)
+  // A time that only followed the accounts is nothing that somebody wrote.
+  const written = (one: Draft) => JSON.stringify(touched ? one : { ...one, shared: { ...one.shared, when: null } })
+  const dirty = post ? changes.length > 0 || relinked || !!reply.trim() : !isBlank(draft) && written(draft) !== written(start)
 
   /* ---- Nothing typed is ever lost ---- */
   const [keepId, setKeepId] = useState(() => post?.id ?? crypto.randomUUID())
@@ -283,6 +286,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   }
   const uploads = useUploads(brand.id, arrived)
   const coming = uploads.items.filter((one) => !one.error).length
+  const lost = uploads.items.length - coming
   const addFiles = (files: File[]) => {
     if (files.length) void uploads.add(files)
   }
@@ -322,6 +326,11 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
     })
   /** True when something has to be fixed first. The form then says what, and shows the place. */
   const held = (strict: boolean) => {
+    // Without this a post would go out without the file that somebody believes to be in it.
+    if (lost) {
+      show('media')
+      return true
+    }
     if (!checked.length) {
       setAsked(true)
       show('accounts')
@@ -404,7 +413,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
       footer={
         <>
           {answers && <TextField className="cmp-reply" aria-label={asking} placeholder={asking} value={reply} onChange={setReply} maxLength={500} />}
-          <Hint coming={coming} lost={uploads.items.length - coming} wrong={asked ? loud.length + (checked.length ? 0 : 1) : loud.length} />
+          <Hint coming={coming} lost={lost} wrong={asked ? loud.length + (checked.length ? 0 : 1) : loud.length} />
           {post ? <Actions post={post} changed={changes.length > 0 || relinked || !!reply.trim()} material={isMaterial(changes)} suggests={!!outcome?.suggests} busy={busy} waiting={coming > 0} go={ask} /> : (
             <>
               <Button disabled={busy || coming > 0 || isBlank(draft)} onClick={() => void create(false)}>
@@ -460,6 +469,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
               onUpload={pick}
               onLibrary={() => setPicking('shared')}
             />
+            <Lost uploads={uploads.items} />
             <Remarks list={gather(sharedMedia, 'media', !asked)} checked={checked} all={checked.length} onFix={solve} />
           </section>
 
@@ -629,7 +639,7 @@ const sharedNote = (sharers: Checked[], all: number) => (sharers.length === 0 ? 
 const taking = (mine: Shot, theirs: Shot, part: Change): Shot => ({ ...mine, [part]: theirs[part], ...(part === 'link' ? { linkId: theirs.linkId } : {}), ...(part === 'accountId' ? { platform: theirs.platform } : {}) })
 
 function Hint({ coming, lost, wrong }: { coming: number; lost: number; wrong: number }) {
-  const text = coming ? tn(coming, 'One file is on its way', '{n} files are on their way') : wrong ? tn(wrong, '1 thing to fix', '{n} things to fix') : lost ? tn(lost, 'One file did not arrive', '{n} files did not arrive') : ''
+  const text = coming ? tn(coming, 'One file is on its way', '{n} files are on their way') : wrong ? tn(wrong + lost, '1 thing to fix', '{n} things to fix') : lost ? tn(lost, 'One file did not arrive', '{n} files did not arrive') : ''
   return (
     <span className={cx('cmp-hint', !coming && (wrong || lost) ? 't-red' : 'faint')} role="status">
       {text}
@@ -707,10 +717,26 @@ function NewsAlert({ news, take, close }: { news: News; take: (part: Change) => 
   )
 }
 
+/** How high a preview can be so that all of it shows. */
+function useRoom(): [(box: HTMLDivElement | null) => void, number | undefined] {
+  const [room, setRoom] = useState<number>()
+  const watcher = useRef<ResizeObserver>(undefined)
+  const place = useCallback((box: HTMLDivElement | null) => {
+    watcher.current?.disconnect()
+    if (!box) return
+    const measure = () => setRoom(Math.max(320, box.clientHeight - 28))
+    measure()
+    watcher.current = new ResizeObserver(measure)
+    watcher.current.observe(box)
+  }, [])
+  return [place, room]
+}
+
 /** The post as people will see it, for each account. */
 function Look({ checked, looking, accounts, onLook, brand }: { checked: Checked[]; looking?: Checked; accounts: Account[]; onLook: (id: string) => void; brand: string }) {
   const [device, setDevice] = useState<'phone' | 'computer'>('phone')
   const [slide, setSlide] = useState(0)
+  const [stage, room] = useRoom()
   const id = looking?.target.id
   useEffect(() => setSlide(0), [id])
   if (!looking)
@@ -755,8 +781,9 @@ function Look({ checked, looking, accounts, onLook, brand }: { checked: Checked[
           ]}
         />
       </div>
-      <div className="cmp-stage" data-scroll>
+      <div className="cmp-stage" data-scroll ref={stage}>
         <PostPreview
+          {...{ maxHeight: room }}
           key={id}
           brand={brand}
           platform={version.platform}

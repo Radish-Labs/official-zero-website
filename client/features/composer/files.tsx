@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as Press, type RefObject } from 'react'
 import { Button, IconButton, TextArea, cx } from '../../ui/controls.tsx'
+import { Dot } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Thumb, type Upload } from '../../ui/media.tsx'
 import { Popover, usePhone } from '../../ui/overlay.tsx'
-import { t } from '../../app/i18n.ts'
+import { t, tn } from '../../app/i18n.ts'
 import type { MediaItem } from '../../../shared/posts.ts'
 
 const move = <T,>(list: T[], from: number, to: number) => {
@@ -141,6 +142,7 @@ export function Files({ media, onChange, uploads = [], onDropUpload, onRetry, on
             <Thumb media={one} durationMs={one.durationMs} />
             {media.length > 1 && <b>{place(i) + 1}</b>}
             {one.alt.trim() && one.kind === 'image' && <em>Alt</em>}
+            {one.kind === 'document' && <small>{one.title}</small>}
           </button>
           <IconButton icon="close" label={t('Remove file {n}', { n: i + 1 })} small className="cmp-off" onClick={() => onChange(media.filter((_, j) => j !== i))} />
         </div>
@@ -168,7 +170,7 @@ export function Files({ media, onChange, uploads = [], onDropUpload, onRetry, on
         <Popover anchor={open.anchor} close={() => setOpen(null)} label={t('File {n}', { n: open.index + 1 })}>
           <div className="cmp-file">
             <TextArea
-              label={item.kind === 'image' ? t('What is in the picture?') : t('What is in the video?')}
+              label={t(item.kind === 'image' ? 'What is in the picture?' : item.kind === 'video' ? 'What is in the video?' : 'What is in the file?')}
               hint={t('For people who cannot see it. It also helps people find the post.')}
               value={item.alt}
               maxLength={1000}
@@ -196,6 +198,31 @@ export function Files({ media, onChange, uploads = [], onDropUpload, onRetry, on
   )
 }
 
+/** What to do about files that did not arrive. The reason is said when the file itself is the problem. */
+export function Lost({ uploads }: { uploads: Upload[] }) {
+  const refused = uploads.filter((one) => one.error && one.refused)
+  const others = uploads.filter((one) => one.error && !one.refused)
+  if (!refused.length && !others.length) return null
+  return (
+    <ul className="cmp-remarks">
+      {refused.map((one) => (
+        <li key={one.key} className="is-block" role="alert">
+          <Dot tone="red" />
+          <span>
+            {one.name}: {one.error}
+          </span>
+        </li>
+      ))}
+      {others.length > 0 && (
+        <li className="is-block" role="alert">
+          <Dot tone="red" />
+          <span>{tn(others.length, 'One file did not arrive. Try it again or take it out.', '{n} files did not arrive. Try them again or take them out.')}</span>
+        </li>
+      )}
+    </ul>
+  )
+}
+
 /** A file on its way, with its own picture from the first moment. */
 export function Arriving({ upload, onDrop, onRetry, className = 'cmp-tile' }: { upload: Upload; onDrop: () => void; onRetry?: () => void; className?: string }) {
   const [shown, setShown] = useState(false)
@@ -206,11 +233,11 @@ export function Arriving({ upload, onDrop, onRetry, className = 'cmp-tile' }: { 
   return (
     <div className={cx(className, 'is-arriving', upload.error && 'is-lost')} role="listitem" aria-label={upload.name}>
       <span className="thumb">
-        {upload.preview ? <img src={upload.preview} alt="" /> : <Icon name={upload.kind === 'video' ? 'video' : 'image'} />}
+        {upload.preview ? <img src={upload.preview} alt="" /> : !upload.error && <Icon name={upload.kind === 'video' ? 'video' : upload.kind === 'document' ? 'pages' : 'image'} />}
         {upload.error ? (
           <span className="cmp-lost">
-            <strong title={upload.error}>{t('Did not arrive')}</strong>
-            {onRetry && (
+            <strong>{upload.refused ? t('Does not work here') : t('Did not arrive')}</strong>
+            {onRetry && !upload.refused && (
               <Button small onClick={onRetry}>
                 {t('Again')}
               </Button>

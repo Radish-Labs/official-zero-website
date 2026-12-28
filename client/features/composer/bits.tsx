@@ -18,7 +18,7 @@ export const PART_WORD: Record<Part, string> = { caption: 'caption', media: 'fil
 export const ownWords = (parts: Part[]) => t('Own {parts}', { parts: names(parts.map((part) => t(PART_WORD[part]))) })
 
 /** What is wrong or worth knowing, right under the field it is about, with one press that solves it where that is possible. */
-export function Remarks({ list, checked, all, onFix, most = 3 }: { list: Gathered[]; checked: Checked[]; all: number; onFix?: (target: Target, fix: Fix) => void; most?: number }) {
+export function Remarks({ list, checked, all, onFix, most = 3 }: { list: Gathered[]; checked: Checked[]; all: number; onFix?: (targets: Target[], fix: Fix) => void; most?: number }) {
   if (!list.length) return null
   const shown = list.slice(0, most)
   return (
@@ -41,7 +41,7 @@ export function Remarks({ list, checked, all, onFix, most = 3 }: { list: Gathere
               {t(issue.message, issue.vars && translated(issue.vars))}
             </span>
             {fix && (
-              <Button small onClick={() => targets.forEach((target) => onFix!(target, fix))}>
+              <Button small onClick={() => onFix!(targets, fix)}>
                 {t(fix.label, fix.vars && translated(fix.vars))}
               </Button>
             )}

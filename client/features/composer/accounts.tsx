@@ -27,7 +27,7 @@ export function AccountChips({ accounts, chosen, media, onChange, wrong }: { acc
         action={
           accounts.length > 2 && (
             <Button kind="plain" small className="push" onClick={() => onChange(full ? [] : accounts.filter((one) => fits.includes(one) || chosen.includes(one.id)).map((one) => one.id))}>
-              {full ? t('None') : t('All')}
+              {full ? t('Choose none') : t('All')}
             </Button>
           )
         }
@@ -77,7 +77,7 @@ type RowProps = {
   onOpen: (open: boolean) => void
   onLook: () => void
   onLibrary: () => void
-  onFix: (target: Target, fix: Fix) => void
+  onFix: (targets: Target[], fix: Fix) => void
   menu?: MenuItem[]
 }
 /** One account that gets this post: its format, what it has for itself, and the way to adapt it. */

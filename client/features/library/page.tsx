@@ -108,7 +108,7 @@ export default function Library({ rest }: PlaceProps) {
       <div className="lib-page" ref={zone}>
         <DropZone onFiles={addFiles} />
         <div className="lib-bar">
-          <Search small value={q} onChange={setQ} placeholder={t('Search by name or tag')} />
+          <Search small value={q} onChange={setQ} placeholder={phone ? t('Search') : t('Search by name or tag')} />
           <Segmented
             label={t('Show')}
             value={kind}
@@ -118,7 +118,7 @@ export default function Library({ rest }: PlaceProps) {
               { value: 'image', label: t('Photos') },
               { value: 'video', label: t('Videos') },
               { value: 'unused', label: t('Not used yet') },
-              { value: 'archived', label: t('Archive') },
+              { value: 'archived', label: t('Archived') },
             ]}
           />
           {tags.length > 0 && kind !== 'archived' && (
@@ -158,7 +158,7 @@ export default function Library({ rest }: PlaceProps) {
                 <Arriving upload={one} className="lib-tile" onDrop={() => uploads.drop(one.key)} onRetry={() => void uploads.again(one.key)} />
                 <div className="lib-words">
                   <strong className="clip">{one.name}</strong>
-                  <small>{one.error ? <span className="t-red clip" title={one.error}>{one.error}</span> : one.part ? `${Math.round(one.part * 100)}%` : t('Waiting')}</small>
+                  <small className={one.error ? 'is-long t-red' : undefined}>{one.error ?? (one.part ? `${Math.round(one.part * 100)}%` : t('Waiting'))}</small>
                 </div>
               </div>
             ))}
@@ -231,8 +231,10 @@ function useDropAnywhere(active: boolean, onFiles: (files: File[]) => void) {
       event.preventDefault()
       setOver(true)
       clearTimeout(timer)
-      timer = setTimeout(() => setOver(false), 180)
+      // Some browsers tell only three times a second that files are still above the page.
+      timer = setTimeout(() => setOver(false), 800)
     }
+    const gone = (event: DragEvent) => event.relatedTarget === null && setOver(false)
     const drop = (event: DragEvent) => {
       if (!carries(event)) return
       event.preventDefault()
@@ -240,10 +242,12 @@ function useDropAnywhere(active: boolean, onFiles: (files: File[]) => void) {
       latest.current([...event.dataTransfer!.files])
     }
     addEventListener('dragover', moving)
+    addEventListener('dragleave', gone)
     addEventListener('drop', drop)
     return () => {
       clearTimeout(timer)
       removeEventListener('dragover', moving)
+      removeEventListener('dragleave', gone)
       removeEventListener('drop', drop)
     }
   }, [active])

@@ -44,6 +44,7 @@ import {
   readDraft,
   setMedia,
   shareAgain,
+  solved,
   spotOf,
   startMoment,
   titleFrom,
@@ -293,6 +294,21 @@ test('one press solves what can be solved', () => {
   const story = adapt(draft({ media: [photo(), photo()], caption: 'Halo' }, [ig]), ig, { format: 'story' }, NOW)
   const [wrong] = checkAll(story, [ig], NOW)
   assert.deepEqual(fixFor(gather([wrong], 'media')[0].issue, wrong.version), { label: 'Use {format} instead', vars: { format: 'Carousel' }, own: { format: undefined } })
+})
+
+test('a fix that everybody needs changes the shared files, and otherwise only the accounts with the problem', () => {
+  const [one, pdf] = [photo(), file('document')]
+  const mixed = draft({ media: [one, pdf], caption: 'Halo' }, [ig, tt])
+  const [first] = gather(checkAll(mixed, [ig, tt], NOW), 'media')
+  const fix = fixFor(first.issue, versionOf(mixed, ig, NOW))!
+  const all = solved(mixed, [ig, tt], [ig, tt], fix, NOW)
+  assert.deepEqual([all.shared.media, all.own], [[one], {}])
+  const only = solved(mixed, [ig, tt], [ig], fix, NOW)
+  assert.deepEqual([only.shared.media, only.own], [[one, pdf], { [ig.id]: { media: [one] } }])
+  // TikTok already has files of its own, so the shared ones belong to Instagram alone.
+  const own = adapt(mixed, tt, { media: [one] }, NOW)
+  assert.deepEqual(solved(own, [ig, tt], [ig], fix, NOW).shared.media, [one])
+  assert.deepEqual(solved(mixed, [ig, tt], [tt], { label: '', leave: true }, NOW).accountIds, [ig.id])
 })
 
 test('a title for YouTube comes from the first line', () => {

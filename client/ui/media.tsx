@@ -3,6 +3,7 @@ import { Icon } from './icons.tsx'
 import { Button, cx } from './controls.tsx'
 import { ApiError, api } from '../app/api.ts'
 import { useBrandId } from '../app/session.tsx'
+import { t } from '../app/i18n.ts'
 import { duration } from '../../shared/money.ts'
 import type { Asset } from '../../shared/types.ts'
 
@@ -126,7 +127,17 @@ export async function uploadFile(brand: string, file: File, progress: (part: num
   return { ...asset, thumb: asset.thumb || !!small.thumb, poster: asset.poster || !!small.poster }
 }
 
-export type Upload = { key: string; name: string; part: number; error: string | null; preview: string | null; kind: Kind }
+/** Why a file can never arrive, known before a single byte is sent. The server looks into the file itself and has the last word. */
+function unfit({ size, type }: File): string | null {
+  if (!size) return 'This file is empty.'
+  const image = /^image\/(png|jpe?g|pjpeg|webp|gif)$/.test(type)
+  if (type && type !== 'application/octet-stream' && !image && !/^(video\/(mp4|quicktime|x-m4v)|application\/pdf)$/.test(type)) return 'This kind of file does not work here. Use JPG, PNG, WebP, GIF, MP4, MOV or PDF.'
+  if (image && size > 40 * 1024 ** 2) return 'This picture is too large. The limit is 40 MB.'
+  return size > 1024 ** 3 ? 'This file is too large. The limit is 1 GB.' : null
+}
+
+/** `refused` means that the file itself is the problem, so trying again does not help. */
+export type Upload = { key: string; name: string; part: number; error: string | null; refused?: boolean; preview: string | null; kind: Kind }
 /** Uploads several files one after another and reports each one that arrived. */
 export function useUploads(brand: string, arrived: (asset: Asset) => void) {
   const [items, setItems] = useState<Upload[]>([])
@@ -137,13 +148,15 @@ export function useUploads(brand: string, arrived: (asset: Asset) => void) {
   const bring = async (key: string) => {
     const file = files.current.get(key)
     if (!file) return
+    const hopeless = unfit(file)
+    if (hopeless) return change(key, { error: t(hopeless), refused: true })
     try {
       const asset = await uploadFile(brand, file, (part) => change(key, { part }))
       files.current.delete(key)
       setItems((old) => old.filter((item) => (item.key === key && item.preview && URL.revokeObjectURL(item.preview), item.key !== key)))
       latest.current(asset)
     } catch (error) {
-      change(key, { error: (error as Error).message })
+      change(key, { error: (error as Error).message, refused: error instanceof ApiError && [400, 403, 413, 415].includes(error.status) })
     }
   }
   const add = async (list: FileList | File[]) => {
@@ -175,16 +188,16 @@ export function useUploads(brand: string, arrived: (asset: Asset) => void) {
 export function DropZone({ onFiles, children, className, accept = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,application/pdf', multiple = true, label }: { onFiles: (files: File[]) => void; children?: ReactNode; className?: string; accept?: string; multiple?: boolean; label?: string }) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
-  const drag = (on: boolean) => (event: DragEvent) => {
+  const drag = (event: DragEvent) => {
     if (!event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
-    setOver(on)
+    setOver(true)
   }
   return (
     <div
       className={cx(className, over && 'is-over')}
-      onDragOver={drag(true)}
-      onDragLeave={drag(false)}
+      onDragOver={drag}
+      onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setOver(false)}
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return
         event.preventDefault()

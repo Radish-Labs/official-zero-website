@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { Thumb } from '../../ui/media.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { cx } from '../../ui/controls.tsx'
@@ -14,15 +13,15 @@ export const known = (id: string) => seen.get(id)
 
 export const sizeOf = (asset: Pick<Asset, 'width' | 'height'>) => (asset.width && asset.height ? `${num(asset.width)} × ${num(asset.height)}` : null)
 
-/** One file of the library: its picture, its name, how big it is and where it is used. */
-export function AssetTile({ asset, onPress, number, chosen, choosing, children }: { asset: Asset; onPress: () => void; number?: number; chosen?: boolean; choosing?: boolean; children?: ReactNode }) {
+/** One file of the library: its picture, its name, how big it is and where it is used. All of it can be pressed. */
+export function AssetTile({ asset, onPress, number, chosen, choosing }: { asset: Asset; onPress: () => void; number?: number; chosen?: boolean; choosing?: boolean }) {
   return (
-    <div className={cx('lib-tile', chosen && 'is-chosen')}>
-      <button type="button" className="lib-open" onClick={onPress} aria-pressed={choosing ? !!chosen : undefined} aria-label={asset.title}>
+    <button type="button" className={cx('lib-tile', chosen && 'is-chosen')} onClick={onPress} aria-pressed={choosing ? !!chosen : undefined}>
+      <span className="lib-pic">
         <Thumb media={{ assetId: asset.id, kind: asset.kind, thumb: asset.thumb }} durationMs={asset.durationMs} alt="" />
         {(choosing || chosen) && <span className="lib-check">{chosen ? (number ?? <Icon name="check" />) : null}</span>}
-      </button>
-      <div className="lib-words">
+      </span>
+      <span className="lib-words">
         <strong className="clip">{asset.title}</strong>
         <small>
           {bytes(asset.bytes)}
@@ -40,8 +39,7 @@ export function AssetTile({ asset, onPress, number, chosen, choosing, children }
             )}
           </span>
         </small>
-      </div>
-      {children}
-    </div>
+      </span>
+    </button>
   )
 }
