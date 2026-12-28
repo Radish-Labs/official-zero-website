@@ -11,9 +11,8 @@
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { buildWeb } from '../../scripts/build.mjs'
-import { moveTime } from '../other-time.mjs'
+import { pretend } from '../other-time.mjs'
 import { person, picture, playwright, root, startDemo } from './kit.mjs'
 
 process.chdir(root)
@@ -22,14 +21,7 @@ const option = (name) => { const at = args.indexOf('--' + name); return at < 0 ?
 const pictures = option('pictures')
 const atOnce = Number(option('at-once')) || Math.max(1, Math.min(4, availableParallelism() - 1))
 const at = option('at')
-if (at) {
-  const ahead = Date.parse(at.replace(' ', 'T') + ':00+07:00') - Date.now()
-  if (!Number.isFinite(ahead)) throw new Error('Write the time as "2027-01-01 00:30"')
-  // For this process, for the dashboards and apps that it starts, and in kit.mjs for the browser.
-  process.env.TIME_AHEAD = String(ahead)
-  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --import ${pathToFileURL(join(root, 'tests/other-time.mjs'))}`.trim()
-  moveTime(ahead)
-}
+if (at) pretend(at)
 const words = args
 
 const jobs = []

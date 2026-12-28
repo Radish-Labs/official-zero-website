@@ -17,4 +17,12 @@ export function moveTime(ahead) {
     }
   }
 }
+/** The same for this process and every one it starts: pretend('2027-01-01 00:30') is that moment in Jakarta. */
+export function pretend(moment) {
+  const ahead = Date.parse(moment.replace(' ', 'T') + ':00+07:00') - Date.now()
+  if (!Number.isFinite(ahead)) throw new Error('Write the time as "2027-01-01 00:30"')
+  process.env.TIME_AHEAD = String(ahead)
+  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --import ${import.meta.url}`.trim()
+  moveTime(ahead)
+}
 if (typeof process !== 'undefined' && Number(process.env.TIME_AHEAD)) moveTime(Number(process.env.TIME_AHEAD))

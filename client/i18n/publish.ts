@@ -316,6 +316,7 @@ export const publish: Record<string, string> = {
   'Buffer needs a new key': 'Buffer perlu kunci baru',
   'Make a new one in Buffer, so posts keep going out.': 'Buat yang baru di Buffer agar posting tetap tayang.',
   'The Buffer key stops working in {days} days': 'Kunci Buffer berhenti berlaku dalam {days} hari',
+  'The Buffer key stops working within a day': 'Kunci Buffer berhenti berlaku dalam sehari',
   'All brands use this key.': 'Semua brand memakai kunci ini.',
   'Make a new one in Buffer before that.': 'Buat yang baru di Buffer sebelum itu.',
   '{handle} needs a look in Buffer': '{handle} perlu diperiksa di Buffer',

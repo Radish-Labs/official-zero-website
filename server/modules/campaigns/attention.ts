@@ -1,6 +1,6 @@
 import type { Ctx } from '../../core/ctx.ts'
 import type { Attention } from '../../../shared/types.ts'
-import { dayLabel, dayOf } from '../../../shared/time.ts'
+import { dayOf } from '../../../shared/time.ts'
 import { idrShort } from '../../../shared/money.ts'
 import { listCampaigns } from './service.ts'
 
@@ -22,7 +22,7 @@ export function campaignAttention(ctx: Ctx): Attention[] {
   for (const c of active) {
     const to = `/campaigns/${c.id}`
     const over = !!c.endsOn && c.endsOn < today
-    if (over) out.push({ key: `campaign.over:${c.id}`, level: 'amber', title: '{name} should have ended on {day}', vars: { name: c.name, day: dayLabel(c.endsOn!, 'id', today) }, note: 'End it, or choose a later last day.', to, action: 'Open' })
+    if (over) out.push({ key: `campaign.over:${c.id}`, level: 'amber', title: '{name} should have ended on {day}', vars: { name: c.name, day: c.endsOn! }, note: 'End it, or choose a later last day.', to, action: 'Open' })
     if (!c.links && !over) out.push({ key: `campaign.links:${c.id}`, level: 'amber', title: '{name} has no tracking link yet', vars: { name: c.name }, note: 'Without a link, no order can be matched with it.', to: `${to}?links=1`, action: 'Add links' })
     const page = offline.get(c.id)
     if (page && !over)

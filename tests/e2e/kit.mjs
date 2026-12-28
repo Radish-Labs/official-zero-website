@@ -80,8 +80,8 @@ export const DEVICES = {
  * Signs somebody in. `page.problems` collects everything the browser complained about; a journey that expects a refusal says so
  * with `page.expect(/403 .*approve/)`.
  */
-export async function person(browser, demo, login, device, { theme = 'dark', lang = 'en' } = {}) {
-  const context = await browser.newContext({ ...DEVICES[device], baseURL: demo.url, locale: 'en-GB', timezoneId: 'Asia/Jakarta', deviceScaleFactor: 1 })
+export async function person(browser, demo, login, device, { theme = 'dark', lang = 'en', sharp = 1 } = {}) {
+  const context = await browser.newContext({ ...DEVICES[device], baseURL: demo.url, locale: 'en-GB', timezoneId: 'Asia/Jakarta', deviceScaleFactor: sharp })
   context.setDefaultTimeout(8000)
   if (Number(process.env.TIME_AHEAD)) await context.addInitScript(moveTime, Number(process.env.TIME_AHEAD))
   const page = await context.newPage()
@@ -94,7 +94,7 @@ export async function person(browser, demo, login, device, { theme = 'dark', lan
   page.on('response', (r) => r.status() >= 400 && complain(`${r.status()} ${r.request().method()} ${r.url().replace(demo.url, '')}`))
   await page.goto('/health')
   await page.evaluate(([theme, lang]) => {
-    localStorage.setItem('jg-admin-theme', theme)
+    localStorage.setItem('zfm-theme', theme)
     localStorage.setItem('zfm-lang', lang)
   }, [theme, lang])
   page.api = (path, method = 'GET', body) => page.evaluate(async ([path, method, body]) => {

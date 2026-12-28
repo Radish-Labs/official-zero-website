@@ -13,6 +13,8 @@
     "start": "node server.js",
     "dev": "node --disable-warning=ExperimentalWarning scripts/dev.mjs",
     "demo": "node --disable-warning=ExperimentalWarning scripts/demo.mjs",
+    "preview": "node dev/in-page/build.mjs",
+    "pictures": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pictures.mjs",
     "check": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec tests/unit/*.test.ts",
     "e2e": "node --disable-warning=ExperimentalWarning tests/e2e/run.mjs",

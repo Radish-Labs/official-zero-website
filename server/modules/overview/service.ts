@@ -10,7 +10,7 @@ import { METRICS, METRIC_KEYS, type Values } from '../../../shared/metrics.ts'
 import { judge, type CampaignResult, type Overview, type PostResult, type Together } from '../../../shared/overview.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import type { Attention } from '../../../shared/types.ts'
-import { DAY, addDays, at, dayLabel, dayOf, daysBetween, daysFrom, isDay } from '../../../shared/time.ts'
+import { DAY, addDays, at, dayOf, daysBetween, daysFrom, isDay } from '../../../shared/time.ts'
 
 const LEVEL = { red: 0, amber: 1, info: 2 }
 
@@ -206,7 +206,7 @@ export function contentChecks(ctx: Ctx): Attention[] {
       key: 'posts.gap',
       level: 'info',
       title: empty.length === days.length ? 'Nothing is planned for the next 7 days' : empty.length === 1 ? 'Nothing is planned on {day}' : 'Nothing is planned on {n} of the next 7 days',
-      vars: { n: empty.length, day: dayLabel(empty[0], 'id', today, true) },
+      vars: { n: empty.length, day: empty[0] },
       to: `/calendar?new=${empty[0]}`,
       action: 'Plan a post',
       at: at(empty[0]),

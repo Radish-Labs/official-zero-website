@@ -28,3 +28,13 @@ test('an English text has one translation, not another one in each part', async 
       }
   assert.deepEqual(clashes, [])
 })
+
+test('the server sends a day as 2026-12-25, and everybody reads it in their own language', async () => {
+  const page = { lang: 'en' }
+  Object.assign(globalThis, { document: { documentElement: page } })
+  const { t } = await import('../../client/app/i18n.ts')
+  const vars = { name: 'Klepon', day: '2020-12-25' }
+  assert.equal(t('{name} should have ended on {day}', vars), 'Klepon should have ended on 25 Dec 2020')
+  page.lang = 'id'
+  assert.equal(t('{name} should have ended on {day}', vars), 'Klepon seharusnya selesai pada 25 Des 2020')
+})

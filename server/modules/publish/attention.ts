@@ -2,7 +2,7 @@ import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
 import type { Attention } from '../../../shared/types.ts'
 import { deliveryWords } from '../../../shared/publish.ts'
-import { DAY, HOUR, MINUTE, dayLabel } from '../../../shared/time.ts'
+import { DAY, HOUR, MINUTE } from '../../../shared/time.ts'
 import { connectionRows, expiryOf } from './connections.ts'
 
 const calendar = '/calendar?status='
@@ -52,11 +52,11 @@ export function attention(ctx: Ctx): Attention[] {
     }
     const expiry = expiryOf(row)
     if (expiry !== null && expiry - today < 14 * DAY) {
-      const day = dayLabel(new Date(expiry + 7 * HOUR).toISOString().slice(0, 10), 'en')
+      const days = Math.max(1, Math.ceil((expiry - today) / DAY))
       out.push(
         expiry <= today
           ? { key: `publish:expiry:${row.id}`, level: 'red', title: 'The Buffer key has expired', note: 'Make a new one in Buffer, so posts keep going out.', at: expiry, ...about }
-          : { key: `publish:expiry:${row.id}`, level: 'amber', title: 'The Buffer key stops working in {days} days', vars: { days: Math.max(1, Math.ceil((expiry - today) / DAY)), day }, note: shared ? 'All brands use this key.' : 'Make a new one in Buffer before that.', at: expiry, ...about },
+          : { key: `publish:expiry:${row.id}`, level: 'amber', title: days === 1 ? 'The Buffer key stops working within a day' : 'The Buffer key stops working in {days} days', vars: { days }, note: shared ? 'All brands use this key.' : 'Make a new one in Buffer before that.', at: expiry, ...about },
       )
     }
   }
