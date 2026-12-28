@@ -200,11 +200,12 @@ export type ProfitPage = {
   remarks: Remark[]
   campaigns: CampaignResult[]
   sources: SourceResult[]
-  unassigned: Unassigned
-  /** Bills of this brand that nobody has paid yet. */
-  committed: { amount: number; count: number }
+  /** null, like the two amounts after it, when nobody read what it is made of: a zero would say that nothing is open. */
+  unassigned: Unassigned | null
+  /** Bills of this brand that nobody has paid yet, whatever the period. */
+  committed: { amount: number; count: number } | null
   /** Not part of the result: money that only moved into an ad wallet. */
-  deposits: { amount: number; count: number }
+  deposits: { amount: number; count: number } | null
   /** Only for the owner. */
   company: CompanyMonth[] | null
   /** Where spend gets its campaign: a page of Executive. */
