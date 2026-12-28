@@ -1,5 +1,6 @@
 import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
+import * as outbox from './outbox.ts'
 
 /**
  * What the rest of the app may ask of publishing. Everything here follows one rule: a post is only reported as taken back or moved
@@ -8,32 +9,27 @@ import type { Row } from '../../core/db.ts'
 
 /** Can this post go out now, and if not, why? Shown beside the buttons. */
 export function readiness(ctx: Pick<Ctx, 'db' | 'brand' | 'now' | 'app'>, post: Row): { ok: boolean; why: string } {
-  void ctx
-  void post
-  return { ok: false, why: '' }
+  const why = outbox.whyNot(ctx, post)
+  return { ok: !why, why }
 }
 
 /** Queues an approved post when its account publishes by itself. Runs inside the caller's transaction. */
 export function autoQueue(ctx: Ctx, post: Row): void {
-  void ctx
-  void post
+  outbox.autoQueue(ctx, post)
 }
 
 /** Starts the queue after the transaction. */
 export function nudge(ctx: Pick<Ctx, 'app'>): void {
-  void ctx
+  if (ctx.app.db.get("SELECT 1 FROM deliveries WHERE state='waiting' LIMIT 1")) outbox.wake(ctx.app)
 }
 
 /** Makes certain that a post does not go out any more: from our own queue, or from Buffer. */
 export async function takeBack(ctx: Ctx, post: Row, why: string): Promise<void> {
-  void ctx
-  void post
-  void why
+  await outbox.pull(ctx, post.id, why)
 }
 
 /** Moves a post that already waits at the provider. */
 export async function changeTime(ctx: Ctx, post: Row, at: number | null): Promise<void> {
-  void ctx
-  void post
-  void at
+  if (at === null) await outbox.pull(ctx, post.id, 'no date')
+  else await outbox.retime(ctx, post.id, at)
 }

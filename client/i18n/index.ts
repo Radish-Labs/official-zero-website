@@ -4,7 +4,8 @@ import { metrics } from './metrics.ts'
 import { overview } from './overview.ts'
 import { calendar } from './calendar.ts'
 import { composer } from './composer.ts'
+import { publish } from './publish.ts'
 import { review } from './review.ts'
 
 /** Each part of the dashboard has its own file, so that two people never edit the same one. */
-export const indonesian: Record<string, string> = Object.assign({}, shell, server, metrics, overview, calendar, composer, review)
+export const indonesian: Record<string, string> = Object.assign({}, shell, server, metrics, overview, calendar, composer, publish, review)
