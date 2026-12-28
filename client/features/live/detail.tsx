@@ -55,7 +55,7 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
   const [asked, setAsked] = useState(live)
   const setAsk = (next: Ask) => (setAsked(live), open(next))
   const me = useMe()
-  const { before: read, seen } = useRead(live, print, (next) => { const by = newest(next)?.by; return by?.type === 'user' && by.id === me.id })
+  const { before: read, theirs, seen } = useRead(live, print, (next) => { const by = newest(next)?.by; return by?.type === 'user' && by.id === me.id })
   // A question about the old words closes. The person looks at the new ones first.
   useEffect(() => {
     if (read) open((old) => (old === 'make' || old === 'start' ? null : old))
@@ -157,7 +157,7 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
     >
       <div className="stack">
         {phone && running && phase !== 'overtime' && <Strip live={live} now={now} />}
-        {read && <Changed before={read} live={live} seen={seen} />}
+        {read && <Changed before={read} live={theirs ?? live} seen={seen} />}
         <Now live={live} now={now} phase={phase} busy={busy} ask={setAsk} act={act} set={(next) => (set(next), renew(at))} unread={read ? seen : undefined} />
         {phone ? (
           <div className="stack">{order(over ? ['results', 'chart', 'rundown', 'words', 'history'] : running ? ['rundown', 'chart', 'words', 'encoder', 'platform', 'history'] : ['checks', 'encoder', 'rundown', 'words', 'platform', 'history'])}</div>
