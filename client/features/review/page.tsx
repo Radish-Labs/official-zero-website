@@ -95,7 +95,7 @@ export default function Place({ rest }: PlaceProps) {
     if (nextPicture) new Image().src = fileUrl(brand.id, nextPicture)
   }, [nextPicture, brand.id])
 
-  const { before: replaced, seen } = useRead(post, print, ({ events: [last] }) => last?.by.type === 'user' && last.by.id === me.id)
+  const { before: replaced, theirs, seen } = useRead(post, print, ({ events: [last] }) => last?.by.type === 'user' && last.by.id === me.id)
 
   /* ---- On the screen ---- */
 
@@ -506,6 +506,7 @@ export default function Place({ rest }: PlaceProps) {
       post={post}
       account={account}
       replaced={replaced}
+      theirs={theirs}
       onSeen={seen}
       looking={looking}
       onLook={(next) => (setLooking(next), phone && setPulled(false))}

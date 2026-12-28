@@ -32,6 +32,8 @@ type Props = {
   account?: Account
   /** What was on the screen before somebody else changed the post, while the reader was looking at it. */
   replaced: Before | null
+  /** The newest version that somebody else made since. The reader may have changed something on top of it. */
+  theirs: PostFull | null
   onSeen: () => void
   looking: number | 'before' | null
   onLook: (at: number | 'before' | null) => void
@@ -46,7 +48,7 @@ type Props = {
 }
 
 /** Everything beside the preview: what it is, when and where it goes, what was said about it and what happened to it. */
-export function Details({ post, account, replaced, onSeen, looking, onLook, onSlide, can, doing, onEdit, onDate, onProposal, onStep, onOpen }: Props) {
+export function Details({ post, account, replaced, theirs, onSeen, looking, onLook, onSlide, can, doing, onEdit, onDate, onProposal, onStep, onOpen }: Props) {
   const go = useGo()
   const now = useNow()
   const settled = post.delivery === 'live'
@@ -74,7 +76,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
             </Button>
           }
         >
-          {t('{name} saved a new version {when}. The changes are marked below.', { name: nameOf(post.revisions[0]?.by), when: ago(post.updatedAt) })}
+          {t('{name} saved a new version {when}. The changes are marked below.', { name: nameOf((theirs ?? post).revisions[0]?.by), when: ago((theirs ?? post).updatedAt) })}
         </Alert>
       )}
       <header className="rv-head">

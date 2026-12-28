@@ -15,6 +15,7 @@ State of 29 December 2026. Everything here was tested with invented data on one 
 | Results of ads: a file of Meta, TikTok, Google or Shopee Ads, or typed in | In a browser, on a computer and a phone, with invented files in the shape of these exports, in English and Indonesian. **A real export was not tried yet**: look at the preview of the first one with care |
 | Teams stay apart | People and connected apps, on every address. A brand that somebody does not have answers like one that does not exist |
 | Nothing is made twice | An answer that gets lost, a second press, two tabs, a reload in between: posts, pages, campaigns, orders and ad costs stay single. A post also when somebody corrects a word before pressing again |
+| Nothing that somebody wrote on a page is lost | Texts that are too long, no connection, being signed out, the browser's Back, two devices, two people at once, a page that was approved, sent back or deleted meanwhile: in a browser, on a computer and a phone |
 | Updates and backups | The built program in folders laid out as on Hostinger: a copy of the database before each change of it, an older copy put back, a damaged one refused |
 
 The commands for these tests are in the [README](../README.md#checks).

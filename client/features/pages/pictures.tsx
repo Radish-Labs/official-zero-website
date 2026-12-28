@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, type ApiError } from '../../app/api.ts'
 import { useAt, useBrandId } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
@@ -8,10 +8,17 @@ import { Dialog } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { DropZone, Thumb, useUploads } from '../../ui/media.tsx'
 import type { Asset } from '../../../shared/types.ts'
-import type { Picture } from '../../../shared/pages.ts'
+import { LIMITS, newBlockId, type Picture } from '../../../shared/pages.ts'
 import { useDesk } from './desk.ts'
+import { limit } from './limit.tsx'
 
 const IMAGES = 'image/png,image/jpeg,image/webp,image/gif'
+/** Why a file cannot be a picture of a page. The library takes films and documents too, so it would not say so. */
+function noPicture({ type }: { type: string }): string | null {
+  // Some computers do not know what a file is. Then the server looks into it.
+  if (!type || type === 'application/octet-stream' || /^image\/(png|p?jpe?g|webp|gif)$/.test(type)) return null
+  return type.startsWith('image/') ? 'This kind of picture does not work here. Use JPG, PNG, WebP or GIF.' : 'Choose a picture here, not a video or a document.'
+}
 
 /** The pictures of this brand's library, with a place to add new ones. */
 export function PicturePicker({ many, most = 1, done, close }: { many?: boolean; most?: number; done: (pictures: Picture[]) => void; close: () => void }) {
@@ -39,12 +46,20 @@ export function PicturePicker({ many, most = 1, done, close }: { many?: boolean;
     done(list.map((a) => ({ assetId: a.id, alt: a.alt })))
     close()
   }
+  const [refused, setRefused] = useState<{ key: string; name: string; error: string }[]>([])
+  const refuse = (name: string, error: string) => setRefused((old) => [...old, { key: newBlockId(), name, error: t(error) }])
   const uploads = useUploads(brand, (asset) => {
+    if (asset.kind !== 'image') return refuse(asset.title, 'Choose a picture here, not a video or a document.')
     // The library may have had this very picture before.
     const others = (list: Asset[]) => list.filter((one) => one.id !== asset.id)
     setItems((old) => [asset, ...others(old ?? [])])
-    if (asset.kind === 'image') setChosen((old) => (many ? [...others(old), asset].slice(0, most) : [asset]))
+    setChosen((old) => (many ? [...others(old), asset].slice(0, most) : [asset]))
   })
+  const bring = (files: globalThis.File[]) => {
+    setRefused([])
+    for (const file of files) if (noPicture(file)) refuse(file.name, noPicture(file)!)
+    void uploads.add(files.filter((file) => !noPicture(file)))
+  }
   const press = (asset: Asset) => {
     if (!many) return finish([asset])
     setChosen((old) => (old.some((a) => a.id === asset.id) ? old.filter((a) => a.id !== asset.id) : [...old, asset].slice(-most)))
@@ -66,21 +81,13 @@ export function PicturePicker({ many, most = 1, done, close }: { many?: boolean;
         )
       }
     >
-      <DropZone onFiles={(files) => void uploads.add(files.filter((f) => f.type.startsWith('image/')))} accept={IMAGES} className="pg-drop">
-        <PickBar q={q} setQ={setQ} onFiles={(files) => void uploads.add(files)} />
+      <DropZone onFiles={bring} accept={IMAGES} className="pg-drop">
+        <PickBar q={q} setQ={setQ} onFiles={bring} />
+        {refused.map((one) => (
+          <File key={one.key} name={one.name} error={one.error} close={() => setRefused((old) => old.filter((other) => other !== one))} />
+        ))}
         {uploads.items.map((u) => (
-          <div key={u.key} className="pg-upload">
-            {u.preview && <img src={u.preview} alt="" />}
-            <span className="clip">{u.name}</span>
-            {u.error ? (
-              <>
-                <span className="t-red">{u.error}</span>
-                <IconButton icon="close" label={t('Close')} bare small onClick={() => uploads.drop(u.key)} />
-              </>
-            ) : (
-              <span className="mono faint">{Math.round(u.part * 100)}%</span>
-            )}
-          </div>
+          <File key={u.key} name={u.name} error={u.error} part={u.part} preview={u.preview} close={() => uploads.drop(u.key)} />
         ))}
         {error ? (
           <Alert tone="red" title={error.message} action={<Button small onClick={() => void load()}>{t('Try again')}</Button>} />
@@ -111,7 +118,21 @@ export function PicturePicker({ many, most = 1, done, close }: { many?: boolean;
   )
 }
 
-function PickBar({ q, setQ, onFiles }: { q: string; setQ: (q: string) => void; onFiles: (files: File[]) => void }) {
+/** A file on its way into the library, or why it does not get there. */
+function File({ name, error, part = 0, preview, close }: { name: string; error: string | null; part?: number; preview?: string | null; close: () => void }) {
+  return (
+    <div className="pg-upload" role={error ? 'alert' : undefined}>
+      {preview ? <img src={preview} alt="" /> : <Icon name={error ? 'alert' : 'image'} />}
+      <span>
+        <span className="clip">{name}</span>
+        {error && <span className="t-red">{error}</span>}
+      </span>
+      {error ? <IconButton icon="close" label={t('Close')} bare small onClick={close} /> : <span className="mono faint">{Math.round(part * 100)}%</span>}
+    </div>
+  )
+}
+
+function PickBar({ q, setQ, onFiles }: { q: string; setQ: (q: string) => void; onFiles: (files: globalThis.File[]) => void }) {
   return (
     <div className="pg-pickbar">
       <Search value={q} onChange={setQ} placeholder={t('Search the library')} />
@@ -122,7 +143,7 @@ function PickBar({ q, setQ, onFiles }: { q: string; setQ: (q: string) => void; o
 
 const ALT = () => t('Say what can be seen, for people who cannot see it and for Google.')
 
-export function PictureField({ label, value, onChange, wrong }: { label: string; value: Picture | null; onChange: (value: Picture | null, typing?: boolean) => void; wrong?: string | null }) {
+export function PictureField({ label, value, onChange }: { label: string; value: Picture | null; onChange: (value: Picture | null, typing?: boolean) => void }) {
   const desk = useDesk()
   const [picking, setPicking] = useState(false)
   const shown = value ? desk.media[value.assetId] : undefined
@@ -135,7 +156,7 @@ export function PictureField({ label, value, onChange, wrong }: { label: string;
             {shown ? <img src={shown.src} alt="" draggable={false} /> : <Thumb media={{ assetId: value.assetId, kind: 'image', thumb: true }} />}
           </button>
           <div>
-            <TextField label={t('What can be seen?')} value={value.alt} maxLength={300} placeholder="Segelas kopi susu di meja kayu" onChange={(alt) => onChange({ ...value, alt }, true)} wrong={wrong} hint={value.alt ? undefined : ALT()} />
+            <TextField label={t('What can be seen?')} value={value.alt} placeholder="Segelas kopi susu di meja kayu" onChange={(alt) => onChange({ ...value, alt }, true)} hint={value.alt ? undefined : ALT()} {...limit(value.alt, LIMITS.alt)} />
             <div className="row tight">
               <Button small onClick={() => setPicking(true)}>{t('Change')}</Button>
               <Button small kind="plain" onClick={() => onChange(null)}>{t('Take out')}</Button>
@@ -161,7 +182,7 @@ export function PictureField({ label, value, onChange, wrong }: { label: string;
   )
 }
 
-export function PicturesField({ label, max, value, onChange }: { label: string; max: number; value: Picture[]; onChange: (value: Picture[], typing?: boolean) => void }) {
+export function PicturesField({ label, max, value, onChange, children }: { label: string; max: number; value: Picture[]; onChange: (value: Picture[], typing?: boolean) => void; children: ReactNode }) {
   const desk = useDesk()
   const [picking, setPicking] = useState(false)
   const move = (from: number, to: number) => {
@@ -180,13 +201,14 @@ export function PicturesField({ label, max, value, onChange }: { label: string; 
         return (
           <div className="pg-picture is-row" key={`${p.assetId}-${i}`}>
             <span className="pg-shot">{shown ? <img src={shown.src} alt="" draggable={false} /> : <Thumb media={{ assetId: p.assetId, kind: 'image', thumb: true }} />}</span>
-            <input className="input is-small" value={p.alt} maxLength={300} aria-label={t('What can be seen?')} placeholder={t('What can be seen?')} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, alt: e.target.value } : x)), true)} />
+            <input className="input is-small" value={p.alt} aria-label={t('What can be seen?')} aria-invalid={!!limit(p.alt, LIMITS.alt).wrong || undefined} placeholder={t('What can be seen?')} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, alt: e.target.value } : x)), true)} />
             <IconButton icon="up" label={t('Move up')} bare small disabled={!i} onClick={() => move(i, i - 1)} />
             <IconButton icon="down" label={t('Move down')} bare small disabled={i === value.length - 1} onClick={() => move(i, i + 1)} />
             <IconButton icon="close" label={t('Take out')} bare small onClick={() => onChange(value.filter((_, n) => n !== i))} />
           </div>
         )
       })}
+      {children}
       {value.length < max && (
         <button type="button" className={cx('pg-add-picture', value.length > 0 && 'is-low')} onClick={() => setPicking(true)}>
           <Icon name="image" />

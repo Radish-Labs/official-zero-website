@@ -83,7 +83,7 @@ export async function run({ demo, as, phone, picture }) {
   await until('the first answer got lost', () => missed.n === 1)
   await title.fill('Resep satu dua')
   await until('all her words arrive', async () => (await putri.api(`/api/b/zero/pages/${page.id}`)).body.title === 'Resep satu dua', { timeout: 12_000 })
-  check(!(await putri.getByText('Somebody else changed this page while you were writing.').count()), 'nobody else is blamed for her own words')
+  check(!(await putri.getByRole('button', { name: 'Keep mine' }).count()), 'nobody else is blamed for her own words')
 
   // Only a computer has files that somebody can drop.
   if (phone) return

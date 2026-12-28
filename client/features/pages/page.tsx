@@ -3,7 +3,7 @@ import type { PlaceProps } from '../../app/app.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
 import { make, useAction, useApi } from '../../app/api.ts'
 import { navigate, useQuery } from '../../app/router.tsx'
-import { useAt, useBrand, useBrandId, useCan, useGo } from '../../app/session.tsx'
+import { useAt, useBrand, useBrandId, useCan, useGo, useMe } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, Chip, Search, Segmented, Select, TextField, cx } from '../../ui/controls.tsx'
 import { Dot, Empty, Ready, Table, ago, type Column } from '../../ui/data.tsx'
@@ -13,9 +13,11 @@ import { Thumb } from '../../ui/media.tsx'
 import { toastError } from '../../ui/toast.tsx'
 import { MISSING, num } from '../../../shared/money.ts'
 import { TEMPLATES } from '../../../shared/page-templates.ts'
-import { TOPICS, hasTopics, pagePath, slugify, type BlockType, type PageBoard, type PageCard, type PageFull, type PageKind } from '../../../shared/pages.ts'
-import { cut } from '../../../shared/text.ts'
+import { LIMITS, TOPICS, hasTopics, pagePath, slugify, type BlockType, type PageBoard, type PageCard, type PageFull, type PageKind } from '../../../shared/pages.ts'
 import { useAway } from './away.ts'
+import { placeOf } from './keep.ts'
+import { limit } from './limit.tsx'
+import { wordsWait } from './work.ts'
 import { BOARD, liveState, useSeePage } from './words.ts'
 import './pages.css'
 
@@ -150,8 +152,10 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
   const can = useCan()
   const see = useSeePage()
   const go = useGo()
+  const me = useMe()
+  const brand = useBrandId()
   const [copy] = useAction(async (page: PageCard) => {
-    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: page.title }), 120) })
+    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: t('{title} (copy)', { title: page.title }) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const away = useAway()
@@ -166,7 +170,10 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
           <Thumb media={p.cover ? { assetId: p.cover.assetId, kind: 'image', thumb: p.cover.thumb } : null} />
           <span>
             <strong className="lines2">{p.title || t('Untitled')}</strong>
-            <small className="clip">{p.path}</small>
+            <small className="clip">
+              {can('create') && wordsWait(placeOf(me.id, brand, p.id), p.id) && <b className="t-amber" title={t('What you wrote here is not saved yet. It waits on this device.')}>{t('Not saved')} · </b>}
+              {p.path}
+            </small>
           </span>
         </span>
       ),
@@ -323,10 +330,10 @@ function NewPage({ kind: first, campaign, pages, close }: { kind: PageKind; camp
             label={t('Title')}
             value={title}
             onChange={setTitle}
-            maxLength={120}
             autoFocus
             placeholder={kind === 'article' ? 'Cara membaca label gula' : 'Kopi tanpa gula'}
             hint={t('In the language of your readers. You can change it later.')}
+            {...limit(title.trim(), LIMITS.title)}
             onKeyDown={(e) => e.key === 'Enter' && ready && void create()}
           />
           {kind === 'article' && hasTopics(brand) && template !== 'copy' && (

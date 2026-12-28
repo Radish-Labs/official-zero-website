@@ -10,6 +10,7 @@
 .pg-cell > span:last-child { min-width: 0; }
 .pg-cell strong { display: -webkit-box; font-size: 13.5px; line-height: 1.35; }
 .pg-cell small.clip { display: block; }
+.pg-cell small > b { font-family: var(--so-font); font-weight: 600; }
 .pg-state { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .pg-state .is-second { color: var(--so-ink3); font-size: 11.5px; }
 .pg-foot { font-size: 12.5px; }
@@ -54,6 +55,7 @@ html[data-device='phone'] .pg-address .combo > input { flex-basis: 60%; height: 
 /* ---- The editor: a bar, the blocks and the page beside them ---- */
 .pg-editor { background: var(--so-frame); }
 .pg-lost { display: grid; flex: 1; place-items: center; padding: 24px; background: var(--so-panel); }
+.pg-ways { justify-content: center; }
 .pg-bar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 64px; padding: 10px 14px 10px 10px; color: var(--so-fink); }
 .pg-bar .icb, .pg-bar .btn.is-ghost { border-color: var(--so-fline); color: var(--so-fink); }
 .pg-bar .icb.is-bare { border-color: transparent; color: var(--so-fink2); }
@@ -92,6 +94,14 @@ html[data-device='phone'] .pg-address .combo > input { flex-basis: 60%; height: 
 .pg-looking { display: flex; align-items: center; gap: 10px; flex: none; min-height: 52px; padding: 8px 14px 8px 18px; border-bottom: 1px solid var(--so-line2); font-size: 13.5px; }
 .pg-looking > .ic { width: 16px; height: 16px; color: var(--so-ink2); }
 
+/* What somebody has to know while they write. It stays in sight, also when the blocks or a form below it scroll. */
+.pg-urgent { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.pg-urgent:empty { display: none; }
+.pg-side > .pg-urgent { max-height: 50%; padding: 14px 14px 8px; overflow: hidden auto; }
+.pg-side > .pg-urgent:not(:empty) + .pg-scroll { padding-top: 4px; }
+.is-phone > .pg-urgent { max-height: 44%; padding: 12px; overflow: hidden auto; border-bottom: 1px solid var(--so-line2); }
+.pg-sheet .pg-urgent { position: sticky; top: -4px; z-index: 2; margin: 0 -16px 8px; padding: 4px 16px 8px; background: var(--so-panel); }
+
 /* Short notices above the blocks */
 .pg-notice { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border: 1px solid var(--so-line2); border-radius: 18px; }
 .pg-notice > p { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; }
@@ -103,6 +113,8 @@ html[data-device='phone'] .pg-address .combo > input { flex-basis: 60%; height: 
 .pg-notes small { display: block; margin-bottom: 2px; color: var(--so-ink3); font-size: 12px; }
 .pg-notes p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pg-choice { margin-top: 8px; }
+/* Two of the buttons fit next to each other when they begin below the icon. */
+.pg-sheet .pg-choice { margin-left: -29px; }
 
 /* ---- The blocks ---- */
 .pg-blocks { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
@@ -210,9 +222,13 @@ html[data-device='phone'] .pg-pickbar .btn { min-height: 48px; }
 .pg-grid > button > i { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--so-ink); color: var(--so-panel); font: 700 12px/1 var(--so-mono); font-style: normal; }
 .pg-grid > button > i svg { width: 14px; height: 14px; stroke-width: 2.6; }
 .pg-more { align-self: center; }
-.pg-upload { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 14px 4px 6px; border: 1px solid var(--so-line2); border-radius: 16px; font-size: 13px; }
-.pg-upload img { width: 38px; height: 38px; border-radius: 10px; object-fit: cover; }
-.pg-upload .clip { flex: 1; min-width: 0; }
+.pg-upload { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 5px 14px 5px 6px; border: 1px solid var(--so-line2); border-radius: 16px; font-size: 13px; line-height: 1.4; }
+.pg-upload > img { flex: none; width: 38px; height: 38px; border-radius: 10px; object-fit: cover; }
+.pg-upload > svg { flex: none; width: 17px; height: 17px; margin: 0 10px; color: var(--so-ink2); }
+.pg-upload[role] > svg { color: var(--so-red); }
+.pg-upload[role] { padding-right: 6px; }
+.pg-upload > span:not(.mono) { flex: 1; min-width: 0; }
+.pg-upload > span > span { display: block; }
 html[data-device='phone'] .pg-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 html[data-device='phone'] .pg-picture.is-row { grid-template-columns: 44px minmax(0, 1fr) auto auto auto; gap: 0; }
 
@@ -225,6 +241,7 @@ html[data-device='phone'] .pg-picture.is-row { grid-template-columns: 44px minma
 .pg-square { display: grid; min-width: 86px; height: 100%; min-height: 38px; color: var(--so-ink); font-size: 13px; line-height: 18px; text-align: left; }
 .pg-square::after { content: attr(data-text) ' '; visibility: hidden; }
 .pg-square > textarea, .pg-square::after { grid-area: 1 / 1; min-width: 0; width: 100%; padding: 10px; border: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pg-square > textarea[aria-invalid], .pg-picture > .input[aria-invalid] { color: var(--so-red); }
 .pg-square > textarea { display: block; height: 100%; overflow: hidden; background: transparent; color: inherit; resize: none; outline-offset: -2px; }
 th > .pg-square { font-weight: 600; }
 th > .pg-square > textarea, th > .pg-square::after { padding-right: 28px; }
@@ -291,6 +308,8 @@ html[data-device='phone'] .pg-compare .icb { width: 30px; height: 38px; }
 .pg-editor.is-phone { background: var(--so-panel); }
 .is-phone .pg-bar { min-height: 60px; padding: calc(8px + var(--safe-t)) 8px 6px 4px; background: var(--so-frame); }
 .is-phone .pg-name { margin-right: 0; }
+/* When it gets narrow, the tag goes first. */
+.is-phone .pg-name .pg-state, .is-phone .pg-name .state { flex-wrap: wrap; max-height: 20px; overflow: hidden; }
 .is-phone .pg-name .pg-state { gap: 8px; }
 .is-phone .pg-name .is-second { display: none; }
 html[data-device='phone'] .no-dock:has(.pg-actions:not(:empty)) ~ .toasts { bottom: calc(82px + var(--safe-b)); }

@@ -1,25 +1,28 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { PlaceProps } from '../../app/app.tsx'
 import { api, make, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
 import { useRead } from '../../app/read.ts'
 import { navigate } from '../../app/router.tsx'
-import { useAt, useBrand, useCan, useGo, useMe } from '../../app/session.tsx'
+import { useAt, useBrand, useBrandId, useCan, useGo, useMe } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, IconButton, Segmented, cx } from '../../ui/controls.tsx'
 import { Alert, Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Confirm, MoreMenu, Sheet, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { clearToasts, toast, toastError } from '../../ui/toast.tsx'
-import { blockRule, materialOf, stops, type PageChoices, type PageFull, type PageIssue, type PageMedia } from '../../../shared/pages.ts'
-import { cut } from '../../../shared/text.ts'
+import { LONGEST, blockRule, materialOf, stops, tooLong, type PageChoices, type PageFull, type PageIssue, type PageMedia } from '../../../shared/pages.ts'
+import type { Stamp } from '../../../shared/types.ts'
 import { BlockForm, BlockList, DETAILS } from './blocks.tsx'
+import { brief } from '../review/words.ts'
 import { useAway } from './away.ts'
 import { DeskContext } from './desk.ts'
+import { placeOf, unsaved } from './keep.ts'
+import { sayIssue } from './limit.tsx'
 import { PageState } from './page.tsx'
 import { ChecksPanel, DetailsForm, HistoryPanel, SettingsPanel } from './panels.tsx'
 import { Preview, type Device, type Pick } from './preview.tsx'
 import { ChangedDialog, CompareDialog, LeadsHere, Note, PublishDialog, SendBackDialog, SubmitDialog, useVersions, type Version } from './review.tsx'
-import { useWork, type SaveState } from './work.ts'
+import { lastWords, useWork, type SaveState } from './work.ts'
 import { liveState, useSeePage } from './words.ts'
 import './pages.css'
 
@@ -27,22 +30,33 @@ export default function Editor({ rest }: PlaceProps) {
   const id = rest[0] ?? ''
   const at = useAt()
   const go = useGo()
+  const can = useCan()
+  const place = placeOf(useMe().id, useBrandId(), id)
   const [page, setPage] = useState<PageFull | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
+  const [tries, again] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     let here = true
     setPage(null)
     setError(null)
-    api<PageFull>(at(`/pages/${id}`)).then((found) => here && setPage(found), (problem) => here && setError(problem))
+    lastWords(id)
+      .then(() => api<PageFull>(at(`/pages/${id}`)))
+      .then((found) => here && setPage(found), (problem) => here && setError(problem))
     return () => void (here = false)
-  }, [id])
+  }, [id, tries])
+  const [bring, bringing] = useAction(async () => setPage(await send<PageFull>('POST', at(`/pages/${id}/restore`))), toastError)
   if (page?.id === id) return <Desk key={id} first={page} />
+  const waits = !!error && can('create') && unsaved(place).length > 0
   return (
     <div className="so-full pg-editor">
       {error ? (
         <div className="pg-lost">
-          <Empty icon="pages" title={error.message}>
-            <Button to={go('/pages')} kind="main">{t('To all pages')}</Button>
+          <Empty icon="pages" title={error.message} note={waits && t('What you wrote here is not saved yet. It waits on this device.')}>
+            <div className="row tight wrap pg-ways">
+              {error.status === 404 && waits && <Button kind="main" icon="undo" busy={bringing} onClick={() => void bring()}>{t('Bring back')}</Button>}
+              {error.status !== 404 && error.status !== 403 && <Button kind="main" icon="refresh" onClick={again}>{t('Try again')}</Button>}
+              <Button to={go('/pages')}>{t('To all pages')}</Button>
+            </div>
           </Empty>
         </div>
       ) : (
@@ -53,7 +67,7 @@ export default function Editor({ rest }: PlaceProps) {
 }
 
 type Tab = 'blocks' | 'settings' | 'checks' | 'history'
-type Asked = 'changed' | 'submit' | 'publish' | 'send-back' | 'offline' | 'edit' | { compare: [number, number] } | { back: number } | null
+type Asked = 'changed' | 'other' | 'submit' | 'publish' | 'send-back' | 'offline' | 'edit' | { compare: [number, number] } | { back: number } | null
 
 function Desk({ first }: { first: PageFull }) {
   const at = useAt()
@@ -62,9 +76,11 @@ function Desk({ first }: { first: PageFull }) {
   const me = useMe()
   const brand = useBrand()
   const phone = usePhone()
-  const work = useWork(first)
-  const { page, doc } = work
-  const { before: read, seen } = useRead(page, (one) => JSON.stringify(materialOf(one.doc)), ({ updatedBy: by }) => by.type === 'user' && by.id === me.id)
+  const readOnly = !can('create')
+  const work = useWork(first, !readOnly)
+  const { page, doc, locked } = work
+  const isMe = (by: Stamp | null | undefined) => by?.type === 'user' && by.id === me.id
+  const { before: read, theirs, seen, knows } = useRead(page, (one) => JSON.stringify(materialOf(one.doc)), (one) => !!isMe(one.updatedBy))
   const choices = useApi<PageChoices>(at('/pages/choices')).data
   const [media, setMedia] = useState<PageMedia>(first.media)
   const [tab, setTab] = useState<Tab>('blocks')
@@ -72,19 +88,18 @@ function Desk({ first }: { first: PageFull }) {
   const [device, setDevice] = useState<Device>('computer')
   const [open, setOpen] = useState<string | null>(null)
   const [picked, setPicked] = useState<Pick | null>(null)
-  const [unlocked, setUnlocked] = useState(false)
   const [asked, setAsked] = useState<Asked>(null)
   const [looking, setLooking] = useState<Version | null>(null)
   const waiting = useRef<string | null>(null)
   const versions = useVersions(page.id)
 
-  const readOnly = !can('create')
   const decides = can('approve')
-  const locked = page.status === 'approved' && !unlocked
   // Pale examples are for whoever writes. An approver sees what will go online, unless it is still a draft of their own.
   const drafting = page.createdBy.type === 'user' && page.createdBy.id === me.id && (page.status === 'draft' || page.status === 'sent_back')
   const examples = !readOnly && (!decides || drafting)
-  const blocked = stops(page.issues).length
+  // The editor counts along, so a text that gets too long says so at once and not only after the next save.
+  const long = useMemo(() => tooLong(doc, page.kind), [doc, page.kind])
+  const issues = [...long, ...page.issues.filter((one) => !one.long)]
   const host = new URL(brand.site).hostname
   const see = useSeePage()
   useEffect(() => {
@@ -121,10 +136,12 @@ function Desk({ first }: { first: PageFull }) {
     if (['title', 'summary', 'topic', 'author'].includes(issue.field ?? '')) return openBlock(DETAILS, 'list')
     if (issue.field) setTab('settings')
   }
-  const undo = () => !locked && !looking && work.undo()
-  const redo = () => !locked && !looking && work.redo()
+  // While it is open whether the approval may go, the letters that ask for it can still be taken back.
+  const steps = !looking && (!locked || work.state === 'approved')
+  const undo = () => steps && work.undo()
+  const redo = () => steps && work.redo()
   const keys = (key: string, shift: boolean) => {
-    if (key === 's') void work.flush().then((ok) => ok && toast(t('Saved')))
+    if (key === 's') void ready().then((ok) => ok && toast(t('Saved')))
     else if (key === 'y' || shift) redo()
     else undo()
   }
@@ -142,7 +159,20 @@ function Desk({ first }: { first: PageFull }) {
 
   /* ---- Decisions ---- */
 
+  // One that is longer than anybody writes is not even saved. The sentence of the server would name it in English.
+  const huge = long.find(({ vars }) => Number(vars!.n) + Number(vars!.max) > LONGEST)
+  const problem = huge ? sayIssue(huge) : work.problem
+  /** Nothing goes on while words on this screen are not saved yet, and then this says what they wait for. */
+  const ready = async () => {
+    if (await work.flush()) return true
+    const { state, problem: why } = work.latest()
+    // The answer that is missing stands on the page, so the question that lies over it goes.
+    if (state !== 'offline') setAsked(null)
+    toast(t('Your last words are not saved yet.'), { tone: 'info', note: state === 'stale' ? t('Choose first which version stays.') : state === 'approved' ? t('Say first whether the approved page should change.') : huge ? problem : why })
+    return false
+  }
   const [reason, setReason] = useState('')
+  const [answer, setAnswer] = useState('')
   const [act, acting] = useAction(
     async (name: string, body: object, done: (next: PageFull) => void) => {
       const exact = ['approve', 'publish', 'roll-back'].includes(name)
@@ -150,10 +180,10 @@ function Desk({ first }: { first: PageFull }) {
       if (read && ['approve', 'publish', 'send-back'].includes(name)) return setAsked('changed')
       // A decision is about the version on this screen, not about one that arrived in this very moment.
       const typed = work.state !== 'saved'
-      if (!(await work.flush())) return
-      const { version, revision, id } = typed ? work.latest() : page
-      const next = await send<PageFull>('POST', at(`/pages/${id}/${name}`), { version, ...(exact ? { revision } : {}), ...body })
-      work.adopt(next)
+      if (!(await ready())) return
+      const seen = typed ? work.latest().page : page
+      if (['submit', 'approve', 'publish'].includes(name) && stops(seen.issues).length) return showChecks()
+      const next = await work.beside(({ id, version, revision }) => send<PageFull>('POST', at(`/pages/${id}/${name}`), { version, ...(exact ? { revision } : {}), ...body }), seen)
       setAsked(null)
       // “Approved” is old news once the page is published.
       clearToasts()
@@ -163,41 +193,52 @@ function Desk({ first }: { first: PageFull }) {
     },
     (error) => {
       setAsked(null)
-      if (error.code === 'stale') void work.catchUp().catch(toastError)
-      if (error.code === 'not-ready') (setTab('checks'), setSide('checks'))
-      toastError(error)
+      if (error.code !== 'not-ready') return toastError(error)
+      // Something around the page changed, such as a link that was taken away. The new checks say what.
+      void work.catchUp().catch(toastError)
+      showChecks()
     },
   )
-  const submit = (note: string) => act('submit', { note }, () => toast(t('Submitted for review.')))
-  const approve = () => (blocked ? showChecks() : void act('approve', {}, () => (setUnlocked(false), setOpen(null), toast(t('Approved.'), { note: t('It is not on the website yet.') }))))
+  const submit = () => act('submit', { note: answer.trim() }, () => (setAnswer(''), toast(t('Submitted for review.'))))
+  const approve = () => act('approve', {}, () => (setOpen(null), toast(t('Approved.'), { note: t('It is not on the website yet.') })))
   const sendBack = () => act('send-back', { note: reason.trim() }, () => (setReason(''), toast(t('Sent back.'))))
   const seeIt = { label: t('Open'), run: () => window.open(see(page.id, page.url), '_blank', 'noopener') }
   const publish = () => act('publish', {}, () => toast(t('Published.'), { note: t('The website shows it within about a minute.'), action: seeIt }))
   const offline = () => act('offline', {}, () => toast(t('Taken off the website.'), { note: t('Visitors read that this page is no longer available.') }))
   const back = (revision: number) => act('roll-back', { revision }, () => (setLooking(null), toast(t('Version {n} is online again.', { n: revision }), { note: t('The website shows it within about a minute.'), action: seeIt })))
   const [setCampaign] = useAction(async (campaignId: string | null) => {
-    if (!(await work.flush())) return
-    work.adopt(await send<PageFull>('PATCH', at(`/pages/${page.id}`), { version: work.latest().version, campaignId }))
+    if (await ready()) await work.beside(({ id, version }) => send<PageFull>('PATCH', at(`/pages/${id}`), { version, campaignId }))
   }, toastError)
+  const newLink = () => work.beside(({ id }) => send<PageFull>('POST', at(`/pages/${id}/preview`)))
   const [copyPage] = useAction(async () => {
-    if (!(await work.flush())) return
-    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: doc.title }), 120) })
+    if (!(await ready())) return
+    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: t('{title} (copy)', { title: doc.title }) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const away = useAway()
-  const remove = async () => (await work.flush()) && away(work.latest(), () => navigate(go('/pages')))
+  const remove = async () => (await ready()) && away(work.latest().page, () => navigate(go('/pages')))
   const showChecks = () => {
+    setAsked(null)
     setTab('checks')
     setSide('checks')
-    if (phone) return
     toast(t('Something is missing first.'), { tone: 'info' })
   }
-  const askSubmit = () => (blocked ? showChecks() : setAsked('submit'))
+  /** Asks when the page can really go on, and otherwise says at once what is missing. */
+  const [ask, asking] = useAction(async (what: 'submit' | 'publish') => {
+    if (await ready()) stops(work.latest().page.issues).length ? showChecks() : setAsked(what)
+  }, toastError)
+  // Somebody sent the page back while it is being written. The note stands above the blocks, and an open form lies over it.
+  const status = useRef(page.status)
+  useEffect(() => {
+    const news = page.status === 'sent_back' && status.current !== 'sent_back' && !isMe(page.note?.by)
+    status.current = page.status
+    if (news && page.note) toast(t('{name} sent this page back.', { name: nameOf(page.note.by) }), { tone: 'info', note: brief(page.note.text, 140) })
+  }, [page.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- Versions ---- */
 
   const [look] = useAction(async (revision: number) => {
-    if (revision === work.latest().revision) return setLooking(null)
+    if (revision === work.latest().page.revision) return setLooking(null)
     setLooking(await versions.load(revision))
     if (phone) (setSide('look'), setTab('blocks'))
   }, toastError)
@@ -222,11 +263,11 @@ function Desk({ first }: { first: PageFull }) {
     if (read && decides) actions.push(<Button key="changed" kind="main" onClick={() => setAsked('changed')}>{t('See what changed')}</Button>)
     else if (page.status === 'approved') {
       if (page.board === 'live') actions.push(<Button key="see" kind={phone ? 'main' : 'ghost'} icon="open" href={see(page.id, page.url)}>{t('See it on the website')}</Button>)
-      else if (decides) actions.push(<Button key="publish" kind="main" icon="globe" onClick={() => setAsked('publish')}>{t('Publish…')}</Button>)
+      else if (decides) actions.push(<Button key="publish" kind="main" icon="globe" busy={asking} onClick={() => void ask('publish')}>{t('Publish…')}</Button>)
     } else if (decides) {
       if (page.status === 'review') actions.push(<Button key="back" onClick={() => setAsked('send-back')}>{t('Send back')}</Button>)
-      actions.push(<Button key="approve" kind="main" icon="check" busy={acting && !asked} onClick={approve}>{t('Approve')}</Button>)
-    } else if (!readOnly && page.status !== 'review') actions.push(<Button key="submit" kind="main" icon="send" onClick={askSubmit}>{t('Submit for review')}</Button>)
+      actions.push(<Button key="approve" kind="main" icon="check" busy={acting && !asked} onClick={() => void approve()}>{t('Approve')}</Button>)
+    } else if (!readOnly && page.status !== 'review') actions.push(<Button key="submit" kind="main" icon="send" busy={asking} onClick={() => void ask('submit')}>{t('Submit for review')}</Button>)
   }
   const more: (MenuItem | false)[] = [
     !!phone && { label: t('Address and Google'), icon: 'globe', onClick: () => setTab('settings') },
@@ -235,7 +276,7 @@ function Desk({ first }: { first: PageFull }) {
     page.online && { label: t('See it on the website'), icon: 'open', href: see(page.id, page.url) },
     { label: t('Open the preview link'), note: t('Shows the draft on {site}', { site: host }), icon: 'eye', href: see(page.id, page.previewUrl, 'newest') },
     !readOnly && { label: t('Make a copy'), icon: 'copy', onClick: () => void copyPage() },
-    decides && (page.status === 'draft' || page.status === 'sent_back') && { label: t('Submit for review'), icon: 'send', onClick: askSubmit },
+    decides && (page.status === 'draft' || page.status === 'sent_back') && { label: t('Submit for review'), icon: 'send', onClick: () => void ask('submit') },
     decides && page.status === 'draft' && !read && { label: t('Send back'), icon: 'comment', onClick: () => setAsked('send-back') },
     decides && page.online && 'line',
     decides && page.online && { label: t('Take it off the website'), icon: 'hold', danger: true, onClick: () => setAsked('offline') },
@@ -243,30 +284,78 @@ function Desk({ first }: { first: PageFull }) {
     !readOnly && !page.online && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => void remove() },
   ]
 
-  const leave = async () => {
-    await work.flush()
-    navigate(go('/pages'))
-  }
-  const desk = { id: page.id, brand: brand.id, kind: page.kind, media, learn, choices, issues: page.issues }
+  const desk = { id: page.id, brand: brand.id, kind: page.kind, media, learn, choices, issues }
   const details = <DetailsForm doc={doc} change={work.change} fixed={page.wasOnline} />
   const block = open && open !== DETAILS ? doc.blocks.find((b) => b.id === open) : undefined
 
-  const notices = (
+  /** Editing an approved page is asked in the same words before somebody writes and after the first letters. */
+  const [edit, editNote] = page.online
+    ? [t('Write a new version?'), t('What is online stays as it is. The new version needs an approval before it can be published.')]
+    : [t('Change an approved page?'), t('The approval is for exactly this version. After a change, somebody has to approve it again.')]
+  const { other } = work
+  const [loadTheirs] = useAction(async () => {
+    await work.theirs()
+    // Who chose it below the list of changes has seen them.
+    if (asked === 'other') knows(work.latest().page)
+    setAsked(null)
+  }, toastError)
+  const [keepMine] = useAction(async () => {
+    setAsked(null)
+    await work.ours()
+    knows(work.latest().page)
+  }, toastError)
+  const choice = (
     <>
-      {(work.state === 'stale') && (
-        <Alert tone="amber" title={t('Somebody else changed this page while you were writing.')}>
+      <Button small onClick={() => void keepMine()}>{t('Keep mine')}</Button>
+      <Button small onClick={() => void loadTheirs()}>{t('Load the other version')}</Button>
+    </>
+  )
+  // What somebody has to know while they write stands above everything, also over an open form.
+  const urgent = (
+    <>
+      {work.gone ? (
+        <Alert tone="red" title={t('This page is not here any more.')}>
+          {t('Your last words are not saved yet.')}
           <span className="row tight wrap pg-choice">
-            <Button small kind="main" onClick={() => void work.theirs().catch(toastError)}>{t('Load their version')}</Button>
-            <Button small onClick={() => void work.ours().catch(toastError)}>{t('Keep mine')}</Button>
+            <Button small icon="undo" onClick={() => void work.restore().catch(toastError)}>{t('Bring back')}</Button>
+          </span>
+        </Alert>
+      ) : (
+        work.state === 'refused' && <Alert tone="red" title={t('The last change could not be saved.')}>{problem}</Alert>
+      )}
+      {work.cut && <Alert tone="amber" title={t('Your last words are not saved yet.')}>{work.problem}</Alert>}
+      {other && (
+        <Alert tone="amber" title={isMe(other.page.updatedBy) ? t('You also changed this page somewhere else.') : t('{name} changed this page while you were writing.', { name: nameOf(other.page.updatedBy) })}>
+          {t('Your words here are not saved yet. Which version should stay?')}
+          <span className="row tight wrap pg-choice">
+            <Button small onClick={() => setAsked('other')}>{t('See what changed')}</Button>
+            {choice}
           </span>
         </Alert>
       )}
-      {read && (
-        <Alert tone="amber" title={t('This page changed while you were looking at it.')} action={!decides && <Button small onClick={() => setAsked('changed')}>{t('See what changed')}</Button>}>
-          {t('{name} saved a new version {when}.', { name: nameOf(page.updatedBy), when: ago(page.updatedAt) })}
+      {work.state === 'approved' && (
+        <Alert tone="amber" title={edit}>
+          {t('Your last words are not saved yet.')} {editNote}
+          <span className="row tight wrap pg-choice">
+            <Button small icon="edit" onClick={work.unlock}>{t('Edit')}</Button>
+            <Button small onClick={() => (work.revert(), setOpen(null))}>{t('Leave it as it is')}</Button>
+          </span>
         </Alert>
       )}
-      {work.state === 'refused' && <Alert tone="red" title={t('The last change could not be saved.')}>{work.problem}</Alert>}
+      {read && theirs && !other && (
+        <Alert tone="amber" title={t('This page changed while you were looking at it.')}>
+          {t('{name} saved a new version {when}.', { name: nameOf(theirs.updatedBy), when: ago(theirs.updatedAt) })}
+          {!decides && (
+            <span className="row tight wrap pg-choice">
+              <Button small onClick={() => setAsked('changed')}>{t('See what changed')}</Button>
+            </span>
+          )}
+        </Alert>
+      )}
+    </>
+  )
+  const notices = (
+    <>
       {(page.status === 'sent_back' || page.status === 'review') && <Note page={page} reply={page.status === 'review'} />}
       {page.status === 'review' && page.changed && page.before && !read && (
         <div className="pg-notice">
@@ -285,7 +374,7 @@ function Desk({ first }: { first: PageFull }) {
           </p>
         </div>
       )}
-      {locked && !readOnly && (
+      {locked && !readOnly && work.state !== 'approved' && (
         <div className="pg-notice">
           <p>
             <strong>{page.board === 'live' ? t('This version is published.') : t('This version is approved.')}</strong>
@@ -312,8 +401,8 @@ function Desk({ first }: { first: PageFull }) {
     </>
   )
   const list = <BlockList doc={doc} open={open} onOpen={(id) => openBlock(id, 'list')} change={work.change} show={(id) => setPicked({ id, scroll: true })} may={may} readOnly={readOnly} folded={phone} details={details} />
-  const settings = <SettingsPanel page={page} doc={doc} change={work.change} setCampaign={(id) => void setCampaign(id)} setPage={work.adopt} readOnly={readOnly || locked} />
-  const checks = <ChecksPanel issues={page.issues} go={goTo} />
+  const settings = <SettingsPanel page={page} doc={doc} change={work.change} setCampaign={(id) => void setCampaign(id)} newLink={newLink} readOnly={readOnly || locked} />
+  const checks = <ChecksPanel issues={issues} go={goTo} />
   const past = <HistoryPanel page={page} looking={looking?.revision ?? null} look={(n) => void look(n)} compare={compare} back={(n) => setAsked({ back: n })} reuse={(n) => void reuse(n)} readOnly={readOnly} />
   const view = (
     <Preview
@@ -332,6 +421,8 @@ function Desk({ first }: { first: PageFull }) {
       bare={phone}
     />
   )
+  // On a phone a form lies over the page. What is urgent stands in there then.
+  const sheet = !phone ? null : block || open === DETAILS ? 'block' : tab === 'settings' || tab === 'history' ? tab : null
   const banner = looking && (
     <div className="pg-looking">
       <Icon name="history" />
@@ -346,20 +437,20 @@ function Desk({ first }: { first: PageFull }) {
     <DeskContext.Provider value={desk}>
       <div className={cx('so-full pg-editor', phone && 'is-phone', 'no-dock')}>
         <header className="pg-bar on-frame">
-          <IconButton icon="back" label={t('To all pages')} bare onClick={() => void leave()} />
+          <IconButton icon="back" label={t('To all pages')} bare onClick={() => navigate(go('/pages'))} />
           <div className="pg-name">
             <strong className="clip">{doc.title || t('Untitled')}</strong>
             <span>
               <PageState page={page} />
-              <SaveNote state={work.state} />
+              <SaveNote state={work.state} short={phone} />
             </span>
           </div>
           {!phone && (
             <>
               {!readOnly && (
                 <div className="pg-steps">
-                  <IconButton icon="undo" label={t('Undo')} bare disabled={!work.canUndo || locked || !!looking} onClick={undo} />
-                  <IconButton icon="undo" className="is-redo" label={t('Redo')} bare disabled={!work.canRedo || locked || !!looking} onClick={redo} />
+                  <IconButton icon="undo" label={t('Undo')} bare disabled={!work.canUndo || !steps} onClick={undo} />
+                  <IconButton icon="undo" className="is-redo" label={t('Redo')} bare disabled={!work.canRedo || !steps} onClick={redo} />
                 </div>
               )}
               <Segmented
@@ -374,7 +465,7 @@ function Desk({ first }: { first: PageFull }) {
               />
             </>
           )}
-          {phone && !readOnly && !locked && <IconButton icon="undo" label={t('Undo')} bare disabled={!work.canUndo} onClick={undo} />}
+          {phone && !readOnly && steps && <IconButton icon="undo" label={t('Undo')} bare disabled={!work.canUndo} onClick={undo} />}
           <MoreMenu items={more} bare={phone} />
           {!phone && actions}
         </header>
@@ -389,27 +480,35 @@ function Desk({ first }: { first: PageFull }) {
                 options={[
                   { value: 'look', label: t('Preview') },
                   { value: 'edit', label: t('Blocks') },
-                  { value: 'checks', label: t('Checks'), ...(page.issues.length ? { count: page.issues.length } : {}) },
+                  { value: 'checks', label: t('Checks'), ...(issues.length ? { count: issues.length } : {}) },
                 ]}
               />
             </div>
+            {!sheet && <div className="pg-urgent">{urgent}</div>}
             <div className="pg-body">
               <div className="pg-pane is-view" hidden={side !== 'look'}>
                 {banner}
                 {!looking && <div className="pg-top">{notices}</div>}
                 {view}
               </div>
-              {side === 'edit' && <div className="pg-pane" data-scroll>{list}</div>}
+              {side === 'edit' && (
+                <div className="pg-pane" data-scroll>
+                  <div className="pg-top">{notices}</div>
+                  {list}
+                </div>
+              )}
               {side === 'checks' && <div className="pg-pane" data-scroll>{checks}</div>}
             </div>
             {actions.length > 0 && <footer className="pg-actions">{actions}</footer>}
-            {(block || open === DETAILS) && (
+            {sheet === 'block' && (
               <Sheet className="pg-sheet" title={block ? t(blockRule(block.type)!.name) : page.kind === 'article' ? t('Title and summary') : t('Name and description')} close={() => setOpen(null)} footer={<Button kind="main" wide tall onClick={() => setOpen(null)}>{t('Done')}</Button>}>
+                <div className="pg-urgent">{urgent}</div>
                 {block ? <BlockForm block={block} change={work.change} /> : details}
               </Sheet>
             )}
-            {(tab === 'settings' || tab === 'history') && (
+            {sheet && sheet !== 'block' && (
               <Sheet className="pg-sheet" tall title={tab === 'settings' ? t('Address and Google') : t('Versions and history')} close={() => setTab('blocks')}>
+                <div className="pg-urgent">{urgent}</div>
                 {tab === 'settings' ? settings : past}
               </Sheet>
             )}
@@ -425,10 +524,11 @@ function Desk({ first }: { first: PageFull }) {
                 options={[
                   { value: 'blocks', label: t('Blocks') },
                   { value: 'settings', label: t('Address and Google') },
-                  { value: 'checks', label: t('Checks'), ...(page.issues.length ? { count: page.issues.length } : {}) },
+                  { value: 'checks', label: t('Checks'), ...(issues.length ? { count: issues.length } : {}) },
                   { value: 'history', label: t('History') },
                 ]}
               />
+              <div className="pg-urgent">{urgent}</div>
               <div className="pg-scroll" data-scroll>
                 <div className="pg-top">{notices}</div>
                 {tab === 'blocks' && list}
@@ -445,8 +545,16 @@ function Desk({ first }: { first: PageFull }) {
         )}
       </div>
 
-      {asked === 'changed' && read && <ChangedDialog read={read} page={page} close={() => setAsked(null)} seen={() => (seen(), setAsked(null))} />}
-      {asked === 'submit' && <SubmitDialog page={page} busy={acting} close={() => setAsked(null)} submit={(note) => void submit(note)} />}
+      {asked === 'changed' && read && theirs && (
+        <ChangedDialog from={read} page={theirs} close={() => setAsked(null)}>
+          <Button onClick={() => setAsked(null)}>{t('Close')}</Button>
+          <Button kind="main" onClick={() => (seen(), setAsked(null))} data-autofocus>{t('I have seen it')}</Button>
+        </ChangedDialog>
+      )}
+      {asked === 'other' && other && (
+        <ChangedDialog from={{ doc: other.from, media }} page={other.page} close={() => setAsked(null)}>{choice}</ChangedDialog>
+      )}
+      {asked === 'submit' && <SubmitDialog page={page} note={answer} write={setAnswer} busy={acting} close={() => setAsked(null)} submit={() => void submit()} />}
       {asked === 'send-back' && <SendBackDialog note={reason} write={setReason} busy={acting} close={() => setAsked(null)} send={() => void sendBack()} />}
       {asked === 'publish' && <PublishDialog page={page} busy={acting} close={() => setAsked(null)} publish={() => void publish()} />}
       {asked === 'offline' && (
@@ -456,12 +564,12 @@ function Desk({ first }: { first: PageFull }) {
       )}
       {asked === 'edit' && (
         <Confirm
-          title={page.online ? t('Write a new version?') : t('Change an approved page?')}
-          note={page.online ? t('What is online stays as it is. The new version needs an approval before it can be published.') : t('The approval is for exactly this version. After a change, somebody has to approve it again.')}
+          title={edit}
+          note={editNote}
           yes={t('Edit')}
           close={() => (setAsked(null), (waiting.current = null))}
           onYes={() => {
-            setUnlocked(true)
+            work.unlock()
             setAsked(null)
             if (phone) setSide('edit')
             setTab('blocks')
@@ -487,11 +595,11 @@ function Desk({ first }: { first: PageFull }) {
   )
 }
 
-/** Quiet while everything is fine. */
-function SaveNote({ state }: { state: SaveState }) {
-  const text = { saved: t('Saved'), waiting: t('Saving…'), saving: t('Saving…'), offline: t('No connection. Trying again…'), refused: t('Not saved'), stale: t('Not saved') }[state]
+/** Quiet while everything is fine. A phone has no room for the reason next to the title, and says it in a notice. */
+function SaveNote({ state, short }: { state: SaveState; short: boolean }) {
+  const text = { saved: t('Saved'), waiting: t('Saving…'), saving: t('Saving…'), offline: short ? t('Not saved') : t('No connection. Trying again…'), refused: t('Not saved'), stale: t('Not saved'), approved: t('Not saved') }[state]
   return (
-    <span className={cx('pg-saved', ['offline', 'refused', 'stale'].includes(state) && 't-amber')} role="status">
+    <span className={cx('pg-saved', ['offline', 'refused', 'stale', 'approved'].includes(state) && 't-amber')} role="status">
       {text}
     </span>
   )

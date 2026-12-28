@@ -4,6 +4,7 @@ import { Button, IconButton, TextField, cx } from '../../ui/controls.tsx'
 import { Popover } from '../../ui/overlay.tsx'
 import { marksIn } from '../../../shared/marks.ts'
 import { cleanHref, neat, parseRich, richHtml, tidy, writeRich, type Inline, type Para } from '../../../shared/rich.ts'
+import { limit } from './limit.tsx'
 
 /* ---- From what the browser holds to our own small tree. Everything that is not on the list turns into plain words ---- */
 
@@ -181,7 +182,7 @@ export function RichField({ label, value, onChange, hint, headings = false, exam
     if (key === 'u') event.preventDefault()
   }
 
-  const long = [...value].length
+  const { count, wrong } = limit(value, max)
   const tool = (icon: Parameters<typeof IconButton>[0]['icon'] | string, name: string, pressed: boolean | undefined, act: (anchor: HTMLElement) => void) => (
     <button type="button" className={cx('pg-mark', typeof icon === 'string' && icon.length < 3 && `is-${icon.toLowerCase()}`)} aria-label={name} title={name} aria-pressed={!!pressed} onPointerDown={(e) => e.preventDefault()} onClick={(e) => act(e.currentTarget)}>
       {icon === 'ul' ? <Bullets /> : icon === 'ol' ? <Numbers /> : icon === 'link' ? <Chain /> : icon}
@@ -191,7 +192,7 @@ export function RichField({ label, value, onChange, hint, headings = false, exam
     <div className={cx('field', className)} onFocus={() => setNear(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setNear(false)}>
       <span className="label" id={id}>
         {label}
-        {long > max * 0.85 && <em className={long > max ? 't-red' : undefined}>{`${long} / ${max}`}</em>}
+        {count && <em>{count}</em>}
       </span>
       <div className={cx('pg-rich', small && 'is-small', near && 'is-near')}>
         <div
@@ -202,6 +203,7 @@ export function RichField({ label, value, onChange, hint, headings = false, exam
           role="textbox"
           aria-multiline="true"
           aria-labelledby={id}
+          aria-invalid={!!wrong || undefined}
           data-empty={!value || undefined}
           data-example={example}
           spellCheck
@@ -221,7 +223,7 @@ export function RichField({ label, value, onChange, hint, headings = false, exam
           {tool('link', t('Link'), on.a, startLink)}
         </div>
       </div>
-      {hint && <span className="hint">{hint}</span>}
+      {wrong ? <span className="wrong" role="alert">{wrong}</span> : hint && <span className="hint">{hint}</span>}
       {linking && <LinkBox anchor={linking.anchor} href={linking.href} done={setLink} close={() => setLinking(null)} />}
     </div>
   )

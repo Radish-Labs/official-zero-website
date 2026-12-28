@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { t } from '../../app/i18n.ts'
 import { Button, Field, IconButton, Segmented, Select, TextArea, TextField, cx, type Option } from '../../ui/controls.tsx'
 import { Dialog, MoreMenu, usePhone } from '../../ui/overlay.tsx'
 import { Icon, type IconName } from '../../ui/icons.tsx'
 import { PublicField } from '../../ui/public.tsx'
 import {
-  BLOCKS, EMPTY_BLOCK, MOST_BLOCKS, SITE_PLACES, blockRule, blockTitle, marketplaceOf, newBlock, newBlockId, newButton, phoneOf, productsFor, siteOf, youtubeId,
-  type Block, type BlockField, type BlockType, type ButtonKind, type Item, type PageButton, type PageDoc, type PageIssue, type Picture,
+  BLOCKS, EMPTY_BLOCK, LIMITS, MOST_BLOCKS, SITE_PLACES, blockRule, blockTitle, marketplaceOf, newBlock, newBlockId, newButton, phoneOf, productsFor, siteOf, youtubeId,
+  type Block, type BlockField, type BlockType, type ButtonKind, type Item, type PageButton, type PageDoc, type Picture,
 } from '../../../shared/pages.ts'
 import { cleanHref } from '../../../shared/rich.ts'
 import { useDesk } from './desk.ts'
+import { TooLong, limit, sayIssue } from './limit.tsx'
 import { PictureField, PicturesField } from './pictures.tsx'
 import { RichField } from './rich.tsx'
 
@@ -21,8 +22,8 @@ export const DETAILS = 'head'
 export function BlockForm({ block, change }: { block: Block; change: Change }) {
   const { issues } = useDesk()
   const value = block as unknown as Record<string, any>
-  // An empty form says by itself that it is empty.
-  const own = issues.filter((i) => i.block === block.id && i.message !== EMPTY_BLOCK)
+  // An empty form says by itself that it is empty, and a text that is too long says so at its field.
+  const own = issues.filter((i) => i.block === block.id && i.message !== EMPTY_BLOCK && !i.long)
   const put = (patch: Record<string, unknown>, typing = false) =>
     change((doc) => ({ ...doc, blocks: doc.blocks.map((b) => (b.id === block.id ? ({ ...b, ...patch } as Block) : b)) }), typing ? `${block.id}.${Object.keys(patch).join()}` : undefined)
   return (
@@ -39,22 +40,23 @@ export function BlockForm({ block, change }: { block: Block; change: Change }) {
     </div>
   )
 }
-export const sayIssue = (issue: PageIssue) => t(issue.message, issue.vars && Object.fromEntries(Object.entries(issue.vars).map(([k, v]) => [k, typeof v === 'string' && (k === 'name' || k === 'field') ? t(v) : v])))
 
 function One({ field, value, block, set, put }: { field: BlockField; value: any; block: Block; set: (next: unknown, typing?: boolean) => void; put: (patch: Record<string, unknown>, typing?: boolean) => void }) {
   const label = t(field.label)
   const hint = field.hint && t(field.hint)
   switch (field.kind) {
-    case 'line': {
-      const text = value as string
-      return <PublicField label={label} value={text} onChange={(v) => set(v, true)} maxLength={field.max} placeholder={field.example} hint={hint} count={[...text].length > field.max * 0.8 ? `${[...text].length} / ${field.max}` : undefined} />
-    }
+    case 'line':
+      return <PublicField label={label} value={value} onChange={(v) => set(v, true)} placeholder={field.example} hint={hint} {...limit(value, field.max)} />
     case 'rich':
       return <RichField label={label} value={value} onChange={(v) => set(v, true)} max={field.max} headings={block.type === 'text'} example={field.example} hint={hint} />
     case 'picture':
       return <PictureField label={label} value={value} onChange={set} />
     case 'pictures':
-      return <PicturesField label={label} value={value as Picture[]} max={field.max} onChange={set} />
+      return (
+        <PicturesField label={label} value={value as Picture[]} max={field.max} onChange={set}>
+          <TooLong block={block.id} fields={[field.key]} />
+        </PicturesField>
+      )
     case 'side':
       return (
         <div className="field">
@@ -69,21 +71,29 @@ function One({ field, value, block, set, put }: { field: BlockField; value: any;
     case 'products':
       return <ProductsField label={label} max={field.max} value={value} set={set} />
     case 'video':
-      return <Checked key={value} label={label} value={value ? `https://youtu.be/${value}` : ''} placeholder="https://youtu.be/…" read={youtubeId} wrong={t('This is not a link to a YouTube video.')} set={set} />
+      return <Checked label={label} value={value ? `https://youtu.be/${value}` : ''} placeholder="https://youtu.be/…" read={youtubeId} wrong={t('This is not a link to a YouTube video.')} set={set} />
     case 'url':
-      return <Checked key={value} label={label} value={value} placeholder="https://" read={cleanHref} wrong={t('This link does not look right. Start it with https://')} hint={hint} set={set} />
+      return <Checked label={label} value={value} placeholder="https://" read={cleanHref} wrong={t('This link does not look right. Start it with https://')} long={limit(value, field.max).wrong} hint={hint} set={set} />
     case 'columns':
       return null
     case 'rows':
-      return block.type === 'compare' ? <CompareField columns={block.columns} rows={block.rows} maxColumns={4} maxRows={field.max} set={(columns, rows, typing) => put({ columns, rows }, typing)} /> : null
+      return block.type === 'compare' ? (
+        <CompareField columns={block.columns} rows={block.rows} maxColumns={4} maxRows={field.max} set={(columns, rows, typing) => put({ columns, rows }, typing)}>
+          <TooLong block={block.id} fields={['columns', 'rows']} />
+        </CompareField>
+      ) : null
   }
 }
 
-/** A link is only handed on when it is right, so the page never holds half of one. */
-function Checked({ label, value, placeholder, read, wrong, hint, set }: { label: string; value: string; placeholder: string; read: (text: string) => string; wrong: string; hint?: string; set: (value: string) => void }) {
+/** A link goes into the page as soon as it is one, also when the form is closed before anybody left the field. Anything else waits here. */
+function Checked({ label, value, placeholder, read, wrong, long, hint, set }: { label: string; value: string; placeholder: string; read: (text: string) => string; wrong: string; long?: string | null; hint?: string; set: (value: string, typing: boolean) => void }) {
   const [text, setText] = useState(value)
   const [left, setLeft] = useState(false)
-  const good = !text.trim() || !!read(text)
+  const isLink = (text: string) => !text.trim() || !!read(text)
+  // Undo or another version brought another link.
+  useEffect(() => {
+    if (read(text) !== read(value)) setText(value)
+  }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <TextField
       label={label}
@@ -91,12 +101,13 @@ function Checked({ label, value, placeholder, read, wrong, hint, set }: { label:
       placeholder={placeholder}
       inputMode="url"
       hint={hint}
-      wrong={left && !good ? wrong : null}
-      onChange={(v) => (setText(v), setLeft(false))}
-      onBlur={() => {
-        setLeft(true)
-        if (good && read(text) !== read(value)) set(read(text))
+      wrong={left && !isLink(text) ? wrong : long}
+      onChange={(v) => {
+        setText(v)
+        setLeft(false)
+        if (isLink(v) && read(v) !== read(value)) set(read(v), true)
       }}
+      onBlur={() => setLeft(true)}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
     />
   )
@@ -128,8 +139,8 @@ function ItemsField({ field, value, set }: { field: BlockField; value: Item[]; s
             <strong>{t(names.one, { n: i + 1 })}</strong>
             <Tools i={i} n={value.length} move={(to) => set(moved(value, i, to))} drop={() => set(value.filter((_, n) => n !== i))} />
           </header>
-          <PublicField label={t(names.title)} value={item.title} maxLength={200} placeholder={example} onChange={(title) => put(i, { title })} />
-          <RichField label={t(names.text)} value={item.text} max={2000} small example={exampleText} onChange={(text) => put(i, { text })} />
+          <PublicField label={t(names.title)} value={item.title} placeholder={example} onChange={(title) => put(i, { title })} {...limit(item.title, LIMITS.itemTitle)} />
+          <RichField label={t(names.text)} value={item.text} max={LIMITS.itemText} small example={exampleText} onChange={(text) => put(i, { text })} />
         </div>
       ))}
       {value.length < field.max && (
@@ -168,13 +179,13 @@ function ButtonsField({ label, max, value, set }: { label: string; max: number; 
         return pick(SITE_PLACES[siteOf(brand)].map((p) => ({ value: p.path, label: t(p.name) })), '')
       case 'marketplace': {
         const wrong = b.value && !marketplaceOf(b.value) ? t('This is not an address at Shopee, Tokopedia, TikTok Shop, Lazada or Blibli.') : null
-        return <TextField label={words} value={b.value} inputMode="url" placeholder="https://shopee.co.id/…" onChange={(v) => put(i, { value: v }, true)} wrong={wrong} />
+        return <TextField label={words} value={b.value} inputMode="url" placeholder="https://shopee.co.id/…" onChange={(v) => put(i, { value: v }, true)} wrong={wrong ?? limit(b.value, LIMITS.value).wrong} />
       }
       case 'whatsapp':
         return (
           <>
             <TextField label={words} value={b.value} inputMode="tel" placeholder="0812 3456 7890" onChange={(v) => put(i, { value: v }, true)} wrong={b.value.replace(/\D/g, '').length > 6 && !phoneOf(b.value) ? t('This does not look like a phone number.') : null} />
-            <TextArea label={t('Message that is already written')} value={b.message} maxLength={500} placeholder="Halo, saya mau tanya tentang…" onChange={(v) => put(i, { message: v }, true)} rows={2} />
+            <TextArea label={t('Message that is already written')} value={b.message} placeholder="Halo, saya mau tanya tentang…" onChange={(v) => put(i, { message: v }, true)} rows={2} {...limit(b.message, LIMITS.message)} />
           </>
         )
     }
@@ -188,7 +199,7 @@ function ButtonsField({ label, max, value, set }: { label: string; max: number; 
             <strong>{b.label || t('Button {n}', { n: i + 1 })}</strong>
             <Tools i={i} n={value.length} move={(to) => set(moved(value, i, to))} drop={() => set(value.filter((_, n) => n !== i))} />
           </header>
-          <PublicField label={t('What it says')} value={b.label} maxLength={60} placeholder={LABELS[b.kind]} onChange={(v) => put(i, { label: v }, true)} />
+          <PublicField label={t('What it says')} value={b.label} placeholder={LABELS[b.kind]} onChange={(v) => put(i, { label: v }, true)} {...limit(b.label, LIMITS.label)} />
           <Select
             label={t('Where it leads')}
             value={b.kind}
@@ -229,7 +240,7 @@ function ProductsField({ label, max, value, set }: { label: string; max: number;
   )
 }
 
-function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: string[]; rows: { label: string; cells: string[] }[]; maxColumns: number; maxRows: number; set: (columns: string[], rows: { label: string; cells: string[] }[], typing?: boolean) => void }) {
+function CompareField({ columns, rows, maxColumns, maxRows, set, children }: { columns: string[]; rows: { label: string; cells: string[] }[]; maxColumns: number; maxRows: number; set: (columns: string[], rows: { label: string; cells: string[] }[], typing?: boolean) => void; children: ReactNode }) {
   const cell = (r: number, c: number) => rows[r].cells[c] ?? ''
   return (
     <div className="field">
@@ -241,7 +252,7 @@ function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: st
               <th />
               {columns.map((c, i) => (
                 <th key={i}>
-                  <Cell value={c} max={80} label={t('Column {n}', { n: i + 1 })} hint={t('Column {n}', { n: i + 1 })} onChange={(v) => set(columns.map((x, n) => (n === i ? v : x)), rows, true)} />
+                  <Cell value={c} max={LIMITS.column} label={t('Column {n}', { n: i + 1 })} hint={t('Column {n}', { n: i + 1 })} onChange={(v) => set(columns.map((x, n) => (n === i ? v : x)), rows, true)} />
                   {columns.length > 1 && <IconButton icon="close" label={t('Delete this column')} bare small onClick={() => set(columns.filter((_, n) => n !== i), rows.map((r) => ({ ...r, cells: r.cells.filter((_, n) => n !== i) })))} />}
                 </th>
               ))}
@@ -251,12 +262,12 @@ function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: st
             {rows.map((row, r) => (
               <tr key={r}>
                 <th>
-                  <Cell value={row.label} max={120} label={t('Row {n}', { n: r + 1 })} hint={t('Row {n}', { n: r + 1 })} onChange={(v) => set(columns, rows.map((x, n) => (n === r ? { ...x, label: v } : x)), true)} />
+                  <Cell value={row.label} max={LIMITS.row} label={t('Row {n}', { n: r + 1 })} hint={t('Row {n}', { n: r + 1 })} onChange={(v) => set(columns, rows.map((x, n) => (n === r ? { ...x, label: v } : x)), true)} />
                   <IconButton icon="close" label={t('Delete this row')} bare small onClick={() => set(columns, rows.filter((_, n) => n !== r))} />
                 </th>
                 {columns.map((_, c) => (
                   <td key={c}>
-                    <Cell value={cell(r, c)} max={200} label={`${row.label || t('Row {n}', { n: r + 1 })}, ${columns[c] || t('Column {n}', { n: c + 1 })}`} onChange={(v) => set(columns, rows.map((x, n) => (n === r ? { ...x, cells: columns.map((_, i) => (i === c ? v : (x.cells[i] ?? ''))) } : x)), true)} />
+                    <Cell value={cell(r, c)} max={LIMITS.cell} label={`${row.label || t('Row {n}', { n: r + 1 })}, ${columns[c] || t('Column {n}', { n: c + 1 })}`} onChange={(v) => set(columns, rows.map((x, n) => (n === r ? { ...x, cells: columns.map((_, i) => (i === c ? v : (x.cells[i] ?? ''))) } : x)), true)} />
                   </td>
                 ))}
               </tr>
@@ -264,6 +275,7 @@ function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: st
           </tbody>
         </table>
       </div>
+      {children}
       <div className="row tight">
         {rows.length < maxRows && <Button small icon="plus" onClick={() => set(columns, [...rows, { label: '', cells: columns.map(() => '') }])}>{t('Row')}</Button>}
         {columns.length < maxColumns && <Button small icon="plus" onClick={() => set([...columns, ''], rows.map((r) => ({ ...r, cells: [...r.cells, ''] })))}>{t('Column')}</Button>}
@@ -276,7 +288,7 @@ function CompareField({ columns, rows, maxColumns, maxRows, set }: { columns: st
 function Cell({ value, max, label, hint, onChange }: { value: string; max: number; label: string; hint?: string; onChange: (value: string) => void }) {
   return (
     <div className="pg-square" data-text={value || hint || ''}>
-      <textarea rows={1} value={value} maxLength={max} aria-label={label} placeholder={hint} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))} />
+      <textarea rows={1} value={value} aria-label={label} aria-invalid={!!limit(value, max).wrong || undefined} placeholder={hint} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))} />
     </div>
   )
 }
@@ -295,7 +307,7 @@ type ListProps = {
   readOnly: boolean
   /** On phones a block opens in a sheet instead of unfolding. */
   folded?: boolean
-  details: React.ReactNode
+  details: ReactNode
 }
 
 export function BlockList({ doc, open, onOpen, change, show, may, readOnly, folded, details }: ListProps) {
@@ -311,8 +323,10 @@ export function BlockList({ doc, open, onOpen, change, show, may, readOnly, fold
     change((d) => ({ ...d, blocks: moved(d.blocks, from, to) }))
     show(doc.blocks[from].id)
   }
+  // The server refuses a page with more, and everything else on it as well.
+  const full = doc.blocks.length >= MOST_BLOCKS && { disabled: true, note: t('A page has {n} blocks at most.', { n: MOST_BLOCKS }) }
   const copy = (i: number) => {
-    if (!may() || doc.blocks.length >= MOST_BLOCKS) return
+    if (!may()) return
     const twin = { ...structuredClone(doc.blocks[i]), id: newBlockId() } as Block
     change((d) => ({ ...d, blocks: [...d.blocks.slice(0, i + 1), twin, ...d.blocks.slice(i + 1)] }))
     onOpen(twin.id)
@@ -434,12 +448,12 @@ export function BlockList({ doc, open, onOpen, change, show, may, readOnly, fold
                     bare
                     label={t('More for “{name}”', { name: t(rule.name) })}
                     items={[
-                      { label: t('Add a block above'), icon: 'plus', onClick: () => may() && setAdding(i) },
-                      { label: t('Add a block below'), icon: 'plus', onClick: () => may() && setAdding(i + 1) },
+                      { label: t('Add a block above'), icon: 'plus', ...full, onClick: () => may() && setAdding(i) },
+                      { label: t('Add a block below'), icon: 'plus', ...full, onClick: () => may() && setAdding(i + 1) },
                       'line',
                       { label: t('Move up'), icon: 'up', disabled: i === 0, onClick: () => move(i, i - 1) },
                       { label: t('Move down'), icon: 'down', disabled: i === doc.blocks.length - 1, onClick: () => move(i, i + 1) },
-                      { label: t('Duplicate'), icon: 'copy', onClick: () => copy(i) },
+                      { label: t('Duplicate'), icon: 'copy', ...full, onClick: () => copy(i) },
                       'line',
                       { label: t('Delete'), icon: 'trash', danger: true, onClick: () => drop(i) },
                     ]}

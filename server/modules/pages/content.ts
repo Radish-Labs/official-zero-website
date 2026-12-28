@@ -17,6 +17,7 @@ import {
   readDoc,
   renderPage,
   siteOf,
+  withNames,
   type PageDoc,
   type PageFacts,
   type PageInput,
@@ -25,6 +26,7 @@ import {
   type RenderEnv,
   type SiteId,
 } from '../../../shared/pages.ts'
+import { fill } from '../../../shared/text.ts'
 
 type Reader = Pick<Ctx, 'app' | 'db' | 'brand'>
 export const marks = (list: readonly unknown[]) => list.map(() => '?').join(', ')
@@ -46,7 +48,7 @@ export function mergeDoc(ctx: Reader, input: PageInput, before: PageDoc, kind: P
   try {
     doc = readDoc(input, before, kind, ctx.brand)
   } catch (error) {
-    if (error instanceof PageProblem) throw new Problem(400, error.message, error.vars, 'invalid')
+    if (error instanceof PageProblem) throw new Problem(400, error.message, withNames(error.vars, fill), 'invalid')
     throw error
   }
   const known = new Set(assetsOf(before))

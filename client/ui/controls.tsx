@@ -67,7 +67,7 @@ export function DangerButton({ children, confirm, onConfirm, icon = 'trash', ...
   )
 }
 
-type FieldProps = { label?: ReactNode; hint?: ReactNode; wrong?: string | null; count?: string; className?: string }
+type FieldProps = { label?: ReactNode; hint?: ReactNode; wrong?: string | null; count?: ReactNode; className?: string }
 export function Field({ label, hint, wrong, count, className, children }: FieldProps & { children: (props: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true }) => ReactNode }) {
   const id = useId()
   const note = wrong || hint ? `${id}-note` : undefined

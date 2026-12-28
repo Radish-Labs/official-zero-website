@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { api, send, useAction } from '../../app/api.ts'
+import { useEffect, useRef, useState } from 'react'
+import { api, useAction } from '../../app/api.ts'
 import { useAt, useBrand, useCan, useMe } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, CopyButton, Segmented, Select, Switch, TextField, cx } from '../../ui/controls.tsx'
@@ -8,11 +8,12 @@ import { MoreMenu } from '../../ui/overlay.tsx'
 import { PublicArea, PublicField } from '../../ui/public.tsx'
 import { Icon, type IconName } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
-import { TOPICS, coverOf, hasTopics, minutesOf, pagePath, slugProblem, type PageDoc, type PageEvent, type PageFull, type PageIssue } from '../../../shared/pages.ts'
+import { LIMITS, TOPICS, coverOf, hasTopics, minutesOf, pagePath, slugProblem, type PageDoc, type PageEvent, type PageFull, type PageIssue } from '../../../shared/pages.ts'
 import { cut } from '../../../shared/text.ts'
 import { AddressField } from './page.tsx'
-import { sayIssue, type Change } from './blocks.tsx'
+import type { Change } from './blocks.tsx'
 import { useDesk } from './desk.ts'
+import { limit, sayIssue } from './limit.tsx'
 import { PicturePicker } from './pictures.tsx'
 import { shortDay, useSeePage } from './words.ts'
 
@@ -29,21 +30,19 @@ export function DetailsForm({ doc, change, fixed }: { doc: PageDoc; change: Chan
       <PublicField
         label={kind === 'article' ? t('Title') : t('Name of the page')}
         value={doc.title}
-        maxLength={120}
         placeholder={kind === 'article' ? 'Cara membaca label gula' : 'Kopi tanpa gula'}
         onChange={(title) => put({ title }, 'title')}
         hint={kind === 'landing' ? t('Google and the browser tab show it. Visitors see the big title of the opening.') : undefined}
-        count={size(doc.title) > 60 ? `${size(doc.title)} / 120` : undefined}
+        {...limit(doc.title, LIMITS.title)}
       />
       <PublicArea
         label={kind === 'article' ? t('Summary') : t('Short description')}
         value={doc.summary}
-        maxLength={400}
         rows={3}
         placeholder={kind === 'article' ? 'Satu atau dua kalimat tentang isi artikel.' : 'Satu atau dua kalimat tentang halaman ini.'}
         onChange={(summary) => put({ summary }, 'summary')}
         hint={kind === 'article' ? t('Stands under the title, in the list of articles and in Google.') : t('Google and WhatsApp show it when somebody shares the page.')}
-        count={`${size(doc.summary)} / 160`}
+        {...limit(doc.summary, LIMITS.summary, 160)}
       />
       {kind === 'article' && (
         <>
@@ -59,9 +58,9 @@ export function DetailsForm({ doc, change, fixed }: { doc: PageDoc; change: Chan
               wrong={wrong('topic') ? sayIssue(wrong('topic')!) : null}
             />
           ) : (
-            <TextField label={t('Topic')} value={doc.topic} maxLength={40} placeholder="Resep" onChange={(topic) => put({ topic }, 'topic')} hint={t('A small line above the title.')} />
+            <TextField label={t('Topic')} value={doc.topic} placeholder="Resep" onChange={(topic) => put({ topic }, 'topic')} hint={t('A small line above the title.')} {...limit(doc.topic, LIMITS.topic)} />
           )}
-          <TextField label={t('Author')} value={doc.author} maxLength={80} placeholder={me.name} onChange={(author) => put({ author }, 'author')} hint={tn(minutesOf(doc), '{n} minute to read', '{n} minutes to read')} />
+          <TextField label={t('Author')} value={doc.author} placeholder={me.name} onChange={(author) => put({ author }, 'author')} hint={tn(minutesOf(doc), '{n} minute to read', '{n} minutes to read')} {...limit(doc.author, LIMITS.author)} />
         </>
       )}
     </div>
@@ -69,7 +68,7 @@ export function DetailsForm({ doc, change, fixed }: { doc: PageDoc; change: Chan
 }
 
 /** Where the page lives, and how it looks in Google and WhatsApp. */
-export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnly }: { page: PageFull; doc: PageDoc; change: Change; setCampaign: (id: string | null) => void; setPage: (page: PageFull) => void; readOnly: boolean }) {
+export function SettingsPanel({ page, doc, change, setCampaign, newLink, readOnly }: { page: PageFull; doc: PageDoc; change: Change; setCampaign: (id: string | null) => void; newLink: () => Promise<unknown>; readOnly: boolean }) {
   const { brand, kind, media, learn, choices } = useDesk()
   const at = useAt()
   const { site, name } = useBrand()
@@ -80,6 +79,7 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
   const [answer, setAnswer] = useState<{ slug: string; free: boolean; problem: string | null; next: string | null } | null>(null)
   const [picking, setPicking] = useState(false)
   useEffect(() => setSlug(doc.slug), [doc.slug])
+  const take = (next: string) => change((d) => ({ ...d, slug: next }), 'slug')
   // The address is only taken over once the server says that it is free, so a save never fails half-way through a word.
   useEffect(() => {
     setAnswer(null)
@@ -89,23 +89,29 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
       api(at(`/pages/address?kind=${kind}&page=${page.id}&slug=${encodeURIComponent(slug)}`), { signal: stop.signal }).then(
         (found) => {
           setAnswer(found)
-          if (found.free) change((d) => ({ ...d, slug: found.slug }), 'slug')
+          if (found.free) take(found.slug)
         },
-        () => {},
+        () => !stop.signal.aborted && !slugProblem(slug) && take(slug),
       )
     }, 350)
     return () => (clearTimeout(timer), stop.abort())
   }, [slug])
+  // Without a connection, or when this closes before the answer is there, it goes along with the next save. That says when it is taken.
+  const open = useRef('')
+  open.current = slug !== doc.slug && !fixed && !answer && !slugProblem(slug) ? slug : ''
+  useEffect(() => () => void (open.current && take(open.current)), [])
   const wrong = slug === doc.slug ? slugProblem(slug) : (answer && !answer.free && (answer.next ? 'This address is taken. “{next}” is free.' : answer.problem)) || null
 
   const seo = (patch: Partial<PageDoc['seo']>, key?: string) => change((d) => ({ ...d, seo: { ...d.seo, ...patch } }), key)
   const title = doc.seo.title || doc.title
   const about = doc.seo.description || doc.summary
+  // An empty field counts what Google takes in its place.
+  const google = (own: string, shown: string, max: number, soft: number) => (own ? limit(own, max, soft) : { count: `${size(shown)} / ${soft}` })
   const cover = coverOf(doc)
   const host = new URL(site).hostname
   const path = pagePath(brand, { kind, slug: doc.slug, topic: doc.topic })
   const [renew, renewing] = useAction(async () => {
-    setPage(await send<PageFull>('POST', at(`/pages/${page.id}/preview`)))
+    await newLink()
     toast(t('The old preview link no longer works.'), { tone: 'info' })
   }, toastError)
   return (
@@ -132,8 +138,8 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
             <strong>{title ? `${size(title) > 62 ? cut(title, 60).trimEnd() + '…' : title}` : t('No title yet')}</strong>
             <p>{about ? (size(about) > 160 ? cut(about, 157).trimEnd() + '…' : about) : t('No description yet')}</p>
           </div>
-          <PublicField label={t('Title for Google')} value={doc.seo.title} maxLength={150} placeholder={doc.title} count={`${size(title)} / 60`} onChange={(v) => seo({ title: v }, 'seo.title')} hint={t('Leave it empty to use the title of the page.')} />
-          <PublicArea label={t('Description for Google')} value={doc.seo.description} maxLength={400} rows={2} placeholder={doc.summary} count={`${size(about)} / 160`} onChange={(v) => seo({ description: v }, 'seo.description')} />
+          <PublicField label={t('Title for Google')} value={doc.seo.title} placeholder={doc.title} onChange={(v) => seo({ title: v }, 'seo.title')} hint={t('Leave it empty to use the title of the page.')} {...google(doc.seo.title, title, LIMITS.seoTitle, 60)} />
+          <PublicArea label={t('Description for Google')} value={doc.seo.description} rows={2} placeholder={doc.summary} onChange={(v) => seo({ description: v }, 'seo.description')} {...google(doc.seo.description, about, LIMITS.seoDescription, 160)} />
           <div className="setting">
             <div>
               <strong>{t('Let Google find this page')}</strong>

@@ -159,6 +159,11 @@ export type BlockField = {
 }
 export type BlockRule = { type: BlockType; name: string; about: string; icon: string; kinds: PageKind[]; fields: BlockField[] }
 
+/** How many characters the texts beside the blocks may have, and the small ones inside of them. The other limits stand in BLOCKS. */
+export const LIMITS = { title: 150, summary: 400, seoTitle: 150, seoDescription: 400, topic: 40, author: 80, alt: 300, label: 60, value: 1000, message: 500, itemTitle: 200, itemText: 2000, column: 80, row: 120, cell: 200 }
+/** A text over its limit is saved like every other one, and only stops the page on its way online. Nobody writes more than this by hand, so that is refused. */
+export const LONGEST = 20_000
+
 const TITLE: BlockField = { key: 'title', kind: 'line', label: 'Heading', max: 120 }
 const BOTH: PageKind[] = ['landing', 'article']
 export const BLOCKS: BlockRule[] = [
@@ -172,7 +177,7 @@ export const BLOCKS: BlockRule[] = [
       { key: 'buttons', kind: 'buttons', label: 'Buttons', max: 2 },
     ],
   },
-  { type: 'text', name: 'Text', about: 'Paragraphs, headings and lists', icon: 'text', kinds: BOTH, fields: [{ key: 'text', kind: 'rich', label: 'Text', max: 20_000, needed: true, example: 'Tulis di sini.' }] },
+  { type: 'text', name: 'Text', about: 'Paragraphs, headings and lists', icon: 'text', kinds: BOTH, fields: [{ key: 'text', kind: 'rich', label: 'Text', max: LONGEST, needed: true, example: 'Tulis di sini.' }] },
   {
     type: 'image', name: 'Picture', about: 'One picture across the page', icon: 'image', kinds: BOTH,
     fields: [
@@ -320,12 +325,16 @@ const no = (message: string, vars?: Record<string, string | number>): never => {
   throw new PageProblem(message, vars)
 }
 
-function line(value: unknown, max: number, name: string, lines = false): string {
+/** A text that a person wrote. How long it may be is a check, see tooLong. */
+function line(value: unknown, name: string, lines = false): string {
   if (value === undefined || value === null) return ''
   if (typeof value !== 'string') return no('{field} must be text.', { field: name })
-  const clean = lines ? tidy(value) : tidy(value).replace(/\s+/g, ' ').trim()
-  if ([...clean].length > max) no('{field} is too long. {max} characters is the limit.', { field: name, max })
-  return clean
+  return lines ? tidy(value) : tidy(value).replace(/\s+/g, ' ').trim()
+}
+/** An address, an id or a key. A program makes it, so one that is too long is a mistake. */
+function short(value: unknown, max: number, name: string): string {
+  const text = line(value, name)
+  return [...text].length > max ? no('{field} is too long. {max} characters is the limit.', { field: name, max }) : text
 }
 const list = (value: unknown, max: number, name: string): unknown[] => {
   if (value === undefined || value === null) return []
@@ -343,12 +352,12 @@ function picture(value: unknown, name: string): Picture | null {
   if (value === undefined || value === null || value === '') return null
   const raw = record(value, name, ['assetId', 'alt'])
   if (typeof raw.assetId !== 'string' || !ASSET.test(raw.assetId)) return no('{field} is not a picture from the library.', { field: name })
-  return { assetId: raw.assetId, alt: line(raw.alt, 300, `${name}.alt`) }
+  return { assetId: raw.assetId, alt: line(raw.alt, `${name}.alt`) }
 }
 function button(value: unknown, name: string): PageButton {
   const raw = record(value, name, ['label', 'kind', 'value', 'message'])
   if (!BUTTON_KINDS.includes(raw.kind as ButtonKind)) return no('{field} must be one of: {options}.', { field: `${name}.kind`, options: BUTTON_KINDS.join(', ') })
-  return { label: line(raw.label, 60, `${name}.label`), kind: raw.kind as ButtonKind, value: line(raw.value, 1000, `${name}.value`), message: line(raw.message, 500, `${name}.message`, true).trim() }
+  return { label: line(raw.label, `${name}.label`), kind: raw.kind as ButtonKind, value: line(raw.value, `${name}.value`), message: line(raw.message, `${name}.message`, true).trim() }
 }
 
 /** Accepts a YouTube address in any of its forms, or the id itself. */
@@ -362,9 +371,9 @@ export function youtubeId(value: string): string {
 function readField(field: BlockField, value: unknown, name: string): unknown {
   switch (field.kind) {
     case 'line':
-      return line(value, field.max, name)
+      return line(value, name)
     case 'rich':
-      return line(value, field.max, name, true).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+      return line(value, name, true).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
     case 'picture':
       return picture(value, name)
     case 'pictures':
@@ -374,27 +383,27 @@ function readField(field: BlockField, value: unknown, name: string): unknown {
     case 'items':
       return list(value, field.max, name).map((one, i) => {
         const raw = record(one, `${name}[${i}]`, ['title', 'text'])
-        return { title: line(raw.title, 200, `${name}[${i}].title`), text: line(raw.text, 2000, `${name}[${i}].text`, true).trim() }
+        return { title: line(raw.title, `${name}[${i}].title`), text: line(raw.text, `${name}[${i}].text`, true).trim() }
       })
     case 'products':
-      return [...new Set(list(value, field.max, name).map((one, i) => line(one, 40, `${name}[${i}]`)))].filter(Boolean)
+      return [...new Set(list(value, field.max, name).map((one, i) => short(one, 40, `${name}[${i}]`)))].filter(Boolean)
     case 'side':
       if (value !== undefined && value !== 'left' && value !== 'right') no('{field} must be one of: {options}.', { field: name, options: 'left, right' })
       return value ?? 'left'
     case 'video': {
-      const text = line(value, field.max, name)
+      const text = line(value, name)
       return text ? youtubeId(text) || no('This is not a link to a YouTube video.') : ''
     }
     case 'url': {
-      const text = line(value, field.max, name)
+      const text = line(value, name)
       return text ? cleanHref(text) || no('This link does not look right. Start it with https://') : ''
     }
     case 'columns':
-      return list(value, field.max, name).map((one, i) => line(one, 80, `${name}[${i}]`))
+      return list(value, field.max, name).map((one, i) => line(one, `${name}[${i}]`))
     case 'rows':
       return list(value, field.max, name).map((one, i) => {
         const raw = record(one, `${name}[${i}]`, ['label', 'cells'])
-        return { label: line(raw.label, 120, `${name}[${i}].label`), cells: list(raw.cells, 4, `${name}[${i}].cells`).map((cell, c) => line(cell, 200, `${name}[${i}].cells[${c}]`)) }
+        return { label: line(raw.label, `${name}[${i}].label`), cells: list(raw.cells, 4, `${name}[${i}].cells`).map((cell, c) => line(cell, `${name}[${i}].cells[${c}]`)) }
       })
   }
 }
@@ -422,33 +431,51 @@ export type PageInput = Partial<Omit<PageDoc, 'seo' | 'blocks'>> & { seo?: Parti
 
 export const emptyDoc = (kind: PageKind): PageDoc => ({ slug: '', lang: 'id', title: '', summary: '', seo: { title: '', description: '', image: '', index: kind === 'article' }, topic: '', author: '', blocks: [] })
 
-/** Lays what somebody sent over what is there. Whatever comes out is well-formed, though it may still be unfinished. */
+/** Lays what somebody sent over what is there. Whatever comes out is well-formed, though it may still be unfinished, or hold a text that is too long. */
 export function readDoc(input: PageInput, before: PageDoc, kind: PageKind, brand: BrandId): PageDoc {
+  const doc = inOrder(input, before, kind, brand)
+  const huge = tooLong(doc, kind).find(({ vars }) => Number(vars!.n) + Number(vars!.max) > LONGEST)
+  if (huge) no(huge.message, huge.vars)
+  return doc
+}
+function inOrder(input: PageInput, before: PageDoc, kind: PageKind, brand: BrandId): PageDoc {
   const seo = input.seo ? record(input.seo, 'seo', ['title', 'description', 'image', 'index']) : {}
-  const image = seo.image === undefined ? before.seo.image : line(seo.image, 40, 'seo.image')
+  const image = seo.image === undefined ? before.seo.image : short(seo.image, 40, 'seo.image')
   if (image && !ASSET.test(image)) no('{field} is not a picture from the library.', { field: 'seo.image' })
-  const topic = input.topic === undefined ? before.topic : line(input.topic, 40, 'topic')
+  const topic = input.topic === undefined ? before.topic : line(input.topic, 'topic')
   if (kind === 'article' && topic && hasTopics(brand) && !TOPICS.some((t) => t.id === topic)) no('{field} must be one of: {options}.', { field: 'topic', options: TOPICS.map((t) => t.id).join(', ') })
   const taken = new Set<string>()
   return {
-    slug: input.slug === undefined ? before.slug : line(input.slug, 80, 'slug').toLowerCase(),
+    slug: input.slug === undefined ? before.slug : short(input.slug, 80, 'slug').toLowerCase(),
     lang: input.lang === undefined ? before.lang : input.lang === 'en' ? 'en' : 'id',
-    title: input.title === undefined ? before.title : line(input.title, 150, 'title'),
-    summary: input.summary === undefined ? before.summary : line(input.summary, 400, 'summary'),
+    title: input.title === undefined ? before.title : line(input.title, 'title'),
+    summary: input.summary === undefined ? before.summary : line(input.summary, 'summary'),
     seo: {
-      title: seo.title === undefined ? before.seo.title : line(seo.title, 150, 'seo.title'),
-      description: seo.description === undefined ? before.seo.description : line(seo.description, 400, 'seo.description'),
+      title: seo.title === undefined ? before.seo.title : line(seo.title, 'seo.title'),
+      description: seo.description === undefined ? before.seo.description : line(seo.description, 'seo.description'),
       image,
       index: seo.index === undefined ? before.seo.index : seo.index === true,
     },
     topic: kind === 'article' ? topic : '',
-    author: kind === 'article' ? (input.author === undefined ? before.author : line(input.author, 80, 'author')) : '',
+    author: kind === 'article' ? (input.author === undefined ? before.author : line(input.author, 'author')) : '',
     blocks: input.blocks === undefined ? before.blocks : list(input.blocks, MOST_BLOCKS, 'blocks').map((b, i) => readBlock(b, i, kind, taken)),
   }
 }
 
 /** What an approval is for: everything that the public can see. The ids of the blocks are only for the editor. */
 export const materialOf = (doc: PageDoc) => ({ ...doc, blocks: doc.blocks.map(({ id: _, ...rest }) => rest) })
+
+/** Whether two versions say and show the same. The server puts texts in order, so a space at the end of one makes no difference. */
+export function sameWords(a: PageDoc, b: PageDoc, kind: PageKind, brand: BrandId): boolean {
+  const print = (doc: PageDoc) => {
+    try {
+      return JSON.stringify(materialOf(inOrder(doc, doc, kind, brand)))
+    } catch {
+      return JSON.stringify(materialOf(doc))
+    }
+  }
+  return a === b || print(a) === print(b)
+}
 
 /* ---- Looking into a page ---- */
 
@@ -703,7 +730,15 @@ export function articleHead(doc: PageDoc, env: RenderEnv, topic: string): string
 
 /* ---- Checks ---- */
 
-export type PageIssue = { level: 'block' | 'warn'; message: string; vars?: Record<string, string | number>; block?: string; field?: string }
+export type PageIssue = {
+  level: 'block' | 'warn'
+  message: string
+  vars?: Record<string, string | number>
+  block?: string
+  field?: string
+  /** A text over its limit. The editor counts along by itself and says it at the field too. */
+  long?: true
+}
 export type PageFacts = {
   kind: PageKind
   brand: BrandId
@@ -790,6 +825,66 @@ export function leadsOf(doc: PageDoc, brand: BrandId): { page?: string; link?: s
   ]
 }
 
+/** How many characters of a text are too many. An emoji counts as one. */
+export const tooMany = (text: string, max: number) => (text.length > max ? Math.max(0, [...text].length - max) : 0)
+
+/** Texts over their limit, by the names that they have on the screen. */
+export function tooLong(doc: PageDoc, kind: PageKind): PageIssue[] {
+  const out: PageIssue[] = []
+  const look = (text: string, max: number, at: { block?: string; field: string }, vars: Record<string, string | number>) => {
+    const n = tooMany(text, max)
+    if (!n) return
+    out.push({
+      level: 'block',
+      message: 'entry' in vars ? '{name}, {entry}, {field}: {n} characters too many. {max} fit.' : 'name' in vars ? '{name}, {field}: {n} characters too many. {max} fit.' : '{field}: {n} characters too many. {max} fit.',
+      ...at,
+      vars: { ...vars, n, max },
+      long: true,
+    })
+  }
+  const article = kind === 'article'
+  look(doc.title, LIMITS.title, { field: 'title' }, { field: article ? 'Title' : 'Name of the page' })
+  look(doc.summary, LIMITS.summary, { field: 'summary' }, { field: article ? 'Summary' : 'Short description' })
+  look(doc.topic, LIMITS.topic, { field: 'topic' }, { field: 'Topic' })
+  look(doc.author, LIMITS.author, { field: 'author' }, { field: 'Author' })
+  look(doc.seo.title, LIMITS.seoTitle, { field: 'seo' }, { field: 'Title for Google' })
+  look(doc.seo.description, LIMITS.seoDescription, { field: 'seo' }, { field: 'Description for Google' })
+  for (const block of doc.blocks) {
+    const { name, fields } = blockRule(block.type)!
+    for (const { key, kind, label, max, names } of fields) {
+      const value = (block as unknown as Record<string, any>)[key]
+      const see = (text: string, most: number, field: string, more: Record<string, string | number> = {}) => look(text, most, { block: block.id, field: key }, { name, field, ...more })
+      if (kind === 'line' || kind === 'rich' || kind === 'url') see(value, max, label)
+      else if (kind === 'picture' && value) see(value.alt, LIMITS.alt, 'Picture description')
+      else if (kind === 'pictures') (value as Picture[]).forEach((one, i) => see(one.alt, LIMITS.alt, 'Picture description', { entry: 'Picture {n}', entry_n: i + 1 }))
+      else if (kind === 'items')
+        (value as Item[]).forEach((one, i) => {
+          const entry = { entry: names!.one, entry_n: i + 1 }
+          see(one.title, LIMITS.itemTitle, names!.title, entry)
+          see(one.text, LIMITS.itemText, names!.text, entry)
+        })
+      else if (kind === 'buttons')
+        (value as PageButton[]).forEach((one, i) => {
+          const entry = { entry: 'Button {n}', entry_n: i + 1 }
+          see(one.label, LIMITS.label, 'What it says', entry)
+          see(one.value, LIMITS.value, one.kind === 'marketplace' ? 'Address of the product there' : one.kind === 'whatsapp' ? 'Phone number' : 'Where it leads', entry)
+          see(one.message, LIMITS.message, 'Message that is already written', entry)
+        })
+      else if (kind === 'columns') (value as string[]).forEach((one, i) => see(one, LIMITS.column, 'Column {n}', { field_n: i + 1 }))
+      else if (kind === 'rows')
+        (value as { label: string; cells: string[] }[]).forEach((row, i) => {
+          see(row.label, LIMITS.row, 'Row {n}', { field_n: i + 1 })
+          row.cells.forEach((cell, c) => see(cell, LIMITS.cell, 'Column {n}', { entry: 'Row {n}', entry_n: i + 1, field_n: c + 1 }))
+        })
+    }
+  }
+  return out
+}
+
+/** A check names a block, an entry of it and a field in English. `say` turns those names into the words of the reader, such as “Point 3”. */
+export const withNames = (vars: Record<string, string | number> = {}, say: (name: string, vars: Record<string, string | number>) => string): Record<string, string | number> =>
+  Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, typeof value === 'string' && ['name', 'entry', 'field'].includes(key) ? say(value, { n: vars[`${key}_n`] ?? '' }) : value]))
+
 export const EMPTY_BLOCK = 'The block “{name}” is empty. Fill it in or delete it.'
 /** What stands between this page and the public. `block` stops it from being submitted, `warn` is for a person to judge. */
 export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
@@ -810,6 +905,7 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
   if (size(doc.seo.description || doc.summary) > 160) add('warn', 'The description for Google is long. It cuts off after about 160 characters.', { field: 'seo' })
   if (!coverOf(doc)) add('warn', 'Add a picture. Without one, a shared link looks empty in WhatsApp.', { field: 'seo' })
 
+  out.push(...tooLong(doc, facts.kind))
   if (!doc.blocks.length) add('block', 'This page is empty. Add a first block.', {})
   if (doc.blocks.length && facts.kind === 'landing') {
     if (!doc.blocks.some((b) => b.type === 'hero')) add('block', 'Add an opening with a big title.', {})
