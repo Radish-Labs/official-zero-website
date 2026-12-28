@@ -108,12 +108,12 @@ export async function person(browser, demo, login, device, { theme = 'dark', lan
 }
 
 /** An outside app such as Claude or ChatGPT, connected for one person. `call` returns what the tool answered. */
-export async function app(demo, login, { brands, scopes } = {}) {
+export async function app(demo, login, { brands, scopes, name } = {}) {
   const keys = join(demo.home, `keys-${login}-${Math.random().toString(36).slice(2, 7)}.json`)
   const run = (...args) => new Promise((done, failed) =>
     execFile(process.execPath, [...quiet, 'dev/mcp-client.mjs', ...args, '--url', demo.url], { cwd: root, env: { ...process.env, MCP_KEYS: keys }, maxBuffer: 1 << 26, timeout: 20_000 }, (error, stdout, stderr) =>
       error ? failed(new Error((stderr || stdout || String(error)).trim())) : done(stdout.trim())))
-  await run('connect', '--as', login, ...(brands ? ['--brands', brands] : []), ...(scopes ? ['--scopes', scopes] : []))
+  await run('connect', '--as', login, ...(brands ? ['--brands', brands] : []), ...(scopes ? ['--scopes', scopes] : []), ...(name ? ['--name', name] : []))
   const parse = (text) => { try { return JSON.parse(text) } catch { return text } }
   return {
     // A picture or a longer text can follow behind the answer, which is the JSON in front.

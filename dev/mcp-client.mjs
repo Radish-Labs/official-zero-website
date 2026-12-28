@@ -12,6 +12,7 @@
  *   node dev/mcp-client.mjs leave                           ends the connection
  *
  * --url http://localhost:4300   the dashboard        --brands zero,zfit   --scopes read,content.write   (with --as)
+ * --name Claude                 what the dashboard calls this app
  * --old                         speaks the protocol from before 2026-07-28
  */
 import { createHash, randomBytes } from 'node:crypto'
@@ -29,7 +30,7 @@ const flag = (name) => {
   return at >= 0 && !!args.splice(at, 1)
 }
 const base = (option('url') ?? `http://localhost:${process.env.PORT || 4300}`).replace(/\/+$/, '')
-const [as, brands, scopes, old] = [option('as'), option('brands'), option('scopes'), flag('old')]
+const [as, brands, scopes, name, old] = [option('as'), option('brands'), option('scopes'), option('name') ?? 'Terminal', flag('old')]
 const file = resolve(process.env.MCP_KEYS ?? '.demo/mcp-client.json')
 const [command = 'help', ...rest] = args
 const stop = (text) => (console.error(text), process.exit(1))
@@ -71,7 +72,7 @@ async function connect() {
   })
   await new Promise((done) => listener.listen(0, '127.0.0.1', done))
   const redirect = `http://127.0.0.1:${listener.address().port}/callback`
-  const client = await json(server.registration_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Terminal', redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] }) })
+  const client = await json(server.registration_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: name, redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] }) })
   const verifier = randomBytes(32).toString('base64url')
   const state = randomBytes(12).toString('hex')
   const ask = new URL(server.authorization_endpoint)
