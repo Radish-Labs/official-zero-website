@@ -4,6 +4,8 @@ Executive owns the orders, the refunds, the product costs and the books. This da
 
 A number is the same on every page, in the files and for connected apps: the overview, all brands, Analytics, Profit and the campaigns ask the same question about the same days.
 
+Every number has one sentence that says what it is (Analytics, More, *What the numbers mean*). Who adds the records up as the sentence says gets the number that is shown. `tests/unit/definitions.test.ts` does exactly that with every amount and every rate of the demo: for brands, campaigns, accounts and all brands together.
+
 ## Which days count
 
 - Sales and costs begin with the first sale that Executive gave. A period before that shows “–”, not 0.
@@ -29,7 +31,7 @@ Archiving a campaign only takes it out of the lists to choose from. Its orders a
 Not counted as a sale:
 
 - **Handoffs**: somebody pressed a link to Shopee, TikTok Shop, Tokopedia or WhatsApp. What happened there is unknown.
-- **Platform estimates**: what Meta, TikTok or Google claim for their own ads. They are shown separately and never added.
+- **Platform estimates**: what Meta, TikTok, Google or Shopee claim for their own ads, and what a platform claims for a live. They are shown separately and never added. [How they come in](#results-of-ads).
 
 ### Several brands in one order
 
@@ -68,8 +70,9 @@ Executive recognises customers by phone number when there is one. The older chec
 |---|---|
 | ROAS | net sales ÷ ad spend |
 | Break-even ROAS | the ROAS at which nothing is left and nothing is lost, for exactly these products and costs |
-| Cost per order | ad spend and other campaign costs ÷ orders |
-| CAC | ad spend and other campaign costs ÷ new customers |
+| Cost per order | ad spend and other campaign costs ÷ paid orders. For a brand: all of its costs ÷ its orders on every channel |
+| Cost per new customer | what campaigns cost ÷ the new customers they brought. Costs and orders without a campaign are not in it, because marketplaces do not say who is new |
+| Value per order | net sales of our own website ÷ its paid orders. Marketplaces are not in it |
 | Margin | contribution ÷ net sales |
 
 **Contribution is not company profit.** Salaries, rent, software and everything else that all brands share comes afterwards. The owner sees both on the Profit page, one below the other, and the last line is the net profit of Executive's Profit and Loss. Everybody else, also with the profit permission, only sees the numbers of the own brand, and so do connected apps.
@@ -91,6 +94,7 @@ The overview, the reminders, the Profit page and connected apps give the same an
 - A cost counts in the month in which Executive's Profit and Loss counts it.
 - **A bill counts once, through its payments.** The bill, its payment and the transfer from the bank are never added up. Bills that nobody has paid yet are shown as “committed”, also on the page of their campaign, and are not in its result.
 - **Topping up an ad wallet is not ad spend** as such. It is shown as a deposit and is not in the result, unless your books treat that top-up as the ad cost itself. What the platform then took from the wallet is the spend.
+- The tax on ads counts as ad spend, because it is paid for them.
 - A void stays visible and counts as 0.
 - One charge can be divided over several campaigns and brands in Executive. The parts add up to the charge. Whatever is left over stays under Unassigned until somebody gives it to a campaign or says that it belongs to none.
 - When a wallet month was not imported completely, the page says so instead of showing a result that is too good.
@@ -109,7 +113,21 @@ The overview, the reminders, the Profit page and connected apps give the same an
 - Follower growth is the difference between two readings, and says from when to when.
 - Each number says where it comes from, when it was last read and how many of the posts it covers. A platform that does not report a number shows “–”, not 0.
 - When a file only gives some days of an account, those days count as given, and its posts fill the others. No day counts twice.
+- **A rate is known as soon as both of its parts are known**, also on a network that does not report the rate itself. It only uses the days and accounts that have both parts, and its explanation lists them. So a click on Instagram is never divided by an impression on YouTube.
+- **Click rate** is link clicks ÷ impressions. YouTube Studio gives something else: how often people opened a video after they saw its picture. That counts in the click rate, and never as a click on a link.
+- **By account**, visits, carts, checkouts, orders and sales are those that came through the links of that account. They do not add up to the whole brand, and costs belong to campaigns, so an account has none.
+- **Numbers of lives** (viewers, most viewers at once, time on air, claimed orders and sales) come from the lives of the period, each on the day on which it was. For viewers the highest live counts, the others are added up. The answer says how many of the lives have the number.
 - The orders through the link of a live count for the day of the live and the six days after it, or until the next live that uses the same link. When a post or a bio uses the link too, the page says that it is an upper limit.
 - **What a platform reported stays.** People, files and connected apps only fill gaps. A number that the platform read in the last week cannot be typed over, and a later reading of the platform takes the place of a typed number. The results of a live are the one exception: a person can correct them there, and the number of the platform stays beside it and comes back when the field is emptied.
 - **Typed numbers carry a pencil** on every page, in the exports and in the answers for connected apps, with the name of the person, or of the app and the person it works for. They can be taken back under Analytics, Where the numbers come from, just like an imported file. An app never writes over what a person gave.
 - Your own formulas divide sums by sums. The average of percentages would be wrong when posts have different sizes.
+
+## Results of ads
+
+What an ad account says about its ads comes in as a file of Meta Ads Manager, TikTok Ads Manager, Google Ads or Shopee Ads, in English or Indonesian, or is typed in for one day. The way in is Analytics, **Add numbers**, or **Add results of ads** on the page of a campaign. Nothing is saved before a person has looked at it.
+
+- **One row is one day of one of our campaigns.** The campaign is found by its code (`ZERO-0012`) anywhere in the name of the campaign, the ad set or the ad, then by exactly its name. Otherwise a person chooses it. Rows that nobody gave to a campaign are left out, and the page says how many.
+- Several ad sets and ads of one day are added up. A row for a whole month cannot be used, because nobody knows on which day it happened. Then the page says how to export by day.
+- **Taken over:** impressions, clicks (on the link, when the file has them), claimed orders and claimed sales in rupiah. **Not taken over:** reach, because it cannot be added up, sales in another currency, and the amount spent. What ads cost comes from Executive.
+- They stay with their campaign, under “What the platforms say”, and are kept apart for each ad network, so a new file of Meta never replaces what TikTok said. They are never in the paid orders, in the sales, or in the impressions and clicks of an account.
+- The same file twice changes nothing, and a number that the platform reported is never typed over. Every file and every typed set can be taken back under Analytics, *Where the numbers come from*.

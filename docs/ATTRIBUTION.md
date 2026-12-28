@@ -87,7 +87,9 @@ bought, so no sale is claimed, however likely it is. Sales on Shopee are counted
 Executive, it counts for the brand and not for the campaign.
 
 **What the platforms say.** Instagram reports 900 clicks, the ad account claims 14 purchases. → Both stand under "What the platforms say", as
-estimates. They are never added to the paid orders and never replace them.
+estimates. They are never added to the paid orders and never replace them. What an ad account claims comes in as a file or is typed in, see
+[HOW-IT-COUNTS.md](HOW-IT-COUNTS.md#results-of-ads). Write the code of the campaign into the name of the ad campaign there, for example
+`ZERO-0012 | Ramadan`, and its rows find Ramadan by themselves.
 
 ## What stands where
 
@@ -96,7 +98,7 @@ estimates. They are never added to the paid orders and never replace them.
 | Visits, added to cart, checkouts | Counted on our website. For a campaign only those who came through one of its links | No |
 | Paid orders, net sales | Executive, matched by the rule above | **Yes** |
 | Handed over to Shopee, Tokopedia, TikTok Shop, WhatsApp | Clicks, counted by the short address | No, unknown |
-| What the platforms say | Buffer, YouTube, Facebook, imported ad reports | No, an estimate |
+| What the platforms say | For its posts: Buffer, YouTube, Facebook, or a file. For its ads: a file of the ads manager, or typed in | No, an estimate |
 | Ad spend, campaign costs | Charges that were given to the campaign in Executive | Costs |
 
 Something that is not known is "–" with a reason, never 0.
