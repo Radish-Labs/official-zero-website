@@ -903,6 +903,16 @@ describe('importing', () => {
     }
     assert.equal(db().get<{ n: number }>("SELECT count(*) AS n FROM settings WHERE name LIKE 'undo:%'")!.n, 0)
   })
+  it('offers no way back for numbers that gave way to the network for good', () => {
+    const left = () => listImports(ctx()).map((one) => one.left)
+    const type = (day: Day, views: number) => addNumbers(ctx(), { accountId: ZERO.tt, day, values: { views } })
+    type('2026-12-01', 100)
+    type('2026-12-01', 200)
+    type('2026-12-01', 300)
+    assert.deepEqual(left(), [1, 1, 1], 'each of them would return')
+    days(ZERO.tt, 'views', '2026-12-01', [150])
+    assert.deepEqual([left(), point('account', ZERO.tt, 'views', '2026-12-01')], [[0, 0, 0], 150])
+  })
   it('remembers what was there before as long as the file is in the list', () => {
     const week = (name: string, ...rows: string[]) => bring(file('Tanggal;Tayangan', ...rows), name, { accountId: ZERO.tt }).run
     week('satu.csv', '01/12/2026;1000')
@@ -1170,6 +1180,60 @@ describe('importing', () => {
     addNumbers(ctx(), { accountId: ZERO.yt, day: '2026-12-21', values: { interactions: 9 } })
     assert.deepEqual(cell(ZERO.yt, 'interactions'), [9, 1, true])
   })
+  it('adds a kind of interactions that came by hand on its own days, and takes no other day away with it', () => {
+    const span = { from: '2026-12-22', to: '2026-12-28', compare: 'none' as const, accounts: [ZERO.fb] }
+    const shown = () => {
+      const { value, days, typed } = report(ctx(), span).totals.interactions
+      return [value, days, !!typed, series(ctx(), span, 'interactions').accounts[0].values]
+    }
+    // Facebook gives the likes and the comments of the page, and no shares.
+    days(ZERO.fb, 'likes', '2026-12-15', Array(14).fill(15))
+    days(ZERO.fb, 'comments', '2026-12-15', Array(14).fill(5))
+    const before = [140, 7, false, [20, 20, 20, 20, 20, 20, 20]]
+    assert.deepEqual(shown(), before)
+    const typed = ['25', '26', '27', '28'].map((day) => addNumbers(ctx(), { accountId: ZERO.fb, day: `2026-12-${day}`, values: { shares: 2 } }).run)
+    assert.deepEqual(shown(), [148, 7, true, [20, 20, 20, 22, 22, 22, 22]])
+    for (const run of typed) undoImport(ctx(), run)
+    const { run } = bring(file('Tanggal,Dibagikan', '2026-12-24,7'), 'Facebook.csv', { accountId: ZERO.fb })
+    assert.deepEqual(shown(), [147, 7, false, [20, 20, 27, 20, 20, 20, 20]])
+    undoImport(ctx(), run)
+    assert.deepEqual(shown(), before)
+    // Where the network gives only the likes, the days with another kind are known, and the others stay unknown.
+    days(ZERO.yt, 'likes', '2026-12-22', Array(7).fill(30))
+    addNumbers(ctx(), { accountId: ZERO.yt, day: '2026-12-23', values: { comments: 4 } })
+    const { value, days: known } = report(ctx(), { ...span, accounts: [ZERO.yt] }).totals.interactions
+    assert.deepEqual([value, known], [34, 1])
+  })
+  it('adds a kind that came by hand to a post as a running total, and takes no other day away with it', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const url = 'https://www.tiktok.com/@zerofoods.demo/video/7301'
+    const [p, q] = [post({ account: ZERO.tt, format: 'video', live: at('2026-12-01', '10:00'), url, campaign: launch }), post({ account: ZERO.tt, format: 'video', live: at('2026-12-01', '10:00') })]
+    const daily = (first: number, more: number) => Object.fromEntries(Array.from({ length: 28 }, (_, age) => [age, first + more * age]))
+    // TikTok gives likes, comments and shares of each post every day, and no saves.
+    for (const [key, first, more] of [['likes', 100, 10], ['comments', 10, 1], ['shares', 5, 1]] as const) collected(p, key, daily(first, more))
+    for (const [key, first, more] of [['likes', 50, 5], ['comments', 5, 0], ['shares', 1, 0]] as const) collected(q, key, daily(first, more))
+    const ask = (from: Day, more: object = {}) => {
+      const { value, days } = report(ctx(), { from, to: '2026-12-28', compare: 'none', accounts: [ZERO.tt], ...more }).totals.interactions
+      return [value && Math.round(value * 100) / 100, days]
+    }
+    const shown = () => [ask('2026-12-22'), ask('2026-12-15'), ask('2026-12-22', { campaign: launch }), ask('2026-12-01'), ask('2026-12-01', { campaign: launch })]
+    const before = [[119, 7], [238, 14], [84, 7], [439 + 191, 28], [439, 28]]
+    assert.deepEqual(shown(), before)
+    const at5 = () => postReport(ctx(), p).curves.find((c) => c.metric === 'interactions')!.values[5]
+    assert.equal(at5(), 115 + 5 * 12)
+    // The first reading of an older post is no growth, so the week stays as it was. The whole life of the post has the saves in it.
+    const after = [before[0], before[1], before[2], [439 + 191 + 12, 28], [451, 28]]
+    const typed = addNumbers(ctx(), { postId: p, day: '2026-12-28', values: { saves: 12 } })
+    assert.deepEqual([shown(), at5(), postValues(ctx(), [p]).get(p)!.interactions], [after, 175, 451])
+    undoImport(ctx(), typed.run)
+    const { run } = bring(file('Video link,Date,Favorites', `${url},2026-12-28,12`), 'TikTok.csv', { accountId: ZERO.tt })
+    assert.deepEqual([shown(), at5()], [after, 175])
+    // From the second reading on the week knows how many were new: 6 since 20 December, so 5.25 of them in these seven days.
+    addNumbers(ctx(), { postId: p, day: '2026-12-20', values: { saves: 6 } })
+    assert.deepEqual([ask('2026-12-22'), ask('2026-12-22', { campaign: launch })], [[124.25, 7], [89.25, 7]])
+    undoImport(ctx(), run)
+    assert.deepEqual(ask('2026-12-22'), [119, 7])
+  })
   it('keeps what two readings of the followers say together when somebody types the growth of a day between them', () => {
     const span = { from: '2026-12-01', to: '2026-12-28', compare: 'none' as const, accounts: [ZERO.ig] }
     const growth = () => {
@@ -1400,6 +1464,30 @@ describe('results of ads', () => {
       assert.deepEqual(days.map((day) => four(id, day, look.settings.network).slice(0, 2)), days.map(() => [5000, 60]), what)
       undoImport(ctx(), run)
     }
+    // Sums also stand above pieces that nobody listed here, and above each other. Then their numbers tell.
+    const split: [what: string, name: string, sums: number, rows: string[]][] = [
+      ['Meta by time of day', 'Meta.csv', 1, [`Campaign name,Time of day (ad account time zone),Impressions,Link clicks${times}`, `ZERO-0002,,5000,60,${seven},${seven}`, `ZERO-0002,08:00:00 - 08:59:59,3000,40,${seven},${seven}`, `ZERO-0002,19:00:00 - 19:59:59,2000,20,${seven},${seven}`]],
+      ['Meta by kind of device', 'Meta.csv', 1, ['Nama kampanye,Platform perangkat,Status,Impresi,Klik tautan,Awal pelaporan,Akhir pelaporan', `ZERO-0002,,aktif,5000,60,${seven},${seven}`, `ZERO-0002,Seluler,aktif,3000,40,${seven},${seven}`, `ZERO-0002,Desktop,nonaktif,2000,20,${seven},${seven}`]],
+      ['a campaign, its ad set and its ads', 'Meta.csv', 2, [`Campaign name,Ad set name,Ad name,Impressions,Link clicks${times}`, `ZERO-0002,,,5000,60,${seven},${seven}`, `ZERO-0002,Muda,,5000,60,${seven},${seven}`, `ZERO-0002,Muda,Video,3000,40,${seven},${seven}`, `ZERO-0002,Muda,Foto,2000,20,${seven},${seven}`]],
+      // The gender that nobody knows has the same empty piece as the sum, and it counts.
+      ['TikTok, a sum next to an unknown gender', 'TikTok.csv', 1, ['Campaign name,Gender,By Day,Impressions,Clicks (destination)', `ZERO-0002,,${seven},5000,60`, `ZERO-0002,Female,${seven},3000,40`, `ZERO-0002,Male,${seven},1500,15`, `ZERO-0002,None,${seven},500,5`]],
+    ]
+    // An empty piece alone is no sum: nobody knows this gender or this place, but these people saw the ad.
+    const real: typeof split = [
+      ['TikTok, an unknown gender', 'TikTok.csv', 1, ['Campaign name,Gender,By Day,Impressions,Clicks (destination)', `ZERO-0002,Female,${seven},3000,40`, `ZERO-0002,Male,${seven},1500,15`, `ZERO-0002,None,${seven},500,5`, 'Total of 3 results,-,-,5000,60']],
+      ['Shopee, an ad of the shop without a place', 'Shopee.csv', 0, ['Periode,21/12/2026 - 21/12/2026', 'Nama Iklan,Penempatan,Dilihat,Jumlah Klik', 'ZERO-0002 Sirup,Halaman Pencarian,4000,50', 'ZERO-0002 Iklan Toko,-,1000,10']],
+      ['Google, an unknown device', 'Google.csv', 0, ['Campaign report', '21 December 2026 - 21 December 2026', 'Campaign,Device,Impr.,Clicks', 'ZERO-0002,Mobile phones,4000,50', 'ZERO-0002, --,1000,10']],
+    ]
+    for (const [what, name, sums, rows] of [...split, ...real]) {
+      const look = previewImport(ctx(), file(...rows), name, { kind: 'ads' })
+      assert.deepEqual([look.unsure, look.ads!.totals, look.counts.left, look.problems], [[], sums, sums, []], what)
+      const { run } = saveImport(ctx(), file(...rows), name, look.settings)
+      assert.deepEqual(four(id, seven, look.settings.network).slice(0, 2), [5000, 60], what)
+      undoImport(ctx(), run)
+    }
+    // A day that only stands once because somebody joined the cells is no sum either. The page says what to repair.
+    const joined = previewImport(ctx(), file('Day,Campaign name,Ad name,Impressions,Link clicks,Reporting starts', `${seven},ZERO-0002,Video,3000,40,${seven}`, `,ZERO-0002,Foto,2000,20,${seven}`), 'Meta.csv')
+    assert.deepEqual([joined.ads!.totals, joined.counts.ready, joined.problems.map((p) => p.text)], [0, 1, ['This is not a date.']])
     // A line of words under the table is no sum, and a file whose campaigns are all without a name is about one thing.
     const notes = previewImport(ctx(), file('Campaign name,Day,Impressions', `ZERO-0002,${seven},5000`, '', 'Data can change for 28 days,,'), 'Meta.csv')
     assert.deepEqual([notes.counts.rows, notes.counts.left, notes.ads!.totals], [1, 0, 0])

@@ -174,7 +174,7 @@ const AD_ROLES: { value: Role; label: string }[] = [{ value: 'day', label: 'Day'
 
 /** Whose numbers would go: 'Kenal.csv, what Putri typed in for 22 Dec'. */
 function olderOnes(older: ImportPreview['older']): string {
-  const names = older.map((o) => (o.typed ? t('what {name} typed in for {day}', { name: whoIs(o.by), day: plainDay(o.day!) }) : o.name))
+  const names = [...new Set(older.map((o) => (o.typed ? t('what {name} typed in for {day}', { name: whoIs(o.by), day: plainDay(o.day!) }) : o.name)))]
   return names.length > 3 ? t('{names} and {n} more', { names: names.slice(0, 3).join(', '), n: names.length - 3 }) : names.join(', ')
 }
 

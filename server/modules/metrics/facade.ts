@@ -13,6 +13,7 @@ import { History, mainKey, usualOf } from './usual.ts'
 export { countedSince, siteValues } from './site.ts'
 export { say, sayCell } from './say.ts'
 export { wayDays } from './known.ts'
+export { withMoneyRates } from './scope.ts'
 
 /** What the rest of the app may ask about results. A number that nobody reported is null or absent, never zero. */
 export type Span = { from: Day; to: Day }

@@ -189,13 +189,13 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
     if (shown) grid.shown.set(id, fromDays(shown, SHOWN_CLICKS as MetricKey))
     // All interactions and the growth also follow from other numbers. That is always worked out, and the days that were given lie on top.
     const under = (key: MetricKey, line: Line | null) => line && lines.set(key, onTop(lines.get(key), line))
-    if (wanted.has('interactions')) under('interactions', addParts(lines, stay))
+    // Who came and who left says it best when the network gives both. Else its followers come before what a file says about a few days.
+    const said = (...from: MetricKey[]) => from.every((k) => reported.has(`${id} ${k}`))
+    if (wanted.has('interactions')) under('interactions', addParts(lines, stay, said))
     if (wanted.has('growth')) {
       const [won, lost] = [lines.get('follows'), lines.get('unfollows')]
       const moves = () => (won && lost ? fromDays(won.values.map((v, i) => (v === null || lost.values[i] === null ? null : v - lost.values[i]!)), 'follows', 'unfollows') : null)
       const level = () => (runs?.has('followers') ? grown('followers', lines.get('growth')?.values) : null)
-      // Who came and who left says it best when the network gives both. Else its followers come before what a file says about a few days.
-      const said = (...from: MetricKey[]) => from.every((k) => reported.has(`${id} ${k}`))
       for (const from of said('follows', 'unfollows') ? [moves] : said('followers') ? [level, moves] : [moves, level]) under('growth', from())
     }
     if (runs?.has('followers')) {
@@ -254,20 +254,26 @@ function put2(map: Map<MetricKey, Set<string>>, key: MetricKey): Set<string> {
 }
 
 /**
- * All interactions of an account from their kinds. Likes alone are not enough, so one more kind has to come about as regularly. A day
- * on which one of them is missing would look like a drop, so it stays unknown.
+ * All interactions of an account from their kinds. Likes alone are not enough. The kinds that the network reports as regularly as the likes
+ * decide on which days this is known: a day on which one of them is missing would look like a drop. What came by hand never decides. It
+ * is added on its own days, so nobody makes the other days unknown by giving one more number.
  */
-function addParts(lines: Map<MetricKey, Line>, open: boolean[]): Line | null {
+function addParts(lines: Map<MetricKey, Line>, open: boolean[], said: (key: MetricKey) => boolean): Line | null {
   const likes = lines.get('likes')
   if (!likes) return null
-  const often = (l: Line | undefined): l is Line => !!l && count(l.covered.map((v, i) => v && likes.covered[i])) * 2 >= count(likes.covered)
-  const parts = [likes, ...PARTS.slice(1).map((k) => lines.get(k)).filter(often)]
-  if (parts.length < 2 || !likes.covered.some(Boolean)) return null
-  const values = open.map((_, i) => parts.reduce<number | null>((s, p) => (s === null || p.values[i] === null ? null : s + p.values[i]!), 0))
+  const often = (l: Line) => count(l.covered.map((v, i) => v && likes.covered[i])) * 2 >= count(likes.covered)
+  const others = PARTS.slice(1).flatMap((key) => (lines.has(key) ? [{ line: lines.get(key)!, said: said(key) }] : []))
+  const parts = [likes, ...others.flatMap((o) => (o.said && often(o.line) ? [o.line] : []))]
+  const extra = others.flatMap((o) => (o.said ? [] : [o.line]))
   // Two readings some days apart are only known together. That works when all kinds were read on the same days.
-  const same = parts.every((p) => p.sum !== null && p.covered.every((v, i) => v === likes.covered[i]))
-  const known = values.filter((v): v is number => v !== null)
-  return { values, covered: same ? likes.covered : values.map((v) => v !== null), open, sum: same ? parts.reduce((s, p) => s + p.sum!, 0) : known.length ? known.reduce((s, v) => s + v, 0) : null, last: null, posts: open.map(() => false), typed: parts.some((p) => p.typed) }
+  const same = parts.length > 1 && parts.every((p) => p.sum !== null && p.covered.every((v, i) => v === likes.covered[i]))
+  const more = open.map((_, i) => extra.flatMap((l) => l.values[i] ?? []))
+  const values = open.map((_, i) => (parts.length > 1 || more[i].length ? [...parts.map((p) => p.values[i]), ...more[i]].reduce<number | null>((s, v) => (s === null || v === null ? null : s + v), 0) : null))
+  const covered = same ? likes.covered : values.map((v) => v !== null)
+  if (!covered.some(Boolean)) return null
+  const top = more.flatMap((list, i) => (covered[i] ? list : []))
+  const sum = [...(same ? parts.map((p) => p.sum!) : values.flatMap((v, i) => (v === null ? [] : more[i].reduce((s, m) => s - m, v)))), ...top].reduce((s, v) => s + v, 0)
+  return { values, covered, open, sum, last: null, posts: open.map(() => false), typed: parts.some((p) => p.typed) || (top.length > 0 && extra.some((l) => l.typed && l.values.some((v, i) => v !== null && covered[i]))) }
 }
 
 function openDays(ctx: Base, period: Period, days: Day[], today: Day): Map<string, boolean[]> {
@@ -283,8 +289,18 @@ function openDays(ctx: Base, period: Period, days: Day[], today: Day): Map<strin
   return out
 }
 
-/** What was read for one post, and from which numbers: the number itself, its kinds added up, or both on different days. */
-type Track = { account: string; from: MetricKey[][]; list: Reading[]; typed: boolean; /** The newest reading is of a file or a person. */ hand?: boolean }
+/** What was read for one post in the period. */
+type Track = {
+  account: string
+  list: Reading[]
+  /** Where its growth begins: nothing on the day before it went live, or for an older post the newest reading before the period. */
+  base: () => Reading | null
+  typed: boolean
+  /** The newest reading is of a file or a person. */
+  hand?: boolean
+  /** The network itself gave at least one of them. */
+  said?: boolean
+}
 
 /** Adds up what the posts of an account collected on each day. */
 function fillFromPosts(ctx: Base, grid: Grid, all: AccountRef[], open: Map<string, boolean[]>, today: Day, need: Map<MetricKey, Set<string>>, choice: Choice | null, wanted: Set<MetricKey>, cache: Cache) {
@@ -299,38 +315,45 @@ function fillFromPosts(ctx: Base, grid: Grid, all: AccountRef[], open: Map<strin
         "SELECT subject_id, account_id, day, value, source, run FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND day>=? AND day<=? AND kind='total' ORDER BY day",
         ctx.brand, key, period.from, period.to,
       )) {
-        if (!row.account_id || !live.has(row.subject_id)) continue
-        let entry = found.get(row.subject_id)
-        if (!entry) found.set(row.subject_id, (entry = { account: row.account_id, from: [[key]], list: [], typed: false }))
+        const post = row.subject_id
+        if (!row.account_id || !live.has(post)) continue
+        let entry = found.get(post)
+        if (!entry) found.set(post, (entry = { account: row.account_id, list: [], base: () => before(post, [key]), typed: false }))
         entry.list.push({ day: row.day, value: row.value })
         entry.hand = row.run !== null
+        if (row.run === null) entry.said = true
         if (isTyped(row.source)) entry.typed = true
       }
       if (key === 'interactions')
-        for (const [post, parts] of partsOf(read)) {
+        for (const [post, parts] of partsOf(read, before)) {
           const own = found.get(post)
           // Where the network counts all of them itself, only that counts. A number that came by hand only stands for its own day.
           if (own && !own.hand) continue
-          const list = [...new Map([...parts.list, ...(own?.list ?? [])].map((r) => [r.day, r])).values()].sort((a, b) => a.day.localeCompare(b.day))
-          found.set(post, { ...parts, from: [...(own?.from ?? []), ...parts.from], list, typed: parts.typed || !!own?.typed })
+          if (!own) {
+            found.set(post, parts)
+            continue
+          }
+          const list = [...new Map([...parts.list, ...own.list].map((r) => [r.day, r])).values()].sort((a, b) => a.day.localeCompare(b.day))
+          const base = () => [own.base(), parts.base()].reduce((a, b) => (a && (!b || b.day <= a.day) ? a : b), null)
+          found.set(post, { account: own.account, list, base, typed: parts.typed || own.typed })
         }
       return found
     })
-  /** The newest reading before the period. For a sum of several numbers, the newest day on which all of them were read. */
-  const earlier = (post: string, from: MetricKey[][]) => from.map((kinds) => before(post, kinds)).reduce((a, b) => (a && (!b || b.day <= a.day) ? a : b), null)
-  const before = (post: string, kinds: MetricKey[]) =>
-    once(cache, `${kinds.join('+')} ${post} ${period.from}`, () =>
-      ctx.db.get<Reading>(
+  /** For a sum of several numbers, the newest day before the period on which all of them were read. */
+  const before = (post: string, kinds: MetricKey[]): Reading | null =>
+    once(cache, `${kinds.join('+')} ${post} ${period.from}`, () => {
+      const born = live.get(post)!
+      if (born >= period.from) return { day: addDays(born, -1), value: 0 }
+      return ctx.db.get<Reading>(
         `SELECT day, sum(value) AS value, max(${BY_HAND}) AS typed FROM metric_points WHERE subject='post' AND subject_id=? AND kind='total' AND metric IN (${kinds.map(() => '?').join(',')}) AND day<? GROUP BY day HAVING count(*)=? ORDER BY day DESC LIMIT 1`,
         post, ...kinds, period.from, kinds.length,
-      ) ?? null)
+      ) ?? null
+    })
   for (const [key, accounts] of need) {
     const lines = new Map<string, Line>()
-    for (const [post, { account, from, list, typed }] of read(key)) {
+    for (const [post, { account, list, base: baseOf, typed }] of read(key)) {
       if (!accounts.has(account) || (only && !only.has(post))) continue
-      const born = live.get(post)!
-      // A post starts from nothing on the day it goes live. An older one needs a reading from before the period.
-      const base = born >= period.from ? { day: addDays(born, -1), value: 0 } : earlier(post, from)
+      const base = baseOf()
       const grown = growthOf(list, base, period, true)
       let line = lines.get(account)
       if (!line) lines.set(account, (line = { ...blank(size), open: open.get(account) ?? days.map((d) => d >= today), posts: Array(size).fill(true) }))
@@ -385,17 +408,41 @@ function onTop(own: Line | undefined, rest: Line): Line {
   }
 }
 
-/** Likes, comments, shares and saves of each post together, for the days without one number for all of them. Likes alone are not enough. */
-function partsOf(read: (key: MetricKey) => Map<string, Track>): Map<string, Track> {
+/**
+ * Likes, comments, shares and saves of each post together, for the days without one number for all of them. Likes alone are not enough.
+ * The kinds that the network reports decide on which days this is known: a day on which one of them is missing would look like a drop.
+ * What came by hand never decides. It lies on top, shared out evenly between two readings like every number of a post, and its first
+ * reading of an older post is no growth. So one typed kind takes no other day away.
+ */
+function partsOf(read: (key: MetricKey) => Map<string, Track>, before: (post: string, kinds: MetricKey[]) => Reading | null): Map<string, Track> {
   const out = new Map<string, Track>()
-  const [likes, ...others] = PARTS.map((key) => ({ key, of: read(key) }))
-  for (const [post, { account, list, typed }] of likes.of) {
-    const more = others.filter((o) => o.of.has(post)).map((o) => ({ key: o.key, typed: o.of.get(post)!.typed, on: new Map(o.of.get(post)!.list.map((r) => [r.day, r.value])) }))
-    // A day on which one of them is missing would look like a drop.
-    const whole = list.filter((r) => more.every((m) => m.on.has(r.day)))
-    if (more.length && whole.length) out.set(post, { account, from: [['likes', ...more.map((m) => m.key)]], list: whole.map((r) => ({ day: r.day, value: more.reduce((sum, m) => sum + m.on.get(r.day)!, r.value) })), typed: typed || more.some((m) => m.typed) })
+  const all = PARTS.map((key) => ({ key, of: read(key) }))
+  for (const [post, { account }] of all[0].of) {
+    const kinds = all.flatMap(({ key, of }) => (of.has(post) ? [{ key, ...of.get(post)! }] : []))
+    const ruling = kinds.filter((k) => (kinds.some((x) => x.said) ? k.said : k.key === 'likes'))
+    const extra = kinds.filter((k) => !ruling.includes(k)).map((k) => ({ ...k, points: [k.base() ?? [], k.list].flat() }))
+    const top = (day: Day) => extra.reduce((sum, k) => sum + along(k.points, day), 0)
+    const known = (day: Day) => {
+      const there = [...ruling, ...extra.filter((k) => k.points[0].day <= day && day <= k.points.at(-1)!.day)]
+      return there.length > 1 && there.some((k) => k.key === 'likes')
+    }
+    const on = ruling.map((k) => new Map(k.list.map((r) => [r.day, r.value])))
+    const list = ruling[0].list.filter((r) => known(r.day) && on.every((m) => m.has(r.day))).map(({ day }) => ({ day, value: on.reduce((sum, m) => sum + m.get(day)!, top(day)) }))
+    if (!list.length) continue
+    const hand = extra.some((k) => k.typed && k.points.length > 1)
+    const base = () => {
+      const first = before(post, ruling.map((k) => k.key))
+      return first && known(first.day) ? { ...first, value: first.value + top(first.day) } : null
+    }
+    out.set(post, { account, list, base, typed: hand || ruling.some((k) => k.typed) })
   }
   return out
+}
+/** What a running total was on this day: shared out evenly between two readings, and the nearest one outside of them. */
+function along(points: Reading[], day: Day): number {
+  const next = points.findIndex((p) => p.day >= day)
+  const [a, b] = [points[next - 1], points.at(next)!]
+  return next < 1 || b.day === day ? b.value : a.value + ((b.value - a.value) * daysBetween(a.day, day)) / daysBetween(a.day, b.day)
 }
 
 /**

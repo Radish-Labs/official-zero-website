@@ -2,7 +2,7 @@ import type { Ctx } from '../../core/ctx.ts'
 import { can } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
 import { readPeriod } from '../../core/period.ts'
-import { ratio, METRICS, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { ratio, withRatios, METRICS, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { comparison, emptyCell, lengthOf, MONEY_KEYS, SITE_KEYS, type Cell, type Compare, type Note, type Period } from '../../../shared/analytics.ts'
 import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { dayOf, daysBetween, daysFrom, type Day } from '../../../shared/time.ts'
@@ -179,6 +179,8 @@ export function websiteDays(ctx: Ctx, period: Period, scope: Scope): (Values | n
   return daysFrom(period.from, period.to).map((day) => (day > scope.today ? null : (moneyFor(ctx, { from: day, to: day }, scope, null).website ?? null)))
 }
 export const MONEY_RATES: MetricKey[] = ['cost_per_order', 'cac', 'roas', 'aov', 'margin']
+/** Every rate of these numbers. The ones over money stay as the profit part gave them, also when it says that they are not known. */
+export const withMoneyRates = (values: Values): Values => ({ ...withRatios(values), ...Object.fromEntries(MONEY_RATES.filter((k) => values[k] !== undefined).map((k) => [k, values[k]])) })
 /** Rates over money are worked out where the orders are, because sales hold every channel and orders only those of the website. */
 export const rateOf = (key: MetricKey, values: Values): number | null => (values[key] !== undefined ? values[key]! : METRICS[key].sum === 'ratio' ? ratio(key, values) : null)
 
@@ -196,9 +198,13 @@ export function brandValues(ctx: Ctx, period: Period, scope: Scope): BrandValues
   return { ...money, values }
 }
 
-/** For a chosen campaign: is a cost that nobody assigned to it the reason why this number is missing? */
-const unassigned = (key: MetricKey, { ad_spend, campaign_costs }: Values): boolean =>
-  key === 'ad_spend' || key === 'roas' ? ad_spend === null : key === 'campaign_costs' ? campaign_costs === null : (key === 'cost_per_order' || key === 'cac') && ad_spend === null && campaign_costs === null
+/** For a chosen campaign: which cost did nobody assign to it, when that is the reason why this number is missing? */
+function unassigned(key: MetricKey, { ad_spend, campaign_costs }: Values): string | undefined {
+  const [ads, others] = [ad_spend === null, campaign_costs === null]
+  if (!(key === 'ad_spend' || key === 'roas' ? ads : key === 'campaign_costs' ? others : (key === 'cost_per_order' || key === 'cac') && ads && others)) return undefined
+  if (ads && others) return 'What a campaign costs is unknown until somebody assigns a cost to it in Executive.'
+  return ads ? 'No ad spend is assigned to this campaign in Executive yet.' : 'Besides ads, no cost is assigned to this campaign in Executive yet.'
+}
 
 /** The numbers of the website and of Executive with their change, and `over`, which gives all of them for some other days. */
 export type BrandNumbers = { cells: Record<string, Cell>; over: (days: Period) => BrandValues }
@@ -218,6 +224,7 @@ export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
     const pair = before && once(cache, `pair ${sources} ${period.from} ${period.to} ${before.from} ${before.to}`, () => pairFor(ctx, sources, period, before))
     const of = (some: Period | null | undefined) => (some ? rateOf(key, over(some).values) : null)
     const [value, a, b] = [of(days), of(pair?.now), of(pair?.before)]
+    const why = days && value === null ? unassigned(key, over(days).values) : undefined
     cells[key] = {
       ...emptyCell(METRICS[key].sum === 'ratio' ? 'ratio' : 'sum'),
       value,
@@ -225,7 +232,7 @@ export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
       fair: a !== null && b !== null ? { now: a, before: b, days: lengthOf(pair!.now), all: pair!.all } : null,
       days: value === null ? 0 : lengthOf(days!),
       of: size,
-      ...(days && value === null && unassigned(key, over(days).values) ? { unassigned: true as const } : {}),
+      ...(why ? { unassigned: why } : {}),
     }
   }
   return { cells, over }

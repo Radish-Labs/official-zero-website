@@ -13,8 +13,8 @@ const AROUND = 180 * DAY
  * totals of every post of the brand and answers "how many after n days?".
  */
 export class History {
-  /** Per number and post: the days as whole numbers, and what was read on them. Rising, so a day is found quickly. `hand`: the newest came by hand. */
-  tracks = new Map<MetricKey, Map<string, { days: number[]; values: number[]; hand: boolean }>>()
+  /** Per number and post: the days as whole numbers, and what was read on them. Rising, so a day is found quickly. `hand`: the newest came by hand. `said`: the network gave at least one. */
+  tracks = new Map<MetricKey, Map<string, { days: number[]; values: number[]; hand: boolean; said: boolean }>>()
   posts: { id: string; account: string; platform: string; format: string; bornAt: number; born: Day; start: number; duration: number | null }[]
   ctx: Pick<Ctx, 'db' | 'brand' | 'now'>
   account: string
@@ -39,10 +39,11 @@ export class History {
     found = new Map()
     for (const row of this.ctx.db.all<{ subject_id: string; day: Day; value: number; run: number | null }>("SELECT subject_id, day, value, run FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND kind='total' AND day>=? AND ? IN ('', account_id) ORDER BY subject_id, day", this.ctx.brand, key, this.since, this.account)) {
       let track = found.get(row.subject_id)
-      if (!track) found.set(row.subject_id, (track = { days: [], values: [], hand: false }))
+      if (!track) found.set(row.subject_id, (track = { days: [], values: [], hand: false, said: false }))
       track.days.push(number(row.day))
       track.values.push(row.value)
       track.hand = row.run !== null
+      track.said ||= !track.hand
     }
     this.tracks.set(key, found)
     return found
@@ -52,8 +53,9 @@ export class History {
   private derived(post: { id: string }, key: MetricKey, read: (key: MetricKey) => number | null): number | null {
     if (METRICS[key].parts) return ratio(key, Object.fromEntries(basics(key).map((k) => [k, read(k)])))
     if (key !== 'interactions' || this.of(key).get(post.id)?.hand === false) return null
-    const parts = PARTS.filter((k) => this.of(k).has(post.id)).map(read)
-    return parts.length < 2 || !this.of('likes').has(post.id) || parts.includes(null) ? null : parts.reduce<number>((s, v) => s + v!, 0)
+    // A kind that only came by hand is added where it is known, and takes away nothing of what the network said about the others.
+    const parts = PARTS.flatMap((k) => (this.of(k).has(post.id) ? [{ k, value: read(k), said: this.of(k).get(post.id)!.said }] : [])).filter((p) => p.said || p.value !== null)
+    return parts.length < 2 || !parts.some((p) => p.k === 'likes') || parts.some((p) => p.value === null) ? null : parts.reduce((s, p) => s + p.value!, 0)
   }
   /** The value n days after the day of posting. Between two readings it is estimated; after the newest one it is unknown. */
   at(post: { id: string; start: number }, key: MetricKey, age: number): number | null {

@@ -330,9 +330,9 @@ function beforeSales(result: CampaignSum, { status, blind = 0, until, others = 0
   // Telling somebody to stop would be wrong when most of what the campaign sells is invisible here.
   if (short && spent && blind * 2 >= spent) return say('amber', 'Cannot be judged here: {blind} went to marketplace ads, and orders there cannot be traced.', { blind })
   // What it is worth can only be said when somebody has said what it cost. A loss is one without that already.
-  if (result.orders && cost === null && !(result.contribution! < 0)) return say('', 'Sells {sold}. No cost has been assigned to it yet.', { sold: result.net_sales })
+  if (result.orders && cost === null && !(result.contribution! < 0)) return say('', 'Sells {sold}. No cost has been booked for it yet.', { sold: result.net_sales })
   if (result.orders) return null
-  if (!spent) return say('', others ? 'It sold only products of other brands: {sold}.' : result.refunds ? 'Only refunds in this period.' : cost === null ? 'Nothing sold, and no cost has been assigned to it yet.' : 'Nothing sold and nothing spent.', { sold: others })
+  if (!spent) return say('', others ? 'It sold only products of other brands: {sold}.' : result.refunds ? 'Only refunds in this period.' : cost === null ? 'Nothing sold, and no cost has been booked for it yet.' : 'Nothing sold and nothing spent.', { sold: others })
   // It did bring buyers, only not for this brand. Somebody has to see that before the campaign is stopped.
   if (others) return say(others < spent && (status === 'ended' || spent >= LITTLE_SPEND) ? 'red' : 'amber', 'No order for this brand. It cost {spent} and sold {sold} for other brands.', { spent, sold: others })
   if (status === 'ended') return say('red', 'Ended without an order. It cost {spent}.', { spent })

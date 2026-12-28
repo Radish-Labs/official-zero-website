@@ -109,7 +109,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
   const narrow = by === 'account' || by === 'platform' || scope.filtered
   const missing = (key: string, cell: Cell | undefined): string =>
     narrow && (COST_KEYS as string[]).includes(key) ? 'Costs belong to campaigns and not to an account.'
-      : cell?.unassigned ? 'What a campaign costs is unknown until somebody assigns a cost to it in Executive.'
+      : cell?.unassigned ? cell.unassigned
       : cell?.lives && !cell.lives.all ? 'There was no live in this period that could have this number.'
       : cell && cell.silent.length && !cell.of ? 'The network does not report this.'
       : 'Nobody reported this for the period, so it is unknown and not zero.'

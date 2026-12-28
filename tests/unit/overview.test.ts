@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { openSeed } from '../../dev/seed/kit.ts'
 import { FEW_ORDERS, LITTLE_SPEND } from '../../shared/profit.ts'
 import { createCampaign, getCampaign, listCampaigns, setStatus } from '../../server/modules/campaigns/service.ts'
-import { addCustom } from '../../server/modules/metrics/custom.ts'
+import { addCustom, testFormula } from '../../server/modules/metrics/custom.ts'
 import { exportCsv } from '../../server/modules/metrics/export.ts'
 import { ask } from '../../server/modules/metrics/question.ts'
 import { report, series } from '../../server/modules/metrics/service.ts'
@@ -108,9 +108,16 @@ test('what a campaign costs is unknown until somebody assigns a cost, and zero n
   // Nothing is praised either, whoever asks and whether it still runs or not.
   const creator = kit.ctx('zero', 'creator')
   const advice = (ctx = manager) => [getCampaign(ctx, c.id, period).advice, mine(profitPage(ctx, period).campaigns).advice, campaignProfit(ctx, c.id, period).campaign!.advice].map((a) => a && [a.tone, a.text])
-  const open = ['', 'Sells {sold}. No cost has been assigned to it yet.']
+  const open = ['', 'Sells {sold}. No cost has been booked for it yet.']
   for (const ctx of [manager, creator]) assert.deepEqual([judged(c.id, ctx).list, advice(ctx)], ['', [open, open, open]])
-  assert.equal(use('campaigns_get', { campaign: c.code }).recommendation, 'Sells Rp1 jt. No cost has been assigned to it yet.')
+  assert.equal(use('campaigns_get', { campaign: c.code }).recommendation, 'Sells Rp1 jt. No cost has been booked for it yet.')
+  // A charge that waits for somebody in Executive, a void one, one that Executive does not count and a bill that nobody paid are no cost.
+  for (const [state, kind] of [['pending', 'ads'], ['pending', 'campaign_cost'], ['void', 'ads'], ['posted', 'deposit']]) books.spent(ago(5), 400_000, c.id, 'zero', { state, kind })
+  books.spent(ago(5), 400_000, c.id)
+  kit.app.db.run("UPDATE ex_spend SET counted=0 WHERE state='posted' AND id IN (SELECT spend_id FROM ex_allocations)")
+  books.bill(ago(-3), 400_000, c.code)
+  for (const [where, found] of Object.entries(told())) for (const key of costs) assert.equal(found[key], null, `${key} on ${where}, while its costs wait`)
+  for (const ctx of [manager, creator]) assert.deepEqual([judged(c.id, ctx).list, advice(ctx)], ['', [open, open, open]])
   setStatus(kit.ctx('zero', 'approver'), c.id, { version: getCampaign(manager, c.id).campaign.version, status: 'ended' })
   for (const ctx of [manager, creator]) assert.deepEqual([judged(c.id, ctx).list, advice(ctx)], ['', [open, open, open]], 'also when it has ended')
 
@@ -120,6 +127,32 @@ test('what a campaign costs is unknown until somebody assigns a cost, and zero n
   assert.deepEqual([judged(c.id).list, judged(c.id).advice!.text], ['worked', 'Ended with {kept} left. Worth repeating.'])
   assert.deepEqual([...new Set(series(manager, filter, 'ad_spend').together!.values)].sort(), [0, 200_000])
   assert.equal(report(manager, filter).totals[own.id].value, 5)
+})
+
+test('one kind of costs is enough for what a campaign cost, and the other one says that it is missing', () => {
+  books.executive(ago(79))
+  books.sold(ago(60), 10_000)
+  const [ads, creator] = [running('Hanya iklan'), running('Hanya kreator')]
+  for (const c of [ads, creator]) sellTen(c.id)
+  books.spent(ago(5), 400_000, ads.id)
+  books.spent(ago(5), 300_000, creator.id, 'zero', { kind: 'campaign_cost', channel: 'creator' })
+  const period = { from: ago(27), to: TODAY }
+  const formula = '( ad_spend + campaign_costs ) / orders'
+  const [both, lone] = [addCustom(manager, { name: 'Semua biaya per pesanan', formula, unit: 'idr' }), addCustom(manager, { name: 'Kreator per pesanan', formula: 'campaign_costs / orders', unit: 'idr' })]
+  const { rows } = ask(manager, { ...period, by: 'campaign', measures: ['cost_per_order', both.id, lone.id, 'ad_spend', 'campaign_costs'] })
+  for (const [c, each, single] of [[ads, 40_000, null], [creator, 30_000, 30_000]] as const) {
+    const filter = { ...period, campaign: c.id }
+    const { totals } = report(manager, filter)
+    assert.deepEqual([totals.cost_per_order.value, totals[both.id].value, totals[lone.id].value], [each, each, single], c.name)
+    const told = rows.find((row) => row.key === c.id)!.values
+    assert.deepEqual([told.cost_per_order.value, told[both.id].value, told[lone.id].value], [each, each, single], c.name)
+    assert.equal(testFormula(manager, { ...filter, formula, unit: 'idr' }).value, each)
+    // The day of the cost has a value in the chart too, and nobody reads that no cost was assigned at all.
+    assert.ok(series(manager, filter, both.id).together!.values.some((v) => v !== null))
+    const [here, there] = c === ads ? ['ad_spend', 'campaign_costs'] : ['campaign_costs', 'ad_spend']
+    const why = c === ads ? 'Besides ads, no cost is assigned to this campaign in Executive yet.' : 'No ad spend is assigned to this campaign in Executive yet.'
+    assert.deepEqual([told[here].value !== null, told[there].value, told[there].about, totals[there as MetricKey].unassigned], [true, null, why, why], c.name)
+  }
 })
 
 test('a cost of another period makes the ads of this one zero, and that is known', () => {
@@ -132,6 +165,10 @@ test('a cost of another period makes the ads of this one zero, and that is known
   const result = campaignProfit(manager, c.id, period).campaign!
   assert.deepEqual([result.result.ad_spend, result.result.roas, result.compared!.before.ad_spend], [0, null, 200_000])
   assert.deepEqual([getCampaign(manager, c.id, period).values.ad_spend, report(manager, { ...period, campaign: c.id }).totals.ad_spend.value], [0, 0])
+  // Nothing was spent, so an order has no cost here. It did not cost zero, and every page says the same.
+  const cells = report(manager, { ...period, campaign: c.id }).totals
+  const card = listCampaigns(manager, period).items.find((one) => one.id === c.id)!.values!
+  for (const found of [getCampaign(manager, c.id, period).values, card, result.result, { cost_per_order: cells.cost_per_order.value, cac: cells.cac.value }]) assert.deepEqual([found.cost_per_order, found.cac], [null, null])
   assert.deepEqual([result.advice!.text, judged(c.id).list], ['Earns {kept} without any spend.', 'worked'])
 })
 

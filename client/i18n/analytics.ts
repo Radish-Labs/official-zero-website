@@ -78,6 +78,7 @@ export const analytics: Record<string, string> = {
   'There was no live in this period that could have this number.': 'Tidak ada live di periode ini yang bisa punya angka ini.',
   'Costs belong to campaigns and not to an account.': 'Biaya milik kampanye, bukan milik akun.',
   'What a campaign costs is unknown until somebody assigns a cost to it in Executive.': 'Biaya sebuah kampanye belum diketahui selama belum ada biaya yang dipasangkan di Executive.',
+  'Besides ads, no cost is assigned to this campaign in Executive yet.': 'Selain iklan, belum ada biaya yang dipasangkan ke kampanye ini di Executive.',
   'This number belongs to a whole account, so it cannot be split by format or campaign.': 'Angka ini milik seluruh akun, jadi tidak bisa dibagi per format atau kampanye.',
   'Not reported': 'Tidak dilaporkan',
   '{n} of {of} days are known': '{n} dari {of} hari diketahui',

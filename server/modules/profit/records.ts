@@ -54,12 +54,13 @@ export function ordersById(db: Db, ids: string[]): Map<string, OrderRecord> {
 
 /**
  * What somebody assigned to each campaign in Executive, by campaign id and whatever the period: `ads`, `tax`, `campaign_cost`. A campaign
- * that is not in it has costs that nobody knows. A bill that nobody paid yet is not a cost, so it is not in it either.
+ * that is not in it has costs that nobody knows. A bill that nobody paid yet is not a cost, and neither is a charge that still waits for
+ * somebody in Executive or that Executive does not count, so they are not in it either: see `counts`.
  */
 export function assignedKinds(db: Db, brand: BrandId): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>()
   const rows = db.all<{ id: string; kind: string }>(
-    "SELECT DISTINCT a.campaign_id AS id, s.kind FROM ex_allocations a JOIN ex_spend s ON s.id=a.spend_id WHERE a.brand_id=? AND a.campaign_id IS NOT NULL AND s.gone_at IS NULL AND s.state <> 'void'",
+    "SELECT DISTINCT a.campaign_id AS id, s.kind FROM ex_allocations a JOIN ex_spend s ON s.id=a.spend_id WHERE a.brand_id=? AND a.campaign_id IS NOT NULL AND s.gone_at IS NULL AND s.state='posted' AND s.counted=1",
     brand,
   )
   for (const { id, kind } of rows) out.set(id, (out.get(id) ?? new Set()).add(kind))

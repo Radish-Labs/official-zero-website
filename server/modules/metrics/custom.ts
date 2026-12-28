@@ -4,13 +4,14 @@ import { check, fail, Problem } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { FormulaError, formulaNotes, namesIn, needsProfit, parseFormula, runFormula, shownAs, type Node } from '../../../shared/formula.ts'
-import { METRICS, withRatios, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
+import { METRICS, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, SITE_KEYS, cutTo, emptyCell, isStreamKey, lengthOf, type Cell, type CustomMetric, type Period } from '../../../shared/analytics.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { closedOn, gridFor, loadGrid, once, pairSums, together, typedIn, type Grid } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
-import { MONEY_RATES, belongsToBrand, brandOver, readScope, seesProfit, type Ask, type BrandNumbers, type Scope } from './scope.ts'
+import { MONEY_RATES, belongsToBrand, brandOver, readScope, seesProfit, withMoneyRates, type Ask, type BrandNumbers, type Scope } from './scope.ts'
+import { spentOf } from '../../../shared/profit.ts'
 import { livePair, streamValues, streamsOf, type OnAir } from './streams.ts'
 import { cut } from '../../../shared/text.ts'
 import { daysFrom } from '../../../shared/time.ts'
@@ -42,7 +43,7 @@ export function valuesOf(formula: string, unit: Unit = 'number'): { platform: Me
   names.forEach(open)
   const all = [...base]
   const rate = names.includes('ctr') && !names.includes('clicks')
-  return { platform: all.filter((k) => !belongsToBrand(k) && !isStreamKey(k)), brand: all.filter(belongsToBrand), live: all.filter(isStreamKey), view: (grid) => (rate ? gridFor(grid, 'ctr') : grid), run: (values) => shownAs(unit, runFormula(node, complete(values))) }
+  return { platform: all.filter((k) => !belongsToBrand(k) && !isStreamKey(k)), brand: all.filter(belongsToBrand), live: all.filter(isStreamKey), view: (grid) => (rate ? gridFor(grid, 'ctr') : grid), run: (values) => shownAs(unit, runFormula(node, withMoneyRates(values))) }
 }
 /** The same for a formula that was saved, or null when nobody can read it any more. */
 export function readable(formula: string, unit?: Unit): ReturnType<typeof valuesOf> | null {
@@ -60,7 +61,10 @@ export const mixesChannels = (names: MetricKey[]) => names.some((k) => COUNTED_H
 const MIXED = 'Visits, orders and customers are only known for our own website. So the sales in this formula are also only those of the website. Ad spend holds every channel.'
 
 /** The values for a formula: the sales of the website alone when it is mixed with what only the website counts. */
-export function ownPart(names: MetricKey[], values: Values, website: Values | undefined): Values {
+export function ownPart(names: MetricKey[], given: Values, website: Values | undefined): Values {
+  // Together they are known as soon as one kind of costs was assigned to a campaign, exactly as in its cost per order.
+  const both = names.includes('ad_spend') && names.includes('campaign_costs') && spentOf(given) !== null
+  const values = both ? { ...given, ad_spend: given.ad_spend ?? 0, campaign_costs: given.campaign_costs ?? 0 } : given
   if (!website || !mixesChannels(names)) return values
   const marketing = (values.ad_spend ?? 0) + (values.campaign_costs ?? 0)
   const own: Values = { ...values, ...Object.fromEntries(EVERY_CHANNEL.map((k) => [k, website[k] ?? null])) }
@@ -68,8 +72,6 @@ export function ownPart(names: MetricKey[], values: Values, website: Values | un
   if (website.contribution != null) own.contribution = website.contribution + (website.ad_spend ?? 0) + (website.campaign_costs ?? 0) - marketing
   return own
 }
-
-const complete = (values: Values): Values => ({ ...withRatios(values), ...Object.fromEntries(MONEY_RATES.filter((k) => values[k] !== undefined).map((k) => [k, values[k]])) })
 
 /** The numbers of the accounts for some days, each period read once. */
 export type Grids = (days: Period) => Grid
@@ -238,7 +240,7 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string; unit?: Uni
   const names = valuesOf(input.formula)
   const grid = gridsOf(ctx, scope)
   const { cell, parts } = workOut(ctx, { formula: input.formula, unit: input.unit ?? 'number' }, { scope, grid, brand: { over: brandOver(ctx, scope) } })
-  const all = complete(parts)
+  const all = withMoneyRates(parts)
   const now = names.view(grid(scope.period))
   const lacks = (id: string) => [...names.platform, ...names.live].filter((k) => {
     if (isStreamKey(k)) return !streamsOf(ctx, scope).some((s) => s.account === id && s.values[k] != null)

@@ -142,8 +142,10 @@ export function unassignedOf(book: Book): Unassigned {
   const back = (list: Entry[]) => ({ count: distinct(list), amount: list.reduce((sum, e) => sum + e.refunds, 0) })
   const of = (list: Entry[], source: Entry['source']) => list.filter((e) => e.source === source)
   const unknown = book.nobody.filter((e) => e.source === 'order' || e.source === 'sales')
+  const open = of(book.mine, 'charge').filter((e) => e.open)
   return {
-    spend: spent(of(book.mine, 'charge').filter((e) => e.open)),
+    spend: spent(open),
+    ads: open.reduce((sum, e) => sum + e.ad_spend, 0),
     orders: sold(of(book.mine, 'order').filter((e) => e.open)),
     refunds: back(of(book.mine, 'refund').filter((e) => e.open)),
     others: sold(of(book.mine, 'order').filter((e) => e.place === 'cross')),

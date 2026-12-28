@@ -286,7 +286,8 @@ describe('numbers', () => {
     books.spent(ago(4), 90_000, null, 'zero', { state: 'pending' })
     books.spent(ago(50), 80_000)
     assert.equal(page(c.id).costs.unassigned, 161_000)
-    assert.equal(profitPage(kit.ctx('zero', 'manager'), { from: ago(40), to: today }).unassigned!.spend.amount, 161_000)
+    const { spend, ads } = profitPage(kit.ctx('zero', 'manager'), { from: ago(40), to: today }).unassigned!
+    assert.deepEqual([spend.amount, ads], [161_000, 111_000], 'and says how much of it went for ads')
     // The card follows the period that somebody chose, like every other number of the page.
     const chosen = [[ago(5), ago(5)], [ago(4), today], [ago(3), today], [ago(60), ago(45)]].map(([from, to]) => ({ from, to }))
     assert.deepEqual(chosen.map((span) => page(c.id, span).costs.unassigned), [111_000, 50_000, 0, 80_000])

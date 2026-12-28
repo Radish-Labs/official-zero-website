@@ -276,7 +276,8 @@ function kpisOf(page: KnownPage, open: Open): Kpi[] {
 /** From what was sold to what is left. Every line opens the records behind it. */
 export function bridgeOf(r: CampaignSum, { page, open }: { page?: ProfitPage; open: (what: string) => void }): BridgeStep[] {
   const minus = (value: number | null | undefined) => (value == null ? null : -value)
-  const open_ = page?.unassigned?.spend.amount
+  const { ads = 0, spend: costs = null } = page?.unassigned ?? {}
+  const without = (amount: number) => (amount > 0 ? t('{amount} without a campaign', { amount: idrShort(amount) }) : undefined)
   // The payment provider tells its fee later than the order, so some orders of a period can have one and others not yet.
   const fees = r.unknown_fees ?? 0
   return [
@@ -286,8 +287,8 @@ export function bridgeOf(r: CampaignSum, { page, open }: { page?: ProfitPage; op
     { key: 'cost', label: t('Product cost'), amount: minus(r.product_cost), kind: 'change', note: r.no_cost?.units ? <span className="t-amber">{t('missing for {n} sold products', { n: num(r.no_cost.units) })}</span> : undefined, why: t('The cost of every sold product as it is in Executive. A product without a cost is not counted as free: it is named here instead.'), onOpen: () => open('products') },
     { key: 'packing', label: t('Packing'), amount: minus(r.packing), kind: 'change', why: t('The packing cost per sold product, the same as in Profit and Loss.'), onOpen: () => open('products') },
     { key: 'variable', label: t('Other costs per order'), amount: fees && !r.variable_costs ? null : minus(r.variable_costs), kind: 'change', note: !fees ? undefined : r.variable_costs ? tn(fees, 'not known yet for one order', 'not known yet for {n} orders', { n: num(fees) }) : t('payment fee not known yet'), why: t('What else every order costs, such as payment fees. The fees of a marketplace are not here, because they are already taken off what was sold.'), onOpen: () => open('orders') },
-    { key: 'ads', label: t('Ad spend'), amount: minus(r.ad_spend), kind: 'change', note: open_ ? t('{amount} without a campaign', { amount: idrShort(open_) }) : undefined, why: t('Ads that were really paid. Topping up an ad wallet is not spending, and a bill counts once, when it is paid.'), onOpen: () => open('costs-ads') },
-    { key: 'costs', label: t('Other campaign costs'), amount: minus(r.campaign_costs), kind: 'change', why: t(METRICS.campaign_costs.about), onOpen: () => open('costs-campaign') },
+    { key: 'ads', label: t('Ad spend'), amount: minus(r.ad_spend), kind: 'change', note: without(ads), why: t('Ads that were really paid. Topping up an ad wallet is not spending, and a bill counts once, when it is paid.'), onOpen: () => open('costs-ads') },
+    { key: 'costs', label: t('Other campaign costs'), amount: minus(r.campaign_costs), kind: 'change', note: without((costs?.amount ?? 0) - ads), why: t(METRICS.campaign_costs.about), onOpen: () => open('costs-campaign') },
     { key: 'left', label: t('Contribution'), amount: r.contribution ?? null, kind: 'total', why: t('What is left of the sales for salaries, operations, tax and profit. It is not the net profit of the company.') },
   ]
 }

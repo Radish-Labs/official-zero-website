@@ -298,14 +298,32 @@ const remember = (ctx: Ctx, run: number, rows: Row[]) => {
   if (rows.length) ctx.db.run('INSERT INTO settings (brand_id, name, value, updated_at) VALUES (?, ?, ?, ?)', ctx.brand, memory(run), JSON.stringify(rows), ctx.now)
 }
 
+/** The place of one number. */
+const spot = (r: Row) => [r.subject, r.subject_id, r.metric, r.kind, r.day].join(' ')
+
+/** How many numbers of each file or typed set lie under a newer one that still counts. The others gave way to the network for good. */
+function heldBelow(ctx: Ctx): Map<number, number> {
+  const before = new Map(memories(ctx).map((m) => [Number(m.name.split(':')[1]), new Map(m.rows.map((r) => [spot(r), r]))]))
+  const held = new Map<number, number>()
+  for (const top of ctx.db.all<Row>('SELECT subject, subject_id, metric, kind, day, run FROM metric_points WHERE brand_id=? AND run IN (SELECT value FROM json_each(?))', ctx.brand, JSON.stringify([...before.keys()]))) {
+    const place = spot(top)
+    for (let run = top.run as number; ; ) {
+      const below = before.get(run)?.get(place)?.run
+      if (!below || below >= run) break
+      held.set(below, (held.get(below) ?? 0) + 1)
+      run = below
+    }
+  }
+  return held
+}
+
 /**
  * The last files and typed numbers, so that a mistake is easy to find and to take back. `left` is how many numbers each of them still
  * holds: the ones that count, and the ones under a newer file or typed set, which return when that one is taken back.
  */
 export function listImports(ctx: Ctx) {
   guard(ctx, 'view', 'read')
-  const under = new Map<number, number>()
-  for (const { rows } of memories(ctx)) for (const { run } of rows) under.set(run, (under.get(run) ?? 0) + 1)
+  const under = heldBelow(ctx)
   return ctx.db
     .all<Row>(
       `SELECT r.*, a.platform, a.handle, (SELECT count(*) FROM metric_points p WHERE p.run=r.id AND p.brand_id=r.brand_id) AS top
@@ -322,7 +340,6 @@ export function listImports(ctx: Ctx) {
 export function undoImport(ctx: Ctx, id: number): { removed: number; restored: number } {
   guard(ctx, 'create', 'metrics.write')
   const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source IN ('file','typed') AND brand_id=?", id, ctx.brand) ?? fail(404, 'This import is not here any more.', {}, 'missing')
-  const spot = (r: Row) => [r.subject, r.subject_id, r.metric, r.kind, r.day].join(' ')
   const about = json<{ campaigns?: string[]; post?: string }>(run.counts, {})
   const campaigns = new Set(about.campaigns)
   let removed = 0

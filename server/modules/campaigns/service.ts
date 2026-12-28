@@ -14,7 +14,7 @@ import { AD_NETWORKS, isAdNetwork, type AdNetwork } from '../../../shared/ads.ts
 import { BRANDS } from '../../../shared/brands.ts'
 import { ACCOUNT_PLACEMENTS, GOALS, LONGEST, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
 import { cleanUtm, defaultLabel, isLinkCode, kindOf, ownAddress, placeName, shopAddress, utmFor, whatsAppAddress, type Checked } from '../../../shared/links.ts'
-import { METRICS, isMetric, ratio, ratiosOver, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { METRICS, isMetric, ratio, ratiosOver, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { spentOf } from '../../../shared/profit.ts'
 import { isPlatform } from '../../../shared/platforms.ts'
 import { addDays, dayOf, isDay, monthOf, type Day } from '../../../shared/time.ts'
@@ -180,8 +180,8 @@ function resultsFor(ctx: Ctx, span: Span) {
     for (const link of links) for (const [key, n] of Object.entries(from.site.get(link.id) ?? {}) as [MetricKey, number][]) values[key] = (values[key] ?? 0) + n
     return { ...values, ...from.money.get(id)!.values }
   }
-  // Paid orders per visit only make sense over the days on which both are known.
-  const finish = (values: Values, on: Values): Values => visible(ctx, { ...withRatios(values), order_rate: ratio('order_rate', on) })
+  // Paid orders per visit only make sense over the days on which both are known. Rates over money stay as the profit part gives them.
+  const finish = (values: Values, on: Values): Values => visible(ctx, { ...metrics.withMoneyRates(values), order_rate: ratio('order_rate', on) })
   return {
     /** What is missing for every campaign alike. */
     notes: [...profit.dayNotes(ctx, span), ...visits],

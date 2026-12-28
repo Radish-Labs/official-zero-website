@@ -167,6 +167,8 @@ export type CompanyMonth = {
 export type Unassigned = {
   /** These three are in the result of the brand, but no campaign carries them and nobody has looked at them yet. */
   spend: { amount: number; count: number }
+  /** How much of `spend` went for ads. The rest are other costs of campaigns. */
+  ads: number
   orders: { count: number; sold: number }
   refunds: { count: number; amount: number }
   /** Sold through a campaign of another brand. It is in the result of this brand, and not in the campaign's. */

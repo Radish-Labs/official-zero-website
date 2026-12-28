@@ -76,10 +76,43 @@ const rangeIn = (cell: string) => cell.replace(/^[^\d]*:\s*/, '').split(/\s+(?:-
 const CURRENCIES = ['IDR', 'USD', 'SGD', 'MYR', 'EUR', 'AUD', 'GBP', 'JPY', 'CNY', 'THB', 'PHP', 'VND', 'HKD', 'TWD', 'KRW', 'INR', 'AED', 'SAR']
 const SIGNS: [string, RegExp][] = [['IDR', /^(rp|idr)/i], ['SGD', /^(s\$|sgd)/i], ['USD', /^(us\$|\$|usd)/i], ['MYR', /^(rm|myr)/i], ['EUR', /^(€|eur)/i], ['GBP', /^(£|gbp)/i]]
 
-/** Columns that cut the numbers of an ad into smaller pieces, each in a row of its own. */
-const CUTS = /^(age|umur|usia|gender|jenis kelamin|country|negara|region|wilayah|(publisher )?platform|placement|penempatan|(impression )?device( platform)?|perangkat( impresi)?)$/i
 /** How managers call the sum of a table: “Total: Campaigns” or “Total of 5 results”. */
 const SUM = /^(grand )?(totals?|jumlah)(\s*[:–-].*|\s+(of |dari )?\d+( \w+)?)?$/i
+/** Columns of numbers that say which row it is: the hour of the day, or the number of an ad. */
+const TELLS = /\b(hour|jam|id)\b/i
+
+/**
+ * Managers also put sums among their rows without calling them so. Such a row has nothing where the others say their day, their ad or their
+ * piece, for example an age or a place, and it has exactly the impressions and clicks that the rows below it have together. An empty
+ * piece alone says nothing: “None” can be the people whose gender nobody knows, and they count. The finest sums come first, because the
+ * sum of a campaign can stand above the ones of its ad sets. `names` are the columns that say which ad it is, `more` all others with words.
+ */
+function sumsIn(body: string[][], names: number[], more: number[], counted: number[], read: (raw: string) => number): Set<string[]> {
+  const sums = new Set<string[]>()
+  const says = [...names, ...more]
+  const rows = body.map((row) => ({ row, empty: says.filter((i) => isBlank(row[i] ?? '')), values: counted.map((i) => read(row[i] ?? '')) }))
+  const shapes = [...new Map(rows.map((r) => [r.empty.join(), r.empty])).values()].filter((empty) => empty.length).sort((a, b) => a.length - b.length)
+  // The table of a manager has a few kinds of rows. A file with dozens of them is something else.
+  if (!counted.length || shapes.length > 30) return sums
+  for (const empty of shapes)
+    for (const same of [says, names]) {
+      const by = same.filter((i) => !empty.includes(i))
+      const key = (row: string[]) => by.map((i) => (row[i] ?? '').trim()).join('\n')
+      const [below, beside] = [new Map<string, number[]>(), new Map<string, number[]>()]
+      const mine = rows.filter((r) => !sums.has(r.row) && r.empty.join() === empty.join())
+      const add = (to: Map<string, number[]>, { row, values }: (typeof rows)[number]) => to.set(key(row), values.map((v, k) => v + (to.get(key(row))?.[k] ?? 0)))
+      for (const r of rows) if (!sums.has(r.row) && empty.some((i) => !r.empty.includes(i))) add(below, r)
+      for (const r of mine) add(beside, r)
+      for (const { row, values } of mine) {
+        const under = below.get(key(row))
+        if (!under || !values.some((v) => v > 0)) continue
+        const near = (list: number[]) => list.every((v, k) => Math.abs(v - values[k]) <= Math.max(0.05, v * 1e-6))
+        // Next to the sum there can be a row whose piece is unknown. Then both have the same columns empty, and it is in the sum too.
+        if (near(under) || near(under.map((v, k) => v + beside.get(key(row))![k] - values[k]))) sums.add(row)
+      }
+    }
+  return sums
+}
 
 export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<ImportSettings>, stored: Stored): Ready {
   const today = dayOf(ctx.now)
@@ -113,15 +146,23 @@ export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<Impo
   const named = (['ad', 'adset', 'campaign'] as const).filter((role) => column(role) >= 0)
   const groups = new Map<string, AdGroup>()
   const namesOf = (row: string[]) => named.map((role) => cell(row, role)).filter((v) => !isBlank(v))
-  /* Managers put the sum of the rows among them. It is called so, or it has nothing where the others say their day, their name or their piece. */
-  const pieces = heads.flatMap((head, i) => (guessRole(head, '') === 'account' || CUTS.test(head.trim()) ? [i] : []))
-  const said = [(row: string[]) => !isBlank(cell(row, 'day')), (row: string[]) => namesOf(row).length > 0, ...pieces.map((i) => (row: string[]) => !isBlank(row[i] ?? ''))].filter((has) => body.some(has))
+  /* The sums among the rows stay out. They are called so, they have no name or no day although they say from when to when, or their numbers tell. */
+  const has = (row: string[], role: Role) => !isBlank(cell(row, role))
+  const [dayed, called] = [body.some((row) => has(row, 'day')), body.some((row) => namesOf(row).length > 0)]
+  const naming = [...new Set([...(['day', ...named] as Role[]).map(column), ...heads.flatMap((head, i) => (guessRole(head, '') === 'account' ? [i] : []))])].filter((i) => i >= 0)
+  const wordy = heads.flatMap((head, i) => (naming.includes(i) || metrics.includes(i) || [column('start'), column('end')].includes(i) ? [] : TELLS.test(head) || body.some((row) => !isBlank(row[i] ?? '') && readNumber(row[i], decimal) === null) ? [i] : []))
+  const seen = metrics.filter((i) => roles[i] === 'impressions' || roles[i] === 'clicks')
+  const sums = sumsIn(body, naming, wordy, seen.length ? seen : metrics, (raw) => readNumber(raw, decimal) ?? 0)
   let totals = 0
   const rows = body.flatMap((row, i) => {
     const names = namesOf(row)
     const found = find(names)
-    if (!said.every((has) => has(row)) || (!found && [row.find(Boolean) ?? '', ...names].some((text) => SUM.test(text.trim())))) {
-      if (metrics.some((index) => !isBlank(row[index] ?? ''))) totals++
+    const [nameless, dayless] = [called && !names.length, dayed && !has(row, 'day')]
+    const empty = !metrics.some((index) => !isBlank(row[index] ?? ''))
+    // A line of words under the table is no row at all.
+    if (empty && (nameless || dayless)) return []
+    if (nameless || (dayless && has(row, 'start') && has(row, 'end')) || sums.has(row) || (!found && [row.find(Boolean) ?? '', ...names].some((text) => SUM.test(text.trim())))) {
+      if (!empty) totals++
       return []
     }
     const name = names.at(-1) ?? ''
@@ -148,7 +189,7 @@ export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<Impo
   const known = heads.map((h) => h.match(/[([]\s*([A-Z]{3})\s*[)\]]/)?.[1] ?? '').find((c) => CURRENCIES.includes(c)) ?? ''
   const foreign = new Set<string>()
   /** Every row of a campaign and a day added up: a file can have one for each ad. */
-  const sums = new Map<string, { campaign: AdCampaign; day: Day; line: number; values: Values }>()
+  const daily = new Map<string, { campaign: AdCampaign; day: Day; line: number; values: Values }>()
   const counts: Ready['counts'] = { rows: rows.length + totals, ready: 0, values: 0, left: totals, replaced: 0, same: 0, twice: 0 }
   for (const { row, group, line } of rows) {
     const days = daysOf(row)
@@ -185,14 +226,14 @@ export function readAds(ctx: Ctx, table: Table, file: string, wish: Partial<Impo
     }
     counts.ready++
     const place = `${campaign!.id} ${days!.from}`
-    const sum = sums.get(place) ?? { campaign: campaign!, day: days!.from, line, values: {} }
+    const sum = daily.get(place) ?? { campaign: campaign!, day: days!.from, line, values: {} }
     for (const [key, value] of Object.entries(values) as [MetricKey, number][]) sum.values[key] = (sum.values[key] ?? 0) + value
-    sums.set(place, sum)
+    daily.set(place, sum)
   }
   for (const currency of foreign) problem('The sales in this file are in {currency}, and this dashboard counts in rupiah. So they are left out.', { currency })
 
   const points: Point[] = []
-  const added = [...sums.values()].sort((a, b) => b.day.localeCompare(a.day) || a.line - b.line)
+  const added = [...daily.values()].sort((a, b) => b.day.localeCompare(a.day) || a.line - b.line)
   for (const { campaign, day, values } of added)
     for (const [key, value] of Object.entries(values) as [MetricKey, number][]) {
       // Google gives a part of an order to an ad, so only orders keep their decimals.
