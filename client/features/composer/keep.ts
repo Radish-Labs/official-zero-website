@@ -37,7 +37,7 @@ export function kept(person: string, brand: string): Kept[] {
     .filter((one) => one && typeof one.id === 'string' && Date.now() - one.at < 60 * DAY)
     .flatMap((one) => {
       const draft = readDraft(one.draft)
-      return draft ? [{ ...one, draft }] : []
+      return draft ? [{ ...one, draft, base: Array.isArray(one.base?.media) ? one.base : undefined }] : []
     })
     .sort((a, b) => b.at - a.at)
 }
@@ -47,6 +47,14 @@ export function keep(person: string, brand: string, one: Kept) {
 export function dropKept(person: string, brand: string, id: string) {
   write(place(person, brand), kept(person, brand).filter((one) => one.id !== id))
 }
+
+/**
+ * The drafts that were sent, each with the post that came of it. Another window can still show such a draft. It says then that it is
+ * there already, and does not send it once more.
+ */
+const sent = (person: string, brand: string) => read<[id: string, post: string][]>(`zfm-sent:${person}:${brand}`, [])
+export const sentAs = (person: string, brand: string, id: string) => sent(person, brand).find(([one]) => one === id)?.[1]
+export const rememberSent = (person: string, brand: string, id: string, post: string) => write(`zfm-sent:${person}:${brand}`, [[id, post], ...sent(person, brand)].slice(0, 30))
 
 /** The accounts that this person used: the ones of the last post, and all of them with the newest first. */
 type Used = { last: string[]; order: string[] }

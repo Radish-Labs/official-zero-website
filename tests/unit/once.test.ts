@@ -154,6 +154,21 @@ test('what was pressed last counts, also when nobody saw the answers before it',
   assert.equal(db.get("SELECT value FROM metric_points WHERE subject='stream' AND subject_id=? AND metric='views'", id)!.value, 900)
 })
 
+test('of one draft only what was sent last stays, also when somebody went back to the first words', async () => {
+  const say = (caption: string, key: string) => once(sari, 'POST', '/api/b/zero/posts', { ...draft, posts: [{ ...draft.posts[0], caption }], draft: 'back-and-forth' }, key)
+  const ids: string[] = []
+  // No answer came to any of them, so the page sends the first key once more with the first words.
+  for (const [words, key] of [['Teh lemon', 'warm'], ['Teh lemon dingin', 'cold'], ['Teh lemon', 'warm']]) {
+    const { status, body } = await say(words, key)
+    assert.equal(status, 200, JSON.stringify(body))
+    ids.push(body.ids[0])
+  }
+  assert.equal(new Set(ids).size, 3)
+  assert.deepEqual(await Promise.all(ids.map((id) => sari.send('GET', `/api/b/zero/posts/${id}`).then((res) => res.status))), [404, 404, 200])
+  assert.equal((await sari.json('GET', `/api/b/zero/posts/${ids[2]}`)).caption, 'Teh lemon')
+  assert.deepEqual((await say('Teh lemon', 'warm')).body.ids, [ids[2]], 'and the same once more is that one')
+})
+
 test('what the clock reports in between takes nothing back', async () => {
   const id = await approved('approved')
   const approve = () => once(sari, 'POST', `/api/b/zero/posts/${id}/approve`, { version: 1, revision: 1 }, 'approved')
@@ -258,7 +273,9 @@ test('nobody can read an invitation in the table, and after a day nothing is lef
   const kept = db.all('SELECT * FROM answers')
   assert.ok(kept.length > 10)
   assert.equal(JSON.stringify(kept).includes(body.link.split('/join/')[1]), false)
-  assert.equal(JSON.stringify(kept).includes('dewi'), false)
+  // With the quote behind it, because what is sealed can hold any four letters by chance.
+  const readable = (what: unknown) => /dewi\\*"/i.test(JSON.stringify(what))
+  assert.deepEqual([readable([JSON.stringify(body)]), readable(kept)], [true, false])
   const clean = async () => {
     app.jobs.add('upkeep.answers', 'upkeep.answers', 0)
     await app.jobs.run()
@@ -337,6 +354,15 @@ test('the page keeps the key until an answer comes, also over a reload, and take
     const given = await press(credit, 'loses the answer')
     await press(() => send('POST', '/api/b/zero/profit/credit/undo', { order: 'O-1' }))
     assert.notEqual(await press(credit), given)
+
+    // A page saves itself while somebody writes, and that says nothing about the copy of it that they asked for.
+    const copy = () => make('/api/b/zero/pages', { kind: 'landing', from: 'pg_1', title: 'Teh (copy)' })
+    const copied = await press(copy, 'loses the answer')
+    await press(() => send('PATCH', '/api/b/zero/pages/pg_1', { version: 7, title: 'Teh lemon' }))
+    assert.equal(await press(copy, 'loses the answer'), copied)
+    // It was there after all, and somebody deleted it.
+    await press(() => send('DELETE', '/api/b/zero/pages/pg_2?version=1'))
+    assert.notEqual(await press(copy), copied)
 
     const change = () => send('PATCH', '/api/b/zero/posts/po_1', { version: 4, caption: 'Teh' })
     assert.equal(await press(change, 'loses the answer'), await press(change))

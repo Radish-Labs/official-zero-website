@@ -8,8 +8,9 @@ import { t } from '../../app/i18n.ts'
 import { MINUTE, at as momentAt, clockOf, dayOf, type Day } from '../../../shared/time.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { PostCard } from '../../../shared/posts.ts'
+import type { Account } from '../../../shared/types.ts'
 import { gather, slotsOf, startMoment, usualMoment, type Checked, type Draft } from '../../../shared/compose.ts'
-import { Remarks, platformNames } from './bits.tsx'
+import { Remarks, accountName, platformNames } from './bits.tsx'
 
 /** What is already planned on a day. Empty until the calendar answers, and also when it cannot. */
 function useDay(when: number | null): PostCard[] {
@@ -29,8 +30,8 @@ export function Moment({ label, value, min, onDay, onTime, timeless }: { label?:
   )
 }
 
-/** Day and time in Jakarta, with the usual times of the chosen accounts as one-press choices, or no date at all. */
-export function When({ draft, setDraft, checked, now, touched, setTouched, postId, label }: { draft: Draft; setDraft: (change: (draft: Draft) => Draft) => void; checked: Checked[]; now: number; touched: boolean; setTouched: (touched: boolean) => void; postId?: string; label: string }) {
+/** Day and time in Jakarta, with the usual times of the chosen accounts as one-press choices, or no date at all. `checked` holds what each of `accounts` gets. */
+export function When({ draft, setDraft, checked, accounts, now, touched, setTouched, postId, label }: { draft: Draft; setDraft: (change: (draft: Draft) => Draft) => void; checked: Checked[]; accounts: Account[]; now: number; touched: boolean; setTouched: (touched: boolean) => void; postId?: string; label: string }) {
   const { when } = draft.shared
   const targets = checked.map((one) => one.target)
   const planned = useDay(when).filter((post) => post.id !== postId)
@@ -79,13 +80,17 @@ export function When({ draft, setDraft, checked, now, touched, setTouched, postI
       )}
       {draft.usual && when !== null && (
         <p className="cmp-clocks">
-          {checked.map(({ target, version }) => (
-            <span key={target.id} title={usualMoment(dayOf(when), target.slots, now, { near: when }) === null ? t('This account has no usual time.') : undefined}>
-              <PlatformIcon platform={target.platform} size={13} />
-              <span className="sr">{PLATFORMS[target.platform].name} </span>
-              <span className="mono">{version.when === null ? '–' : clockOf(version.when)}</span>
-            </span>
-          ))}
+          {accounts.map((one, i) => {
+            const moment = checked[i].version.when
+            const name = accountName(one, accounts)
+            return (
+              <span key={one.id} title={usualMoment(dayOf(when), one.slots, now, { near: when }) === null ? t('This account has no usual time.') : undefined}>
+                <PlatformIcon platform={one.platform} size={13} />
+                <span className={name === one.platformName ? 'sr' : 'soft'}>{name} </span>
+                <span className="mono">{moment === null ? '–' : clockOf(moment)}</span>
+              </span>
+            )
+          })}
         </p>
       )}
       <Remarks list={gather(checked, 'when')} checked={checked} all={checked.length} />

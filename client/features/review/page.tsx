@@ -562,15 +562,17 @@ export default function Place({ rest }: PlaceProps) {
     <NoteForm key={asking + post.id} post={post} kind={asking} phone={phone} busy={doing === asking} close={() => setAsking(null)} onSend={(note) => decide(asking, note)} />
   )
   const deleted = gone && loaded.error?.code === 'deleted'
+  const next = deleted && loaded.error!.vars.next
   const problem = gone ? (
     <Empty
       icon="trash"
       title={deleted ? loaded.error!.message : t('This post is no longer here.')}
-      note={deleted ? (can.create ? t('Restore it, and it is where it was.') : t('Somebody who writes for this brand can restore it.')) : t('Somebody deleted it, or the link belongs to another brand.')}
+      note={next ? t('The next try took its place.') : deleted ? (can.create ? t('Restore it, and it is where it was.') : t('Somebody who writes for this brand can restore it.')) : t('Somebody deleted it, or the link belongs to another brand.')}
     >
       <div className="row">
-        <Button onClick={close}>{t('Back')}</Button>
-        {deleted && can.create && <Button kind="main" icon="undo" busy={doing === 'restore'} onClick={() => void act('restore', () => bringBack(id!))}>{t('Restore this post')}</Button>}
+        {!next && <Button onClick={close}>{t('Back')}</Button>}
+        {deleted && can.create && <Button kind={next ? 'ghost' : 'main'} icon="undo" busy={doing === 'restore'} onClick={() => void act('restore', () => bringBack(id!))}>{t('Restore this post')}</Button>}
+        {next && <Button kind="main" onClick={() => open(String(next))}>{t('Open it')}</Button>}
         {!deleted && !!waiting.length && <Button kind="main" onClick={() => open(waiting[0].id)}>{t('Go on reviewing')}</Button>}
       </div>
     </Empty>

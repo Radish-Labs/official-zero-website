@@ -430,7 +430,7 @@ export const changesOf = (before: Shot, now: Shot): Change[] => CHANGES.filter((
 export const isMaterial = (changes: Change[]) => changes.some((part) => part !== 'when' && part !== 'campaignId')
 
 /** The name that a new post gets when nobody chose one. */
-export const autoName = (caption: string) => cut(withoutMarks(caption.split('\n')[0]), 80)
+export const autoName = (caption: string) => cut(withoutMarks(caption).split('\n')[0], 80)
 
 /**
  * Only what changed travels to the server, so nothing that somebody else touched is overwritten. `name` is what the post is called in
@@ -482,14 +482,15 @@ export function outcomeOf(post: Pick<PostFull, 'status' | 'delivery' | 'approved
 
 /**
  * Two people changed the same post. What only the other person touched is taken over, what only I touched stays, and where both did
- * something, mine stays on screen and `clashes` says what to look at.
+ * something, mine stays on screen and `clashes` says what to look at. `sent` is what I sent before without hearing that it arrived: when
+ * it comes back like this, nobody else wrote it.
  */
-export function mergeTheirs(base: Shot, mine: Shot, theirs: Shot): { merged: Shot; taken: Change[]; clashes: Change[] } {
+export function mergeTheirs(base: Shot, mine: Shot, theirs: Shot, sent: Shot[] = []): { merged: Shot; taken: Change[]; clashes: Change[] } {
   const merged = { ...mine }
   const taken: Change[] = []
   const clashes: Change[] = []
   for (const part of CHANGES) {
-    if (same(part, base, theirs) || same(part, mine, theirs)) continue
+    if ([base, mine, ...sent].some((one) => same(part, one, theirs))) continue
     if (same(part, base, mine)) {
       Object.assign(merged, { [part]: theirs[part] }, part === 'link' ? { linkId: theirs.linkId } : {}, part === 'accountId' ? { platform: theirs.platform } : {})
       taken.push(part)

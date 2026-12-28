@@ -13,26 +13,42 @@ export type Probe = {
   audio: boolean | null
 }
 
+/** How phones and some browsers keep photos: in the boxes of a film, but it is none. The sequences belong to them. */
+const PHONE_PHOTOS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs', 'mif1', 'msf1', 'avif', 'avis'])
+
+/** What the first twelve bytes say that a file is. */
+export function sortOf(head: Buffer): 'png' | 'jpg' | 'gif' | 'webp' | 'heic' | 'pdf' | 'film' | null {
+  const type = head.toString('latin1', 0, 12)
+  if (type.startsWith('\x89PNG\r\n\x1a\n')) return 'png'
+  if (head[0] === 0xff && head[1] === 0xd8) return 'jpg'
+  if (/^GIF8[79]a/.test(type)) return 'gif'
+  if (type.startsWith('RIFF') && type.slice(8) === 'WEBP') return 'webp'
+  if (type.startsWith('%PDF-')) return 'pdf'
+  if (type.slice(4, 8) === 'ftyp') return PHONE_PHOTOS.has(type.slice(8)) ? 'heic' : 'film'
+  return null
+}
+
 export function probe(file: string): Probe | null {
   const fd = openSync(file, 'r')
   try {
     const size = statSync(file).size
     const head = read(fd, 0, Math.min(size, 65_536))
     if (head.length < 12) return null
-    const type = head.toString('latin1', 0, 12)
+    const sort = sortOf(head)
     // A file that was cut off before its size has none, and then it is damaged.
-    if (type.startsWith('\x89PNG\r\n\x1a\n')) return head.length < 24 ? image('image/png', 'png', null, null) : image('image/png', 'png', head.readUInt32BE(16), head.readUInt32BE(20))
-    if (head[0] === 0xff && head[1] === 0xd8) {
+    if (sort === 'png') return head.length < 24 ? image('image/png', 'png', null, null) : image('image/png', 'png', head.readUInt32BE(16), head.readUInt32BE(20))
+    if (sort === 'jpg') {
       const box = jpegSize(fd, size)
       return image('image/jpeg', 'jpg', box?.[0] ?? null, box?.[1] ?? null)
     }
-    if (type.startsWith('GIF8')) return image('image/gif', 'gif', head.readUInt16LE(6), head.readUInt16LE(8))
-    if (type.startsWith('RIFF') && type.slice(8) === 'WEBP') {
+    if (sort === 'gif') return image('image/gif', 'gif', head.readUInt16LE(6), head.readUInt16LE(8))
+    if (sort === 'webp') {
       const box = webpSize(head)
       return image('image/webp', 'webp', box?.[0] ?? null, box?.[1] ?? null)
     }
-    if (type.startsWith('%PDF-')) return { kind: 'document', mime: 'application/pdf', ext: 'pdf', width: null, height: null, durationMs: null, codec: null, audio: null }
-    if (type.slice(4, 8) === 'ftyp') return movie(fd, size, type.slice(8, 12))
+    if (sort === 'heic') return image('image/heic', 'heic', null, null)
+    if (sort === 'pdf') return { kind: 'document', mime: 'application/pdf', ext: 'pdf', width: null, height: null, durationMs: null, codec: null, audio: null }
+    if (sort === 'film') return movie(fd, size, head.toString('latin1', 8, 12))
     return null
   } finally {
     closeSync(fd)

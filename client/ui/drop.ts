@@ -1,7 +1,22 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { tn } from '../app/i18n.ts'
 import { layerOpen } from './overlay.tsx'
+import { toast } from './toast.tsx'
 
-const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
+export const holdsFiles = ({ dataTransfer }: { dataTransfer: DataTransfer | null }) => !!dataTransfer?.types.includes('Files')
+
+/** The files that somebody let go of or pasted. A folder among them cannot be sent, so it is called by its name, and the others go on. */
+export function filesOf(data: DataTransfer): File[] {
+  const folders: string[] = []
+  const files = [...data.items].flatMap((item) => {
+    const file = item.kind === 'file' && item.getAsFile()
+    if (file && item.webkitGetAsEntry?.()?.isDirectory) folders.push(file.name)
+    else if (file) return file
+    return []
+  })
+  if (folders.length) toast(tn(folders.length, '“{name}” is a folder. Drop the files inside it instead.', '{n} of these are folders. Drop the files inside them instead.', { name: folders[0] }), { tone: 'error' })
+  return files
+}
 
 /**
  * Takes files that somebody brings from the computer and drops anywhere on the page. It tells what `placeOf` says about the spot under
@@ -32,7 +47,7 @@ export function useDropAnywhere(active: boolean, onFiles: (files: File[], place:
       event.preventDefault()
       clearTimeout(timer)
       setOver(null)
-      const files = [...event.dataTransfer!.files]
+      const files = filesOf(event.dataTransfer!)
       if (files.length) latest.current.onFiles(files, place(event))
     }
     addEventListener('dragover', moving)

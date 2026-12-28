@@ -3,6 +3,7 @@ import { Button, cx } from '../../ui/controls.tsx'
 import { Dot } from '../../ui/data.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
+import type { Account } from '../../../shared/types.ts'
 import { num } from '../../../shared/money.ts'
 import { countOf, fixFor, type Checked, type Fix, type Gathered, type Part, type Target } from '../../../shared/compose.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
@@ -12,6 +13,10 @@ export function names(list: string[]): string {
   return new Intl.ListFormat(lang(), { type: 'conjunction' }).format(list)
 }
 export const platformNames = (targets: { platform: Platform }[]) => names([...new Set(targets.map((one) => PLATFORMS[one.platform].name))])
+
+/** 'Instagram', or 'Instagram · zfit.id' when there are two of them. */
+export const accountName = (account: Pick<Account, 'platform' | 'platformName' | 'handle'>, all: Pick<Account, 'platform'>[]) =>
+  all.filter((one) => one.platform === account.platform).length > 1 ? `${account.platformName} · ${account.handle}` : account.platformName
 
 export const PART_WORD: Record<Part, string> = { caption: 'caption', media: 'files', format: 'format', title: 'title', firstComment: 'first comment', link: 'link', when: 'time' }
 /** 'Own caption and time' */

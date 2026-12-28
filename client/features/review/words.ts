@@ -76,13 +76,14 @@ const EVENTS: Record<string, [icon: IconName, words: string]> = {
   unmarked: ['undo', 'Not online after all'],
 }
 export function eventWords(event: PostEvent, platform: Platform): { icon: IconName; title: string; note: string } {
-  const { to, why, code } = event.data ?? {}
+  const { to, why, code, next } = event.data ?? {}
   if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentIn(to) }) : t('Date taken away'), note: event.note }
   if (event.kind === 'filed') return { icon: 'campaigns', title: to ? t('Put into the campaign “{name}”', { name: String(event.data!.name) }) : t('Taken out of its campaign'), note: '' }
   if (event.kind === 'named') return { icon: 'edit', title: t('New working title: “{name}”', { name: String(to) }), note: '' }
   if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentIn(to) }) : t('Suggested another time'), note: event.note }
   // It waited here, so there was nothing to take back.
   if (why === 'auto-off') return { icon: 'undo', title: t('Taken out of the line'), note: t(deliveryWords(why)) }
+  if (next) return { icon: 'trash', title: t('Deleted'), note: t('The next try took its place.') }
   const [icon, words] = EVENTS[event.kind] ?? ['info', 'Updated']
   // People write notes in their own words. What went wrong has a sentence of ours, or the words of Buffer or the network.
   return { icon, title: t(words), note: event.kind === 'failed' ? exactWords(event.note, String(code), platform) : event.note }

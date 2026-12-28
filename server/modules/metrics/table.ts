@@ -1,4 +1,5 @@
 import { check } from '../../core/errors.ts'
+import { sortOf } from '../../core/probe.ts'
 import { isMetric } from '../../../shared/metrics.ts'
 import { MOST, decodeText, isBlank, readCsv, readDate } from '../../../shared/csv.ts'
 import type { ImportPreview, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
@@ -82,9 +83,11 @@ export function tableOf(bytes: Buffer, sheet: string): Table {
     const name = book.sheets.includes(sheet) ? sheet : bestSheet(book)
     return { sheets: book.sheets, sheet: name, rows: tidy(book.read(name)) }
   }
-  const starts = (...marks: number[]) => marks.every((m, i) => bytes[i] === m)
-  check(!starts(0xd0, 0xcf, 0x11, 0xe0), 'This is an old Excel file. Save it as .xlsx or as CSV first.')
-  check(!starts(0x25, 0x50, 0x44, 0x46), 'This is a PDF. Export the numbers as CSV or Excel.')
+  check(!bytes.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])), 'This is an old Excel file. Save it as .xlsx or as CSV first.')
+  const sort = sortOf(bytes)
+  check(sort !== 'pdf', 'This is a PDF. Export the numbers as CSV or Excel.')
+  check(sort !== 'film', 'This is a video. Export the numbers as CSV or Excel.')
+  check(!sort, 'This is a picture. Export the numbers as CSV or Excel.')
   return { sheets: [], sheet: '', rows: tidy(readCsv(decodeText(bytes))) }
 }
 

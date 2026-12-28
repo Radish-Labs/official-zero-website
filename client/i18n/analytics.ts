@@ -330,6 +330,8 @@ export const analytics: Record<string, string> = {
   'This file is too large. Export a shorter period.': 'File ini terlalu besar. Ekspor periode yang lebih pendek.',
   'This is an old Excel file. Save it as .xlsx or as CSV first.': 'Ini file Excel versi lama. Simpan dulu sebagai .xlsx atau CSV.',
   'This is a PDF. Export the numbers as CSV or Excel.': 'Ini file PDF. Ekspor angkanya sebagai CSV atau Excel.',
+  'This is a picture. Export the numbers as CSV or Excel.': 'Ini gambar. Ekspor angkanya sebagai CSV atau Excel.',
+  'This is a video. Export the numbers as CSV or Excel.': 'Ini video. Ekspor angkanya sebagai CSV atau Excel.',
   'This Excel file cannot be read. Save it again as .xlsx or as CSV.': 'File Excel ini tidak bisa dibaca. Simpan lagi sebagai .xlsx atau CSV.',
   'Add a social account first. The numbers need a place to go.': 'Tambahkan dulu akun media sosial. Angkanya perlu tempat.',
   'There are no rows in this file.': 'Tidak ada baris di file ini.',

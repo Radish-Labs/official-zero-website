@@ -25,6 +25,13 @@ test('the marks go and every word stays, in captions as ChatGPT writes them', ()
     ['Pesan di [zerofoods.id](https://zerofoods.id) atau [tanya dulu](https://zerofoods.id/tanya_kami?a_b=c_d).', 'Pesan di https://zerofoods.id atau tanya dulu (https://zerofoods.id/tanya_kami?a_b=c_d).', '[ ]( )'],
     ['Gula darah stabil.:contentReference[oaicite:3]{index=3} Cocok untuk sahur【4†source】.', 'Gula darah stabil. Cocok untuk sahur.', '【 】'],
     ['**Three ways to enjoy iced tea** 🍹\n\n- **Lemon:** fresh and light\n- **Peach:** _sweet_, no sugar\n\nWhich one is yours?', 'Three ways to enjoy iced tea 🍹\n\n- Lemon: fresh and light\n- Peach: sweet, no sugar\n\nWhich one is yours?', '**'],
+    // A backslash says that the star behind it is one, for example the star of a footnote.
+    ['**Promo Gajian!**\nDiskon **50%**\\* untuk semua varian.\n\n\\*Syarat & ketentuan berlaku.', 'Promo Gajian!\nDiskon 50%* untuk semua varian.\n\n*Syarat & ketentuan berlaku.', '** \\'],
+    ['\\***Gratis ongkir\\*** se-Jawa, bunyinya \\*sruput\\*', '*Gratis ongkir* se-Jawa, bunyinya *sruput*', '** \\'],
+    ['Diskon 50%\\*\\* untuk semua varian\n\\*\\*S&K berlaku', 'Diskon 50%** untuk semua varian\n**S&K berlaku', '\\'],
+    // Bold words that go on in the next line.
+    ['**Kopi Susu Tanpa Gula\nManisnya Dapat, Gulanya Nol!**', 'Kopi Susu Tanpa Gula\nManisnya Dapat, Gulanya Nol!', '**'],
+    ['**Promo Gajian**\n🔥 **Beli 2 gratis 1  \nsampai *Minggu*\\*,\nselama masih ada** 🔥\n\n- **Kopi**\n- Teh', 'Promo Gajian\n🔥 Beli 2 gratis 1  \nsampai Minggu*,\nselama masih ada 🔥\n\n- Kopi\n- Teh', '** \\'],
   ]) {
     assert.equal(withoutMarks(pasted), clean)
     assert.equal(marksIn(pasted).join(' '), marks, pasted)
@@ -40,6 +47,12 @@ test('what only looks like a mark stays exactly as it is', () => {
     '#1 di hati pencinta kopi',
     'Harga Rp50.000 jadi Rp35.000* 🎉\n*Syarat & ketentuan berlaku',
     'Diskon 50%** untuk semua varian\n**Selama persediaan masih ada',
+    'Diskon 50%**, gratis ongkir** ke seluruh Jawa\n**S&K berlaku',
+    'Diskon 50%**\n**S&K berlaku\nGratis ongkir**\n**Min. belanja Rp200.000',
+    'Gratis ongkir (se-Jawa)**; cicilan 0%**, hanya hari ini**\n**Khusus member',
+    '**S&K berlaku\n\nGratis ongkir** hari ini',
+    'Pemenang minggu ini:\n1. **ri dari Solo\n2. Sa** dari Kudus',
+    'Cihuy \\*o*/ \\*^o^*/ akhirnya libur',
     'Gratis ongkir* se-Jawa, cicilan 0%* (*min. belanja Rp200.000)',
     '*) Harga dapat berubah.\n**) Khusus pembelian di website.',
     '*sruput* ahh, segarnya',
@@ -71,7 +84,7 @@ test('what only looks like a mark stays exactly as it is', () => {
 
 test('a very long text does not hold up anybody', () => {
   const started = performance.now()
-  for (const piece of ['**a ', ' **a', ' __a', '`a ', '[a', '[a](https://', '# ', '【', '\n```', '{', ' ', '*', '_', '\\#a'])
+  for (const piece of ['**a ', ' **a', ' __a', '`a ', '[a', '[a](https://', '# ', '【', '\n```', '{', ' ', '*', '_', '\\#a', '**a\n', 'a**\n', '**a\n\n', 'a** **b\n', '\\*', '\\*a'])
     for (const text of [piece.repeat(65_000 / piece.length), '## a' + piece.repeat(65_000 / piece.length)]) (withoutMarks(text), marksIn(text))
   const took = performance.now() - started
   assert.ok(took < 6000, `${Math.round(took)} ms`)
@@ -108,6 +121,7 @@ test('one press takes them out, only where it was pressed', () => {
 
 test('the name of a post in the calendar and a suggested title have no marks', () => {
   assert.equal(autoName('**Resep baru minggu ini**\nlanjut'), 'Resep baru minggu ini')
+  assert.equal(autoName('**Kopi Susu Tanpa Gula\nManisnya Dapat!**'), 'Kopi Susu Tanpa Gula', 'the bold words go on in the next line')
   assert.equal(titleFrom('## Es kopi **susu** #kopi'), 'Es kopi susu')
 })
 

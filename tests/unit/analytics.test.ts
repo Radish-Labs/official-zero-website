@@ -1027,6 +1027,9 @@ describe('importing', () => {
     refuses(() => previewImport(ctx(), Buffer.alloc(0), 'x.csv'), /empty/)
     refuses(() => previewImport(ctx(), Buffer.from('a'), 'x.csv'), 400)
     refuses(() => previewImport(ctx(), Buffer.from('%PDF-1.7 something'), 'x.pdf'), /PDF/)
+    // A screenshot of the numbers holds none that anybody could read. So begin a PNG, a JPG, a GIF, a HEIC and a MOV.
+    const starts = { picture: ['89504e470d0a1a0a0000000d', 'ffd8ffe000104a4649460001', '474946383961010001008000', '000000186674797068656963'], video: ['000000186674797071742020'] }
+    for (const [what, all] of Object.entries(starts)) for (const start of all) refuses(() => previewImport(ctx(), Buffer.from(start + '0a312c320a332c34', 'hex'), 'statistik.csv'), new RegExp(`^This is a ${what}\\.`))
     refuses(() => previewImport(ctx(), Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2]), 'x.xls'), /old Excel/)
     refuses(() => previewImport(ctx(), Buffer.from('PK\x03\x04 broken'), 'x.xlsx'), 400)
     refuses(() => previewImport(ctx(), daily, 'x.csv', { roles: { 1: 'views', 2: 'views' } }), /same meaning/)

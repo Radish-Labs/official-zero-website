@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, make, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
+import { ApiError, api, make, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { Button, MoneyField, Segmented, Select, TextField, cx, type Option } from '../../ui/controls.tsx'
@@ -40,6 +40,10 @@ export function useUndo() {
 }
 
 /* ---- A file from a network ---- */
+
+/** Why a file has no numbers that anybody can read. Said here as well as by the server, because a film can be larger than what it takes. */
+const noTable = ({ type }: File) =>
+  type.startsWith('image/') ? 'This is a picture. Export the numbers as CSV or Excel.' : type.startsWith('video/') ? 'This is a video. Export the numbers as CSV or Excel.' : type === 'application/pdf' ? 'This is a PDF. Export the numbers as CSV or Excel.' : null
 
 const PLACES: { platforms: Platform[]; text: string }[] = [
   { platforms: ['instagram', 'facebook'], text: 'Meta Business Suite on a computer: Insights, then Export.' },
@@ -84,7 +88,13 @@ export function ImportDialog({ accounts, campaigns = [], account, campaign, ads 
     })
     close()
   }, toastError)
-  const choose = (files: File[]) => (setFile(files[0]), setLook(null), setWrong(null), setWish(start))
+  const choose = ([file]: File[]) => {
+    const other = noTable(file)
+    setFile(other ? null : file)
+    setLook(null)
+    setWrong(other ? new ApiError(t(other), 415) : null)
+    setWish(start)
+  }
   const fresh = look ? look.counts.values - look.counts.same : 0
   const ready = !!(look?.settings.kind === 'ads' ? look.settings.network : look?.settings.accountId) && fresh > 0 && !wrong
   const code = (campaign ?? campaigns[0])?.code

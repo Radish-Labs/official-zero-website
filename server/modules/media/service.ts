@@ -219,6 +219,7 @@ export function addFile(ctx: Ctx, file: string, name: string, meta: { alt?: stri
     if (!keep) rmSync(file, { force: true })
     fail(415, 'This kind of file does not work here. Use JPG, PNG, WebP, GIF, MP4, MOV or PDF.')
   }
+  check(found.ext !== 'heic', 'This kind of photo does not work here. Save or send it as JPG. On an iPhone: Settings, Camera, Formats, Most Compatible.', 415)
   const bytes = statSync(file).size
   check(found.kind !== 'image' || bytes <= LARGEST_IMAGE, 'This picture is too large. The limit is 40 MB.', 413)
   check(found.kind !== 'image' || (found.width && found.height), 'This picture is damaged. Save it again and retry.', 415)
