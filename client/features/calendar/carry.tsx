@@ -70,6 +70,8 @@ export function useCarry(options: Options) {
     let rest = 0
     let due = 0
     let since = 0
+    let rolling = false
+    let mark = from
     let still = false
 
     const paint = () => {
@@ -101,9 +103,10 @@ export function useCarry(options: Options) {
       // Somebody who carries a post to another part of the page passes the edge, and the weeks stay where they are.
       const away = still || (!page && (x < area.getBoundingClientRect().left || y < edges.top - 64))
       const pull = away ? 0 : y < edges.top + zone && y < from.y - 12 ? -(edges.top + zone - y) / zone : y > edges.bottom - zone && y > from.y + 12 ? (y - edges.bottom + zone) / zone : 0
-      // It takes a moment at the edge, so that passing it on the way to something else moves nothing.
+      // Only a post that rests at the edge does this. Passing it on the way to something else moves nothing, however slow the hand is.
       since = pull ? since || time : 0
-      const speed = since && time - since > 220 ? Math.max(-1.4, Math.min(1.4, pull)) : 0
+      rolling = since > 0 && time - since > 220
+      const speed = rolling ? Math.max(-1.4, Math.min(1.4, pull)) : 0
       due = speed && last ? due + ((speed * Math.abs(speed) * 900) / 1000) * Math.min(50, time - last) : 0
       const step = Math.trunc(due)
       if (step) {
@@ -154,6 +157,10 @@ export function useCarry(options: Options) {
           if (!e.isPrimary) return
           x = e.clientX
           y = e.clientY
+          if (!rolling && Math.hypot(x - mark.x, y - mark.y) > 6) {
+            mark = { x, y }
+            since = 0
+          }
           if (up.current) return !finger && !e.buttons ? leave() : paint()
           const far = Math.hypot(x - from.x, y - from.y)
           if (finger) {
