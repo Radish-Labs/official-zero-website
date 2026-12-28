@@ -5,7 +5,7 @@ import { touch } from '../../core/ctx.ts'
 import { digestOf } from '../../core/ids.ts'
 import { BRAND_IDS } from '../../../shared/brands.ts'
 import type { Fresh } from '../../../shared/profit.ts'
-import { DAY, HOUR, MINUTE, addDays, dayOf, monthOf, type Day } from '../../../shared/time.ts'
+import { DAY, HOUR, MINUTE, addDays, addMonths, dayOf, monthOf, type Day } from '../../../shared/time.ts'
 import { creditOf, tagOf, campaignCode, type Known } from './attribution.ts'
 import { ExecutiveProblem, linkOf, readCompany, readOrders, readRefunds, readSales, readSpend, readStatus, sendCampaigns, type FeedCommitted, type FeedOrder, type FeedRefund, type FeedSale, type FeedSpend } from './executive.ts'
 
@@ -224,6 +224,12 @@ function storeSales(app: App, span: { from: Day; to: Day }, sales: FeedSale[], o
   return next.length
 }
 
+/**
+ * Accounting can count an invoice in another month than the one in which it was paid. Then it counts here on the nearest day of that
+ * month, so that a whole month always shows the same costs as Profit and Loss.
+ */
+export const countsOn = (day: Day, month: string): Day => (monthOf(day) === month ? day : day < month ? `${month}-01` : addDays(addMonths(`${month}-01`, 1), -1))
+
 function storeSpend(app: App, months: { from: string; to: string }, spend: FeedSpend[], committed: FeedCommitted[] | null, outcome: Outcome): number {
   const { db } = app
   const now = app.now()
@@ -238,10 +244,10 @@ function storeSpend(app: App, months: { from: string; to: string }, spend: FeedS
     }
     outcome.changed = true
     db.run(
-      `INSERT INTO ex_spend (id, brand_id, day, month, kind, channel, label, amount, counted, why, state, source, digest, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET brand_id=excluded.brand_id, day=excluded.day, month=excluded.month, kind=excluded.kind, channel=excluded.channel, label=excluded.label, amount=excluded.amount, counted=excluded.counted,
-         why=excluded.why, state=excluded.state, source=excluded.source, digest=excluded.digest, seen_at=excluded.seen_at, gone_at=NULL`,
-      s.id, s.brand, s.day, s.month, s.kind, s.channel, s.label, s.amount, s.counted ? 1 : 0, s.why, s.state, s.source, digest, now,
+      `INSERT INTO ex_spend (id, brand_id, day, month, counts_on, kind, channel, label, amount, counted, why, state, source, no_campaign, digest, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET brand_id=excluded.brand_id, day=excluded.day, month=excluded.month, counts_on=excluded.counts_on, kind=excluded.kind, channel=excluded.channel, label=excluded.label, amount=excluded.amount,
+         counted=excluded.counted, why=excluded.why, state=excluded.state, source=excluded.source, no_campaign=excluded.no_campaign, digest=excluded.digest, seen_at=excluded.seen_at, gone_at=NULL`,
+      s.id, s.brand, s.day, s.month, countsOn(s.day, s.month), s.kind, s.channel, s.label, s.amount, s.counted ? 1 : 0, s.why, s.state, s.source, s.noCampaign ? 1 : 0, digest, now,
     )
     db.run('DELETE FROM ex_allocations WHERE spend_id=?', s.id)
     for (const a of s.allocations) db.run('INSERT INTO ex_allocations (spend_id, campaign_code, brand_id, amount) VALUES (?, ?, ?, ?)', s.id, a.campaign, a.brand, a.amount)
@@ -346,21 +352,33 @@ export async function shareCampaigns(app: App): Promise<number> {
   if (db.tx(() => creditOrders(db) + matchAllocations(db))) for (const brand of BRAND_IDS) touch({ db, brand }, 'profit')
   const link = linkOf(app)
   if (!link?.write) return 0
+  const rows = db.all('SELECT * FROM campaigns WHERE version > shared_version ORDER BY brand_id, seq')
   let sent = 0
-  for (;;) {
-    const rows = db.all('SELECT * FROM campaigns WHERE version > shared_version ORDER BY brand_id, seq LIMIT 100')
-    if (!rows.length) return sent
-    const versions = await sendCampaigns(
-      link,
-      rows.map((c) => ({ code: c.code, brand: c.brand_id, name: c.name, status: c.archived_at ? 'ended' : c.status, starts_on: c.starts_on, ends_on: c.ends_on, budget: c.budget, version: c.version })),
-    )
-    // Executive never goes back to a lower version, so a higher one there also means that ours arrived.
-    const confirmed = rows.filter((c) => (versions[c.code] ?? 0) >= c.version)
-    if (!confirmed.length) throw new ExecutiveProblem('Executive did not confirm the campaign list.')
-    db.tx(() => {
-      for (const c of confirmed) db.run('UPDATE campaigns SET shared_version = max(shared_version, ?) WHERE id=?', c.version, c.id)
-    })
-    sent += confirmed.length
-    if (confirmed.length < rows.length) throw new ExecutiveProblem('Executive did not confirm the campaign list.')
+  let problem: unknown = null
+  const share = async (part: typeof rows) => {
+    try {
+      const versions = await sendCampaigns(
+        link,
+        part.map((c) => ({ code: c.code, brand: c.brand_id, name: c.name, status: c.archived_at ? 'ended' : c.status, starts_on: c.starts_on, ends_on: c.ends_on, budget: c.budget, version: c.version })),
+      )
+      // Executive never goes back to a lower version, so a higher one there also means that ours arrived.
+      const confirmed = part.filter((c) => (versions[c.code] ?? 0) >= c.version)
+      db.tx(() => {
+        for (const c of confirmed) db.run('UPDATE campaigns SET shared_version = max(shared_version, ?) WHERE id=?', c.version, c.id)
+      })
+      sent += confirmed.length
+      if (confirmed.length < part.length) problem ??= new ExecutiveProblem('Executive did not confirm the campaign list.')
+    } catch (error) {
+      // One campaign that Executive does not accept must not keep the others from arriving.
+      if (!(error instanceof ExecutiveProblem && error.refused && part.length > 1)) throw error
+      for (const one of part)
+        await share([one]).catch((wrong) => {
+          if (!(wrong instanceof ExecutiveProblem && wrong.refused)) throw wrong
+          problem ??= wrong
+        })
+    }
   }
+  for (let i = 0; i < rows.length; i += 100) await share(rows.slice(i, i + 100))
+  if (problem) throw problem
+  return sent
 }

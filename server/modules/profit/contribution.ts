@@ -19,6 +19,8 @@ export type OrderRecord = {
   /** Who gets the credit, see attribution.ts. */
   campaign: { id: string; brand: BrandId } | null
   linkId: string | null
+  /** A person decided where it belongs, or that it belongs to no campaign. */
+  decided: boolean
   lines: OrderLine[]
 }
 export type RefundRecord = { id: string; orderId: string; brand: BrandId | ''; day: Day; amount: number; label: string }
@@ -26,7 +28,9 @@ export type SaleRecord = { day: Day; brand: BrandId | ''; channel: string; order
 export type ChargeRecord = {
   id: string
   brand: BrandId | ''
+  /** When it counts. `paid` is the day on which the money left. */
   day: Day
+  paid: Day
   kind: string
   channel: string
   label: string
@@ -36,6 +40,8 @@ export type ChargeRecord = {
   why: string
   state: string
   source: string
+  /** Somebody said in Executive that the rest belongs to no campaign. */
+  settled: boolean
   given: { code: string; brand: BrandId | ''; campaignId: string | null; amount: number }[]
 }
 export type Records = {
@@ -60,6 +66,8 @@ export type Entry = {
   /** For products of another brand: the campaign that brought the order. */
   via: string | null
   linkId: string | null
+  /** No campaign carries it, and nobody has looked at it yet. */
+  open: boolean
   sold: number
   refunds: number
   ad_spend: number
@@ -76,7 +84,7 @@ export type Entry = {
   orders: number | null
 }
 
-const empty = { linkId: null, via: null, paidTo: '', sold: 0, refunds: 0, ad_spend: 0, campaign_costs: 0, product_cost: 0, packing: 0, variable_costs: 0, units: 0, noCost: { units: 0, net: 0 }, order: null, orders: 0 }
+const empty = { linkId: null, via: null, open: false, paidTo: '', sold: 0, refunds: 0, ad_spend: 0, campaign_costs: 0, product_cost: 0, packing: 0, variable_costs: 0, units: 0, noCost: { units: 0, net: 0 }, order: null, orders: 0 }
 
 /** A refund belongs to the brands of its order, in proportion to what was paid for them, unless Executive names the brand. */
 export function refundParts(refund: RefundRecord, order: OrderRecord | undefined): { brand: BrandId | ''; amount: number }[] {
@@ -94,7 +102,7 @@ export function refundParts(refund: RefundRecord, order: OrderRecord | undefined
 export function chargeParts(charge: Pick<ChargeRecord, 'amount' | 'brand' | 'given'>): { parts: { brand: BrandId | ''; campaignId: string | null; code: string; amount: number }[]; left: number; over: boolean } {
   const given = charge.given.filter((g) => g.amount > 0)
   const sum = given.reduce((total, g) => total + g.amount, 0)
-  const over = sum > charge.amount
+  const over = given.length > 0 && sum > charge.amount
   const amounts = over ? divide(Math.max(0, charge.amount), given.map((g) => g.amount)) : given.map((g) => g.amount)
   const parts = given.map((g, i) => ({ brand: g.brand || charge.brand, campaignId: g.campaignId, code: g.code, amount: amounts[i] }))
   return { parts, left: over ? 0 : charge.amount - sum, over }
@@ -119,6 +127,7 @@ export function entriesOf(records: Records): Entry[] {
         campaignId: place === 'campaign' ? order.campaign!.id : null,
         via: place === 'cross' ? order.campaign!.id : null,
         linkId: order.linkId,
+        open: place === 'none' && !order.decided,
         sold: line.net,
         product_cost: line.cost,
         packing: line.packing,
@@ -144,6 +153,7 @@ export function entriesOf(records: Records): Entry[] {
         campaignId: place === 'campaign' ? order!.campaign!.id : null,
         via: place === 'cross' ? order!.campaign!.id : null,
         linkId: order?.linkId ?? null,
+        open: !refund.orderId,
         refunds: part.amount,
       })
     }
@@ -175,8 +185,8 @@ export function entriesOf(records: Records): Entry[] {
     const { parts, left } = chargeParts(charge)
     const field = charge.kind === 'campaign_cost' ? 'campaign_costs' : 'ad_spend'
     const base = { ...empty, source: 'charge' as const, id: charge.id, day: charge.day, channel: '', paidTo: charge.channel }
-    for (const part of parts) out.push({ ...base, brand: part.brand, place: part.campaignId ? 'campaign' : 'none', campaignId: part.campaignId, [field]: part.amount })
-    if (left !== 0) out.push({ ...base, brand: charge.brand, place: 'none', campaignId: null, [field]: left })
+    for (const part of parts) out.push({ ...base, brand: part.brand, place: part.campaignId ? 'campaign' : 'none', campaignId: part.campaignId, open: !part.campaignId, [field]: part.amount })
+    if (left !== 0) out.push({ ...base, brand: charge.brand, place: 'none', campaignId: null, open: !charge.settled, [field]: left })
   }
   return out
 }

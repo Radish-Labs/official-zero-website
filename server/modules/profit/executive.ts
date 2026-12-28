@@ -26,10 +26,13 @@ export const resolvePage = (app: Pick<App, 'config'>) => {
 /** What went wrong, as a sentence for people. `stop`: the other parts would fail for the same reason. */
 export class ExecutiveProblem extends Error {
   readonly stop: boolean
-  constructor(message: string, stop = false) {
+  /** Executive read the request and did not accept what is in it. */
+  readonly refused: boolean
+  constructor(message: string, stop = false, refused = false) {
     super(message)
     this.name = 'ExecutiveProblem'
     this.stop = stop
+    this.refused = refused
   }
 }
 
@@ -52,7 +55,7 @@ async function call(link: ExecutiveLink, action: string, query: Record<string, s
   }
   if (response.status === 401 || response.status === 403) throw new ExecutiveProblem('Executive refused the key of this dashboard. Whoever runs the server has to renew it.', true)
   if (response.status === 503) throw new ExecutiveProblem('Executive is not ready to share its numbers right now.')
-  if (!response.ok) throw new ExecutiveProblem('Executive answered with an error.')
+  if (!response.ok) throw new ExecutiveProblem('Executive answered with an error.', false, response.status === 400 || response.status === 422)
   let data: any
   try {
     data = JSON.parse(text)
@@ -130,9 +133,10 @@ export type FeedOrder = {
 }
 export type FeedRefund = { id: string; orderId: string; brand: BrandId | ''; day: Day; amount: number; label: string }
 export type FeedSale = { day: Day; brand: BrandId | ''; channel: string; orders: number | null; units: number; net: number; cost: number | null; packing: number | null; variable: number | null; unitsWithoutCost: number }
-export type FeedSpend = { id: string; brand: BrandId | ''; day: Day; month: string; kind: string; channel: string; label: string; amount: number; counted: boolean; why: string; state: string; source: string; allocations: { campaign: string; brand: BrandId | ''; amount: number }[] }
+export type FeedSpend = { id: string; brand: BrandId | ''; day: Day; month: string; kind: string; channel: string; label: string; amount: number; counted: boolean; why: string; state: string; source: string; noCampaign: boolean; allocations: { campaign: string; brand: BrandId | ''; amount: number }[] }
 export type FeedCommitted = { id: string; brand: BrandId | ''; label: string; amount: number; due: string; allocations: FeedSpend['allocations'] }
 export type FeedMonth = { month: string; complete: boolean; why: string; data: Record<string, number | null>; netProfit: number | null }
+/** Without a month: something that is always missing, such as the fees of the payment provider. */
 export type FeedGap = { id: string; brand: BrandId | ''; source: string; month: string; note: string }
 
 const allocations = (value: unknown): FeedSpend['allocations'] => {
@@ -148,7 +152,7 @@ const allocations = (value: unknown): FeedSpend['allocations'] => {
 
 export async function readStatus(link: ExecutiveLink): Promise<{ build: string; gaps: FeedGap[] }> {
   const data = await call(link, 'status', {})
-  return { build: words(data.build, 40), gaps: list(data.gaps ?? []).map((g) => ({ id: key(g.id), brand: brand(g.brand), source: words(g.source, 40), month: month(g.month), note: words(g.note, 300) })) }
+  return { build: words(data.build, 40), gaps: list(data.gaps ?? []).map((g) => ({ id: key(g.id), brand: brand(g.brand), source: words(g.source, 40), month: g.month === '' || g.month == null ? '' : month(g.month), note: words(g.note, 300) })) }
 }
 
 export async function readOrders(link: ExecutiveLink, from: Day, to: Day): Promise<FeedOrder[]> {
@@ -217,7 +221,7 @@ export async function readSpend(link: ExecutiveLink, from: string, to: string): 
   return {
     spend: list(data.spend).map((s) => {
       if (typeof s.counted !== 'boolean') throw odd()
-      return { id: key(s.id), brand: brand(s.brand), day: day(s.day), month: month(s.month), kind: key(s.kind, 30), channel: words(s.channel, 40).toLowerCase(), label: words(s.label), amount: amount(s.amount), counted: s.counted, why: words(s.why, 300), state: key(s.state, 20), source: words(s.source, 30), allocations: allocations(s.allocations) }
+      return { id: key(s.id), brand: brand(s.brand), day: day(s.day), month: month(s.month), kind: key(s.kind, 30), channel: words(s.channel, 40).toLowerCase(), label: words(s.label), amount: amount(s.amount), counted: s.counted, why: words(s.why, 300), state: key(s.state, 20), source: words(s.source, 30), noCampaign: s.no_campaign === true, allocations: allocations(s.allocations) }
     }),
     committed: list(data.committed ?? []).map((c) => ({ id: key(c.id), brand: brand(c.brand), label: words(c.label), amount: amount(c.amount), due: isDay(c.due) ? c.due : '', allocations: allocations(c.allocations) })),
   }

@@ -143,11 +143,13 @@ CREATE TABLE ex_spend (
   why TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'posted',            -- posted, void, pending
   source TEXT NOT NULL DEFAULT '',                 -- accounting, wallet, import
+  counts_on TEXT NOT NULL,                         -- the day, or the nearest day of the month in which Profit and Loss counts it
+  no_campaign INTEGER NOT NULL DEFAULT 0,          -- 1: somebody said in Executive that the rest belongs to no campaign
   digest TEXT NOT NULL,
   seen_at INTEGER NOT NULL,
   gone_at INTEGER
 ) STRICT;
-CREATE INDEX ex_spend_day ON ex_spend (day);
+CREATE INDEX ex_spend_day ON ex_spend (counts_on);
 
 CREATE TABLE ex_allocations (
   spend_id TEXT NOT NULL,

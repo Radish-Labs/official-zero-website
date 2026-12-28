@@ -70,9 +70,17 @@ export type Remark = { key: string; level: 'missing' | 'note'; text: string; var
 
 export type Advice = { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string | number> }
 
-/** The amounts and ratios inside a sentence, written the way people read them. */
+/**
+ * The amounts and ratios inside a sentence, written the way people read them. Months and days are written with numbers, because the
+ * server does not know the language of the reader; the page writes them with words.
+ */
 export function wordVars(vars: Record<string, string | number> = {}): Record<string, string> {
-  return Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, typeof value === 'string' ? value : key === 'roas' || key === 'need' ? times(value) : key === 'n' || key === 'units' ? num(value) : idrShort(value)]))
+  return Object.fromEntries(
+    Object.entries(vars).map(([key, value]) => {
+      if (typeof value === 'string') return [key, key === 'month' || key === 'day' ? value.split('-').reverse().join('/') : value]
+      return [key, key === 'roas' || key === 'need' ? times(value) : key === 'n' || key === 'units' ? num(value) : idrShort(value)]
+    }),
+  )
 }
 
 export type CampaignResult = {
@@ -88,7 +96,11 @@ export type CampaignResult = {
   committed: number
   advice: Advice | null
 }
-export type ChannelResult = { channel: string; sold: number; orders: number | null; units: number; product_cost?: number | null; packing?: number | null; variable_costs?: number | null; earned?: number | null; no_cost?: { units: number; net: number } }
+/**
+ * Where the result of a brand comes from. The rows add up to it exactly: website orders that campaigns brought (with the costs of the
+ * campaigns), other website orders, each marketplace and other channel, refunds without an order, and spend without a campaign.
+ */
+export type SourceResult = { key: 'campaigns' | 'website' | 'refunds' | 'spend' | (string & {}); result: Result }
 
 export type CompanyMonth = {
   month: string
@@ -108,7 +120,7 @@ export type CompanyMonth = {
 }
 
 export type Unassigned = {
-  /** These three are in the result of the brand, but no campaign carries them. */
+  /** These three are in the result of the brand, but no campaign carries them and nobody has looked at them yet. */
   spend: { amount: number; count: number }
   orders: { count: number; sold: number }
   refunds: { count: number; amount: number }
@@ -141,7 +153,7 @@ export type ProfitPage = {
   complete: boolean
   remarks: Remark[]
   campaigns: CampaignResult[]
-  channels: ChannelResult[]
+  sources: SourceResult[]
   unassigned: Unassigned
   /** Bills of this brand that nobody has paid yet. */
   committed: { amount: number; count: number }
@@ -182,7 +194,10 @@ export type OrderRow = {
 }
 export type CostRow = {
   id: string
+  /** When it was paid. */
   day: Day
+  /** The month in which Profit and Loss counts it. */
+  month: string
   kind: 'ads' | 'campaign_cost' | 'deposit' | 'tax'
   channel: string
   label: string
@@ -199,11 +214,24 @@ export type CostRow = {
   others: number
   /** No campaign carries this part. */
   left: number
+  /** Somebody said in Executive that this part belongs to no campaign. */
+  settled: boolean
   /** More was given away than the charge itself. */
   over: boolean
   shared: boolean
 }
-export type RefundRow = { id: string; day: Day; amount: number; label: string; order: string; known: boolean; orderDay: Day | null; campaign: { id: string; name: string } | null }
+export type RefundRow = {
+  id: string
+  day: Day
+  amount: number
+  label: string
+  /** '' when nobody entered it. */
+  order: string
+  /** The order came through one of our websites. Otherwise it is an order of a marketplace, of WhatsApp or from before the first day that was read. */
+  website: boolean
+  orderDay: Day | null
+  campaign: { id: string; name: string } | null
+}
 export type ProductRow = { key: string; name: string; sku: string; channel: string; units: number; net: number; cost?: number | null; missing: number; before_marketing?: number | null }
 export type DayRow = { day: Day; result: Result }
 

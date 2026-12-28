@@ -6,7 +6,7 @@ import { limit } from '../../core/limits.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import {
   WEBSITE,
-  type CampaignResult, type ChannelResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type Span, type Unassigned,
+  type CampaignResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
 } from '../../../shared/profit.ts'
 import { addDays, dayOf, daysBetween, daysFrom, isDay, monthOf } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
@@ -71,7 +71,7 @@ export function profitPage(ctx: Ctx, input: { from?: string | null; to?: string 
     complete: !remarks.some((r) => r.level === 'missing'),
     remarks,
     campaigns: campaignResults(ctx, book, old, sees),
-    channels: channelResults(book.mine, sees),
+    sources: sourceResults(book.mine, sees),
     unassigned: unassignedOf(book),
     committed: committedOf(ctx),
     deposits: totals(book.records.charges.filter((c) => c.kind === 'deposit' && c.brand === ctx.brand && c.state !== 'void').map((c) => c.amount)),
@@ -119,32 +119,31 @@ export function campaignResults(ctx: Ctx, book: Book, old: Book | null, sees: bo
     .sort((a, b) => (b.result.contribution ?? b.result.net_sales) - (a.result.contribution ?? a.result.net_sales))
 }
 
-export function channelResults(entries: Entry[], sees: boolean): ChannelResult[] {
-  const goods = entries.filter((e) => e.source === 'order' || e.source === 'sales')
-  return [...group(goods, (e) => e.channel)]
-    .map(([channel, list]) => {
-      const r = add(list)
-      const row: ChannelResult = { channel, sold: r.sold, orders: channel === WEBSITE ? r.orders : r.all_orders, units: r.units }
-      return sees ? { ...row, product_cost: r.product_cost, packing: r.packing, variable_costs: r.variable_costs, earned: r.earned, no_cost: r.no_cost } : row
-    })
-    .sort((a, b) => b.sold - a.sold)
+/** Every entry of the brand is in exactly one row, so the rows add up to the result. */
+export function sourceResults(entries: Entry[], sees: boolean): SourceResult[] {
+  const keyOf = (e: Entry) => (e.campaignId ? 'campaigns' : e.source === 'charge' ? 'spend' : e.source === 'sales' ? e.channel : e.channel === WEBSITE ? 'website' : 'refunds')
+  const rank = (key: string) => (key === 'campaigns' ? 0 : key === 'website' ? 1 : key === 'refunds' ? 3 : key === 'spend' ? 4 : 2)
+  return [...group(entries, keyOf)]
+    .map(([key, list]) => ({ key, result: add(list) }))
+    .sort((a, b) => rank(a.key) - rank(b.key) || b.result.net_sales - a.result.net_sales)
+    .map((row) => ({ key: row.key, result: cut(row.result, sees) }))
 }
 
 export function unassignedOf(book: Book): Unassigned {
   const distinct = (list: Entry[]) => new Set(list.map((e) => e.id)).size
   const spent = (list: Entry[]) => ({ amount: list.reduce((sum, e) => sum + e.ad_spend + e.campaign_costs, 0), count: distinct(list) })
   const sold = (list: Entry[]) => ({ count: distinct(list), sold: list.reduce((sum, e) => sum + e.sold, 0) })
-  const loose = book.mine.filter((e) => e.source === 'refund' && !book.records.refunded.has(book.records.refunds.find((r) => r.id === e.id)?.orderId ?? ''))
-  const nameless = book.nobody.filter((e) => e.source === 'refund')
+  const back = (list: Entry[]) => ({ count: distinct(list), amount: list.reduce((sum, e) => sum + e.refunds, 0) })
+  const of = (list: Entry[], source: Entry['source']) => list.filter((e) => e.source === source)
   const unknown = book.nobody.filter((e) => e.source === 'order' || e.source === 'sales')
   return {
-    spend: spent(book.mine.filter((e) => e.source === 'charge' && !e.campaignId)),
-    orders: sold(book.mine.filter((e) => e.source === 'order' && e.place === 'none')),
-    refunds: { count: distinct(loose), amount: loose.reduce((sum, e) => sum + e.refunds, 0) },
-    others: sold(book.mine.filter((e) => e.source === 'order' && e.place === 'cross')),
+    spend: spent(of(book.mine, 'charge').filter((e) => e.open)),
+    orders: sold(of(book.mine, 'order').filter((e) => e.open)),
+    refunds: back(of(book.mine, 'refund').filter((e) => e.open)),
+    others: sold(of(book.mine, 'order').filter((e) => e.place === 'cross')),
     nobody: {
-      spend: spent(book.nobody.filter((e) => e.source === 'charge')),
-      refunds: { count: distinct(nameless), amount: nameless.reduce((sum, e) => sum + e.refunds, 0) },
+      spend: spent(of(book.nobody, 'charge')),
+      refunds: back(of(book.nobody, 'refund')),
       products: { units: unknown.reduce((sum, e) => sum + e.units, 0), sold: unknown.reduce((sum, e) => sum + e.sold, 0) },
     },
   }
@@ -207,26 +206,25 @@ export function remarksOf(ctx: Ctx, span: Span, book: Book, result: Result, sees
   else if (fresh.state === 'part') out.push({ key: 'part', level: 'missing', text: 'Some parts could not be refreshed. Their older numbers are still used.', open: 'connection' })
   else if (fresh.at !== null && ctx.now - fresh.at > STALE) out.push({ key: 'old', level: 'missing', text: 'The numbers are older than 6 hours.', open: 'connection' })
   if (sees && result.no_cost?.units) out.push({ key: 'cost', level: 'missing', text: 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: { units: result.no_cost.units, net: result.no_cost.net }, open: 'products' })
-  for (const g of ctx.db.all("SELECT * FROM ex_gaps WHERE month >= ? AND month <= ? AND brand_id IN (?, '') ORDER BY month, id", monthOf(span.from), monthOf(span.to), ctx.brand))
-    out.push(
-      g.source === 'wallet'
-        ? { key: `gap:${g.id}`, level: 'missing', text: 'The wallet of {month} was not imported in Executive. Ads that were paid from it are missing.', vars: { month: g.month }, open: 'costs' }
-        : { key: `gap:${g.id}`, level: 'missing', text: 'Executive says that {month} is not complete: {note}', vars: { month: g.month, note: g.note } },
-    )
+  // What Executive itself says is missing. A gap without a month is there all the time, so it is only a note.
+  const gaps = ctx.db.all("SELECT * FROM ex_gaps WHERE (month = '' OR (month >= ? AND month <= ?)) AND brand_id IN (?, '') ORDER BY month DESC, id", monthOf(span.from), monthOf(span.to), ctx.brand)
+  for (const g of gaps) {
+    const wallet = (g.id as string).startsWith('wallet')
+    out.push({ key: `gap:${g.id}`, level: g.month || wallet ? 'missing' : 'note', text: g.month ? '{month}: {note}' : '{note}', vars: { ...(g.month ? { month: g.month } : {}), note: g.note }, ...(wallet ? { open: 'costs' as const } : {}) })
+  }
   const over = book.records.charges.filter((c) => counts(c) && chargeParts(c).over)
   if (over.length) out.push({ key: 'over', level: 'missing', text: over.length === 1 ? 'More of a charge was given to campaigns than was paid. Correct it in Executive.' : 'More was given to campaigns than was paid for {n} charges. Correct them in Executive.', vars: { n: over.length }, open: 'costs' })
   const waiting = book.records.charges.filter((c) => c.state === 'pending' && c.kind !== 'deposit' && (c.brand === ctx.brand || c.given.some((g) => g.brand === ctx.brand)))
   if (waiting.length) out.push({ key: 'pending', level: 'missing', text: waiting.length === 1 ? 'One charge ({amount}) waits for approval in Executive and is not counted yet.' : '{n} charges ({amount}) wait for approval in Executive and are not counted yet.', vars: { n: waiting.length, amount: waiting.reduce((sum, c) => sum + c.amount, 0) }, open: 'costs' })
-  const wallet = book.records.charges.filter((c) => c.source === 'wallet' && c.kind === 'ads' && !c.counted && c.state !== 'void' && c.brand === ctx.brand)
-  if (wallet.length) out.push({ key: 'wallet', level: 'missing', text: 'Ads for {amount} were paid from a marketplace wallet but are not booked in Executive yet.', vars: { amount: wallet.reduce((sum, c) => sum + c.amount, 0) }, open: 'costs' })
   const shop = websiteGap(ctx, span, book)
   if (shop) out.push({ key: 'website', level: 'missing', text: 'The order list and the daily sales of the website differ by {amount} in Executive.', vars: { amount: shop }, open: 'orders' })
-  if (sees && result.variable_costs == null && result.sold) out.push({ key: 'variable', level: 'note', text: 'Payment fees are not recorded in Executive, so they are not taken off.' })
+  const unknown = book.mine.some((e) => (e.source === 'order' || e.source === 'sales') && e.variable_costs === null)
+  if (sees && unknown && !gaps.some((g) => g.id === 'payment-fees')) out.push({ key: 'variable', level: 'note', text: 'Payment fees are not recorded in Executive, so they are not taken off.' })
   if (span.to >= today) out.push({ key: 'today', level: 'note', text: 'Today is not over yet.' })
   const old = spanBefore(span)
   if (old.from >= fresh.from) {
     const shared = monthOf(span.from)
-    const gap = ctx.db.get("SELECT month FROM ex_gaps WHERE month >= ? AND month <= ? AND month < ? AND brand_id IN (?, '') ORDER BY month LIMIT 1", monthOf(old.from), monthOf(old.to), shared, ctx.brand)
+    const gap = ctx.db.get("SELECT month FROM ex_gaps WHERE id LIKE 'wallet%' AND month >= ? AND month <= ? AND month < ? AND brand_id IN (?, '') ORDER BY month LIMIT 1", monthOf(old.from), monthOf(old.to), shared, ctx.brand)
     if (gap) out.push({ key: 'before', level: 'note', text: 'In the period before, {month} is not complete in Executive, so its costs look too low.', vars: { month: gap.month } })
   }
   return out
@@ -349,7 +347,8 @@ export function listCosts(ctx: Ctx, input: { from?: string | null; to?: string |
     const ours = own.reduce((sum, p) => sum + p.amount, 0) + (c.brand === ctx.brand ? left : 0)
     const row: CostRow = {
       id: c.id,
-      day: c.day,
+      day: c.paid,
+      month: monthOf(c.day),
       kind: c.kind as CostRow['kind'],
       channel: c.channel,
       label: c.label,
@@ -362,13 +361,14 @@ export function listCosts(ctx: Ctx, input: { from?: string | null; to?: string |
       given: own.map((p) => ({ campaignId: p.campaignId, code: p.code, name: names.get(p.code)?.name ?? '', amount: p.amount })),
       others: parts.filter((p) => p.brand !== ctx.brand).reduce((sum, p) => sum + p.amount, 0),
       left,
+      settled: c.settled,
       over,
       shared: c.brand === '',
     }
     if (input.campaign && !row.given.some((g) => g.campaignId === input.campaign)) return []
     if (input.kind === 'ads' && row.kind === 'campaign_cost') return []
     if (input.kind === 'campaign_cost' && row.kind !== 'campaign_cost') return []
-    if (input.kind === 'open' && (!row.counted || !(row.left > 0 || row.given.some((g) => !g.campaignId)))) return []
+    if (input.kind === 'open' && !(row.counted && ((row.left !== 0 && !row.settled) || row.given.some((g) => !g.campaignId)))) return []
     return [row]
   })
   const counted = items.filter((r) => r.counted)
@@ -399,8 +399,8 @@ export function listRefunds(ctx: Ctx, input: { from?: string | null; to?: string
     if (!part) return []
     const campaign = order?.campaign && names.has(order.campaign.id) ? { id: order.campaign.id, name: names.get(order.campaign.id)! } : null
     if (input.campaign && campaign?.id !== input.campaign) return []
-    if (input.kind === 'open' && order) return []
-    return [{ id: r.id, day: r.day, amount: part.amount, label: r.label, order: r.orderId, known: !!order, orderDay: order?.day ?? null, campaign }]
+    if (input.kind === 'open' && r.orderId) return []
+    return [{ id: r.id, day: r.day, amount: part.amount, label: r.label, order: r.orderId, website: !!order, orderDay: order?.day ?? null, campaign }]
   })
   items.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
   return { items, total: items.reduce((sum, r) => sum + r.amount, 0) }

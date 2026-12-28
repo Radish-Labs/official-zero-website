@@ -62,6 +62,8 @@ const SIZE: Record<BrandId, { orders: number; ads: number }> = { zero: { orders:
 const SITE: Record<BrandId, string> = { zero: 'zero_website', zfit: 'zero_website', 'jenang-gemi': 'jenang_gemi_website' }
 const NAMES: Record<BrandId, string> = { zero: 'ZERO', zfit: 'ZFIT', 'jenang-gemi': 'Jenang Gemi' }
 
+const DEPOSIT = 'A deposit is not a cost. The ads count when they are booked.'
+
 function dice(seed: number) {
   let a = seed
   return () => {
@@ -141,7 +143,7 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
   let entry = 4100
   let payment = 610
   const charge = (row: any) => {
-    const full = { id: `txn:${entry++}`, brand: '', month: monthOf(row.day), channel: '', counted: true, why: '', state: 'posted', source: 'accounting', allocations: [], ...row }
+    const full = { id: `txn:${entry++}`, brand: '', month: monthOf(row.day), channel: '', counted: true, why: '', state: 'posted', source: 'accounting', allocations: [], no_campaign: false, ...row }
     if (full.day >= from && full.day <= today) spend.push(full)
     return full
   }
@@ -218,15 +220,17 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
   charge({ brand: '', day: addDays(today, -16), kind: 'campaign_cost', channel: 'other', label: 'Booth Pasar Sehat Yogyakarta', amount: 2_100_000, allocations: both })
   charge({ brand: '', day: addDays(today, -48), kind: 'campaign_cost', channel: 'other', label: 'Foto produk bersama', amount: 1_200_000, allocations: [] })
   // Money that only moved into an ad wallet. The ads that it pays for are booked on their own.
-  charge({ brand: 'zero', day: addDays(today, -12), kind: 'deposit', channel: 'meta', label: 'Isi saldo Meta Ads ZERO', amount: 5_000_000, counted: false, why: 'Topping up a wallet is not spending' })
-  charge({ brand: 'jenang-gemi', day: addDays(today, -19), kind: 'deposit', channel: 'tiktok', label: 'Isi saldo TikTok Ads Jenang Gemi', amount: 3_000_000, counted: false, why: 'Topping up a wallet is not spending' })
+  charge({ brand: 'zero', day: addDays(today, -12), kind: 'deposit', channel: 'meta', label: 'Isi saldo Meta Ads ZERO', amount: 5_000_000, counted: false, why: DEPOSIT })
+  charge({ brand: 'jenang-gemi', day: addDays(today, -19), kind: 'deposit', channel: 'tiktok', label: 'Isi saldo TikTok Ads Jenang Gemi', amount: 3_000_000, counted: false, why: DEPOSIT })
   // Entered twice and voided.
-  charge({ brand: 'zero', day: addDays(today, -9), kind: 'ads', channel: 'meta', label: 'Meta Ads ZERO (dobel)', amount: 1_310_000, counted: false, state: 'void', why: 'Voided in Accounting', allocations: zero ? [{ campaign: zero.code, brand: 'zero', amount: 1_310_000 }] : [] })
+  charge({ brand: 'zero', day: addDays(today, -9), kind: 'ads', channel: 'meta', label: 'Meta Ads ZERO (dobel)', amount: 1_310_000, counted: false, state: 'void', why: 'Removed in Accounting.', allocations: zero ? [{ campaign: zero.code, brand: 'zero', amount: 1_310_000 }] : [] })
   charge({ brand: 'zero', day: addDays(today, -5), kind: 'campaign_cost', channel: 'creator', label: 'Sampel untuk kreator', amount: 385_000 })
-  charge({ brand: 'zero', day: addDays(today, -1), kind: 'ads', channel: 'google', label: 'Google Ads ZERO', amount: 640_000, counted: false, state: 'pending', why: 'Waits for approval in Accounting' })
+  charge({ brand: 'zero', day: addDays(today, -1), kind: 'ads', channel: 'google', label: 'Google Ads ZERO', amount: 640_000, counted: false, state: 'pending', why: 'Not posted in Accounting yet.' })
   charge({ brand: 'jenang-gemi', day: addDays(today, -6), kind: 'campaign_cost', channel: 'other', label: 'Cetak brosur bazar', amount: 450_000 })
   // Paid straight from a marketplace wallet and not booked yet.
-  charge({ id: `wallet:zero-shopee:${addDays(today, -21)}`, brand: 'zero', day: addDays(today, -21), kind: 'ads', channel: 'shopee', label: 'Iklan Shopee dari saldo toko', amount: 875_000, counted: false, source: 'wallet', why: 'Seen in the wallet, not booked in Accounting yet' })
+  charge({ id: `wallet:zero-shopee:${addDays(today, -21)}`, brand: 'zero', day: addDays(today, -21), kind: 'ads', channel: 'shopee', label: 'Shopee wallet: Paid ads', amount: 875_000, counted: false, source: 'wallet', why: 'Paid from the wallet, but not booked in Accounting yet.' })
+  // Paid at the start of this month, but Profit and Loss counts it in the month before. Somebody said that it belongs to no campaign.
+  charge({ brand: 'zero', day: `${monthOf(today)}-01`, month: monthOf(addDays(`${monthOf(today)}-01`, -1)), kind: 'campaign_cost', channel: 'other', label: 'Desain label promosi', amount: 520_000, no_campaign: true })
 
   // Links that ran out, links that nobody knows, and two orders that came through a chat.
   const some = links.find((l) => l.brand === 'zero' && l.kind !== 'marketplace' && l.kind !== 'whatsapp')
@@ -307,13 +311,16 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
     const operations = Math.round((11_800_000 * part) / 1000) * 1000
     const fees = Math.round((640_000 * part) / 1000) * 1000
     const gross_profit = revenue - product_cost - packing
-    const gap = month === monthOf(addMonths(today, -1))
-    return { month, complete: !running && !gap, why: running ? 'The month is still running' : gap ? 'The Shopee wallet of ZERO was not imported' : '', revenue, product_cost, packing, gross_profit, ads, other_marketing, payroll, operations, fees, net_profit: gross_profit - ads - other_marketing - payroll - operations - fees }
+    return { month, complete: !running, why: running ? 'This month is not over yet.' : '', revenue, product_cost, packing, gross_profit, ads, other_marketing, payroll, operations, fees, net_profit: gross_profit - ads - other_marketing - payroll - operations - fees }
   })
   const last = monthOf(addMonths(today, -1))
   return {
     from, to: today, orders: orders.sort((a, b) => a.paid_at - b.paid_at), refunds, sales, spend, committed, months,
-    gaps: [{ id: `wallet:zero-shopee:${last}`, brand: 'zero', source: 'wallet', month: last, note: 'The Shopee wallet of ZERO was not imported for this month' }],
+    gaps: [
+      { id: `wallet:zero-shopee:${last}`, brand: 'zero', source: 'Shopee wallet', month: last, note: 'Nothing of this wallet was imported for this month. Ads that were paid from it are missing.' },
+      { id: `wallet-ads:zero-shopee:${monthOf(addDays(today, -21))}`, brand: 'zero', source: 'Shopee wallet', month: monthOf(addDays(today, -21)), note: 'Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.' },
+      { id: 'payment-fees', brand: 'zero', source: 'Online payments', month: '', note: 'What the payment provider keeps from each order is not recorded in Executive, so it is not in the costs.' },
+    ],
   }
 }
 
@@ -380,6 +387,7 @@ export async function start(port: number, given: { world?: World; now?: () => nu
       req.on('data', (part) => (text += part))
       return void req.on('end', () => {
         const list = JSON.parse(text).campaigns as any[]
+        if (list.some((c) => !c.name.trim() || (c.starts_on && c.ends_on && c.ends_on < c.starts_on))) return void say(422, { ok: false, error: 'A campaign ends before it starts.' })
         for (const c of list) if ((fake.campaigns.get(c.code)?.version ?? 0) <= c.version) fake.campaigns.set(c.code, c)
         say(200, { ok: true, saved: list.length, versions: Object.fromEntries(list.map((c) => [c.code, fake.campaigns.get(c.code).version])) })
       })
