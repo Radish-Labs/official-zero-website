@@ -356,7 +356,7 @@ export const pages: Record<string, string> = {
   'Published.': 'Sudah diterbitkan.',
   'Take this page off the website?': 'Turunkan halaman ini dari website?',
   'Visitors read that it is no longer available. Your campaign links lead to the start page instead. You can put it online again at any time.':
-    'Pengunjung membaca bahwa halaman ini sudah tidak tersedia. Link kampanye Anda mengarah ke beranda. Anda bisa menayangkannya lagi kapan saja.',
+    'Pengunjung membaca bahwa halaman ini sudah tidak tersedia. Link kampanye Anda mengarah ke beranda. Anda bisa menerbitkannya lagi kapan saja.',
   'Take it off': 'Turunkan',
   '{n} approved post or page leads here': '{n} posting atau halaman yang sudah disetujui mengarah ke sini',
   '{n} approved posts and pages lead here': '{n} posting dan halaman yang sudah disetujui mengarah ke sini',
