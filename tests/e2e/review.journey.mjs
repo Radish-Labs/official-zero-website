@@ -66,7 +66,7 @@ export async function run({ demo, as, phone, picture }) {
   await page.goto(`/zero/calendar?account=${facebook[0].accountId}`)
   await page.getByRole('heading', { name: facebook.length === 1 ? '1 post to review' : `${facebook.length} posts to review` }).waitFor()
   await page.getByRole('button', { name: 'Start reviewing' }).first().click()
-  await page.getByText(`${facebook.length} left to review · Facebook`).waitFor({ state: 'attached' })
+  await about.getByText(`ZERO · ${facebook.length} left to review · Facebook`).waitFor()
   await page.goto('/zero/calendar')
 
   const post = items.find((p) => p.title === 'Kopi susu untuk yang lembur')
