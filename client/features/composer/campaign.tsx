@@ -6,8 +6,8 @@ import { refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import type { CampaignCard, TrackLink } from '../../../shared/campaigns.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
-import { BAD_LINK, adapt, isLink, linkFor, linkPlace, placementFor, shareAgain, type Checked, type Draft, type LinkPlace } from '../../../shared/compose.ts'
+import { PLATFORMS, linkPlace, type LinkPlace } from '../../../shared/platforms.ts'
+import { BAD_LINK, adapt, isLink, linkFor, placementFor, shareAgain, type Checked, type Draft } from '../../../shared/compose.ts'
 import { platformNames } from './bits.tsx'
 
 type Props = { draft: Draft; setDraft: (change: (draft: Draft) => Draft) => void; checked: Checked[]; now: number }

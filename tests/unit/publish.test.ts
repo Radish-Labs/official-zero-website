@@ -16,6 +16,7 @@ import { postInput, retryAfter } from '../../server/modules/publish/buffer.ts'
 import { actorFor, openSeed } from '../../dev/seed/kit.ts'
 import { KEYS, start, type Fake } from '../../dev/fakes/buffer.ts'
 import type { BrandId } from '../../shared/brands.ts'
+import { blocks, issuesOf } from '../../shared/posts.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 
 /**
@@ -1147,6 +1148,46 @@ describe('what goes to each network', () => {
     assert.equal(await send('ch_zero_tt', 'tiktok', 'business', content('tiktok', 'carousel', { media: media('image', 4) })), ok)
     assert.equal(await send('ch_zero_yt', 'youtube', 'account', content('youtube', 'short', video)), ok)
     assert.equal(await send('ch_zero_yt', 'youtube', 'account', content('youtube', 'video', { ...video, options: { category: '22', privacy: 'unlisted', madeForKids: false } })), ok)
+  })
+
+  test('what just fits by our count fits at Buffer, and one more is stopped here', async () => {
+    const w = await world()
+    const files = await uploaded(w)
+    for (const service of ['linkedin', 'twitter', 'threads']) w.fake.state.channels.push({ ...w.fake.state.channels[0], id: 'ch_' + service, service, type: 'page' })
+    const send = async (channelId: string, service: string, c: any) => {
+      const input = postInput(c, { id: channelId, service, type: 'page' }, c.media.map((m: any) => files[m.kind]), NOW + HOUR)
+      const res = await fetch(w.fake.url, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + KEYS.zero, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'mutation A($input: CreatePostInput!) { createPost(input: $input) { __typename ... on MutationError { message } } }', variables: { input } }),
+      })
+      return (await res.json()).data.createPost.__typename === 'PostActionSuccess'
+    }
+    const link = 'https://zerofoods.id/kopi-susu-tanpa-gula'
+    const video = { media: media('video') }
+    const cases: [platform: string, format: string, fits: object, over: object][] = [
+      ['instagram', 'feed', { caption: 'a\n'.repeat(731) + 'aaa' }, { caption: 'a\n'.repeat(731) + 'aaaa' }],
+      ['instagram', 'feed', { firstComment: 'b'.repeat(2200) }, { firstComment: 'b'.repeat(2201) }],
+      ['facebook', 'feed', { caption: 'a'.repeat(4998) + '☕️' }, { caption: 'a'.repeat(4999) + '☕️' }],
+      ['facebook', 'feed', { firstComment: 'b'.repeat(5000) }, { firstComment: 'b'.repeat(5001) }],
+      ['tiktok', 'video', { ...video, caption: 'a'.repeat(2200) }, { ...video, caption: 'a'.repeat(2201) }],
+      ['tiktok', 'carousel', { media: media('image', 10) }, { media: media('image', 11) }],
+      ['youtube', 'short', { ...video, title: 'a'.repeat(100) }, { ...video, title: 'a'.repeat(101) }],
+      ['youtube', 'short', { ...video, title: 'Gula di bawah 1 g' }, { ...video, title: 'Gula < 1 g' }],
+      ['youtube', 'video', { ...video, caption: 'a'.repeat(5000) }, { ...video, caption: 'Kopi > susu' }],
+      ['threads', 'text', { media: [], caption: 'é'.repeat(250) }, { media: [], caption: 'é'.repeat(250) + 'a' }],
+      ['linkedin', 'feed', { caption: 'a'.repeat(2975) + ' ' + link }, { caption: 'a'.repeat(2976) + ' ' + link }],
+      ['linkedin', 'feed', { firstComment: 'b'.repeat(1248) }, { firstComment: 'b'.repeat(1249) }],
+      ['x', 'feed', { caption: 'a'.repeat(254) + '☕️ ' + link }, { caption: 'a'.repeat(255) + '☕️ ' + link }],
+    ]
+    for (const [platform, format, fits, over] of cases) {
+      const channel = { instagram: 'ch_zero_ig', facebook: 'ch_zero_fb', tiktok: 'ch_zero_tt', youtube: 'ch_zero_yt', x: 'ch_twitter' }[platform] ?? 'ch_' + platform
+      const service = platform === 'x' ? 'twitter' : platform
+      const [right, wrong] = [fits, over].map((more) => content(platform, format, { firstComment: '', ...more }))
+      const name = `${platform} ${format} ${Object.keys(over).at(-1)}`
+      assert.deepEqual([blocks(issuesOf(platform as any, right)).length, await send(channel, service, right)], [0, true], name)
+      assert.deepEqual([blocks(issuesOf(platform as any, wrong)).length > 0, await send(channel, service, wrong)], [true, false], name + ', one more')
+    }
   })
 
   test('the stand-in is as strict as the real one', async () => {

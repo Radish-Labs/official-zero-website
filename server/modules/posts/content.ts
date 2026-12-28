@@ -3,7 +3,7 @@ import { check, fail } from '../../core/errors.ts'
 import { digestOf } from '../../core/ids.ts'
 import { json, type Row } from '../../core/db.ts'
 import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
-import { asRead, asTyped, chooseFormat, linkPlace } from '../../../shared/compose.ts'
+import { asRead, asTyped, chooseFormat } from '../../../shared/compose.ts'
 import { tidyOptions } from '../../../shared/publish.ts'
 import type { Media, MediaItem, PostContent } from '../../../shared/posts.ts'
 
@@ -72,6 +72,7 @@ export function mediaItems(ctx: Pick<Ctx, 'db' | 'brand'>, media: Media[], known
       height: a.height,
       durationMs: a.duration_ms,
       bytes: a.bytes,
+      codec: a.codec,
       thumb: !!a.thumb,
       poster: !!a.poster,
       title: a.title,
@@ -93,7 +94,7 @@ export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent & 
   }
   const options = input.options ?? before?.options ?? {}
   // Without a new text, the old one stays, but not the old link under it.
-  const caption = input.caption ?? (before ? (linkPlace(before) === 'caption' ? asTyped(before.caption, before.link) : before.caption) : '')
+  const caption = input.caption ?? (before ? asTyped(before) : '')
   // Where a link only works inside the text it has to stand there, whoever wrote the post.
   return asRead({
     platform: account.platform,

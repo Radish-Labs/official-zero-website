@@ -5,7 +5,7 @@ import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { accountRow, contentOf, digestContent, mergeContent, readContent, type PostInput } from './content.ts'
 import { blocks, boardStatus, isChanged, issuesOf, stands, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
-import { autoName } from '../../../shared/compose.ts'
+import { asTyped, autoName } from '../../../shared/compose.ts'
 import { isDay, at, addDays, MINUTE, DAY } from '../../../shared/time.ts'
 import * as delivery from '../publish/facade.ts'
 import { linkOf } from '../campaigns/facade.ts'
@@ -681,9 +681,10 @@ export function copyPost(ctx: Ctx, id: string, input: { accountIds: string[]; sc
       accountId,
       format: accountId === post.account_id ? content.format : undefined,
       title: post.title,
-      caption: content.caption,
+      caption: asTyped(content),
       firstComment: content.firstComment,
       link: content.link,
+      options: content.options,
       media: content.media.map((m) => ({ assetId: m.assetId, alt: m.alt })),
       scheduledAt: input.scheduledAt ?? null,
     })),

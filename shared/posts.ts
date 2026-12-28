@@ -1,4 +1,4 @@
-import { PLATFORMS, formatRule, type Format, type Platform } from './platforms.ts'
+import { PLATFORMS, formatRule, lengthOn, linkPlace, takesComment, type Format, type Platform } from './platforms.ts'
 import type { PublishOptions } from './publish.ts'
 import type { Stamp } from './types.ts'
 
@@ -97,6 +97,8 @@ export type MediaItem = {
   height: number | null
   durationMs: number | null
   bytes: number
+  /** How a video is stored, for example 'avc1'. Older versions of a post do not know it. */
+  codec?: string | null
   thumb: boolean
   poster: boolean
   title: string
@@ -148,7 +150,7 @@ export const hashtagsIn = (text: string) => text.match(/(?<![\p{L}\p{N}_&])#[\p{
 export function issuesOf(
   platform: Platform,
   content: Pick<PostContent, 'format' | 'title' | 'caption' | 'firstComment' | 'link'> & {
-    media: Pick<MediaItem, 'kind' | 'width' | 'height' | 'durationMs' | 'bytes'>[]
+    media: Pick<MediaItem, 'kind' | 'width' | 'height' | 'durationMs' | 'bytes' | 'codec'>[]
   },
 ): Issue[] {
   const out: Issue[] = []
@@ -164,19 +166,28 @@ export function issuesOf(
   const count = content.media.length
   if (count < min) block(min === 1 ? 'Add a photo or video.' : 'Add at least {n} photos.', { n: min })
   if (count > max) block(max === 0 ? 'This format has no photos or videos.' : 'Only {n} fit in this format.', { n: max })
-  const length = [...content.caption].length
+  const length = lengthOn(platform, content.caption)
   if (length > rule.caption) block('The caption is {n} characters too long for {platform}.', { n: length - rule.caption, platform: rule.name })
   if (!count && !content.caption.trim()) block('Write a caption.')
   if (count && !content.caption.trim() && content.format !== 'story') warn('There is no caption yet.')
   if (rule.title) {
-    const size = [...content.title.trim()].length
+    const size = lengthOn(platform, content.title.trim())
     if (!size) block('Add a title. YouTube shows it in public.')
     if (size > rule.title) block('The title is {n} characters too long for {platform}.', { n: size - rule.title, platform: rule.name })
+    if (/[<>]/.test(content.title)) block('YouTube takes no < or > in the title.')
+    if (/[<>]/.test(content.caption)) block('YouTube takes no < or > in the text.')
   }
   const tags = hashtagsIn(content.caption + ' ' + content.firstComment).length
   if (rule.hashtags && tags > rule.hashtags) block('{platform} allows {max} hashtags. This has {n}.', { platform: rule.name, max: rule.hashtags, n: tags })
-  if (content.firstComment.trim() && !rule.firstComment) warn('{platform} has no first comment, so it is left out.', { platform: rule.name })
-  if (rule.links === 'bio' && /https?:\/\/\S+/.test(content.caption)) warn('Links in {platform} captions cannot be tapped. Use the link in bio.', { platform: rule.name })
+  if (content.firstComment.trim()) {
+    const size = lengthOn(platform, content.firstComment)
+    if (!rule.firstComment) warn('{platform} has no first comment, so it is left out.', { platform: rule.name })
+    else if (!takesComment(platform, content.format)) warn('{platform} has no first comment for this format, so it is left out.', { platform: rule.name })
+    else if (size > rule.firstComment) block('The first comment is {n} characters too long for {platform}.', { n: size - rule.firstComment, platform: rule.name })
+  }
+  const place = linkPlace({ platform, format: content.format, media: content.media })
+  if (place === 'bio' && /https?:\/\/\S+/.test(content.caption)) warn('Links in {platform} captions cannot be tapped. Use the link in bio.', { platform: rule.name })
+  if (content.link.trim() && (place === 'bio' || place === 'none')) warn('The link does not go out with this post. Put it in the bio, where people can tap it.')
   content.media.forEach((item, i) => {
     const n = i + 1
     if (!format.kinds.includes(item.kind)) {
@@ -185,15 +196,24 @@ export function issuesOf(
     }
     if (item.width && item.height && format.ratio) {
       const ratio = item.width / item.height
-      if (ratio < format.ratio[0] - 0.01) warn('File {n} is taller than {platform} shows, so the edges are cut.', { n, platform: rule.name })
-      if (ratio > format.ratio[1] + 0.01) warn('File {n} is wider than {platform} shows, so the edges are cut.', { n, platform: rule.name })
+      const tall = ratio < format.ratio[0] - 0.01
+      const wide = ratio > format.ratio[1] + 0.01
+      const vars = { n, platform: rule.name }
+      if (format.exact && item.kind === 'image') {
+        if (tall) block('Photo {n} is too tall for {platform}. Crop it to 4:5.', vars)
+        if (wide) block('Photo {n} is too wide for {platform}. Crop it to 1.91:1.', vars)
+      } else {
+        if (tall) warn('File {n} is taller than {platform} shows, so the edges are cut.', vars)
+        if (wide) warn('File {n} is wider than {platform} shows, so the edges are cut.', vars)
+      }
     }
     if (item.kind === 'video' && format.seconds && item.durationMs != null) {
       const seconds = item.durationMs / 1000
       if (seconds < format.seconds[0] - 0.5) block('Video {n} is too short. It needs {min} seconds.', { n, min: format.seconds[0] })
       if (seconds > format.seconds[1] + 0.5) block('Video {n} is too long. {max} seconds is the limit.', { n, max: format.seconds[1] })
     }
-    const cap = item.kind === 'image' ? format.maxBytes?.image : format.maxBytes?.video
+    if (/^(hvc|hev|dvh)/.test(item.codec ?? '')) warn('Video {n} is saved as HEVC, like iPhones do, and that often fails. Export it as H.264 to be sure.', { n })
+    const cap = format.maxBytes?.[item.kind]
     if (cap && item.bytes > cap) block('File {n} is too large for {platform}. The limit is {mb} MB.', { n, platform: rule.name, mb: Math.round(cap / 1048576) })
     if (item.kind === 'image' && item.width && item.height && Math.min(item.width, item.height) < 600) warn('Photo {n} is small and may look blurry.', { n })
   })

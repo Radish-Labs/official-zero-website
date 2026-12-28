@@ -1,5 +1,5 @@
 import { tidyOptions, type PublishOptions } from './publish.ts'
-import { PLATFORMS, formatRule, type Format, type FormatRule, type Platform } from './platforms.ts'
+import { PLATFORMS, formatRule, lengthOn, linkPlace, takesComment, type Format, type FormatRule, type Platform } from './platforms.ts'
 import { hashtagsIn, issuesOf, stands, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
 import { DAY, MINUTE, addDays, at, dayOf, type Day } from './time.ts'
 import type { TrackLink } from './campaigns.ts'
@@ -92,9 +92,6 @@ export function formatChoices(platform: Platform, media: Shape[]): FormatChoice[
     return { id: f.id, label: f.label, fits, needs }
   })
 }
-
-/** Reels and stories take no first comment on Facebook, and stories take none anywhere. */
-export const takesComment = (platform: Platform, format: Format) => PLATFORMS[platform].firstComment && format !== 'story' && !(platform === 'facebook' && format === 'reel')
 
 /* ---- Time ---- */
 
@@ -244,9 +241,14 @@ const SPOTS: Record<string, Spot> = {
   'There is no caption yet.': 'caption',
   'Add a title. YouTube shows it in public.': 'title',
   'The title is {n} characters too long for {platform}.': 'title',
+  'YouTube takes no < or > in the title.': 'title',
+  'YouTube takes no < or > in the text.': 'caption',
   '{platform} allows {max} hashtags. This has {n}.': 'caption',
   '{platform} has no first comment, so it is left out.': 'firstComment',
+  '{platform} has no first comment for this format, so it is left out.': 'firstComment',
+  'The first comment is {n} characters too long for {platform}.': 'firstComment',
   'Links in {platform} captions cannot be tapped. Use the link in bio.': 'caption',
+  'The link does not go out with this post. Put it in the bio, where people can tap it.': 'link',
   [PAST]: 'when',
   [BAD_LINK]: 'link',
 }
@@ -325,7 +327,7 @@ export function solved(draft: Draft, all: Target[], hit: Target[], fix: Fix, now
 export function countOf(version: Version) {
   const rule = PLATFORMS[version.platform]
   const { caption, firstComment } = asRead(version)
-  return { length: [...caption].length, max: rule.caption, tags: hashtagsIn(caption + ' ' + firstComment).length, maxTags: rule.hashtags ?? null }
+  return { length: lengthOn(version.platform, caption), max: rule.caption, tags: hashtagsIn(caption + ' ' + firstComment).length, maxTags: rule.hashtags ?? null }
 }
 
 /** A title for YouTube out of the first line, without hashtags and never cut in the middle of a word. */
@@ -339,18 +341,6 @@ export function titleFrom(caption: string, max = PLATFORMS.youtube.title!): stri
 
 /* ---- Links ---- */
 
-export type LinkPlace = 'caption' | 'card' | 'product' | 'bio' | 'none'
-/**
- * Where people can tap the link of a post. Networks make a card out of it only when there are no files, so with files it has to stand
- * in the caption. Captions on Instagram and TikTok, and the text under a short, have no links that work.
- */
-export function linkPlace({ platform, format, media }: Pick<Version, 'platform' | 'format'> & { media: unknown[] }): LinkPlace {
-  const { links } = PLATFORMS[platform]
-  if (format === 'story') return 'none'
-  if (links === 'field') return 'product'
-  if (links === 'bio' || format === 'short') return 'bio'
-  return media.length || platform === 'x' ? 'caption' : 'card'
-}
 /** A version as people read it: the link stands under the caption where it belongs there. It is checked, shown and saved like this. */
 export function asRead<T extends Pick<Version, 'platform' | 'format' | 'caption' | 'link'> & { media: unknown[] }>(version: T): T {
   const link = version.link.trim()
@@ -358,9 +348,10 @@ export function asRead<T extends Pick<Version, 'platform' | 'format' | 'caption'
   return { ...version, caption: [version.caption.trimEnd(), link].filter(Boolean).join('\n\n') }
 }
 /** The caption as somebody typed it, without the link that `asRead` put under it. */
-export function asTyped(caption: string, link: string): string {
+export function asTyped(version: Pick<Version, 'platform' | 'format' | 'caption' | 'link'> & { media: unknown[] }): string {
+  const { caption, link } = version
   const text = caption.trimEnd()
-  if (!link || !text.endsWith(link)) return caption
+  if (!link || linkPlace(version) !== 'caption' || !text.endsWith(link)) return caption
   const rest = text.slice(0, -link.length)
   return !rest || /\n\s*$/.test(rest) ? rest.trimEnd() : caption
 }
@@ -398,7 +389,7 @@ export const bodyOf = (version: Version): PostBody => ({
 /** A post as a draft with one account, so writing and changing work the same way. */
 export function draftOf(post: PostFull): Draft {
   return {
-    shared: { media: post.media, caption: linkPlace(post) === 'caption' ? asTyped(post.caption, post.link) : post.caption, firstComment: post.firstComment, title: post.title, link: post.link, linkId: post.linkId, when: post.scheduledAt },
+    shared: { media: post.media, caption: asTyped(post), firstComment: post.firstComment, title: post.title, link: post.link, linkId: post.linkId, when: post.scheduledAt },
     accountIds: [post.accountId],
     own: ownOf(post.accountId, post.platform, post.media, post.format, post.options),
     campaignId: post.campaign?.id ?? null,
@@ -534,6 +525,7 @@ export const toMedia = (asset: Asset): MediaItem => ({
   height: asset.height,
   durationMs: asset.durationMs,
   bytes: asset.bytes,
+  codec: asset.codec,
   thumb: asset.thumb,
   poster: asset.poster,
   title: asset.title,

@@ -300,6 +300,17 @@ test('a YouTube draft without a title can still be approved later', async () => 
   assert.deepEqual([renamed.status, renamed.revision], ['review', 2])
 })
 
+test('a copy keeps the choices that its network knows, and has the link where it works there', () => {
+  const link = 'https://zerofoods.id/resep'
+  const film = write('creator', { accountId: seed.account(zero, 'youtube'), format: 'short', media: media('zero-reel'), options: { privacy: 'private', aiGenerated: true, category: '22' } }, false)
+  const { ids } = posts.copyPost(seed.ctx(zero, 'creator'), film.id, { accountIds: [seed.account(zero, 'youtube'), seed.account(zero, 'tiktok'), seed.account(zero, 'facebook')] })
+  assert.deepEqual(ids.map((id) => read(id).options), [{ aiGenerated: true, category: '22', privacy: 'private' }, { aiGenerated: true }, {}])
+  const photo = write('creator', { accountId: seed.account(zero, 'facebook'), caption: 'Resep baru', link }, false)
+  assert.equal(photo.caption, 'Resep baru\n\n' + link)
+  const copies = posts.copyPost(seed.ctx(zero, 'creator'), photo.id, { accountIds: [seed.account(zero, 'facebook'), seed.account(zero, 'instagram')] })
+  assert.deepEqual(copies.ids.map((id) => read(id).caption), ['Resep baru\n\n' + link, 'Resep baru'])
+})
+
 test('a post with a problem cannot be approved', () => {
   const post = write('creator', { accountId: seed.account(zero, 'facebook'), format: 'text', media: [], caption: '' }, false)
   assert.ok(post.issues.some((i) => i.level === 'block'))
