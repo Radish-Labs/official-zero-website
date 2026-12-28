@@ -28,7 +28,14 @@ for (const [i, file] of fakes.entries()) {
 const kit = await openSeed(env)
 if (!keep) await seedAll(kit)
 kit.release()
-createServer((req, res) => void serve(kit.app, req, res)).listen(port, () => {
+createServer((req, res) => {
+  // Only the demo has this: POST /_clock?ahead=<ms> lets time pass, for the journeys in tests/e2e.
+  if (req.method === 'POST' && req.url?.startsWith('/_clock?ahead=')) {
+    kit.advance(Math.max(0, Number(req.url.split('=')[1]) || 0))
+    return void res.writeHead(204).end()
+  }
+  void serve(kit.app, req, res)
+}).listen(port, () => {
   console.log(`\n  Zero Foods Marketing (demo): http://localhost:${port}\n`)
   for (const p of PEOPLE) console.log(`  ${p.login.padEnd(8)} ${p.owner ? 'owner of everything' : Object.entries(p.roles).map(([b, [role, profit]]) => `${b}: ${role}${profit ? ' + profit' : ''}`).join(', ')}`)
   console.log(`\n  Password for everybody: ${PASSWORD}\n`)

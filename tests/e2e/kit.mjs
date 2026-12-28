@@ -34,7 +34,7 @@ export async function startDemo(web) {
   const home = mkdtempSync(join(tmpdir(), 'zfm-e2e-'))
   const url = `http://localhost:${port}`
   let log = ''
-  const child = spawn(process.execPath, [...quiet, 'dev/demo.ts'], { cwd: root, env: { ...process.env, PORT: String(port), APP_HOME: join(home, 'data'), APP_WEB: web }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [...quiet, 'dev/demo.ts'], { cwd: root, env: { ...process.env, PORT: String(port), APP_HOME: join(home, 'data'), APP_WEB: web, TICK_TOKEN: 'journey-tick-token-0123456789' }, stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.on('data', (d) => (log += d))
   child.stderr.on('data', (d) => (log += d))
   for (let i = 0; ; i++) {
@@ -48,7 +48,15 @@ export async function startDemo(web) {
     port,
     log: () => log,
     /** Runs the background work now, as the host's cron job does every minute. */
-    tick: () => fetch(url + '/api/tick', { method: 'POST' }),
+    async tick() {
+      const res = await fetch(url + '/api/tick', { method: 'POST', headers: { Authorization: 'Bearer journey-tick-token-0123456789' } })
+      if (!res.ok) throw new Error('The background work did not run: ' + res.status)
+    },
+    /** Lets hours or days pass, for the dashboard and for the stand-in that plays Buffer. */
+    async later(ms) {
+      await fetch(`http://127.0.0.1:${port + 12}/_control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ advance: ms }) })
+      await fetch(`${url}/_clock?ahead=${ms}`, { method: 'POST' })
+    },
     async stop() {
       child.kill()
       await new Promise((done) => (child.exitCode !== null ? done() : child.once('exit', done)))
@@ -100,10 +108,12 @@ export async function app(demo, login, { brands, scopes } = {}) {
   await run('connect', '--as', login, ...(brands ? ['--brands', brands] : []), ...(scopes ? ['--scopes', scopes] : []))
   const parse = (text) => { try { return JSON.parse(text) } catch { return text } }
   return {
-    call: async (tool, input = {}) => parse(await run('call', tool, JSON.stringify(input))),
+    // A picture or a longer text can follow behind the answer, which is the JSON in front.
+    call: async (tool, input = {}) => { const out = await run('call', tool, JSON.stringify(input)); const end = out.indexOf('\n}'); return parse(end < 0 ? out : out.slice(0, end + 2)) },
     /** For calls that must be refused: gives back the reason, and fails when the call went through. */
     refused: async (tool, input = {}) => run('call', tool, JSON.stringify(input)).then((out) => { throw new Error(`${tool} should have been refused, but answered ${out.slice(0, 300)}`) }, (error) => error.message),
-    tools: () => run('tools'),
+    /** The names of everything it may use. */
+    tools: async () => (await run('tools')).split('\n').map((line) => line.split(' ')[0]),
     leave: () => run('leave'),
   }
 }

@@ -58,6 +58,8 @@ export type Seed = {
   account(brand: BrandId, platform: Platform): string
   /** From now on the app uses the real time. */
   release(): void
+  /** Moves the clock of the app ahead, so that a test does not wait for tomorrow. */
+  advance(ms: number): void
 }
 
 export function actorFor(brand: BrandId, who: Who): Actor {
@@ -71,8 +73,9 @@ export function actorFor(brand: BrandId, who: Who): Actor {
 /** An app with people, accounts and files, and nothing else. Tests use it with a temporary home. */
 export async function openSeed(env: NodeJS.ProcessEnv, now = Date.now()): Promise<Seed> {
   let clock = now
+  let ahead = 0
   let fixed = true
-  const app = createApp(loadConfig(env), () => (fixed ? clock : Date.now()))
+  const app = createApp(loadConfig(env), () => (fixed ? clock : Date.now() + ahead))
   const { db } = app
   const password = await hashPassword(PASSWORD)
   const start = now - 120 * DAY
@@ -105,6 +108,7 @@ export async function openSeed(env: NodeJS.ProcessEnv, now = Date.now()): Promis
     },
     account: (brand, platform) => ACCOUNTS.find((a) => a.brand === brand && a.platform === platform)!.id,
     release: () => void (fixed = false),
+    advance: (ms) => void (ahead += ms),
   }
   const folder = fileURLToPath(new URL('../media/', import.meta.url))
   const prefix: Record<BrandId, string> = { zero: 'zero-', 'jenang-gemi': 'jg-', zfit: 'zfit-' }
