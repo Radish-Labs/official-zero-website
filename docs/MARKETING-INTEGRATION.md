@@ -100,7 +100,7 @@ The slug `preview` is reserved. Articles from Marketing need one of the four top
 ## Which campaign gets the order
 
 `zero-attribution.js` remembers the last campaign link of the past 30 days in the browser (`mk_attribution_v1`). A direct visit changes nothing.
-The first link is kept too, for information. Both checkouts (WhatsApp and Duitku) send it to Executive in the field `attribution`.
+The first link is kept too, for information. Both checkouts (WhatsApp and the online payment) send it to Executive in the field `attribution`.
 The field is left out when there was no campaign link. A name, an address, a phone number or an e-mail address is never stored in it.
 
 ## What is counted
