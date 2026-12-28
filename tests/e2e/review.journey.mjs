@@ -1,4 +1,4 @@
-import { app, check, fits, until } from './kit.mjs'
+import { app, check, fits, flick, settled, until } from './kit.mjs'
 
 /**
  * The way of a post: the calendar, the review, back with a note, a revision by Claude, the review again, approved, scheduled at
@@ -96,6 +96,15 @@ export async function run({ demo, as, phone, picture }) {
     await page.locator('.rv-side').getByText('ZERO-0002').waitFor()
   }
   await picture(page, '2-review')
+  if (phone) {
+    // A flick pulls up the sheet with the details. The very next tap counts: the browser must not take it for the end of a glide.
+    const head = page.locator('.rv-pull-head')
+    await flick(page, head, -170)
+    await until('the details are up', () => page.locator('.rv-pull.is-open').count())
+    await settled(page)
+    await head.tap()
+    await until('one tap closes them again', async () => !(await page.locator('.rv-pull.is-open').count()), { timeout: 2000 })
+  }
 
   // Send back needs a note.
   await decide('Send back').click()

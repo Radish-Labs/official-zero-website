@@ -199,6 +199,17 @@ export async function playwright() {
   throw new Error('These tests need a browser. Run: npm install --no-save playwright && npx playwright install chromium')
 }
 
+/** A quick swipe of a finger from the middle of something: down on the glass, `by` pixels up or down within a blink, and off again. */
+export async function flick(page, target, by) {
+  const box = await target.boundingBox()
+  const finger = await page.context().newCDPSession(page)
+  const at = (part) => [{ x: box.x + box.width / 2, y: box.y + box.height / 2 + by * part }]
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+  for (const part of [0.04, 0.12, 0.25, 0.45, 0.7, 1]) await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(part) })
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await finger.detach()
+}
+
 /** Waits until nothing fades or slides any more. What moves for ever, such as a waiting sign, does not count. */
 export const settled = (page) =>
   page.evaluate(() => Promise.race([
