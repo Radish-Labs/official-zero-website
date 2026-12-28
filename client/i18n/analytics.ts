@@ -145,7 +145,10 @@ export const analytics: Record<string, string> = {
 
   // Website
   'From visit to paid order': 'Dari kunjungan sampai pesanan lunas',
-  'Visits that came through your links': 'Kunjungan yang datang lewat link Anda',
+  'Only visits through the links of your choice': 'Hanya kunjungan lewat link yang Anda pilih',
+  'Everybody who visited the website': 'Semua yang mengunjungi website',
+  'Visits to our own website, with or without one of our links. One visit counts once per tab. For a campaign or an account, only visits through its links count.':
+    'Kunjungan ke website kita sendiri, dengan atau tanpa link kita. Satu kunjungan dihitung sekali per tab. Untuk kampanye atau akun, hanya kunjungan lewat link-nya yang dihitung.',
   'No visits counted yet': 'Belum ada kunjungan yang dihitung',
   'Visits appear as soon as somebody opens a link of a campaign.': 'Kunjungan muncul begitu ada yang membuka link kampanye.',
   'Orders are not complete for every day yet.': 'Pesanan belum lengkap untuk semua hari.',
@@ -227,9 +230,10 @@ export const analytics: Record<string, string> = {
   'Drop a file here': 'Letakkan file di sini',
   'Reading {name}…': 'Membaca {name}…',
   'Other file': 'File lain',
+  'Save {n} number': 'Simpan {n} angka',
   'Save {n} numbers': 'Simpan {n} angka',
-  '{n} numbers saved': '{n} angka tersimpan',
   '{n} number saved': '{n} angka tersimpan',
+  '{n} numbers saved': '{n} angka tersimpan',
   'The import is undone': 'Impor dibatalkan',
   'Meta Business Suite on a computer: Insights, then Export.': 'Meta Business Suite di komputer: Insight, lalu Ekspor.',
   'TikTok Studio on a computer: Analytics, then Download data.': 'TikTok Studio di komputer: Analitik, lalu Unduh data.',
@@ -263,6 +267,8 @@ export const analytics: Record<string, string> = {
   Milliseconds: 'Milidetik',
   'Say which column has the day and which ones have numbers.': 'Tentukan kolom mana yang berisi hari dan mana yang berisi angka.',
   'Say which column has the link or the text of the post, and which ones have numbers.': 'Tentukan kolom mana yang berisi link atau teks posting, dan mana yang berisi angka.',
+  '{n} more columns are empty or left out': '{n} kolom lain kosong atau tidak dipakai',
+  'counted on {day}': 'dihitung {day}',
   'Dates and numbers in this file': 'Tanggal dan angka di file ini',
   'Dates look like': 'Bentuk tanggal',
   'Please check. The file does not make this clear.': 'Mohon periksa. File ini tidak menjelaskannya.',
@@ -297,6 +303,7 @@ export const analytics: Record<string, string> = {
   'This column cannot be used here.': 'Kolom ini tidak bisa dipakai di sini.',
   'Two columns have the same meaning. Leave one of them out.': 'Ada dua kolom dengan arti yang sama. Abaikan salah satunya.',
   'This is not a date.': 'Ini bukan tanggal.',
+  'No column has the day yet.': 'Belum ada kolom untuk harinya.',
   'This day is in the future.': 'Hari ini masih di masa depan.',
   'This day is too long ago.': 'Hari ini sudah terlalu lama.',
   'This post is not in the dashboard.': 'Posting ini tidak ada di dashboard.',
@@ -306,6 +313,7 @@ export const analytics: Record<string, string> = {
   'This network does not usually report {names}. Check that you chose the right account.': 'Platform ini biasanya tidak melaporkan {names}. Pastikan akun yang dipilih benar.',
   'Choose the account that these numbers belong to.': 'Pilih akun pemilik angka ini.',
   'There is nothing to import in this file.': 'Tidak ada yang bisa diimpor dari file ini.',
+  'All of these numbers are already here.': 'Semua angka ini sudah ada.',
   'This import': 'Impor ini',
 
   // Typing numbers

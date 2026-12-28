@@ -70,7 +70,7 @@ export function WhatWorks({ filters, metric, onMetric }: { filters: Filters; met
 }
 
 /** From the click to the paid order. Only our own website can be followed all the way. */
-export function SiteFunnel({ report }: { report: Report }) {
+export function SiteFunnel({ report, filters }: { report: Report; filters: Filters }) {
   const value = (key: MetricKey) => report.totals[key]?.value ?? null
   const steps = (['visits', 'carts', 'checkouts', 'orders'] as MetricKey[]).map((key) => ({ key, label: t(METRICS[key].label), value: value(key), why: wordOf(key).about }))
   const handoffs = value('handoffs')
@@ -79,7 +79,7 @@ export function SiteFunnel({ report }: { report: Report }) {
       <header className="card-head">
         <div className="grow">
           <h2>{t('From visit to paid order')}</h2>
-          <p>{t('Visits that came through your links')}</p>
+          <p>{filters.campaign || filters.accounts.length ? t('Only visits through the links of your choice') : t('Everybody who visited the website')}</p>
         </div>
       </header>
       {steps.every((s) => s.value == null) ? (

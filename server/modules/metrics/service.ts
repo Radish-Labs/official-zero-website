@@ -22,8 +22,8 @@ export function totalsFor(ctx: Ctx, scope: Scope) {
   for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, scope.accounts)
   const brand = brandCells(ctx, scope)
   Object.assign(totals, brand.cells)
-  const custom = listCustom(ctx).filter((m) => !m.archived)
-  for (const metric of custom) totals[metric.id] = customCell(metric.formula, { scope, now, old, brand })
+  const custom = listCustom(ctx)
+  for (const metric of custom) if (!metric.archived) totals[metric.id] = customCell(metric.formula, { scope, now, old, brand })
   return { totals, custom, now, old, brand }
 }
 

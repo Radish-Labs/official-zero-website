@@ -105,7 +105,7 @@ function Results() {
               <Content filters={filters} sort={query.get('sort') ?? 'views'} order={query.get('order') === 'up' ? 'up' : 'down'} onSort={(sort, order) => change({ sort: sort === 'views' ? null : sort, order: order === 'up' ? 'up' : null })} />
               <div className="split is-main">
                 <WhatWorks filters={filters} metric={works} onMetric={setWorks} />
-                <SiteFunnel report={r} />
+                <SiteFunnel report={r} filters={filters} />
               </div>
               <SideBySide report={r} filters={filters} set={set} openSources={() => open('sources')} />
               <Lives filters={filters} />
