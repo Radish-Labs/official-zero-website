@@ -1,6 +1,6 @@
 import type { BrandId } from '../../../shared/brands.ts'
-import type { Advice, Result, Span } from '../../../shared/profit.ts'
-import { FEW_ORDERS, LITTLE_SPEND, WEBSITE } from '../../../shared/profit.ts'
+import type { Advice, CampaignSum, Result, Span } from '../../../shared/profit.ts'
+import { FEW_ORDERS, LITTLE_SPEND, WEBSITE, spentOf } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { divide, placeOf, type Place } from './attribution.ts'
 
@@ -274,6 +274,24 @@ export function add(entries: Iterable<Entry>): Result {
   }
 }
 
+/**
+ * A campaign to which nobody ever assigned a cost has costs that nobody knows, which is not zero, and so has every rate that needs them.
+ * What it sold and what is left after the known costs stay. `kinds`: what was assigned to it in Executive, see assignedKinds.
+ */
+export function known<T extends Partial<CampaignSum>>(values: T, kinds: ReadonlySet<string> | undefined): T {
+  const out: Partial<CampaignSum> = { ...values }
+  if (!out.ad_spend && !kinds?.has('ads') && !kinds?.has('tax')) out.ad_spend = out.roas = null
+  if (!out.campaign_costs && !kinds?.has('campaign_cost')) out.campaign_costs = null
+  if (spentOf(out) === null) {
+    out.cost_per_order = out.cac = null
+    // Nothing was sold and nothing was assigned: there is no result yet, which is not the same as a result of zero.
+    if (out.contribution === 0 && !out.orders) out.contribution = null
+  }
+  return out as T
+}
+/** The entries of one campaign, added up. Every place that shows a single campaign gets its numbers from here. */
+export const ofCampaign = (entries: Iterable<Entry>, kinds: ReadonlySet<string> | undefined): CampaignSum => known<CampaignSum>(add(entries), kinds)
+
 export function group<K>(entries: Iterable<Entry>, key: (entry: Entry) => K | null): Map<K, Entry[]> {
   const out = new Map<K, Entry[]>()
   for (const entry of entries) {
@@ -287,9 +305,9 @@ export function group<K>(entries: Iterable<Entry>, key: (entry: Entry) => K | nu
 }
 
 /** Takes away everything that shows a margin. The break-even ROAS is the margin in another form, so it goes too. */
-export function withoutCosts(result: Result): Result {
+export function withoutCosts<T extends CampaignSum>(result: T): T {
   const { product_cost: _1, packing: _2, variable_costs: _3, earned: _4, contribution: _5, margin: _6, break_even_roas: _7, break_even_orders: _8, no_cost: _9, unknown_fees: _10, ...rest } = result
-  return rest
+  return rest as T
 }
 
 /** Ads on a marketplace bring orders on that marketplace, and those cannot be traced to a campaign. */
@@ -305,13 +323,16 @@ type Judged = { status: string; blind?: number; until?: Day | null; others?: num
 const say = (tone: Advice['tone'], text: string, vars: Advice['vars'] = {}): Advice => ({ tone, text, vars })
 
 /** What can be said about a campaign without its margin, or null when its sales decide. `short`: as far as anybody can see, they are not enough. */
-function beforeSales(result: Result, { status, blind = 0, until, others = 0 }: Judged, short: boolean): Advice | null {
-  const spent = result.ad_spend + result.campaign_costs
+function beforeSales(result: CampaignSum, { status, blind = 0, until, others = 0 }: Judged, short: boolean): Advice | null {
+  const cost = spentOf(result)
+  const spent = cost ?? 0
   if (until) return say('amber', 'Not judged: sales and costs are only known until {day}.', { day: until })
   // Telling somebody to stop would be wrong when most of what the campaign sells is invisible here.
   if (short && spent && blind * 2 >= spent) return say('amber', 'Cannot be judged here: {blind} went to marketplace ads, and orders there cannot be traced.', { blind })
+  // What it is worth can only be said when somebody has said what it cost. A loss is one without that already.
+  if (result.orders && cost === null && !(result.contribution! < 0)) return say('', 'Sells {sold}. No cost has been assigned to it yet.', { sold: result.net_sales })
   if (result.orders) return null
-  if (!spent) return say('', others ? 'It sold only products of other brands: {sold}.' : result.refunds ? 'Only refunds in this period.' : 'Nothing sold and nothing spent.', { sold: others })
+  if (!spent) return say('', others ? 'It sold only products of other brands: {sold}.' : result.refunds ? 'Only refunds in this period.' : cost === null ? 'Nothing sold, and no cost has been assigned to it yet.' : 'Nothing sold and nothing spent.', { sold: others })
   // It did bring buyers, only not for this brand. Somebody has to see that before the campaign is stopped.
   if (others) return say(others < spent && (status === 'ended' || spent >= LITTLE_SPEND) ? 'red' : 'amber', 'No order for this brand. It cost {spent} and sold {sold} for other brands.', { spent, sold: others })
   if (status === 'ended') return say('red', 'Ended without an order. It cost {spent}.', { spent })
@@ -319,9 +340,9 @@ function beforeSales(result: Result, { status, blind = 0, until, others = 0 }: J
 }
 
 /** One plain recommendation for a campaign. The words are translation keys; the page formats the numbers. */
-export function advise(result: Result, campaign: Judged): Advice {
+export function advise(result: CampaignSum, campaign: Judged): Advice {
   const { contribution, roas, break_even_roas: need, no_cost } = result
-  const spent = result.ad_spend + result.campaign_costs
+  const spent = spentOf(result)
   const ended = campaign.status === 'ended'
   const first = beforeSales(result, campaign, contribution == null || contribution < 0)
   if (first) return first
@@ -349,7 +370,7 @@ export function advise(result: Result, campaign: Judged): Advice {
  * The same for somebody who may not see margins. A campaign can miss the goal of the team and still keep money. “Below its goal” would
  * then say the opposite of what the others read, so it says nothing, and whoever sees the profit judges it.
  */
-export function adviseWithoutProfit(result: Result, campaign: Judged, goal: number | null): Advice | null {
+export function adviseWithoutProfit(result: CampaignSum, campaign: Judged, goal: number | null): Advice | null {
   const advice = againstGoal(withoutCosts(result), campaign, goal)
   return advice?.tone === 'red' && result.contribution != null && result.contribution >= 0 ? null : advice
 }
@@ -358,7 +379,7 @@ export function adviseWithoutProfit(result: Result, campaign: Judged, goal: numb
  * Only what sales and ads say for themselves, and the ROAS that the team set as its goal, because a margin must not leak through a
  * sentence. null: neither of them says anything.
  */
-function againstGoal(result: Result, campaign: Judged, goal: number | null): Advice | null {
+function againstGoal(result: CampaignSum, campaign: Judged, goal: number | null): Advice | null {
   const { roas, orders } = result
   const first = beforeSales(result, campaign, roas == null || !goal || roas < goal)
   if (first) return first

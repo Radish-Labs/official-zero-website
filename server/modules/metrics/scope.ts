@@ -155,7 +155,7 @@ export function moneyFor(ctx: Ctx, period: Period, scope: Scope, links: { id: st
   } else if (scope.campaign) {
     money = once(scope.cache, `campaigns ${span}`, () => moneyByCampaign(ctx, period)).get(scope.campaign.id)!
     // Orders need a link to be found at all, so without one it is not known that nothing was sold.
-    if (links?.length === 0 && ![...COSTS, 'orders' as const].some((k) => money.values[k])) money = { ...money, values: Object.fromEntries(COSTS.filter((k) => money.values[k] != null).map((k) => [k, 0])) }
+    if (links?.length === 0 && ![...COSTS, 'orders' as const].some((k) => money.values[k])) money = { ...money, values: Object.fromEntries(COSTS.filter((k) => money.values[k] !== undefined).map((k) => [k, money.values[k]])) }
   } else money = wholeBrand(ctx, period, scope)
   return { ...money, values: allowed(ctx, money.values), ...(money.website ? { website: allowed(ctx, money.website) } : {}) }
 }
@@ -191,6 +191,10 @@ export function brandValues(ctx: Ctx, period: Period, scope: Scope): BrandValues
   return { ...money, values }
 }
 
+/** For a chosen campaign: is a cost that nobody assigned to it the reason why this number is missing? */
+const unassigned = (key: MetricKey, { ad_spend, campaign_costs }: Values): boolean =>
+  key === 'ad_spend' || key === 'roas' ? ad_spend === null : key === 'campaign_costs' ? campaign_costs === null : (key === 'cost_per_order' || key === 'cac') && ad_spend === null && campaign_costs === null
+
 /** The numbers of the website and of Executive with their change, and `over`, which gives all of them for some other days. */
 export type BrandNumbers = { cells: Record<string, Cell>; over: (days: Period) => BrandValues }
 export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
@@ -213,6 +217,7 @@ export function brandCells(ctx: Ctx, scope: Scope): BrandNumbers {
       fair: a !== null && b !== null ? { now: a, before: b, days: lengthOf(pair!.now), all: pair!.all } : null,
       days: value === null ? 0 : lengthOf(days!),
       of: size,
+      ...(days && value === null && unassigned(key, over(days).values) ? { unassigned: true as const } : {}),
     }
   }
   return { cells, over }

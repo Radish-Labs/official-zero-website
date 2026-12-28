@@ -48,10 +48,13 @@ export function creditOf(claim: Claim, known: Known): Verdict {
   return { campaignId: null, linkId: null, credit: 'none', reason }
 }
 
-/** Where one product of an order counts. A campaign only gets credit for products of its own brand. */
+/**
+ * Where one product of an order counts. A campaign only gets credit for products of its own brand. One whose brand nobody knows is not
+ * one of another brand: it may be its own.
+ */
 export type Place = 'campaign' | 'cross' | 'none' | 'channel'
 export function placeOf(brand: BrandId | '', campaign: { id: string; brand: BrandId } | null): Place {
-  if (!campaign) return 'none'
+  if (!campaign || !brand) return 'none'
   return campaign.brand === brand ? 'campaign' : 'cross'
 }
 

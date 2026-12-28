@@ -1,4 +1,4 @@
-import type { ProfitPage } from '../../../shared/profit.ts'
+import { spentOf, type ProfitPage } from '../../../shared/profit.ts'
 
 /** What a website order brings on average in this period, as a start for the calculator. */
 export function averageOrder(page: ProfitPage): { price: number | null; cost: number | null; spend: number | null } {
@@ -13,7 +13,7 @@ export function averageOrder(page: ProfitPage): { price: number | null; cost: nu
     if (r.product_cost == null) known = known && !r.sold
     costs += (r.product_cost ?? 0) + (r.packing ?? 0) + (r.variable_costs ?? 0)
   }
-  const spend = page.campaigns.reduce((sum, c) => sum + c.result.ad_spend + c.result.campaign_costs, 0)
+  const spend = page.campaigns.reduce((sum, c) => sum + (spentOf(c.result) ?? 0), 0)
   // Round numbers are easier to change, and this is an average anyway.
   const round = (value: number) => Math.round(value / 100) * 100
   return { price: orders ? round(net / orders) : null, cost: orders && known ? round(costs / orders) : null, spend: spend ? Math.round(spend / 1000) * 1000 : null }

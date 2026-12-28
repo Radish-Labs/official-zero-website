@@ -13,6 +13,7 @@ import * as live from '../../server/modules/live/service.ts'
 import { publicLink } from '../../server/modules/campaigns/facade.ts'
 import { trackingUrl } from '../../server/modules/campaigns/links.ts'
 import { campaignAttention } from '../../server/modules/campaigns/attention.ts'
+import { known } from '../../server/modules/profit/contribution.ts'
 import { profitPage } from '../../server/modules/profit/service.ts'
 import { newLinkCode } from '../../server/core/ids.ts'
 import { Problem } from '../../server/core/errors.ts'
@@ -203,12 +204,12 @@ describe('campaigns', () => {
   })
   it('takes a missing ad spend for unknown, and an assigned one as it is', () => {
     const sold = { orders: 4, net_sales: 400_000, ad_spend: 0, campaign_costs: 0, roas: null, cost_per_order: 0 }
-    assert.deepEqual(campaigns.known(sold, undefined), { orders: 4, net_sales: 400_000, ad_spend: null, campaign_costs: null, roas: null, cost_per_order: null, cac: null })
-    assert.equal(campaigns.known(sold, new Set(['ads'])).ad_spend, 0, 'spent earlier, but not in this period')
-    const creator = campaigns.known({ ...sold, campaign_costs: 90_000, cost_per_order: 22_500 }, new Set(['campaign_cost']))
+    assert.deepEqual(known(sold, undefined), { orders: 4, net_sales: 400_000, ad_spend: null, campaign_costs: null, roas: null, cost_per_order: null, cac: null })
+    assert.equal(known(sold, new Set(['ads'])).ad_spend, 0, 'spent earlier, but not in this period')
+    const creator = known({ ...sold, campaign_costs: 90_000, cost_per_order: 22_500 }, new Set(['campaign_cost']))
     assert.deepEqual([creator.ad_spend, creator.campaign_costs, creator.cost_per_order], [null, 90_000, 22_500])
-    assert.equal(campaigns.known({ orders: 0, net_sales: 0, contribution: 0 }, undefined).contribution, null, 'nothing sold and nothing assigned is no result')
-    assert.equal(campaigns.known({ orders: 1, net_sales: 9_000, contribution: 0 }, undefined).contribution, 0)
+    assert.equal(known({ orders: 0, net_sales: 0, contribution: 0 }, undefined).contribution, null, 'nothing sold and nothing assigned is no result')
+    assert.equal(known({ orders: 1, net_sales: 9_000, contribution: 0 }, undefined).contribution, 0)
   })
   it('asks for the campaign list to be shared after every change', () => {
     const waiting = () => kit.app.db.get("SELECT count(*) AS n FROM jobs WHERE kind='campaigns.share'")?.n
@@ -285,6 +286,18 @@ describe('numbers', () => {
     books.spent(ago(50), 80_000)
     assert.equal(page(c.id).costs.unassigned, 161_000)
     assert.equal(profitPage(kit.ctx('zero', 'manager'), { from: ago(40), to: today }).unassigned!.spend.amount, 161_000)
+    // The card follows the period that somebody chose, like every other number of the page.
+    const chosen = [[ago(5), ago(5)], [ago(4), today], [ago(3), today], [ago(60), ago(45)]].map(([from, to]) => ({ from, to }))
+    assert.deepEqual(chosen.map((span) => page(c.id, span).costs.unassigned), [111_000, 50_000, 0, 80_000])
+    for (const span of chosen) assert.equal(page(c.id, span).costs.unassigned, profitPage(kit.ctx('zero', 'manager'), span).unassigned!.spend.amount, span.from)
+  })
+  it('says which months are not complete only for the period of the page', () => {
+    const c = running('Dompet')
+    books.executive(ago(60))
+    const months = [ago(35), today].map((day) => day.slice(0, 7))
+    for (const month of months) kit.app.db.run("INSERT INTO ex_gaps (id, brand_id, source, month, note, seen_at) VALUES (?, '', 'shopee', ?, 'x', ?)", `wallet:${month}`, month, kit.now)
+    const named = (span?: { from: string; to: string }) => page(c.id, span).costs.gaps.map((gap) => gap.month)
+    assert.deepEqual([named(), named({ from: ago(2), to: today }), named({ from: ago(35), to: ago(35) })], [[months[1], months[0]], [months[1]], [months[0]]])
   })
   it('keeps the last numbers when somebody takes the connection away, and says so', () => {
     const c = running('Terputus')

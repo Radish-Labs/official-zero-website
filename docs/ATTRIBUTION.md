@@ -69,7 +69,8 @@ lowers the brand, and is Unassigned.
 **Order with several brands.** The Ramadan link brings an order with a syrup of ZERO (Rp90.000) and an ACV of ZFIT (Rp180.000).
 → Ramadan gets Rp90.000. The Rp180.000 count for ZFIT and not for a ZFIT campaign, because none of them brought the customer.
 Ramadan shows them beside its own sales as "also sold for other brands". When Rp30.000 of this order are refunded, ZERO carries Rp10.000
-and ZFIT Rp20.000, in the ratio of what was paid. The parts always add up to the whole amount.
+and ZFIT Rp20.000, in the ratio of what was paid. The parts always add up to the whole amount. A product whose brand Executive does not
+know counts for no campaign, and Ramadan does not show it as sold for another brand.
 
 **Order without a link.** Somebody hears about it from a friend, types the address and orders. → Unassigned. It counts for ZERO, it is
 listed in Profit, and it is never spread over the campaigns.
@@ -99,7 +100,7 @@ estimates. They are never added to the paid orders and never replace them. What 
 | Paid orders, net sales | Executive, matched by the rule above | **Yes** |
 | Handed over to Shopee, Tokopedia, TikTok Shop, WhatsApp | Clicks, counted by the short address | No, unknown |
 | What the platforms say | For its posts: Buffer, YouTube, Facebook, or a file. For its ads: a file of the ads manager, or typed in | No, an estimate |
-| Ad spend, campaign costs | Charges that were given to the campaign in Executive | Costs |
+| Ad spend, campaign costs | Charges that were given to the campaign in Executive. “–” until there is the first one | Costs |
 
 Something that is not known is "–" with a reason, never 0.
 

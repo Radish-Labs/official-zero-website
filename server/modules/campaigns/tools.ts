@@ -130,7 +130,7 @@ export function campaignTools(app: App) {
       name: 'campaigns_get',
       title: 'Open a campaign',
       description:
-        'One campaign with all its tracking links (each with its full address, short address and results), posts, pages, costs that are assigned in Executive, and what the platforms estimate. Confirmed results and platform estimates are separate on purpose. Without dates you get the time from its first day until today. Many links come in parts: when there is a next_link, call this again with from_link to read on.',
+        'One campaign with all its tracking links (each with its full address, short address and results), posts, pages, costs that are assigned in Executive (costs.unassigned is what belongs to no campaign yet in the same period), and what the platforms estimate. Confirmed results and platform estimates are separate on purpose. Without dates you get the time from its first day until today. Many links come in parts: when there is a next_link, call this again with from_link to read on.',
       scope: 'read',
       need: 'view',
       brand: 'one',

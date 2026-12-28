@@ -1,6 +1,6 @@
 import type { Ctx } from '../../core/ctx.ts'
 import type { Attention } from '../../../shared/types.ts'
-import { executiveWords, wordVars } from '../../../shared/profit.ts'
+import { executiveWords, spentOf, wordVars } from '../../../shared/profit.ts'
 import { addDays, dayOf, monthOf } from '../../../shared/time.ts'
 import { linkOf } from './executive.ts'
 import { bookOf, brandResult, campaignResults, gapSentence, seesProfit, unassignedOf } from './service.ts'
@@ -34,7 +34,7 @@ export function profitAttention(ctx: Ctx): Attention[] {
     return out
   }
   for (const c of losing)
-    out.push({ key: `campaign-loss:${c.id}`, level: c.status === 'active' ? 'red' : 'amber', title: '“{name}” loses money: {loss} in 4 weeks.', vars: { name: c.name, ...wordVars({ loss: -(c.result.contribution ?? -(c.result.ad_spend + c.result.campaign_costs)) }) }, to: `/profit?campaign=${c.id}`, action: 'Look', need: 'profit' })
+    out.push({ key: `campaign-loss:${c.id}`, level: c.status === 'active' ? 'red' : 'amber', title: '“{name}” loses money: {loss} in 4 weeks.', vars: { name: c.name, ...wordVars({ loss: -(c.result.contribution ?? -(spentOf(c.result) ?? 0)) }) }, to: `/profit?campaign=${c.id}`, action: 'Look', need: 'profit' })
   const missing = brandResult(book.mine).no_cost!
   if (missing.units) out.push({ key: 'no-cost', level: 'amber', title: missing.units === 1 ? 'One sold product has no product cost in Executive, so the profit looks too good.' : '{units} sold products have no product cost in Executive, so the profit looks too good.', vars: wordVars({ units: missing.units }), to: '/profit?open=products', action: 'Look', need: 'profit' })
   for (const g of ctx.db.all("SELECT * FROM ex_gaps WHERE id LIKE 'wallet:%' AND brand_id IN (?, '') AND month >= ? ORDER BY month", ctx.brand, monthOf(addDays(today, -60)))) {

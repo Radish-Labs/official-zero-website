@@ -15,6 +15,7 @@ import { BRANDS } from '../../../shared/brands.ts'
 import { ACCOUNT_PLACEMENTS, GOALS, LONGEST, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
 import { cleanUtm, defaultLabel, isLinkCode, kindOf, ownAddress, placeName, shopAddress, utmFor, whatsAppAddress, type Checked } from '../../../shared/links.ts'
 import { METRICS, isMetric, ratio, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { spentOf } from '../../../shared/profit.ts'
 import { isPlatform } from '../../../shared/platforms.ts'
 import { addDays, dayOf, isDay, monthOf, type Day } from '../../../shared/time.ts'
 import { cut } from '../../../shared/text.ts'
@@ -155,29 +156,6 @@ function visible(ctx: Ctx, values: Values): Values {
 
 const NO_SPEND: Note = { text: 'No ad spend is assigned to this campaign in Executive yet.' }
 
-/** What somebody assigned in Executive, by campaign id. Without any charge the ad spend of a campaign is unknown, and not zero. */
-function assignedKinds(ctx: Ctx): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>()
-  for (const { id, kind } of ctx.db.all<{ id: string; kind: string }>(
-    `SELECT DISTINCT a.campaign_id AS id, s.kind FROM ex_allocations a JOIN ex_spend s ON s.id=a.spend_id
-     WHERE a.brand_id=? AND a.campaign_id IS NOT NULL AND s.gone_at IS NULL AND s.state <> 'void'`,
-    ctx.brand,
-  )) out.set(id, (out.get(id) ?? new Set()).add(kind))
-  return out
-}
-/** The numbers of the profit part, without the zeros that only mean that nobody assigned anything yet. */
-export function known(values: Values, kinds: ReadonlySet<string> | undefined): Values {
-  const out = { ...values }
-  if (!out.ad_spend && !kinds?.has('ads') && !kinds?.has('tax')) out.ad_spend = out.roas = null
-  if (!out.campaign_costs && !kinds?.has('campaign_cost')) out.campaign_costs = null
-  if (out.ad_spend == null && out.campaign_costs == null) {
-    out.cost_per_order = out.cac = null
-    // Nothing was sold and nothing was assigned: there is no result yet, which is not the same as a result of zero.
-    if (out.contribution === 0 && !out.orders) out.contribution = null
-  }
-  return out
-}
-
 /** Which visits are missing. Without this sentence, the visits of two weeks look like those of the whole period. */
 function visitNotes(ctx: Ctx, span: Span): Note[] {
   const since = metrics.countedSince(ctx)
@@ -195,13 +173,12 @@ function resultsFor(ctx: Ctx, span: Span) {
   const all = read(span)
   const days = metrics.wayDays(ctx, span)
   const same = !days || (days.from === span.from && days.to === span.to) ? all : read(days)
-  const kinds = assignedKinds(ctx)
   const visits = visitNotes(ctx, span)
   const linkIn = (from: Read, link: Row): Values => ({ ...from.site.get(link.id), ...from.byLink.get(link.id) })
   const campaignIn = (from: Read, id: string, links: Row[]): Values => {
     const values: Values = {}
     for (const link of links) for (const [key, n] of Object.entries(from.site.get(link.id) ?? {}) as [MetricKey, number][]) values[key] = (values[key] ?? 0) + n
-    return { ...values, ...known(from.money.get(id)!.values, kinds.get(id)) }
+    return { ...values, ...from.money.get(id)!.values }
   }
   // Paid orders per visit only make sense over the days on which both are known.
   const finish = (values: Values, on: Values): Values => visible(ctx, { ...withRatios(values), order_rate: ratio('order_rate', on) })
@@ -223,16 +200,13 @@ function resultsFor(ctx: Ctx, span: Span) {
   }
 }
 
-const spentIn = (values: Values | undefined): number | null => (values?.ad_spend == null && values?.campaign_costs == null ? null : (values.ad_spend ?? 0) + (values.campaign_costs ?? 0))
-
 /** Everything that was assigned since the first campaign of this brand began, by campaign id. A budget is never about one month only. */
 function spentAll(ctx: Ctx): Map<string, number | null> {
   const first = ctx.db.get<{ day: string | null; at: number | null }>('SELECT min(starts_on) AS day, min(created_at) AS at FROM campaigns WHERE brand_id=?', ctx.brand)
   if (!first?.at) return new Map()
   const made = addDays(dayOf(first.at), -31)
   const money = profit.moneyByCampaign(ctx, { from: first.day && first.day < made ? first.day : made, to: today(ctx) })
-  const kinds = assignedKinds(ctx)
-  return new Map([...money].map(([id, m]) => [id, spentIn(known(m.values, kinds.get(id)))]))
+  return new Map([...money].map(([id, m]) => [id, spentOf(m.values)]))
 }
 
 /* ---- Reading ---- */
@@ -362,14 +336,11 @@ function costsOf(ctx: Ctx, row: Row, span: Span): CampaignPageData['costs'] {
     )
     .map((s) => ({ id: s.id, day: s.day, kind: s.kind, channel: s.channel, label: s.label, amount: s.amount, counted: !!s.counted && s.state === 'posted', pending: s.state === 'pending', why: s.why }))
   const items = [...bills.map((b): CampaignCost => ({ id: b.id, day: b.due, kind: 'bill', channel: '', label: b.label, amount: b.amount, counted: false, pending: true, why: '' })), ...charges]
-  const from = row.starts_on ?? dayOf(row.created_at)
-  const to = [row.ends_on ?? today(ctx), today(ctx)].sort()[0]
   return {
     items,
     pending: items.filter((i) => i.pending).reduce((sum, i) => sum + i.amount, 0),
-    // Before the first day of a campaign there is no time in which anything could be missing.
-    unassigned: from > to ? 0 : profit.openCosts(ctx, { from, to }),
-    gaps: ctx.db.all<{ month: string; source: string; note: string }>("SELECT month, source, note FROM ex_gaps WHERE brand_id IN ('', ?) AND month BETWEEN ? AND ? ORDER BY month DESC LIMIT 12", ctx.brand, monthOf([from, span.from].sort()[0]), monthOf(to)),
+    unassigned: profit.openCosts(ctx, span),
+    gaps: ctx.db.all<{ month: string; source: string; note: string }>("SELECT month, source, note FROM ex_gaps WHERE brand_id IN ('', ?) AND month BETWEEN ? AND ? ORDER BY month DESC LIMIT 12", ctx.brand, monthOf(span.from), monthOf(span.to)),
   }
 }
 

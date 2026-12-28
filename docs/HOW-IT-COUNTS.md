@@ -35,7 +35,7 @@ Not counted as a sale:
 
 ### Several brands in one order
 
-A campaign gets credit only for products of **its own brand**. When a ZERO campaign brings an order with one ZERO and one ZFIT product, the ZERO product counts for the campaign, and the ZFIT product counts for ZFIT. The campaign page mentions it as “also sold for other brands”.
+A campaign gets credit only for products of **its own brand**. When a ZERO campaign brings an order with one ZERO and one ZFIT product, the ZERO product counts for the campaign, and the ZFIT product counts for ZFIT. The campaign page mentions it as “also sold for other brands”. A product whose brand Executive does not know is not one of them: it counts for no brand and no campaign until somebody gives it a brand there.
 
 On the page of all brands such an order counts for both brands, and once in the total. That is why nobody should add up the orders of the brands by hand, and connected apps are told so. Sales and costs that belong to no brand have a column of their own there, so every row adds up.
 
@@ -77,6 +77,8 @@ Executive recognises customers by phone number when there is one. The older chec
 
 **Contribution is not company profit.** Salaries, rent, software and everything else that all brands share comes afterwards. The owner sees both on the Profit page, one below the other, and the last line is the net profit of Executive's Profit and Loss. Everybody else, also with the profit permission, only sees the numbers of the own brand, and so do connected apps.
 
+**What a campaign costs is unknown until somebody assigns a cost to it in Executive.** Until then its ad spend, campaign costs, ROAS, cost per order and cost per new customer are “–” on every page, for every single day, empty in a file and unknown for connected apps, never 0. What it sold and what is left after the known costs are shown. A campaign with a cost in another period did cost 0 in this one, and that is known. A bill that nobody has paid yet is not a cost.
+
 Product cost and packing follow Executive's Profit and Loss, so the totals can be compared. Products without a cost in Executive are counted as sold and listed with their amount; the result says that it looks better than it is.
 
 ### Does a campaign lose money?
@@ -84,6 +86,7 @@ Product cost and packing follow Executive's Profit and Loss, so the totals can b
 The overview, the reminders, the Profit page and connected apps give the same answer, in the same words.
 
 - It takes 5 paid orders, or Rp250.000 of costs without an order. Before that it is too early to say.
+- While no cost was ever assigned to a campaign there is no verdict, also when it is over: “Sells Rp1 jt. No cost has been assigned to it yet.” It is not listed under what worked.
 - A loss is a loss, also when a cost is still missing. A gain is not promised while the product cost of more than a fifth of the sales is missing.
 - Nothing is judged while days are missing. A campaign whose money mostly went into marketplace ads is not called a loss, because the orders they bring cannot be traced.
 - A campaign that is over is looked back on: nobody is told to stop it.
@@ -96,7 +99,7 @@ The overview, the reminders, the Profit page and connected apps give the same an
 - **Topping up an ad wallet is not ad spend** as such. It is shown as a deposit and is not in the result, unless your books treat that top-up as the ad cost itself. What the platform then took from the wallet is the spend.
 - The tax on ads counts as ad spend, because it is paid for them.
 - A void stays visible and counts as 0.
-- One charge can be divided over several campaigns and brands in Executive. The parts add up to the charge. Whatever is left over stays under Unassigned until somebody gives it to a campaign or says that it belongs to none.
+- One charge can be divided over several campaigns and brands in Executive. The parts add up to the charge. Whatever is left over stays under Unassigned until somebody gives it to a campaign or says that it belongs to none. The page of a campaign names this amount too, for the period that it shows, so it is the one of the page Profit.
 - When a wallet month was not imported completely, the page says so instead of showing a result that is too good.
 
 ## Payments through DOKU

@@ -409,7 +409,7 @@ function Costs({ data }: { data: CampaignPageData }) {
       <ul className="cp-facts">
         {planned > 0 && <Fact label={t('Planned for single links')} value={idr(planned)} />}
         {costs.pending > 0 && <Fact label={t('Waiting in Executive, not paid yet')} value={idr(costs.pending)} />}
-        {!never && <Fact label={t('Costs of this time without a campaign')} value={costs.unassigned == null ? '–' : idr(costs.unassigned)} tone={missing ? 't-amber' : undefined} />}
+        {!never && <Fact label={t('Costs of this period without a campaign')} value={costs.unassigned == null ? '–' : idr(costs.unassigned)} tone={missing ? 't-amber' : undefined} />}
       </ul>
       {missing && <p className="soft cp-small">{t('Part of it may belong here. Until somebody assigns it, this campaign looks cheaper than it is.')}</p>}
       {costs.gaps.map((gap) => (

@@ -13,7 +13,7 @@ import { PeriodPicker, periodLabel, periodOf, today } from '../../ui/dates.tsx'
 import { Bridge, type BridgeStep } from '../../charts/bars.tsx'
 import { Figure } from '../../charts/figure.tsx'
 import { ColumnChart } from '../../charts/plot.tsx'
-import type { CampaignResult, DayRow, Fresh, ProfitPage, Remark, Result, SourceResult } from '../../../shared/profit.ts'
+import { spentOf, type CampaignResult, type CampaignSum, type DayRow, type Fresh, type ProfitPage, type Remark, type Result, type SourceResult } from '../../../shared/profit.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import { METRICS } from '../../../shared/metrics.ts'
 import { addDays, addMonths, monthStart, weekStart } from '../../../shared/time.ts'
@@ -274,7 +274,7 @@ function kpisOf(page: KnownPage, open: Open): Kpi[] {
 }
 
 /** From what was sold to what is left. Every line opens the records behind it. */
-export function bridgeOf(r: Result, { page, open }: { page?: ProfitPage; open: (what: string) => void }): BridgeStep[] {
+export function bridgeOf(r: CampaignSum, { page, open }: { page?: ProfitPage; open: (what: string) => void }): BridgeStep[] {
   const minus = (value: number | null | undefined) => (value == null ? null : -value)
   const open_ = page?.unassigned?.spend.amount
   // The payment provider tells its fee later than the order, so some orders of a period can have one and others not yet.
@@ -439,7 +439,7 @@ function Campaigns({ page, open }: { page: ProfitPage; open: Open }) {
             ),
           },
           { key: 'net', label: t('Net sales'), num: true, sort: (c) => c.result.net_sales, total: idrShort(sum((c) => c.result.net_sales)), render: (c) => idrShort(c.result.net_sales) },
-          { key: 'spend', label: t('Costs'), num: true, why: t('Ad spend and other campaign costs that were given to this campaign in Executive.'), sort: (c) => c.result.ad_spend + c.result.campaign_costs, total: idrShort(sum((c) => c.result.ad_spend + c.result.campaign_costs)), render: (c) => idrShort(c.result.ad_spend + c.result.campaign_costs) },
+          { key: 'spend', label: t('Costs'), num: true, why: t('Ad spend and other campaign costs that were given to this campaign in Executive.'), sort: (c) => spentOf(c.result), total: idrShort(sum((c) => spentOf(c.result))), render: (c) => idrShort(spentOf(c.result)) },
           ...(sees ? [{ key: 'left', label: t('Contribution'), num: true, sort: (c: CampaignResult) => c.result.contribution, total: <Left value={sum((c) => c.result.contribution)} short />, render: (c: CampaignResult) => <strong><Left value={c.result.contribution} short /></strong> }] : []),
           {
             key: 'roas',
