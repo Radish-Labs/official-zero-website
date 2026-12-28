@@ -1,7 +1,7 @@
-import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { App } from '../../core/app.ts'
+import { copyTo } from '../../core/db.ts'
 import { DAY, HOUR, at, dayOf } from '../../../shared/time.ts'
 
 /**
@@ -15,21 +15,8 @@ const FILE = /^marketing-(\d{4}-\d{2}-\d{2})\.sqlite$/
 
 export function backup(app: App): string {
   const folder = folderOf(app)
-  mkdirSync(folder, { recursive: true, mode: 0o700 })
-  const day = dayOf(app.now())
-  const target = join(folder, `marketing-${day}.sqlite`)
-  const draft = `${target}.new`
-  rmSync(draft, { force: true })
-  // A clean copy also while people are working. The file name comes from us, so quoting it is enough.
-  app.db.run(`VACUUM INTO '${draft.replace(/'/g, "''")}'`)
-  const copy = new DatabaseSync(draft, { readOnly: true })
-  try {
-    const answer = Object.values(copy.prepare('PRAGMA quick_check').get() ?? {})[0]
-    if (answer !== 'ok') throw new Error(`The backup is damaged: ${answer}`)
-  } finally {
-    copy.close()
-  }
-  renameSync(draft, target)
+  const target = join(folder, `marketing-${dayOf(app.now())}.sqlite`)
+  copyTo(app.db, target)
   prune(folder)
   return target
 }

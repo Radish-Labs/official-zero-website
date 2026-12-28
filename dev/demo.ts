@@ -10,16 +10,29 @@ import { seedAll } from './seed/index.ts'
  * time; `npm run demo -- --keep` continues with what is there. The fakes in dev/fakes play Buffer, Executive, YouTube and Facebook.
  */
 const port = Number(process.env.PORT || 4300)
-const home = resolve(process.env.APP_HOME || '.demo')
+// Each address has its own data, so a second demo does not take the data of the first.
+const home = resolve(process.env.APP_HOME || (port === 4300 ? '.demo' : `.demo-${port}`))
 const keep = process.argv.includes('--keep') && existsSync(join(home, 'marketing.sqlite'))
+const stands = existsSync('dev/fakes') ? readdirSync('dev/fakes').filter((f) => f.endsWith('.ts')).sort() : []
+
+// Before anything is deleted: is there room for this demo and its stand-ins?
+const free = (p: number) =>
+  new Promise<boolean>((done) => {
+    const probe = createServer().once('error', () => done(false))
+    probe.listen(p, () => probe.close(() => done(true)))
+  })
+for (const p of [port, ...stands.map((_, i) => port + 11 + i)]) {
+  if (await free(p)) continue
+  console.error(`\n  Port ${p} is taken. Perhaps the demo already runs: http://localhost:${port}\n  For a second one: PORT=${port + 100} npm run demo\n`)
+  process.exit(1)
+}
 if (!keep) rmSync(home, { recursive: true, force: true })
 
 const env: NodeJS.ProcessEnv = { ...process.env, APP_MODE: 'demo', APP_HOME: home, APP_ORIGIN: process.env.APP_ORIGIN || `http://localhost:${port}`, PORT: String(port), APP_WEB: process.env.APP_WEB || resolve('dist/web') }
 
 // A fake is dev/fakes/<name>.ts with `export function start(port, { home }): Promise<{ url, close }>`. It becomes ENDPOINT_<NAME>.
 // `export const env` holds the invented keys that it knows.
-const fakes = existsSync('dev/fakes') ? readdirSync('dev/fakes').filter((f) => f.endsWith('.ts')).sort() : []
-for (const [i, file] of fakes.entries()) {
+for (const [i, file] of stands.entries()) {
   const fake = await import(`./fakes/${file}`)
   if (typeof fake.start !== 'function') continue
   const { url } = await fake.start(port + 11 + i, { home })

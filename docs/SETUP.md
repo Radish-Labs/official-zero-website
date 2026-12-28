@@ -9,13 +9,13 @@ Do it in this order. Every step works without the later ones, and nothing goes o
 5. [Claude and ChatGPT](#5-claude-and-chatgpt)
 6. [YouTube and Facebook: live streams](#6-live-streams)
 7. [Online payment through DOKU](#7-online-payment-through-doku)
-8. [Going live, going back, backups](#8-going-live-going-back-backups)
+8. [Going live, updates, going back, backups](#8-going-live-updates-going-back-backups)
 
 ## 1. A test copy on Hostinger
 
 Any plan with Node.js apps works; Business or higher is comfortable, because all websites of the plan share its processes.
 
-**The website.** hPanel → Websites → Add website → Node.js web app → Import Git repository. Choose this repository and the branch `claude/zero-foods-marketing`.
+**The website.** hPanel → Websites → Add website → Node.js web app → Import Git repository. Choose the repository `official-zero-website` and in it the branch `claude/zero-foods-marketing`. The dashboard lives in that branch and shares no file with the website.
 
 | Setting | Value |
 |---|---|
@@ -117,10 +117,9 @@ A post says “Scheduled” only after Buffer confirmed it, and “Live” only 
 
 One address for all brands: `https://marketing.zerofoods.id/mcp`.
 
-- **Claude**: Settings → Connectors → Add custom connector → paste the address.
-- **ChatGPT**: Settings → Connectors (developer mode) → add the address.
+In the dashboard, Settings → Claude & ChatGPT → **Connect an app** shows the steps for both and copies the address. Claude has it under Customize → Connectors → Add custom connector, ChatGPT under Plugins. Not every ChatGPT plan offers it.
 
-A page of this dashboard opens and asks which brands and which rights the app gets; never more than the person has. An app can read, write drafts, revise what was sent back, plan times and prepare campaigns, pages and streams. It **cannot** approve, publish, switch on automatic publishing, or connect accounts. Every step is listed in Settings → Apps → Activity, and one button ends the access.
+A page of this dashboard opens and asks which brands and which rights the app gets; never more than the person has. An app can read, write drafts, revise what was sent back, plan times and prepare campaigns, pages and streams. It **cannot** approve, publish, switch on automatic publishing, or connect accounts. Every step is listed in Settings → Claude & ChatGPT → Activity, and one button ends the access.
 
 ## 6. Live streams
 
@@ -158,12 +157,21 @@ Orders on zerofoods.id can be paid online on EZkart's DOKU account. It is built,
 
 Executive → Finance → *Online payments* shows how much money is still with EZkart, takes each transfer with DOKU's fee, and lists payments that need a look.
 
-## 8. Going live, going back, backups
+## 8. Going live, updates, going back, backups
 
 **Going live.** Repeat step 1 for `marketing.zerofoods.id` with a new `APP_KEY`, new tokens and its own data folder, then steps 2 to 6. Keep the test copy.
 
-**Going back.** Marketing: hPanel → Deployments → Roll back (the last two versions). The database only gains columns, so an older version still runs on it. Websites: empty the `MARKETING_URL` line. A single landing page: Pages → History → publish an earlier version, or *Take offline*. Executive: remove the two tokens, and nothing is read or sent any more; empty the table `marketing_campaigns`, and Accounting stops asking for a campaign.
+**Updates.** Hostinger builds and starts the app again after every push to the branch that the website uses. When a build fails, the running version stays. The data is not touched by it: it lies outside every release. Before a new version changes the database, it first keeps a copy of it in `backups`, with a name that starts with `before-`. Let the test copy use the newest branch, and the live one a branch that you move only after you have looked.
 
-**Backups.** Every day the app copies its database into `backups` in the data folder: the last 14 days and the last 6 months. Photos and videos are not in it; Hostinger's own backup covers them. To restore: stop the app, put the copy in place of `marketing.sqlite`, delete `marketing.sqlite-wal` and `marketing.sqlite-shm`, start it. Keep `APP_KEY`: without it the connections must be made again.
+**Going back.** Marketing: hPanel → Deployments → Roll back (the last two versions). The database only gains tables and columns, so an older version still runs on it. Websites: empty the `MARKETING_URL` line. A single landing page: Pages → History → publish an earlier version, or *Take offline*. Executive: remove the two tokens, and nothing is read or sent any more; empty the table `marketing_campaigns`, and Accounting stops asking for a campaign.
+
+**Backups.** Every day the app copies its database into `backups` in the data folder: the last 14 days and the last 6 months. Photos and videos are not in it; Hostinger's own backup covers them. To put a copy back:
+
+1. In hPanel's file manager, copy the file that you want from `backups` into the data folder itself, and name the copy `restore.sqlite`.
+2. Start the app again: in hPanel, open *Resource usage*, press *Stop running processes*, then open the dashboard. Saving a changed environment variable starts it again, too.
+
+The app checks the copy, puts it in place and keeps the database that was there in `backups`, as `replaced-…`. So a mistake can be undone the same way. A damaged file is refused and gets the name `restore-refused.sqlite`; then nothing changes. What people did after the moment of the copy is not in it. Posts that went out since then may stand in the calendar as not published yet. When somebody schedules one again, the dashboard first looks for it at Buffer and does not send it twice. Only a story without words cannot be recognized: look at Buffer yourself before you schedule that one again.
+
+Keep `APP_KEY`: without it the connections must be made again. Never put a copy of the live database into the test copy while both have the same `APP_KEY`, because then both of them would publish.
 
 **When something is wrong.** The Overview lists what needs a person: an expired key, a post that did not go out, numbers that are old. If the page itself does not open, look at the log in hPanel. The most common causes are a missing `APP_ORIGIN` and an output directory that is not empty.
