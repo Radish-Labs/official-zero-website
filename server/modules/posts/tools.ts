@@ -163,7 +163,7 @@ const toOptions = (o: Options): PublishOptions =>
     }).filter(([, value]) => value !== undefined),
   )
 /** The choices of a post as sentences, such as 'Marked as made with AI'. */
-const optionList = (o: PublishOptions) => optionWords(o).map(([text, vars]) => text.replace(/\{(\w+)\}/g, (_, name) => vars?.[name] ?? ''))
+const optionList = (o: PublishOptions) => optionWords(o).map(([text, vars]) => say(text, vars))
 const time = s.moment('Jakarta date and time, such as 2026-12-30T19:00')
 const campaign = s.text(40, 'The code of a campaign, such as ZERO-0012')
 const title = s.text(200, 'A short working title. On YouTube, and for a PDF on LinkedIn, everybody sees it.')

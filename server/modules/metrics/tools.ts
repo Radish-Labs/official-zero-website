@@ -4,6 +4,7 @@ import { s, type Schema } from '../../../shared/schema.ts'
 import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
 import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
 import { decimal } from '../../../shared/money.ts'
+import { fill } from '../../../shared/text.ts'
 import { clockOf, dayOf } from '../../../shared/time.ts'
 import { formatName, content, lives, works } from './content.ts'
 import { GROUP_BY, ask, definitions, type AnswerCell } from './question.ts'
@@ -71,7 +72,7 @@ export function metricTools(app: App) {
             sets: best.sets.map((set) => ({ by: set.title, best: set.groups.find((g) => g.key === set.best)?.label ?? 'no clear winner', groups: set.groups.map((g) => ({ name: g.label, posts: g.n, times_the_usual_post: g.times === null ? 'too few posts' : Math.round(g.times * 100) / 100 })) })),
           },
           lives: { count: live.rows.length, most_viewers_at_once: live.totals.live_peak ?? null, platform_orders_not_confirmed: live.totals.est_orders ?? null },
-          warnings: [...shown.notes, ...shown.money.notes].map((n) => n.text.replace(/\{(\w+)\}/g, (w, k) => String(n.vars?.[k] ?? w))),
+          warnings: [...shown.notes, ...shown.money.notes].map((n) => fill(n.text, n.vars)),
           money_from_executive: shown.money.at ? `${dayOf(shown.money.at)} ${clockOf(shown.money.at)}` : 'not connected yet',
         }
       },
@@ -122,7 +123,7 @@ export function metricTools(app: App) {
         return {
           ...answer,
           rows: answer.rows.map((r) => ({ ...r, values: Object.fromEntries(Object.entries(r.values).map(([k, c]) => [k, tell(k, c)])) })),
-          warnings: answer.warnings.map((n) => n.text.replace(/\{(\w+)\}/g, (w, k) => String(n.vars?.[k] ?? w))),
+          warnings: answer.warnings.map((n) => fill(n.text, n.vars)),
         }
       },
     },

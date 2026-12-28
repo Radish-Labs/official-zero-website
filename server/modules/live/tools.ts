@@ -6,6 +6,7 @@ import { at, clockOf, dayOf } from '../../../shared/time.ts'
 import { s } from '../../../shared/schema.ts'
 import { LIVE_RULES, nextStep, PHASE_LABEL, phaseOf, RESULT_KEYS, type LiveCard, type LiveFull, type LiveResult } from '../../../shared/live.ts'
 import { isTyped, METRICS } from '../../../shared/metrics.ts'
+import { fill } from '../../../shared/text.ts'
 import * as lives from './service.ts'
 import { resultValues } from './routes.ts'
 
@@ -41,18 +42,17 @@ function card(live: LiveCard, now: number) {
 function full(app: App, live: LiveFull) {
   const now = app.now()
   const step = nextStep(live, now)
-  const say = (text: string, vars: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''))
   return {
     ...card(live, now),
     description: live.description,
     link: live.link,
     rundown: live.rundown.map((item) => ({ minute: item.at, what: item.what, product: item.sku || undefined })),
     checklist: [
-      ...live.auto.map((c) => ({ text: say(c.label, c.vars ?? {}), done: c.ok, checkedBy: 'the dashboard', note: say(c.note, c.vars ?? {}) || undefined })),
+      ...live.auto.map((c) => ({ text: fill(c.label, c.vars), done: c.ok, checkedBy: 'the dashboard', note: fill(c.note, c.vars) || undefined })),
       ...live.checks.map((c) => ({ text: c.text, done: !!c.done, checkedBy: 'a person' })),
     ],
-    problem: live.problem ? say(live.problem.text, live.problem.vars) : null,
-    nextStep: say(step.text, step.vars),
+    problem: live.problem ? fill(live.problem.text, live.problem.vars) : null,
+    nextStep: fill(step.text, step.vars),
     howItRuns: LIVE_RULES[live.platform].mode === 'api' ? 'A person starts and ends it in the dashboard, with a picture from OBS. The stream key is only shown to approvers there.' : `A person goes live in the ${live.platformName} app. The dashboard cannot start, end or measure it.`,
     startedAt: moment(live.startedAt),
     endedAt: moment(live.endedAt),

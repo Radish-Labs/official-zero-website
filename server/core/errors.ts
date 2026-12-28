@@ -1,3 +1,5 @@
+import { fill } from '../../shared/text.ts'
+
 /**
  * A problem that the person can read. The message is plain English and doubles as the key of its Indonesian translation,
  * so put changing parts in `vars`: fail(409, 'Only {n} photos fit in one post.', { n: 10 }).
@@ -15,7 +17,7 @@ export class Problem extends Error {
   }
   /** The sentence with its parts filled in, for logs and for agents. */
   get text() {
-    return this.message.replace(/\{(\w+)\}/g, (_, key) => String(this.vars[key] ?? ''))
+    return fill(this.message, this.vars)
   }
 }
 

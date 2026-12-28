@@ -84,6 +84,6 @@ export function fromWib(text: string): number {
   return at(day, clock)
 }
 /** A sentence with its changing parts filled in. */
-export const say = (message: string, vars: Record<string, string | number> = {}) => message.replace(/\{(\w+)\}/g, (whole, key) => (vars[key] === undefined ? whole : String(vars[key])))
+export { fill as say } from '../../shared/text.ts'
 /** The parts of a to-do, with its moment and its day written out. */
 export const todoVars = (item: Attention) => ({ ...item.vars, ...(item.at && { when: wib(item.at)! }), ...(item.day && { day: item.day }) })
