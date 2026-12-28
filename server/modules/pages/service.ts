@@ -3,6 +3,7 @@ import { isAgent, mayDecide, requirePerson, stampOf, type Stamp } from '../../co
 import { Problem, check, missing } from '../../core/errors.ts'
 import { json, type Db, type Row } from '../../core/db.ts'
 import { newId, randomText } from '../../core/ids.ts'
+import { saysMore } from '../../../shared/text.ts'
 import { DAY, HOUR, addDays, dayOf } from '../../../shared/time.ts'
 import type { BrandId } from '../../../shared/brands.ts'
 import {
@@ -464,7 +465,7 @@ export function approvePage(ctx: Ctx, id: string, input: Versioned & { revision:
 export function sendBackPage(ctx: Ctx, id: string, input: Versioned & { note: string }): PageFull {
   const page = decide(ctx, id, input.version)
   const note = words(input.note)
-  check(note.length >= 2, 'Write what should change.')
+  check(saysMore(note), 'Write what should change.')
   ctx.db.tx(() => {
     writePage(ctx, id, { ...unapproved, status: 'sent_back', seen_revision: page.revision, note, note_by: JSON.stringify(stampOf(ctx.actor)), note_at: ctx.now, reply: '', reply_by: null, reply_at: null })
     event(ctx, page, 'sent_back', note)

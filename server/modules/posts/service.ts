@@ -4,8 +4,9 @@ import { Problem, check, fail, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { accountRow, contentOf, digestContent, issuesFor, mergeContent, readContent, type PostInput } from './content.ts'
-import { blocks, boardStatus, isChanged, stands, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
+import { DECISIONS, blocks, boardStatus, isChanged, stands, type BoardStatus, type PostCard, type PostFull } from '../../../shared/posts.ts'
 import { asTyped, autoName } from '../../../shared/compose.ts'
+import { saysMore, tidyNote } from '../../../shared/text.ts'
 import { isDay, at, addDays, MINUTE, DAY } from '../../../shared/time.ts'
 import * as delivery from '../publish/facade.ts'
 import { linkOf } from '../campaigns/facade.ts'
@@ -504,7 +505,7 @@ export async function sendBackPost(ctx: Ctx, id: string, input: Versioned & { no
     const post = decide(ctx, id, input.version)
     check(post.delivery !== 'live', 'This post is already live.', 409)
     const words = note(input.note)
-    check(words.length >= 2, 'Write what should change.')
+    check(saysMore(words), 'Write what should change.')
     if (post.delivery !== 'none') await delivery.takeBack(ctx, post, 'sent back')
     ctx.db.tx(() => {
       untouched(ctx, post)
@@ -524,7 +525,7 @@ export async function holdPost(ctx: Ctx, id: string, input: Versioned & { note?:
     const post = decide(ctx, id, input.version)
     check(post.delivery !== 'live', 'This post is already live.', 409)
     check(post.status !== 'hold', 'This post is already on hold.', 409)
-    const words = note(input.note)
+    const words = tidyNote(note(input.note))
     if (post.delivery !== 'none') await delivery.takeBack(ctx, post, 'on hold')
     ctx.db.tx(() => {
       untouched(ctx, post)
@@ -553,7 +554,6 @@ export function releasePost(ctx: Ctx, id: string, input: Versioned) {
 const DECIDED = ['status', 'hold_from', 'seen_revision', 'approved_revision', 'approved_digest', 'approved_by', 'approved_at', 'note', 'note_by', 'note_at', 'reply', 'reply_by', 'reply_at', 'proposed_at', 'proposed_by', 'proposed_note']
 /** Kept with every decision and with a deletion, so that Undo puts back exactly what was there. */
 const was = (post: Row) => ({ was: Object.fromEntries([...DECIDED, 'delivery'].map((name) => [name, post[name]])) })
-const DECISIONS = ['approved', 'sent_back', 'held', 'released']
 /** What happens at Buffer is not on this list, because it does not change what people decided. */
 const STEPS = [...DECISIONS, 'created', 'submitted', 'revised', 'approval_lost', 'moved', 'proposed', 'proposal_dismissed', 'deleted', 'restored', 'undone']
 export const UNDO_FOR = 10 * MINUTE
