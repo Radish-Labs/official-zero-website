@@ -19,6 +19,8 @@ const DISCLAIMER: Record<BrandId, string> = {
   zfit: 'Informasi di halaman ini bukan saran medis. Jika Anda memiliki kondisi kesehatan tertentu, tanyakan kepada dokter atau ahli gizi Anda.',
   'jenang-gemi': 'Jenang Gemi bukan obat dan kami tidak mengklaim dapat menyembuhkan penyakit apa pun.',
 }
+// The first words of a new page are in the language of its readers, whatever language the team works in.
+const QUESTIONS = 'Yang sering ditanyakan'
 
 /** null when there is no such template for this kind of page. */
 export function templateBlocks(id: string, kind: PageKind, brand: BrandId): Block[] | null {
@@ -36,7 +38,7 @@ export function templateBlocks(id: string, kind: PageKind, brand: BrandId): Bloc
         case 'steps':
           return newBlock('steps', { title: id === 'promo' ? 'Cara ikut promo' : 'Cara menikmati' })
         case 'faq':
-          return newBlock('faq', { title: 'Yang sering ditanyakan' })
+          return newBlock('faq', { title: QUESTIONS })
         case 'products':
           return newBlock('products', { title: id === 'article' ? 'Produk di artikel ini' : 'Pilih produk Anda', keys: id === 'launch' || id === 'article' ? own.slice(0, 1) : own })
         case 'button':

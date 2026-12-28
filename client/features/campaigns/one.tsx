@@ -232,7 +232,7 @@ function Way({ data }: { data: CampaignPageData }) {
           steps={[
             step('visits', t('Visits')),
             step('carts', t('Added to cart')),
-            step('checkouts', t('Checkouts'), t('Ordered, but not paid yet')),
+            step('checkouts', t('Checkouts'), t('Ordered, paid or not')),
             step('orders', t('Paid orders'), data.fresh.at ? t('Executive, {time}', { time: ago(data.fresh.at) }) : t('Confirmed by Executive')),
           ]}
         />

@@ -982,7 +982,7 @@ test('work that is due soon does not wait for a timer that was set for later', a
 })
 
 test('every sentence of this part exists in Indonesian too, with the same blanks', async () => {
-  const { publish: words } = await import('../../client/i18n/publish.ts')
+  const [{ publish: words }, { indonesian: all }] = await Promise.all([import('../../client/i18n/publish.ts'), import('../../client/i18n/index.ts')])
   const root = fileURLToPath(new URL('../../', import.meta.url))
   const read = (folder: string, skip = '') => readdirSync(join(root, folder)).filter((f) => /\.tsx?$/.test(f) && f !== skip).map((f) => readFileSync(join(root, folder, f), 'utf8'))
   const quoted = (text: string) => [...text.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'"))
@@ -995,7 +995,7 @@ test('every sentence of this part exists in Indonesian too, with the same blanks
   for (const source of [...read('server/modules/publish', 'buffer.ts'), readFileSync(join(root, 'shared/publish.ts'), 'utf8')])
     for (const s of quoted(source)) if (/^([A-Z“]|\{\w+\} )/.test(s) && /\s/.test(s) && /[a-z]{2}/.test(s) && !/^(SELECT|UPDATE|INSERT|DELETE|AND|OR|ORDER)\b|\$|=|\?,/.test(s)) needed.add(s)
   assert.ok(needed.size > 200, 'the search still finds the sentences')
-  assert.deepEqual([...needed].filter((s) => !words[s]), [])
+  assert.deepEqual([...needed].filter((s) => !all[s]), [])
   const blanks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
   assert.deepEqual(Object.entries(words).filter(([en, id]) => blanks(en) !== blanks(id)), [])
 })

@@ -513,6 +513,8 @@ export const pages: Record<string, string> = {
   // ---- On the first page of the brand ----
   'The page “{title}” waits for your review.': 'Halaman “{title}” menunggu tinjauan Anda.',
   'The page “{title}” came back with a note.': 'Halaman “{title}” dikembalikan dengan catatan.',
+  '{n} pages wait for your review.': '{n} halaman menunggu tinjauan Anda.',
+  '{n} pages came back with a note.': '{n} halaman dikembalikan dengan catatan.',
   'The website still shows an older version of “{title}”.': 'Website masih menampilkan versi lama dari “{title}”.',
   '“{title}” is published, but the website does not show it.': '“{title}” sudah diterbitkan, tetapi tidak muncul di website.',
   '“{title}” was taken offline, but the website still shows it.': '“{title}” sudah diturunkan, tetapi masih muncul di website.',

@@ -303,7 +303,7 @@ export const campaigns: Record<string, string> = {
   Confirmed: 'Pasti',
   'From visit to paid order': 'Dari kunjungan sampai pesanan lunas',
   'Added to cart': 'Masuk keranjang',
-  'Ordered, but not paid yet': 'Sudah memesan, belum dibayar',
+  'Ordered, paid or not': 'Sudah memesan, sudah atau belum dibayar',
   'Executive, {time}': 'Executive, {time}',
   'Confirmed by Executive': 'Dipastikan oleh Executive',
   'Connections': 'Koneksi',

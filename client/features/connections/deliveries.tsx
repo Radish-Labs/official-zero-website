@@ -163,7 +163,7 @@ function DeliverySheet({ d, close }: { d: DeliveryView; close: () => void }) {
   const { main, more } = choices(d, can('approve'))
   const act = (name: Act | 'mark') => (name === 'mark' ? setMarking(true) : void run(name))
   const menu: MenuItem[] = more.filter((m) => m !== 'take-back' || main).map((m) => ({ label: t(LABEL[m]), onClick: () => act(m), icon: m === 'mark' ? 'check' : m === 'take-back' ? 'undo' : m === 'publish-now' ? 'send' : 'refresh' }))
-  const other = !main && more.includes('take-back')
+  const other = !main && more.includes('take-back') ? ('take-back' as const) : null
   return (
     <Sheet
       title={d.title}
@@ -172,7 +172,7 @@ function DeliverySheet({ d, close }: { d: DeliveryView; close: () => void }) {
       actions={menu.length > 0 && <MoreMenu items={menu} />}
       footer={
         <>
-          {other && <Button icon="undo" busy={busy} onClick={() => act('take-back')}>{t(LABEL['take-back'])}</Button>}
+          {other && <Button icon="undo" busy={busy} onClick={() => act(other)}>{t(LABEL[other])}</Button>}
           {d.state === 'sent' && d.liveUrl && <Button icon="open" href={d.liveUrl}>{t('See it')}</Button>}
           <Button to={go(`/review/${d.postId}?from=connections`)} kind={main ? 'ghost' : 'main'}>{t('Open the post')}</Button>
           {main && <Button kind="main" busy={busy} onClick={() => act(main)}>{t(LABEL[main])}</Button>}
