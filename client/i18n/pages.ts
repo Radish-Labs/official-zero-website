@@ -18,18 +18,18 @@ export const pages: Record<string, string> = {
   'No page fits this filter.': 'Tidak ada halaman yang cocok dengan filter ini.',
   'Show all pages': 'Tampilkan semua halaman',
   'Only the newest 200 pages are listed. Use the search to find older ones.': 'Hanya 200 halaman terbaru yang tampil. Gunakan pencarian untuk menemukan yang lebih lama.',
-  'Visits and orders appear here once {site} reports them.': 'Kunjungan dan pesanan muncul di sini setelah {site} melaporkannya.',
+  'Visits and checkouts appear here once {site} reports them.': 'Kunjungan dan checkout muncul di sini setelah {site} melaporkannya.',
   'Visits, 30 days': 'Kunjungan, 30 hari',
   Page: 'Halaman',
   Kind: 'Jenis',
   Status: 'Status',
   Visits: 'Kunjungan',
-  Orders: 'Pesanan',
+  Checkouts: 'Checkout',
   'Last change': 'Perubahan terakhir',
   'Visits in the last 30 days, as the website counted them. A line means that this page has not been online.':
     'Kunjungan dalam 30 hari terakhir menurut hitungan website. Tanda garis berarti halaman ini belum pernah online.',
-  'Visits in the last 30 days that ended with an order on the website. Orders at Shopee and other marketplaces are not in here.':
-    'Kunjungan dalam 30 hari terakhir yang berakhir dengan pesanan di website. Pesanan di Shopee dan marketplace lain tidak termasuk.',
+  'Visits in the last 30 days that ended with an order on the website, paid or not. Paid orders are under Analytics. Orders at Shopee and other marketplaces are not in here.':
+    'Kunjungan dalam 30 hari terakhir yang berakhir dengan pesanan di website, sudah dibayar atau belum. Pesanan lunas ada di Analitik. Pesanan di Shopee dan marketplace lain tidak termasuk.',
 
   // ---- Where a page stands ----
   Draft: 'Draf',

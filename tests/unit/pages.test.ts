@@ -699,7 +699,10 @@ describe('short links and counting', () => {
     assert.equal(total(), before + 2)
     await post([visit('mark-000001', { event: 'checkout' })])
     const card = pages.listPages(kit.ctx('zero')).pages.find((p) => p.id === page.id)!
-    assert.deepEqual([card.visits, card.orders], [2, 1])
+    assert.deepEqual([card.visits, card.checkouts], [2, 1])
+    // The website only knows that an order was made. Calling it an order made unpaid ones look like sales, also to an assistant.
+    const [told] = ((await kit.app.tools.find('pages_list')!.run(kit.ctx('zero'), { search: card.title })) as any).pages
+    assert.deepEqual([told.visits, told.checkouts, 'orders' in told, 'orders' in card], [2, 1, false, false])
     assert.equal(pages.listPages(kit.ctx('jenang-gemi')).counted, false, 'no report is not the same as zero')
   })
   test('nothing about a person is kept', () => {
