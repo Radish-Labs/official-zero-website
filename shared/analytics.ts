@@ -71,8 +71,8 @@ export type Cell = {
 }
 export const emptyCell = (how: How = 'sum'): Cell => ({ value: null, how, before: null, fair: null, days: 0, of: 0, from: [], silent: [] })
 
-/** `typed` marks the note about numbers that somebody typed; the page offers the list where they can be taken back. */
-export type Note = { text: string; vars?: Record<string, string | number>; level?: 'info' | 'amber'; typed?: boolean }
+/** `sources`: the list of accounts and files says more, and typed numbers can be taken back there. */
+export type Note = { text: string; vars?: Record<string, string | number>; level?: 'info' | 'amber'; sources?: boolean }
 
 export type ReportAccount = {
   id: string

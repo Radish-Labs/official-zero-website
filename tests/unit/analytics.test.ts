@@ -892,7 +892,7 @@ describe('importing', () => {
     // Typing is no reading, so the page does not say that the account was read just now.
     assert.equal(shown.accounts.find((a) => a.id === ZERO.fb)!.readAt, null)
     const by = `Claude (${(app.actor as { userName: string }).userName})`
-    assert.deepEqual(shown.notes[0], { typed: true, text: '{accounts}: some of these numbers were typed in by {names}. No network reported them.', vars: { accounts: 'TikTok zerofoods.demo, Facebook ZERO Foods Demo', names: `${person}, ${by}` } })
+    assert.deepEqual(shown.notes[0], { sources: true, text: '{accounts}: some of these numbers were typed in by {names}. No network reported them.', vars: { accounts: 'TikTok zerofoods.demo, Facebook ZERO Foods Demo', names: `${person}, ${by}` } })
     assert.deepEqual(series(ctx(), span, 'views').marks.map((m) => [m.day, m.to, m.vars]), [['2026-12-26', undefined, { account: 'Facebook ZERO Foods Demo', names: by }]])
     const [row] = content(ctx(), span).rows
     assert.deepEqual(Object.entries(row.typed).map(([key, who]) => [key, who!.name]).sort(), [['comments', person], ['engagement', person], ['interactions', person], ['likes', person]])
