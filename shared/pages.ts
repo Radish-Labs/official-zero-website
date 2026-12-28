@@ -587,8 +587,8 @@ function buttonHtml(button: PageButton, env: RenderEnv): string {
   return `<a class="mk-button" href="${escapeAttr(target.href)}"${target.handoff ? ` data-mk-handoff="${escapeAttr(target.handoff)}"` : ''}${away}>${label}</a>`
 }
 
-/** Stands where a picture is still missing. It is a real picture, so the page is already laid out as it will be. */
-const BLANK = '<img data-blank alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">'
+/** Stands where a picture is still missing. It is a real picture, so the page is already laid out as it will be. As a GIF, Safari takes it for solid and does not draw the stripes behind it. */
+const BLANK = '<img data-blank alt="" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E">'
 function pictureHtml(image: Picture | null, env: RenderEnv, first = false): string {
   const found = image && env.picture(image.assetId)
   if (!image || !found) return env.examples ? `<figure>${BLANK}</figure>` : ''

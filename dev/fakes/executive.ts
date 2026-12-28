@@ -47,10 +47,10 @@ const SHOPS: Record<BrandId, { plain: number; units: number; channels: Record<st
   zfit: { plain: 1.3, units: 1.3, channels: { shopee: { perDay: 2.1, keep: 0.86 }, tiktok: { perDay: 1.2, keep: 0.84 } } },
   'jenang-gemi': { plain: 4.1, units: 3.4, channels: { shopee: { perDay: 6.8, keep: 0.86 }, tiktok: { perDay: 4.9, keep: 0.84 }, whatsapp: { perDay: 1.3, keep: 0.97 }, walk_in: { perDay: 1.9, keep: 1 }, partner: { perDay: 0.25, keep: 0.78 } } },
 }
-/** How the campaigns that are not over do, in the order of their codes: a winner, one that loses money, one without any spend … */
+/** How the campaigns that are not over do, in the order of their codes: a winner, one that loses money on every day of the year, one without any spend … */
 const FATES = [
   { orders: 3.4, ads: 158_000 },
-  { orders: 1.05, ads: 196_000 },
+  { orders: 0.6, ads: 196_000 },
   { orders: 0.95, ads: 0 },
   { orders: 0.9, ads: 61_000 },
   { orders: 0.12, ads: 9_000 },

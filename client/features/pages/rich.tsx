@@ -103,10 +103,11 @@ export function RichField({ label, value, onChange, hint, headings = false, exam
   const [linking, setLinking] = useState<{ anchor: HTMLElement; range: Range; href: string } | null>(null)
 
   // Only replaces what stands there when the text changed somewhere else, for example through Undo.
+  // An empty text starts with a paragraph. Without it the first line would be none, and the second would stick to it.
   useLayoutEffect(() => {
     if (!box.current || written.current === value) return
     written.current = value
-    box.current.innerHTML = richHtml(value, headings)
+    box.current.innerHTML = richHtml(value, headings) || '<p><br></p>'
   }, [value, headings])
 
   const read = () => {
