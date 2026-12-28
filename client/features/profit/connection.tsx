@@ -18,7 +18,7 @@ export function useRefresh() {
     for (const part of ['/profit', '/campaigns', '/analytics', '/overview']) refresh(at(part))
     if (state.running) toast(t('Executive is still answering. The numbers appear by themselves.'), { tone: 'info' })
     else if (state.state === 'ok') toast(t('Everything is up to date.'))
-    else toast(t('Not everything could be read.'), { note: t(state.note), tone: 'error' })
+    else toast(state.state === 'failed' ? t('The last refresh did not work.') : t('Not everything could be read.'), { note: t(state.note), tone: 'error' })
   }, toastError)
 }
 

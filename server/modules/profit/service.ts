@@ -1,6 +1,6 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
 import { can, stampOf } from '../../core/actor.ts'
-import { check, fail, missing } from '../../core/errors.ts'
+import { check, fail } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { limit } from '../../core/limits.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
@@ -204,13 +204,14 @@ export function remarksOf(ctx: Ctx, span: Span, book: Book, result: Result, sees
   if (span.from < fresh.from) out.push({ key: 'from', level: 'missing', text: 'Sales and costs are only known from {day} on.', vars: { day: fresh.from } })
   if (fresh.state === 'failed') out.push({ key: 'failed', level: 'missing', text: 'The last refresh did not work, so the newest orders and costs are missing.', open: 'connection' })
   else if (fresh.state === 'part') out.push({ key: 'part', level: 'missing', text: 'Some parts could not be refreshed. Their older numbers are still used.', open: 'connection' })
+  else if (fresh.state === 'off') out.push({ key: 'off', level: 'missing', text: 'Executive is not connected any more. These are the last numbers that arrived.', open: 'connection' })
   else if (fresh.at !== null && ctx.now - fresh.at > STALE) out.push({ key: 'old', level: 'missing', text: 'The numbers are older than 6 hours.', open: 'connection' })
   if (sees && result.no_cost?.units) out.push({ key: 'cost', level: 'missing', text: 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: { units: result.no_cost.units, net: result.no_cost.net }, open: 'products' })
   // What Executive itself says is missing. A gap without a month is there all the time, so it is only a note.
   const gaps = ctx.db.all("SELECT * FROM ex_gaps WHERE (month = '' OR (month >= ? AND month <= ?)) AND brand_id IN (?, '') ORDER BY month DESC, id", monthOf(span.from), monthOf(span.to), ctx.brand)
   for (const g of gaps) {
     const wallet = (g.id as string).startsWith('wallet')
-    out.push({ key: `gap:${g.id}`, level: g.month || wallet ? 'missing' : 'note', text: g.month ? '{month}: {note}' : '{note}', vars: { ...(g.month ? { month: g.month } : {}), note: g.note }, ...(wallet ? { open: 'costs' as const } : {}) })
+    out.push({ key: `gap:${g.id}`, level: g.month || wallet ? 'missing' : 'note', text: g.month ? '{source}, {month}: {note}' : wallet ? '{source}: {note}' : '{note}', vars: { source: g.source, ...(g.month ? { month: g.month } : {}), note: g.note }, ...(wallet ? { open: 'costs' as const } : {}) })
   }
   const over = book.records.charges.filter((c) => counts(c) && chargeParts(c).over)
   if (over.length) out.push({ key: 'over', level: 'missing', text: over.length === 1 ? 'More of a charge was given to campaigns than was paid. Correct it in Executive.' : 'More was given to campaigns than was paid for {n} charges. Correct them in Executive.', vars: { n: over.length }, open: 'costs' })
@@ -273,7 +274,7 @@ export function listOrders(ctx: Ctx, input: OrderFilter): { items: OrderRow[]; t
 export function getOrder(ctx: Ctx, id: string): OrderRow & { sees: boolean } {
   guard(ctx, 'view', 'read')
   const order = ordersById(ctx.db, [id]).get(id)
-  if (!order || !mayTouch(ctx, order)) throw missing('This order')
+  if (!order || !mayTouch(ctx, order)) fail(404, 'This order is not here any more.', {}, 'missing')
   const sees = seesProfit(ctx)
   return { ...rowsFor(ctx, [order], sees)[0], sees }
 }
@@ -478,11 +479,11 @@ export function assignOrder(ctx: Ctx, orderId: string, input: { campaignId: stri
   check([...note].length >= 3, 'Say why, in a few words. It helps whoever looks at this later.')
   check([...note].length <= 300, 'This note is too long. {max} characters is the limit.', 400, { max: 300 })
   const order = ordersById(ctx.db, [orderId]).get(orderId)
-  if (!order || !mayTouch(ctx, order)) throw missing('This order')
+  if (!order || !mayTouch(ctx, order)) fail(404, 'This order is not here any more.', {}, 'missing')
   const row = ctx.db.get('SELECT credit, campaign_id FROM ex_orders WHERE order_id=?', orderId)!
   check(row.credit !== 'link' && row.credit !== 'campaign', 'This order came through a campaign link. That is a fact and cannot be changed by hand.', 409, {}, 'tracked')
   const campaign = input.campaignId ? ctx.db.get('SELECT id, name FROM campaigns WHERE id=? AND brand_id=?', input.campaignId, ctx.brand) : null
-  if (input.campaignId && !campaign) throw missing('This campaign')
+  if (input.campaignId && !campaign) fail(404, 'This campaign is not here any more.', {}, 'missing')
   if (order.campaign && order.campaign.brand !== ctx.brand) fail(409, 'The team of {brand} already gave this order to one of its campaigns.', { brand: BRANDS[order.campaign.brand].name }, 'other-brand')
   const before = ctx.db.get('SELECT campaign_id, note FROM order_credits WHERE order_id=?', orderId)
   ctx.db.tx(() => {
@@ -500,7 +501,7 @@ export function assignOrder(ctx: Ctx, orderId: string, input: { campaignId: stri
 export function releaseOrder(ctx: Ctx, orderId: string): OrderRow {
   guard(ctx, 'create', 'campaigns.write')
   const order = ordersById(ctx.db, [orderId]).get(orderId)
-  if (!order || !mayTouch(ctx, order)) throw missing('This order')
+  if (!order || !mayTouch(ctx, order)) fail(404, 'This order is not here any more.', {}, 'missing')
   const before = ctx.db.get('SELECT campaign_id, note, by FROM order_credits WHERE order_id=?', orderId)
   if (order.campaign && order.campaign.brand !== ctx.brand) fail(409, 'The team of {brand} already gave this order to one of its campaigns.', { brand: BRANDS[order.campaign.brand].name }, 'other-brand')
   if (before)

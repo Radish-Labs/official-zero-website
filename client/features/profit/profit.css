@@ -26,6 +26,7 @@ html[data-device='computer'] .pf-more > .icb:hover { background: var(--so-fon); 
 .pf-lines small { display: block; color: var(--so-ink3); font-size: 12px; }
 .pf-lines small.t-amber { color: var(--so-amber); }
 .pf-lines b { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pf-lines:has(button) > li > div { padding-right: 23px; }
 .pf-lines svg { flex: none; width: 13px; height: 13px; color: var(--so-ink3); }
 .pf-solve { margin-top: 10px; }
 

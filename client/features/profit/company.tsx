@@ -9,7 +9,7 @@ import { fromExecutive, monthLabel, rich } from './words.tsx'
 
 /**
  * Profit and Loss of the whole company, exactly as Executive has it. It is on its own at the end of the page, because it answers
- * another question than the numbers of a brand: what is left after salaries, rent and fees.
+ * another question than the numbers of a brand: what is left after salaries, operations and fees.
  */
 export function Company({ months }: { months: CompanyMonth[] }) {
   // A month that is over is the better answer; the running one still misses most of its costs.
@@ -20,10 +20,10 @@ export function Company({ months }: { months: CompanyMonth[] }) {
   const shared: BridgeStep[] = m.parts
     ? [
         { key: 'payroll', label: t('Salaries'), amount: minus(m.parts.payroll), kind: 'change' },
-        { key: 'operations', label: t('Rent and operations'), amount: minus(m.parts.operations), kind: 'change' },
-        { key: 'fees', label: t('Fees'), amount: minus(m.parts.fees), kind: 'change' },
+        { key: 'operations', label: t('Operations and tax'), amount: minus(m.parts.operations), kind: 'change' },
+        { key: 'fees', label: t('Bank and payment fees'), amount: minus(m.parts.fees), kind: 'change' },
       ]
-    : [{ key: 'shared', label: t('Shared costs'), amount: minus(m.shared), kind: 'change', note: t('salaries, operations and fees') }]
+    : [{ key: 'shared', label: t('Shared costs'), amount: minus(m.shared), kind: 'change', note: t('salaries, operations, tax and bank fees') }]
   const net = m.net_profit
   return (
     <section className="card is-quiet pf-company">
@@ -42,7 +42,7 @@ export function Company({ months }: { months: CompanyMonth[] }) {
               : rich(net >= 0 ? (m.complete ? 'The company made {amount} net profit in {month}.' : 'So far the company made {amount} net profit in {month}.') : m.complete ? 'The company lost {amount} in {month}.' : 'So far the company lost {amount} in {month}.', { amount: <b className={net < 0 ? 't-red' : undefined}>{idrShort(Math.abs(net))}</b>, month: monthLabel(m.month) })}
           </p>
           {!m.complete && <Alert tone="amber" title={t('This month is not complete.')}>{fromExecutive(m.why)}</Alert>}
-          <p className="soft">{t('What a brand keeps is not net profit. From the contribution of all brands together the company still pays salaries, rent, operations and fees. These costs belong to no single brand, so they are not divided over the brands here.')}</p>
+          <p className="soft">{t('What a brand keeps is not net profit. From the contribution of all brands together the company still pays salaries, operations, tax and bank fees. These costs belong to no single brand, so they are not divided over the brands here.')}</p>
         </div>
         <Bridge
           label={t('From revenue to net profit')}

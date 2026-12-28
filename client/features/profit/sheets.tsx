@@ -65,7 +65,7 @@ export function CostsSheet({ span, kind, campaign, open, close }: Props) {
             options={[
               { value: '', label: t('All') },
               { value: 'open', label: t('Without a campaign') },
-              { value: 'shared', label: t('Shared') },
+              { value: 'shared', label: t('Without a brand') },
               { value: 'out', label: t('Not counted') },
             ]}
           />
@@ -80,7 +80,7 @@ export function CostsSheet({ span, kind, campaign, open, close }: Props) {
                 {show !== 'out' && (
                   <p className="soft">
                     {show === 'open' || show === 'shared'
-                      ? t('Together {amount}', { amount: idr(items.reduce((sum, c) => sum + (show === 'shared' ? c.left : openPart(c)), 0)) })
+                      ? t('Total {amount}', { amount: idr(items.reduce((sum, c) => sum + (show === 'shared' ? c.left : openPart(c)), 0)) })
                       : t('Counted for {brand}: {amount}', { brand: campaign ? t('this campaign') : brand.name, amount: idr(items.reduce((sum, c) => sum + (c.counted ? partOf(c, campaign) : 0), 0)) })}
                   </p>
                 )}
@@ -95,7 +95,7 @@ export function CostsSheet({ span, kind, campaign, open, close }: Props) {
                 small
                 icon="receipt"
                 title={
-                  show === 'open' ? t('Every charge of {brand} has its campaign.', { brand: brand.name }) : show === 'shared' ? t('Nothing is shared by several brands in this period.') : show === 'out' ? t('Everything in this period is counted.') : t('Nothing was paid in this period.')
+                  show === 'open' ? t('Every charge of {brand} has its campaign.', { brand: brand.name }) : show === 'shared' ? t('Every charge in this period has a brand.') : show === 'out' ? t('Everything in this period is counted.') : t('Nothing was paid in this period.')
                 }
               />
             )
@@ -201,7 +201,7 @@ export function RefundsSheet({ span, kind, campaign, open, close }: Props) {
           {(found) =>
             found.items.length ? (
               <>
-                <p className="soft">{t('Together {amount}', { amount: idr(found.total) })}</p>
+                <p className="soft">{t('Total {amount}', { amount: idr(found.total) })}</p>
                 <ul className="pf-costs">
                   {found.items.map((r) => (
                     <li key={r.id} className={r.mine || show === 'shared' ? undefined : 'is-out'}>
@@ -261,7 +261,7 @@ export function ProductsSheet({ span, campaign, close }: Pick<Props, 'span' | 'c
                   key: 'name',
                   label: t('Product'),
                   sort: name,
-                  total: t('Together'),
+                  total: t('Total'),
                   render: (p) => (
                     <div className="pf-name">
                       <span>

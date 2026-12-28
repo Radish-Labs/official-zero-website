@@ -262,7 +262,7 @@ export function bridgeOf(r: Result, { page, open }: { page?: ProfitPage; open: (
     { key: 'variable', label: t('Other costs per order'), amount: noFees ? null : minus(r.variable_costs), kind: 'change', note: noFees ? t('payment fees are not recorded') : undefined, why: t('What else every order costs, such as payment fees. The fees of a marketplace are not here, because they are already taken off what was sold.'), onOpen: () => open('orders') },
     { key: 'ads', label: t('Ad spend'), amount: minus(r.ad_spend), kind: 'change', note: open_ ? t('{amount} without a campaign', { amount: idrShort(open_) }) : undefined, why: t('Ads that were really paid. Topping up an ad wallet is not spending, and a bill counts once, when it is paid.'), onOpen: () => open('costs-ads') },
     { key: 'costs', label: t('Other campaign costs'), amount: minus(r.campaign_costs), kind: 'change', why: t('Creators, samples, print and everything else that was paid for campaigns.'), onOpen: () => open('costs-campaign') },
-    { key: 'left', label: t('Contribution'), amount: r.contribution ?? null, kind: 'total', why: t('What is left of the sales for salaries, rent, fees and profit. It is not the net profit of the company.') },
+    { key: 'left', label: t('Contribution'), amount: r.contribution ?? null, kind: 'total', why: t('What is left of the sales for salaries, operations, tax and profit. It is not the net profit of the company.') },
   ]
 }
 
@@ -472,7 +472,7 @@ function Sources({ page, open }: { page: ProfitPage; open: Open }) {
             const facts = [r.net_sales !== 0 && t('net sales {amount}', { amount: idrShort(r.net_sales) }), costs(r) !== 0 && t('costs {amount}', { amount: idrShort(costs(r)) })].filter(Boolean)
             return <Line key={key} label={names(key)[0]} note={facts.join(' · ')} amount={<span className={left != null && left < 0 ? 't-red' : undefined}>{idrShort(left)}</span>} onClick={() => open(goTo[key] ?? 'products')} />
           })}
-          <Line label={<strong>{t('Together')}</strong>} amount={idrShort(sees ? result.contribution : result.net_sales)} />
+          <Line label={<strong>{t('Total')}</strong>} amount={idrShort(sees ? result.contribution : result.net_sales)} />
         </ul>
       ) : (
       <Table
@@ -482,7 +482,7 @@ function Sources({ page, open }: { page: ProfitPage; open: Open }) {
         onOpen={(s: SourceResult) => open(goTo[s.key] ?? 'products')}
         empty={<Empty small icon="receipt" title={t('Nothing was sold or spent in this period.')} />}
         columns={[
-          { key: 'name', label: t('Source'), total: t('Together'), render: (s) => <div className="pf-name"><span><strong>{names(s.key)[0]}</strong></span>{names(s.key)[1] && <span className="pf-advice faint">{names(s.key)[1]}</span>}</div> },
+          { key: 'name', label: t('Source'), total: t('Total'), render: (s) => <div className="pf-name"><span><strong>{names(s.key)[0]}</strong></span>{names(s.key)[1] && <span className="pf-advice faint">{names(s.key)[1]}</span>}</div> },
           { key: 'net', label: t('Net sales'), num: true, total: idrShort(result.net_sales), render: (s) => (s.result.net_sales ? idrShort(s.result.net_sales) : MISSING) },
           { key: 'costs', label: t('Costs'), num: true, why: t('Ad spend and other campaign costs.'), total: idrShort(costs(result)), render: (s) => (costs(s.result) ? idrShort(costs(s.result)) : MISSING) },
           ...(sees ? [{ key: 'left', label: t('Contribution'), num: true, total: idrShort(result.contribution), render: (s: SourceResult) => <strong className={s.result.contribution != null && s.result.contribution < 0 ? 't-red' : undefined}>{idrShort(s.result.contribution)}</strong> }] : []),
@@ -507,7 +507,7 @@ function Days({ page }: { page: ProfitPage }) {
   return (
     <Figure
       title={by}
-      note={sees ? t('What was left after all costs. Red days lost money.') : t('Net sales')}
+      note={sees ? t('What was left after all costs. Red means a loss.') : t('Net sales')}
       table={
         <Table
           caption={by}
@@ -533,6 +533,7 @@ function Days({ page }: { page: ProfitPage }) {
 function stepsOf(days: DayRow[], sees: boolean): Step[] {
   const size = days.length > 200 ? 'month' : days.length > 62 ? 'week' : 'day'
   const now = today()
+  const last = days.at(-1)?.day ?? now
   const steps = new Map<string, Step>()
   for (const { day, result } of days) {
     const key = size === 'day' ? day : size === 'week' ? weekStart(day) : monthStart(day)
@@ -543,8 +544,8 @@ function stepsOf(days: DayRow[], sees: boolean): Step[] {
       continue
     }
     const end = size === 'day' ? key : addDays(size === 'week' ? addDays(key, 7) : addMonths(key, 1), -1)
-    const full = size === 'day' ? dayWords(key) : size === 'week' ? periodLabel({ from: key, to: end }) : monthLabel(key.slice(0, 7))
-    steps.set(key, { key, label: size === 'month' ? monthLabel(key.slice(0, 7)).split(' ')[0].slice(0, 3) : dayWords(key).split(' ').slice(0, 2).join(' '), full, value, open: end >= now })
+    const full = size === 'day' ? dayWords(key) : size === 'week' ? periodLabel({ from: day, to: end < last ? end : last }) : monthLabel(key.slice(0, 7))
+    steps.set(key, { key, label: size === 'month' ? monthLabel(key.slice(0, 7)).split(' ')[0].slice(0, 3) : dayWords(day).split(' ').slice(0, 2).join(' '), full, value, open: end >= now })
   }
   return [...steps.values()]
 }

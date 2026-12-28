@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { lang, t } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
-import { CHANNELS, SPEND_CHANNELS, wordVars, type Span } from '../../../shared/profit.ts'
+import { CHANNELS, SPEND_CHANNELS, executiveWords, wordVars, type Span } from '../../../shared/profit.ts'
 import { dayLabel, daysBetween, monthName } from '../../../shared/time.ts'
 
 export const monthLabel = (month: string) => `${monthName(`${month}-01`, lang())} ${month.slice(0, 4)}`
@@ -16,6 +16,7 @@ export function say(text: string, vars: Record<string, string | number> = {}): s
   const words = Object.fromEntries(Object.entries(wordVars(vars)).map(([key, value]) => [key, typeof vars[key] === 'number' ? value.replace(/ /g, '\u00a0') : value]))
   if (typeof vars.month === 'string') words.month = monthLabel(vars.month)
   if (typeof vars.day === 'string') words.day = dayWords(vars.day)
+  if (typeof vars.source === 'string') words.source = t(vars.source)
   if (typeof vars.note === 'string') words.note = fromExecutive(vars.note)
   return t(text, words)
 }
@@ -30,24 +31,9 @@ export function rich(text: string, parts: Record<string, ReactNode>): ReactNode 
     })
 }
 
-/** Executive writes its reasons in English, some of them with days and amounts inside. */
-export const EXECUTIVE_SAYS = [
-  'No wallet entries from {a} to {b}. The import of this month may not be complete.',
-  '{a} was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.',
-  '{a} was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs. Other {b} ads booked in this month: {c}.',
-  'The sales per day are {a} lower than Profit and Loss for this month.',
-  'The sales per day are {a} higher than Profit and Loss for this month.',
-  'The sales in Profit and Loss were last updated on {a}.',
-  'The sales were last updated on {a}, before the month was over.',
-  'Executive has no complete sales summary for {a} yet. Open its dashboard once.',
-]
-const SHAPES = EXECUTIVE_SAYS.map((text) => ({ text, shape: new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w\}/g, '(.+?)')}$`) }))
 const MONTHS: Record<string, string> = { May: 'Mei', Aug: 'Agu', Oct: 'Okt', Dec: 'Des' }
+/** What Executive wrote, in the language of the reader. */
 export function fromExecutive(text: string): string {
-  if (lang() === 'en' || !text) return text
-  for (const { text: line, shape } of SHAPES) {
-    const found = shape.exec(text)
-    if (found) return t(line, Object.fromEntries(['a', 'b', 'c'].map((key, i) => [key, (found[i + 1] ?? '').replace(/\b(May|Aug|Oct|Dec)\b/g, (m) => MONTHS[m])])))
-  }
-  return t(text)
+  const { text: line, vars } = executiveWords(text)
+  return t(line, lang() === 'en' ? vars : Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, value.replace(/\b(May|Aug|Oct|Dec)\b/g, (m) => MONTHS[m])])))
 }
