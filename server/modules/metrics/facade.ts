@@ -1,5 +1,5 @@
 import type { Ctx } from '../../core/ctx.ts'
-import { json } from '../../core/db.ts'
+import { json, type Row } from '../../core/db.ts'
 import { METRICS, METRIC_KEYS, isTyped, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, POST_KEYS, SITE_KEYS } from '../../../shared/analytics.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
@@ -160,17 +160,35 @@ export function savePoints(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, source: strin
 }
 
 /**
- * Did the network itself report this number? Then what it said stays, and nothing that comes by hand takes its place. That also goes
- * for a total between two of its readings, or in the week after the newest one: it would change what they say together. When the
- * network has been silent for more than a week, people may go on by hand.
+ * What is stored in the places of these points. All days of a number are read at once, because a file asks for thousands of them.
  */
-export function isReported(ctx: Pick<Ctx, 'db' | 'brand'>, p: Point): boolean {
-  const newest = (until: Day) =>
-    ctx.db.get<{ day: Day | null }>('SELECT max(day) AS day FROM metric_points WHERE brand_id=? AND subject=? AND subject_id=? AND metric=? AND kind=? AND run IS NULL AND day<=?', ctx.brand, p.subject, p.subjectId, p.metric, p.kind, until)?.day ?? null
-  const day = newest(p.day)
-  if (day === p.day) return true
-  const level = p.kind === 'total' || p.metric.includes(':')
-  return level && !!day && (day >= addDays(p.day, -7) || day !== newest('9999-12-31'))
+export function storedNumbers(ctx: Pick<Ctx, 'db' | 'brand'>) {
+  const lines = new Map<string, { byDay: Map<Day, Row>; first: Day; last: Day }>()
+  const lineOf = (p: Point) => {
+    const key = [p.subject, p.subjectId, p.metric, p.kind].join(' ')
+    let line = lines.get(key)
+    if (!line) {
+      const rows = ctx.db.all<Row>('SELECT subject, subject_id, account_id, metric, kind, day, value, source, run, read_at FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND brand_id=? ORDER BY day', p.subject, p.subjectId, p.metric, p.kind, ctx.brand)
+      const reported = rows.filter((r) => r.run === null)
+      line = { byDay: new Map(rows.map((r) => [r.day, r])), first: reported[0]?.day ?? '', last: reported.at(-1)?.day ?? '' }
+      lines.set(key, line)
+    }
+    return line
+  }
+  return {
+    placeOf: (p: Point): Row | undefined => lineOf(p).byDay.get(p.day),
+    /**
+     * Did the network itself report this number? Then what it said stays, and nothing that comes by hand takes its place. That also
+     * goes for a total between two of its readings, or in the week after the newest one: it would change what they say together. When
+     * the network has been silent for more than a week, people may go on by hand.
+     */
+    isReported(p: Point): boolean {
+      const line = lineOf(p)
+      if (line.byDay.get(p.day)?.run === null) return true
+      const level = p.kind === 'total' || p.metric.includes(':')
+      return level && !!line.first && p.day > line.first && p.day <= addDays(line.last, 7)
+    },
+  }
 }
 
 /** Says which days a source has covered for an account, also when nothing happened on them. `part` marks days that can still change. */

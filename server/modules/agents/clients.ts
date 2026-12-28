@@ -1,6 +1,7 @@
 import type { App } from '../../core/app.ts'
 import { json } from '../../core/db.ts'
-import { newId } from '../../core/ids.ts'
+import { sha256 } from '../../core/ids.ts'
+import { limit } from '../../core/limits.ts'
 import { DAY, HOUR } from '../../../shared/time.ts'
 import { OAuthError } from './errors.ts'
 
@@ -127,8 +128,17 @@ const cleanRedirects = (value: unknown): string[] => (Array.isArray(value) ? val
 
 /* ---- Apps that register (RFC 7591) ---- */
 
-/** Everything in the answer is what we keep, also where the app asked for something else. */
-export function register(app: App, input: unknown) {
+/** Nobody ever let this app in. */
+export const UNUSED = 'used_at IS NULL AND id NOT IN (SELECT client_id FROM agent_grants)'
+
+/**
+ * Everything in the answer is what we keep, also where the app asked for something else.
+ *
+ * Anybody can register, so nobody may stand in the way of the others. The same app always gets the same client: Claude registers anew
+ * for every connection, and there is nothing secret in it. What nobody allowed is kept for a day, and when too many of them wait, the
+ * oldest make room.
+ */
+export function register(app: App, input: unknown, ip: string) {
   const body = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>
   const asked = Array.isArray(body.redirect_uris) ? body.redirect_uris : []
   const redirects = cleanRedirects(asked)
@@ -136,12 +146,18 @@ export function register(app: App, input: unknown) {
   const method = body.token_endpoint_auth_method
   if (method !== undefined && method !== 'none') throw new OAuthError('invalid_client_metadata', 'Use token_endpoint_auth_method "none" with PKCE.')
   const now = app.now()
-  const id = newId('ap')
   const name = appName(viaOf(redirects[0])!, String(body.client_name ?? ''))
+  // A program on this computer picks another port each time, so the port does not count.
+  const id = 'ap_' + sha256(JSON.stringify([name, redirects.map((r) => r.replace(LOCAL, 'http://$1$3')).sort()])).slice(0, 24)
+  if (!app.db.get('SELECT 1 FROM oauth_clients WHERE id=?', id)) limit(app.db, now, 'agent-register', ip, REGISTRATIONS.one, REGISTRATIONS.window)
   app.db.tx(() => {
-    // Claude registers anew for every connection, so most of these are never used again.
-    app.db.run('DELETE FROM oauth_clients WHERE used_at IS NULL AND created_at < ? AND id NOT IN (SELECT client_id FROM agent_grants)', now - DAY)
-    app.db.run('INSERT INTO oauth_clients (id, name, redirects, info, created_at) VALUES (?, ?, ?, ?, ?)', id, name, JSON.stringify(redirects), JSON.stringify({ kind: 'registered' }), now)
+    app.db.run(`DELETE FROM oauth_clients WHERE ${UNUSED} AND created_at < ?`, now - DAY)
+    app.db.run(`DELETE FROM oauth_clients WHERE id IN (SELECT id FROM oauth_clients WHERE ${UNUSED} ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?)`, REGISTRATIONS.waiting - 1)
+    app.db.run(
+      `INSERT INTO oauth_clients (id, name, redirects, info, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET created_at=excluded.created_at WHERE used_at IS NULL`,
+      id, name, JSON.stringify(redirects), JSON.stringify({ kind: 'registered' }), now,
+    )
   })
   return {
     client_id: id,
@@ -154,5 +170,5 @@ export function register(app: App, input: unknown) {
   }
 }
 
-/** At most this many registrations an hour, for the whole dashboard and from one address. */
-export const REGISTRATIONS = { all: 200, one: 40, window: HOUR }
+/** How many new apps one address may register in an hour, and how many may wait here until somebody allows them. */
+export const REGISTRATIONS = { one: 40, window: HOUR, waiting: 1000 }

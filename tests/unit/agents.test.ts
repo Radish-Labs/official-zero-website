@@ -7,6 +7,7 @@ import { Agent, agentFor, askQuery, Browser, CHATGPT, CLAUDE, connect, EVERYTHIN
 import { SCOPES } from '../../shared/access.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { sha256, digestOf } from '../../server/core/ids.ts'
+import { register as registerApp } from '../../server/modules/agents/clients.ts'
 import { fit, LARGEST } from '../../server/modules/agents/mcp.ts'
 import { sweepAgents } from '../../server/modules/agents/grants.ts'
 import { allowedSource, isPublic, publicLookup } from '../../server/modules/media/download.ts'
@@ -282,14 +283,42 @@ describe('signing an app in', () => {
   })
 
   test('registrations and codes are limited', async () => {
-    const register = () => fetch(world.origin + '/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [CLAUDE.redirect] }) })
+    const register = (name: string, from = '203.0.113.7', redirect = 'http://127.0.0.1:1455/callback') =>
+      fetch(world.origin + '/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': from }, body: JSON.stringify({ client_name: name, redirect_uris: [redirect] }) })
     let last = 0
-    for (let i = 0; i < 60 && last !== 429; i++) last = (await register()).status
+    for (let i = 0; i < 60 && last !== 429; i++) last = (await register(`Program ${i}`)).status
     assert.equal(last, 429)
     // The ones that nobody used disappear the next day.
     world.clock.now += 2 * DAY
-    assert.equal((await register()).status, 201)
+    assert.equal((await register('Program')).status, 201)
     assert.equal(db().get("SELECT count(*) AS n FROM oauth_clients WHERE id LIKE 'ap_%' AND used_at IS NULL")!.n, 1)
+  })
+
+  test('strangers who register cannot keep anybody out', async () => {
+    const register = async (name: string, from: string, redirect: string) => {
+      const res = await fetch(world.origin + '/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': from }, body: JSON.stringify({ client_name: name, redirect_uris: [redirect] }) })
+      return { status: res.status, id: (await res.json()).client_id as string }
+    }
+    // The same app gets the same client, however often it asks. A program on this computer comes from another port each time.
+    const first = await register('Codex', '203.0.113.20', 'http://127.0.0.1:1455/callback')
+    for (let i = 0; i < 50; i++) assert.deepEqual(await register('Codex', '203.0.113.20', `http://127.0.0.1:${2000 + i}/callback`), first)
+    assert.notEqual((await register('Codex', '203.0.113.21', 'http://127.0.0.1:1455/callback/other')).id, first.id)
+    assert.notEqual((await register('Codes', '203.0.113.21', 'http://127.0.0.1:1455/callback')).id, first.id)
+
+    // Somebody sends as many as the limit allows, from many addresses. Then the app of a colleague comes and is let in.
+    const flood = (name: string, from: string) =>
+      db().tx(() => {
+        for (let i = 0; i < 1200; i++) registerApp(world.kit.app, { client_name: `${name} ${i}`, redirect_uris: ['http://localhost:80/callback'] }, `${from}.${i % 40}.1`)
+      })
+    flood('Stranger', '198.51')
+    const mine = await register('Codex of Putri', '203.0.113.22', 'http://127.0.0.1:1455/callback')
+    assert.equal(mine.status, 201)
+    const client = { id: mine.id, redirect: 'http://127.0.0.1:50123/callback' }
+    await connect(world, await Browser.as(world, 'putri'), { client })
+    flood('Another', '198.52')
+    assert.ok(db().get('SELECT count(*) AS n FROM oauth_clients')!.n < 1100, 'they do not pile up')
+    // Whoever was let in once stays.
+    await connect(world, await Browser.as(world, 'putri'), { client })
   })
 })
 

@@ -66,9 +66,10 @@ export function mediaRoutes(app: App) {
 
   // The link from the upload tool: curl -T photo.jpg <link>
   const takeLinked = async (call: Parameters<Parameters<typeof r.put>[2]>[0]) => {
-    const { ctx, row } = media.linkedUpload(app, call.params.token)
-    check(!row.asset_id, 'This link has been used.', 409)
-    check(row.received === 0, 'This link has been used.', 409)
+    const { row } = media.linkedUpload(app, call.params.token)
+    // Taken with its first byte: a second file that came through the same link could change the first one after it was stored.
+    check(!row.begun_at, 'This link has been used.', 409)
+    media.beginUpload(app, row)
     const target = join(app.config.uploadDir, row.id)
     let size = 0
     const counter = new Transform({
@@ -81,11 +82,16 @@ export function mediaRoutes(app: App) {
     try {
       await pipeline(call.req, counter, createWriteStream(target, { mode: 0o600 }))
     } catch {
+      media.giveBack(app, row.id)
       fail(400, 'The file did not arrive in full, or is larger than announced.')
     }
-    check(size === row.bytes, 'The file did not arrive in full. Send it again with a new link.', 400)
+    if (size !== row.bytes) {
+      media.giveBack(app, row.id)
+      fail(400, 'The file did not arrive in full. Send it again with a new link.')
+    }
     app.db.run('UPDATE uploads SET received=? WHERE id=?', size, row.id)
-    const asset = media.finishUpload(ctx, row.id)
+    // Asked once more, because the access can have ended while the file was on its way.
+    const asset = media.finishUpload(media.linkedUpload(app, call.params.token).ctx, row.id)
     return { ok: true, asset_id: asset.id, title: asset.title, kind: asset.kind, width: asset.width, height: asset.height }
   }
   r.put('/api/uploads/:token', 'public', takeLinked)

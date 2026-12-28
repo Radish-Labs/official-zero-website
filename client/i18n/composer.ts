@@ -326,6 +326,7 @@ export const composer: Record<string, string> = {
   'This kind of file does not work here. Use JPG, PNG, WebP, GIF, MP4, MOV or PDF.': 'Jenis file ini tidak bisa dipakai di sini. Pakai JPG, PNG, WebP, GIF, MP4, MOV, atau PDF.',
   'This picture is too large. The limit is 40 MB.': 'Gambar ini terlalu besar. Batasnya 40 MB.',
   'This picture is damaged. Save it again and retry.': 'Gambar ini rusak. Simpan ulang, lalu coba lagi.',
+  'There is no video in this file, or it is damaged. Save it again and retry.': 'Tidak ada video di file ini, atau filenya rusak. Simpan ulang, lalu coba lagi.',
   'This link has been used.': 'Link ini sudah dipakai.',
   'This part does not fit. Continue from {received}.': 'Bagian ini tidak cocok. Lanjutkan dari {received}.',
   'This preview is not a picture.': 'Pratinjau ini bukan gambar.',
