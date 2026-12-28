@@ -135,7 +135,7 @@ function notesFor(ctx: Ctx, scope: Scope, totals: Record<string, Cell>, accounts
   const inUse = accounts.filter((a) => scope.accounts.some((c) => c.id === a.id))
   const talking = inUse.filter((a) => a.known > 0)
   const quiet = inUse.filter((a) => !a.known && !a.archived)
-  if (quiet.length && talking.length) notes.push({ level: 'amber', text: quiet.length === 1 ? '{names} has no numbers for this period, so it is missing in every total.' : '{names} have no numbers for this period, so they are missing in every total.', vars: { names: quiet.map((a) => `${nameOf(a.platform)} ${a.handle}`).join(', ') } })
+  if (quiet.length && talking.length) notes.push({ level: 'amber', sources: true, text: quiet.length === 1 ? '{names} has no numbers for this period, so it is missing in every total.' : '{names} have no numbers for this period, so they are missing in every total.', vars: { names: quiet.map((a) => `${nameOf(a.platform)} ${a.handle}`).join(', ') } })
   const refused = refusedOn(ctx, scope.period)
   if (refused) notes.push({ level: 'amber', text: 'Not counted: {n} visits and clicks on our website, because too many came from one address or on one day.', vars: { n: refused } })
   if (scope.choice) notes.push({ text: 'You chose a format or a campaign, so these numbers only count those posts and not the whole account.' })
@@ -164,7 +164,7 @@ export function typedNote(ctx: Pick<Ctx, 'db' | 'brand'>, scope: Scope): Note[] 
   const points = typedPoints(ctx, scope)
   if (!points.length) return []
   const accounts = scope.all.filter((a) => points.some((p) => p.account_id === a.id)).map((a) => `${nameOf(a.platform)} ${a.handle}`)
-  return [{ typed: true, text: '{accounts}: some of these numbers were typed in by {names}. No network reported them.', vars: { accounts: accounts.join(', '), names: namesOf(points) } }]
+  return [{ sources: true, text: '{accounts}: some of these numbers were typed in by {names}. No network reported them.', vars: { accounts: accounts.join(', '), names: namesOf(points) } }]
 }
 
 const changesIn = (scope: Scope) =>

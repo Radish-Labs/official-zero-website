@@ -152,12 +152,12 @@ function Notes({ report, openSources }: { report: Report; openSources: () => voi
   return (
     <div className="stack tight">
       {loud.map((n) => (
-        <Alert key={n.text} tone="amber" title={t(n.text, n.vars)} action={<Button small onClick={openSources}>{t('See why')}</Button>} />
+        <Alert key={n.text} tone="amber" title={t(n.text, n.vars)} action={n.sources && <Button small onClick={openSources}>{t('See why')}</Button>} />
       ))}
       <div className="an-notes">
         {shown.map((n) => (
           <p key={n.text}>
-            {t(n.text, n.vars)} {'typed' in n && n.typed && <button type="button" onClick={openSources}>{t('See which ones')}</button>}
+            {t(n.text, n.vars)} {'sources' in n && n.sources && <button type="button" onClick={openSources}>{t('See which ones')}</button>}
           </p>
         ))}
         {quiet.length > 1 && (

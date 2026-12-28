@@ -767,7 +767,7 @@ describe('short links and counting', () => {
     // Whoever reads the numbers hears about it.
     const today = dayOf(kit.now)
     const said = report(kit.ctx('zero'), { from: today, to: today }).notes.find((n) => n.text.startsWith('Not counted'))
-    assert.deepEqual([said?.level, said?.vars], ['amber', { n: 400 }])
+    assert.deepEqual([said?.level, said?.vars, said?.sources], ['amber', { n: 400 }, undefined])
     assert.equal(report(kit.ctx('jenang-gemi'), { from: today, to: today }).notes.some((n) => n.text.startsWith('Not counted')), false)
   })
   test('many addresses at once cannot pile up and cannot reset a limit', () => {
