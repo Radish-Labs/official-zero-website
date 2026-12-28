@@ -1,14 +1,12 @@
 import type { IconName } from '../../ui/icons.tsx'
-import { lang, t } from '../../app/i18n.ts'
+import { lang, t, tn } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { formatRule } from '../../../shared/platforms.ts'
+import type { Filters } from './plan.ts'
 import { DAY, clockOf, dayLabel, dayOf, monthName, weekdayName, type Day } from '../../../shared/time.ts'
 
-/**
- * What a status is called and what its mark looks like. The first four say what people decided, the others what happened to the
- * post afterwards. They stay apart, because approving never publishes.
- */
+/** What a status is called and what its mark looks like. */
 export const STATUS: Record<BoardStatus, { label: string; tone: string; icon: IconName }> = {
   review: { label: 'To review', tone: 'open', icon: 'eye' },
   sent_back: { label: 'Sent back', tone: 'orange', icon: 'undo' },
@@ -18,6 +16,22 @@ export const STATUS: Record<BoardStatus, { label: string; tone: string; icon: Ic
   scheduled: { label: 'Scheduled', tone: 'cyan', icon: 'clock' },
   live: { label: 'Live', tone: 'ink', icon: 'globe' },
   failed: { label: 'Not sent', tone: 'red', icon: 'alert' },
+}
+
+/**
+ * The word for a status: in a list of many posts ('list'), in the narrow days of the calendar ('cell') or anywhere else.
+ * “Live” is also the name of the page for live streams, and Indonesian has a word of its own for each.
+ */
+export function statusWords(board: BoardStatus, place?: 'list' | 'cell'): string {
+  if (lang() === 'id' && board === 'live') return 'Tayang'
+  if (lang() === 'id' && board === 'review' && place === 'cell') return 'Tinjau'
+  return board === 'draft' && place === 'list' ? t('Drafts') : t(STATUS[board].label)
+}
+
+/** What a filter found: 'To review, “kopi”: 3 posts'. */
+export function foundWords({ status, q }: Pick<Filters, 'status' | 'q'>, n: number): string {
+  const what = [status && statusWords(status, 'list'), q.trim() && `“${q.trim()}”`].filter(Boolean).join(', ')
+  return (what && what + ': ') + tn(n, '{n} post', '{n} posts')
 }
 
 /** 'Wed, 30 Dec'. The year only shows for days that are far away, so the plan for January stays short in December. */
@@ -31,6 +45,8 @@ export function dayWords(day: Day, now = today()): string {
 }
 /** 'Today, 19:00' or 'Wed, 30 Dec, 19:00'. */
 export const momentWords = (moment: number | null, now = today()) => (moment === null ? t('No date yet') : `${dayWords(dayOf(moment), now)}, ${clockOf(moment)}`)
+/** The shortest one, for the narrow days of the calendar: '7 Jan, 19:00'. */
+export const shortMoment = (moment: number) => `${dayLabel(dayOf(moment), lang(), dayOf(moment))}, ${clockOf(moment)}`
 /** The same in the middle of a sentence: 'today at 19:00' or 'Wed, 30 Dec at 19:00'. */
 export function whenWords(moment: number, now = today()): string {
   const day = dayOf(moment)

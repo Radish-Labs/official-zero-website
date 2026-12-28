@@ -8,13 +8,13 @@ import { PLATFORMS } from '../../../shared/platforms.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { clockOf } from '../../../shared/time.ts'
 import { isHanded, isLate, isSettled, momentOf } from './plan.ts'
-import { STATUS, formatWords, momentWords, whenWords } from './words.ts'
+import { STATUS, formatWords, momentWords, shortMoment, statusWords, whenWords } from './words.ts'
 
 /** A dot and a word. The word is always there, so nobody has to know the colours. */
-export const Status = ({ board, children }: { board: BoardStatus; children?: ReactNode }) => (
+export const Status = ({ board, small, children }: { board: BoardStatus; small?: boolean; children?: ReactNode }) => (
   <span className="pl-state">
     <i className={`pl-dot is-${STATUS[board].tone}`} />
-    <span className="clip">{t(STATUS[board].label)}</span>
+    <span className="clip">{statusWords(board, small ? 'cell' : undefined)}</span>
     {children}
   </span>
 )
@@ -57,7 +57,7 @@ export function sentence(post: PostCard, now: number): string {
     `${PLATFORMS[post.platform].name} ${post.handle}`,
     formatWords(post),
     momentWords(momentOf(post)),
-    t(STATUS[post.board].label),
+    statusWords(post.board),
     post.changed && t('Changed'),
     isLate(post, now) && t('Its time has passed'),
     post.proposal && t('Suggested: {when}', { when: whenWords(post.proposal.at) }),
@@ -98,20 +98,20 @@ export function Item({ post, look, now, href, named, waits, held, traded, from, 
         <span className="pl-text">
           <span className={cx('pl-when', late && 'is-late')}>
             <PlatformIcon platform={post.platform} />
-            {moment === null ? <em>{t('No date')}</em> : <b>{clockOf(moment)}</b>}
-            {(named || look !== 'cell') && <span className="pl-handle clip">{post.handle}</span>}
+            {moment !== null && <b>{clockOf(moment)}</b>}
+            {(named || look !== 'cell' || moment === null) && <span className="pl-handle clip">{post.handle}</span>}
             {waits && <span className="spin" />}
           </span>
           <span className="pl-title">{post.title}</span>
           <span className="pl-foot">
-            {look === 'cell' && post.changed ? <span className="tag">{t('Changed')}</span> : <Status board={post.board}>{post.changed && <span className="tag">{t('Changed')}</span>}</Status>}
+            {look === 'cell' && post.changed ? <span className="tag">{t('Changed')}</span> : <Status board={post.board} small={look !== 'row'}>{post.changed && <span className="tag">{t('Changed')}</span>}</Status>}
             {post.campaign && <span className="pl-code">{post.campaign.code}</span>}
           </span>
         </span>
         {post.proposal && (
           <span className="pl-ask">
             <Icon name="clock" />
-            <span className="clip">{look === 'cell' ? momentWords(post.proposal.at) : t('Suggested: {when}', { when: whenWords(post.proposal.at) })}</span>
+            <span className="clip">{look === 'cell' ? shortMoment(post.proposal.at) : t('Suggested: {when}', { when: whenWords(post.proposal.at) })}</span>
           </span>
         )}
       </Link>
@@ -139,8 +139,8 @@ export function Tip({ post, now, box }: { post: PostCard; now: number; box: DOMR
         {isLate(post, now) && <em className="t-red"> · {t('Its time has passed')}</em>}
       </span>
       <Status board={post.board}>{post.changed && <span className="tag">{t('Changed')}</span>}</Status>
-      {post.board === 'approved' && !isHanded(post) && <small>{t('Approved is not sent yet.')}</small>}
-      {post.remark && <small>“{post.remark}”</small>}
+      {post.board === 'approved' && !isHanded(post) && <small>{t('Approved, but not scheduled yet.')}</small>}
+      {post.remark && <small>{post.board === 'failed' ? t(post.remark) : `“${post.remark}”`}</small>}
       {post.proposal && <small>{t('{name} suggests {when}.', { name: post.proposal.by.name, when: whenWords(post.proposal.at) })}</small>}
       {post.campaign && (
         <small>

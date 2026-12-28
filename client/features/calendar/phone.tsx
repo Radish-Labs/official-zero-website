@@ -5,16 +5,16 @@ import { Button, IconButton, Search, cx } from '../../ui/controls.tsx'
 import { Sheet } from '../../ui/overlay.tsx'
 import { Empty, Ready } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
+import type { PostCard } from '../../../shared/posts.ts'
 import { addDays, addMonths, dayLabel, daysFrom, monthStart, weekStart, weekdayName, weekdayNames, type Day } from '../../../shared/time.ts'
 import { useAnchor } from './anchor.ts'
 import { AccountFilter, CampaignFilter } from './desk.tsx'
 import { Item } from './item.tsx'
-import { GROUPS, Headline, Todo } from './lead.tsx'
-import { byDay, daysOfWeek, isLate } from './plan.ts'
+import { Alert, Headline, StatusChips, Todo } from './lead.tsx'
+import { byDay, daysOfWeek } from './plan.ts'
 import type { Calendar } from './use-calendar.tsx'
 import { StreamItem } from './weeks.tsx'
-import { STATUS, fullDay, monthsWords } from './words.ts'
+import { STATUS, foundWords, fullDay, monthsWords } from './words.ts'
 
 /** How many posts a day shows in the list. The rest is one tap away. */
 const FIT = 4
@@ -91,16 +91,6 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
   const days = useMemo(() => daysFrom(start, c.window.to), [start, c.window.to])
   const found = useMemo(() => byDay(c.found), [c.found])
   const undated = c.days.get('') ?? []
-  const urgent = {
-    failed: c.inFilter.filter((post) => post.board === 'failed').length,
-    late: c.inFilter.filter((post) => post.board === 'approved' && isLate(post, c.now)).length,
-    asked: c.inFilter.filter((post) => post.proposal && post.delivery !== 'live').length,
-  }
-  const alerts = [
-    urgent.failed && tn(urgent.failed, '{n} was not sent', '{n} were not sent'),
-    urgent.late && tn(urgent.late, '{n} approved post is late', '{n} approved posts are late'),
-    urgent.asked && tn(urgent.asked, '{n} suggested time', '{n} suggested times'),
-  ].filter(Boolean)
 
   const row = (post: PostCard) => <Item key={post.id} post={post} look="row" now={c.now} href={tools.link(post)} named waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
   const section = (date: Day, posts: PostCard[], all = false) => {
@@ -142,20 +132,14 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
             <>
               <div className="pl-top" ref={head}>
                 <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} />
-                {alerts.length > 0 && (
-                  <button type="button" className={cx('pl-alert', urgent.failed > 0 && 'is-red')} aria-haspopup="dialog" onClick={() => setSheet('todo')}>
-                    <Icon name="alert" />
-                    <span className="clip">{alerts.join(' · ')}</span>
-                    <Icon name="next" />
-                  </button>
-                )}
+                <Alert posts={c.inFilter} now={c.now} onOpen={() => setSheet('todo')} />
               </div>
               <div className="pl-chips" role="group" aria-label={t('Show only')}>
                 <button type="button" className={cx('chip', !count && 'is-round')} aria-pressed={count > 0} aria-haspopup="dialog" aria-label={t('Search and filter')} onClick={() => setSheet('filters')}>
                   <Icon name="filter" />
                   {count > 0 && <b>{count}</b>}
                 </button>
-                {GROUPS.flatMap((group) => group.boards).map((board) => (c.counts[board] || filters.status === board ? <StatusChip key={board} board={board} n={c.counts[board]} on={filters.status === board} onClick={() => setFilters({ status: filters.status === board ? '' : board })} /> : null))}
+                <StatusChips counts={c.counts} value={filters.status} onChange={(status) => setFilters({ status })} />
               </div>
             </>
           )}
@@ -166,10 +150,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
             <>
               <div className="pl-found" role="status">
                 <span className="clip">
-                  <b>
-                    {filters.status ? `${filters.status === 'draft' ? t('Drafts') : t(STATUS[filters.status].label)}: ` : ''}
-                    {tn(c.found.length, '{n} post', '{n} posts')}
-                  </b>
+                  <b>{foundWords(filters, c.found.length)}</b>
                 </span>
                 <Button small icon="close" onClick={c.clear}>
                   {t('Clear')}
@@ -229,7 +210,7 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
         )}
       </div>
       {sheet === 'todo' && (
-        <Sheet title={t('Needs somebody')} close={closeSheet}>
+        <Sheet title={t('Needs attention')} close={closeSheet}>
           <div className="pl-sheet">
             <Todo posts={c.inFilter} tools={tools} />
           </div>
@@ -259,14 +240,6 @@ export function Phone({ calendar: c }: { calendar: Calendar }) {
     </Page>
   )
 }
-
-const StatusChip = ({ board, n, on, onClick }: { board: BoardStatus; n: number; on: boolean; onClick: () => void }) => (
-  <button type="button" className="chip" aria-pressed={on} onClick={onClick}>
-    <i className={`pl-dot is-${STATUS[board].tone}`} />
-    {board === 'draft' ? t('Drafts') : t(STATUS[board].label)}
-    <b>{n}</b>
-  </button>
-)
 
 /** One week with a mark for each post, and the whole month one tap away. A post can be dropped on any of its days. */
 function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box: React.RefObject<HTMLDivElement | null>; calendar: Calendar; week: Day; day: Day; month: Day | null; setMonth: (month: Day | null) => void; to: (day: Day) => void; flip: (by: 1 | -1) => void }) {

@@ -69,6 +69,7 @@ export function useCarry(options: Options) {
     let last = 0
     let rest = 0
     let due = 0
+    let since = 0
     let still = false
 
     const paint = () => {
@@ -97,8 +98,12 @@ export function useCarry(options: Options) {
       const page = !area || area === document.scrollingElement
       const edges = page ? { top: 150, bottom: innerHeight - 110 } : area.getBoundingClientRect()
       const zone = page ? 70 : 64
-      const pull = still || (area && !page && x < area.getBoundingClientRect().left) ? 0 : y < edges.top + zone && y < from.y - 12 ? -(edges.top + zone - y) / zone : y > edges.bottom - zone && y > from.y + 12 ? (y - edges.bottom + zone) / zone : 0
-      const speed = Math.max(-1.4, Math.min(1.4, pull))
+      // Somebody who carries a post to another part of the page passes the edge, and the weeks stay where they are.
+      const away = still || (!page && (x < area.getBoundingClientRect().left || y < edges.top - 64))
+      const pull = away ? 0 : y < edges.top + zone && y < from.y - 12 ? -(edges.top + zone - y) / zone : y > edges.bottom - zone && y > from.y + 12 ? (y - edges.bottom + zone) / zone : 0
+      // It takes a moment at the edge, so that passing it on the way to something else moves nothing.
+      since = pull ? since || time : 0
+      const speed = since && time - since > 220 ? Math.max(-1.4, Math.min(1.4, pull)) : 0
       due = speed && last ? due + ((speed * Math.abs(speed) * 900) / 1000) * Math.min(50, time - last) : 0
       const step = Math.trunc(due)
       if (step) {

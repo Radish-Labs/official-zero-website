@@ -5,14 +5,14 @@ import { useAt, useCan } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, cx } from '../../ui/controls.tsx'
 import { Why } from '../../ui/overlay.tsx'
-import { PlatformIcon } from '../../ui/icons.tsx'
+import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { nameOf } from '../../ui/data.tsx'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { DAY } from '../../../shared/time.ts'
 import { inOrder, isLate, momentOf } from './plan.ts'
 import { Cover, Item } from './item.tsx'
-import { STATUS, momentWords, whenWords } from './words.ts'
+import { STATUS, momentWords, statusWords, whenWords } from './words.ts'
 
 export type Counts = Record<BoardStatus, number>
 export type PostTools = {
@@ -70,10 +70,10 @@ export function Headline({ todo, posts, tools, onNew, small }: { todo: PostCard[
   )
 }
 
-/** What people decided, and what happened afterwards. Two groups, because approving never publishes. */
+/** What people decided, and what happened to it afterwards. Two groups, because approving never publishes. */
 export const GROUPS: { title: string; boards: BoardStatus[] }[] = [
-  { title: 'Review', boards: ['review', 'sent_back', 'hold', 'draft'] },
-  { title: 'Publishing', boards: ['approved', 'scheduled', 'live', 'failed'] },
+  { title: 'Approval', boards: ['review', 'sent_back', 'hold', 'approved', 'draft'] },
+  { title: 'Publishing', boards: ['scheduled', 'live', 'failed'] },
 ]
 export function States({ counts, changed, value, onChange }: { counts: Counts; changed: number; value: BoardStatus | ''; onChange: (value: BoardStatus | '') => void }) {
   return (
@@ -82,7 +82,7 @@ export function States({ counts, changed, value, onChange }: { counts: Counts; c
         <div key={group.title}>
           <h3>
             {t(group.title)}
-            {group.title === 'Publishing' && <Why label={t('Approved and published are two things')}>{t('Approving a post does not publish it. An approved post waits here until somebody schedules it, or until its account publishes by itself. “Scheduled” means that Buffer has it.')}</Why>}
+            {group.title === 'Publishing' && <Why label={t('Approved and published are two things')}>{t('Approving a post does not publish it. It waits until somebody schedules it, unless its account publishes approved posts by itself. “Scheduled” means that Buffer has the post and sends it at its time.')}</Why>}
           </h3>
           {group.boards.map((board) => {
             const n = counts[board]
@@ -90,8 +90,9 @@ export function States({ counts, changed, value, onChange }: { counts: Counts; c
             return (
               <button key={board} type="button" aria-pressed={value === board} disabled={!n && value !== board} onClick={() => onChange(value === board ? '' : board)}>
                 <i className={`pl-dot is-${STATUS[board].tone}`} />
-                <span>{board === 'draft' ? t('Drafts') : t(STATUS[board].label)}</span>
-                {board === 'review' && changed > 0 && <em>{t('{n} changed', { n: changed })}</em>}
+                <span>{statusWords(board, 'list')}</span>
+                {board === 'review' && n > 0 && changed > 0 && <em>{t('{n} changed', { n: changed })}</em>}
+                {board === 'approved' && n > 0 && <em>{t('not scheduled yet')}</em>}
                 <b>{n}</b>
               </button>
             )
@@ -99,6 +100,39 @@ export function States({ counts, changed, value, onChange }: { counts: Counts; c
         </div>
       ))}
     </div>
+  )
+}
+
+/** The same as chips in one line, for phones and narrow windows. */
+export const StatusChips = ({ counts, value, onChange }: { counts: Counts; value: BoardStatus | ''; onChange: (value: BoardStatus | '') => void }) =>
+  GROUPS.flatMap((group) => group.boards).map(
+    (board) =>
+      (counts[board] > 0 || value === board) && (
+        <button key={board} type="button" className="chip" aria-pressed={value === board} onClick={() => onChange(value === board ? '' : board)}>
+          <i className={`pl-dot is-${STATUS[board].tone}`} />
+          {statusWords(board, 'list')}
+          <b>{counts[board]}</b>
+        </button>
+      ),
+  )
+
+/** One line about what went wrong or needs an answer. It opens the lists. */
+export function Alert({ posts, now, onOpen }: { posts: PostCard[]; now: number; onOpen: () => void }) {
+  const failed = posts.filter((post) => post.board === 'failed').length
+  const late = posts.filter((post) => post.board === 'approved' && isLate(post, now)).length
+  const asked = posts.filter((post) => post.proposal && post.delivery !== 'live').length
+  const words = [
+    failed && tn(failed, '{n} was not sent', '{n} were not sent'),
+    late && tn(late, '{n} approved post is late', '{n} approved posts are late'),
+    asked && tn(asked, '{n} suggested time', '{n} suggested times'),
+  ].filter(Boolean)
+  if (!words.length) return null
+  return (
+    <button type="button" className={cx('pl-alert', failed > 0 && 'is-red')} aria-haspopup="dialog" onClick={onOpen}>
+      <Icon name="alert" />
+      <span className="clip">{words.join(' · ')}</span>
+      <Icon name="next" />
+    </button>
   )
 }
 
@@ -160,7 +194,7 @@ export function Todo({ posts, tools }: { posts: PostCard[]; tools: PostTools }) 
   const asked = posts.filter((post) => post.proposal && post.delivery !== 'live')
   return (
     <>
-      <Waiting title={t('Not sent')} tone="red" posts={failed} tools={tools} line={(post) => post.remark || t('Open it to see why, and try again.')} />
+      <Waiting title={t('Not sent')} tone="red" posts={failed} tools={tools} line={(post) => t(post.remark || 'Open it to see why, and try again.')} />
       <Waiting title={t('Approved, but the time has passed')} tone="amber" posts={late} tools={tools} line={(post) => where(post)} />
       <Waiting title={t('Suggested times')} posts={asked} tools={tools} line={(post) => <>{momentWords(post.scheduledAt)} → <b>{momentWords(post.proposal!.at)}</b></>} foot={(post) => <Answer post={post} />} />
       <Waiting title={t('Sent back')} posts={back} tools={tools} line={(post) => (post.remark ? `“${post.remark}”` : where(post))} />

@@ -74,10 +74,12 @@ export function MoveDialog({ post, plan, act, close }: { post: PostCard; plan: A
 }
 
 /** Everything on one day: beside the calendar on computers, from below on phones. */
-export function DayPanel({ day, posts, streams, streamLink, tools, anchor, canCreate, onNew, close }: { day: Day; posts: PostCard[]; streams: Stream[]; streamLink: (stream: Stream) => string; tools: PostTools; anchor: HTMLElement | null; canCreate: boolean; onNew: (day: Day) => void; close: () => void }) {
+/** All posts of a day, or all without a date (''). */
+export function DayPanel({ day, posts, streams, streamLink, tools, anchor, canCreate, onNew, close }: { day: Day | ''; posts: PostCard[]; streams: Stream[]; streamLink: (stream: Stream) => string; tools: PostTools; anchor: HTMLElement | null; canCreate: boolean; onNew: (day: Day) => void; close: () => void }) {
   const phone = usePhone()
   const today = dayOf(tools.now)
   const open = canCreate && day >= today
+  const title = day ? fullDay(day, today) : t('No date yet')
   const list = (
     <div className="pl-list">
       {streams.map((stream) => (
@@ -93,7 +95,7 @@ export function DayPanel({ day, posts, streams, streamLink, tools, anchor, canCr
   if (phone || !anchor)
     return (
       <Sheet
-        title={fullDay(day, today)}
+        title={title}
         note={count}
         close={close}
         footer={
@@ -108,14 +110,14 @@ export function DayPanel({ day, posts, streams, streamLink, tools, anchor, canCr
       </Sheet>
     )
   return (
-    <Popover anchor={anchor} close={close} label={fullDay(day, today)}>
+    <Popover anchor={anchor} close={close} label={title}>
       <div className="pl-panel">
         <header>
           <div>
-            <h2>{fullDay(day, today)}</h2>
+            <h2>{title}</h2>
             <p>{count}</p>
           </div>
-          {open && <IconButton icon="plus" small label={t('New post on {day}', { day: fullDay(day, today) })} onClick={() => (close(), onNew(day))} />}
+          {open && <IconButton icon="plus" small label={t('New post on {day}', { day: title })} onClick={() => (close(), onNew(day))} />}
           <IconButton icon="close" small label={t('Close')} onClick={close} />
         </header>
         {list}

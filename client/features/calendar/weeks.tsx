@@ -20,9 +20,8 @@ export function StreamItem({ stream, link, wide }: { stream: Stream; link: strin
   return (
     <Link to={link} className={cx('pl-stream', wide && 'is-row')} aria-label={[t('Live stream'), stream.title, clockOf(stream.startsAt)].join(', ')} title={stream.title} data-still>
       <Icon name="live" />
-      <span className="clip">
-        <b>{clockOf(stream.startsAt)}</b> {wide ? stream.title : on ? t('Live now') : t('Stream')}
-      </span>
+      <b>{clockOf(stream.startsAt)}</b>
+      <span className="clip">{wide ? stream.title : on ? t('Live now') : t('Stream')}</span>
       {wide && stream.platform && <PlatformIcon platform={stream.platform} />}
     </Link>
   )
@@ -59,7 +58,7 @@ function DayCell({ day, today, posts, tools, look, month }: { day: Day; today: D
       <header>
         <span className={cx('pl-date', day.endsWith('-01') && 'is-first')} aria-hidden="true">
           <b>{Number(day.slice(8))}</b>
-          {month && ` ${monthName(day, l, true)}`}
+          {month && <i>{monthName(day, l, true)}</i>}
           {day === today && <em>{t('Today')}</em>}
         </span>
         {tools.canCreate && day >= today && (

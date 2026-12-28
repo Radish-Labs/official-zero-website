@@ -1,26 +1,44 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { t, tn } from '../../app/i18n.ts'
+import { t } from '../../app/i18n.ts'
 import { Page } from '../../app/shell.tsx'
 import { Button, IconButton, Search, Segmented, Select, cx } from '../../ui/controls.tsx'
 import { MonthGrid } from '../../ui/dates.tsx'
-import { Popover } from '../../ui/overlay.tsx'
+import { Dialog, Popover } from '../../ui/overlay.tsx'
 import { Ready } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { addDays, weekStart, type Day } from '../../../shared/time.ts'
 import { useAnchor } from './anchor.ts'
 import { Tip } from './item.tsx'
-import { Headline, States, Todo, Tray } from './lead.tsx'
+import { Alert, Headline, States, StatusChips, Todo, Tray } from './lead.tsx'
 import { byDay, momentOf, monthWeek, weeksBetween } from './plan.ts'
 import type { Calendar } from './use-calendar.tsx'
 import { OneWeek, Weeks } from './weeks.tsx'
-import { STATUS, dayWords, monthsWords } from './words.ts'
+import { dayWords, foundWords, monthsWords } from './words.ts'
 
 /** The names of the days stay on top while the weeks scroll. */
 const NAMES = 30
 
+/** Below this width of the panel, what waits goes above the weeks instead of beside them, so that the days keep their room. */
+const BESIDE = 960
+function useNarrow(root: React.RefObject<HTMLElement | null>): boolean {
+  const [narrow, setNarrow] = useState(innerWidth < BESIDE + 258)
+  useLayoutEffect(() => {
+    const el = root.current!
+    const measure = () => setNarrow(el.clientWidth < BESIDE)
+    measure()
+    const watcher = new ResizeObserver(measure)
+    watcher.observe(el)
+    return () => watcher.disconnect()
+  }, [root])
+  return narrow
+}
+
 export function Desk({ calendar: c }: { calendar: Calendar }) {
   const { today, filters, setFilters, tools } = c
+  const narrow = useNarrow(c.root)
+  const [lists, setLists] = useState(false)
+  const closeLists = useCallback(() => setLists(false), [])
   const view = c.query.get('view') === 'week' ? 'week' : 'month'
   const thisWeek = weekStart(today)
   const [week, setWeekState] = useState<Day>(c.memory.week)
@@ -75,19 +93,41 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
 
   return (
     <Page title={t('Calendar')} flush>
-      <div className="pl is-desk" ref={c.root} {...c.listen}>
-        <aside className="pl-lead" aria-label={t('What waits')} ref={lead} onScroll={(event) => (c.keep.lead = event.currentTarget.scrollTop)}>
-          <Ready of={c.board} wait={<LeadBones />}>
-            {() => (
-              <>
-                <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} />
-                <States counts={c.counts} changed={c.todo.filter((post) => post.changed).length} value={filters.status} onChange={(status) => setFilters({ status })} />
-                <Todo posts={c.inFilter} tools={tools} />
-                <Tray posts={undated} tools={tools} over={c.held?.day === '' && c.held.goal?.kind === 'move'} />
-              </>
-            )}
-          </Ready>
-        </aside>
+      <div className={cx('pl', 'is-desk', narrow && 'is-narrow')} ref={c.root} {...c.listen}>
+        {narrow ? (
+          <aside className="pl-band" data-calm aria-label={t('What waits')}>
+            <Ready of={c.board} wait={<i className="pl-band-wait" />}>
+              {() => (
+                <>
+                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} />
+                  <Alert posts={c.inFilter} now={c.now} onOpen={() => setLists(true)} />
+                  {(undated.length > 0 || tools.held) && (
+                    <button type="button" className={cx('chip', 'pl-undated', c.held?.day === '' && c.held.goal?.kind === 'move' && 'is-over')} data-day="" data-calm aria-haspopup="dialog" onClick={(event) => undated.length > 0 && c.setMore({ day: '', anchor: event.currentTarget })}>
+                      {t('No date yet')}
+                      {undated.length > 0 && <b>{undated.length}</b>}
+                    </button>
+                  )}
+                  <div className="pl-chips" role="group" aria-label={t('Show only')}>
+                    <StatusChips counts={c.counts} value={filters.status} onChange={(status) => setFilters({ status })} />
+                  </div>
+                </>
+              )}
+            </Ready>
+          </aside>
+        ) : (
+          <aside className="pl-lead" aria-label={t('What waits')} ref={lead} onScroll={(event) => (c.keep.lead = event.currentTarget.scrollTop)}>
+            <Ready of={c.board} wait={<LeadBones />}>
+              {() => (
+                <>
+                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} />
+                  <States counts={c.counts} changed={c.todo.filter((post) => post.changed).length} value={filters.status} onChange={(status) => setFilters({ status })} />
+                  <Todo posts={c.inFilter} tools={tools} />
+                  <Tray posts={undated} tools={tools} over={c.held?.day === '' && c.held.goal?.kind === 'move'} />
+                </>
+              )}
+            </Ready>
+          </aside>
+        )}
         <section className="pl-board" aria-label={t('Calendar')}>
           <header className="pl-bar">
             <div className="pl-steps">
@@ -123,6 +163,13 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
         <Popover anchor={picker} close={closePicker} label={t('Go to a date')}>
           <MonthGrid value={week} onPick={(day) => (closePicker(), to(day))} />
         </Popover>
+      )}
+      {lists && (
+        <Dialog title={t('Needs attention')} close={closeLists}>
+          <div className="pl-sheet">
+            <Todo posts={c.inFilter} tools={tools} />
+          </div>
+        </Dialog>
       )}
       {c.layers}
     </Page>
@@ -174,7 +221,7 @@ function Found({ calendar: c, from, to, go }: { calendar: Calendar; from: Day; t
           t('Searching…')
         ) : (
           <>
-            <b>{filters.status ? `${filters.status === 'draft' ? t('Drafts') : t(STATUS[filters.status].label)}: ` : ''}{tn(n, '{n} post', '{n} posts')}</b>
+            <b>{n ? foundWords(filters, n) : t('No post fits these filters.')}</b>
             {n > 0 && !here && near && ' · ' + t('none in these weeks, the nearest is on {day}', { day: dayWords(near) })}
           </>
         )}

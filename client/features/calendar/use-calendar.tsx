@@ -163,7 +163,7 @@ export function useCalendar() {
   latest.current = plan
   const [moving, setMoving] = useState<PostCard | null>(null)
   const [menu, setMenu] = useState<{ post: PostCard; at: HTMLElement | { x: number; y: number } } | null>(null)
-  const [more, setMore] = useState<{ day: Day; anchor: HTMLElement | null } | null>(null)
+  const [more, setMore] = useState<{ day: Day | ''; anchor: HTMLElement | null } | null>(null)
   const [compose, setCompose] = useState<Omit<ComposerProps, 'close'> | null>(null)
   const scroller = useRef<() => HTMLElement | null>(() => null)
   const refocus = useRef('')
@@ -317,10 +317,16 @@ export function useCalendar() {
   const streamLink = useCallback((stream: Stream) => go(`/live/${stream.id}`), [go])
   const dayTools: DayTools = { ...tools, hover: carry.held, canCreate: writer, streams, streamLink, onNew, onMore: (day, anchor) => setMore({ day, anchor }) }
 
+  const press = (event: React.PointerEvent) => (out(), void (writer && carry.press(event)))
   const layers: ReactNode = (
     <>
       <Ghost held={carry.held} ghost={carry.ghost} />
-      {more && <DayPanel day={more.day} anchor={more.anchor} posts={days.get(more.day) ?? []} streams={filtered ? [] : (streams.get(more.day) ?? [])} streamLink={streamLink} tools={tools} canCreate={writer} onNew={onNew} close={closeMore} />}
+      {more && (
+        // The panel lies outside of the page, and a post can be carried out of it all the same.
+        <div className="pl-within" onPointerDown={press} onKeyDown={keys}>
+          <DayPanel day={more.day} anchor={more.anchor} posts={days.get(more.day) ?? []} streams={filtered ? [] : (streams.get(more.day as Day) ?? [])} streamLink={streamLink} tools={tools} canCreate={writer} onNew={onNew} close={closeMore} />
+        </div>
+      )}
       {menu && menuFor(moves.find(menu.post.id) ?? menu.post)}
       {moving && <MoveDialog post={moves.find(moving.id) ?? moving} plan={plan} act={act} close={() => setMoving(null)} />}
       {compose && <Composer {...compose} close={() => setCompose(null)} onSaved={saved} />}
@@ -335,7 +341,7 @@ export function useCalendar() {
     tools, dayTools: filtered ? { ...dayTools, streams: NO_STREAMS } : dayTools, held: carry.held, layers, tip,
     setMore, onNew, scroller, root,
     /** Everything that the root of the page listens to. */
-    listen: { onPointerDown: (event: React.PointerEvent) => (out(), writer && carry.press(event)), onPointerOver: over, onPointerLeave: out, onKeyDown: keys },
+    listen: { onPointerDown: press, onPointerOver: over, onPointerLeave: out, onKeyDown: keys },
   }
 }
 const NO_STREAMS = new Map<Day, Stream[]>()

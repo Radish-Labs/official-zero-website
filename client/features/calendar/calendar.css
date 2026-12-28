@@ -12,6 +12,8 @@
 .pl-dot.is-ink { background: var(--so-ink2); }
 .pl-state { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--so-ink2); white-space: nowrap; }
 .pl-code { flex: none; color: var(--so-ink3); font: 500 10.5px/1.3 var(--so-mono); }
+/* A post without a picture still has its place, in the light theme too. */
+:is(.pl-post, .pl-wait, .pl-about) .thumb:not(:has(img, video)) { box-shadow: inset 0 0 0 1px var(--so-line); }
 .pl-words { place-items: start; padding: 5px 6px; background: var(--so-card2); color: var(--so-ink2); }
 .pl-words > span { display: -webkit-box; overflow: hidden; font-size: 11px; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 
@@ -22,7 +24,6 @@
 .pl-text { display: flex; flex-direction: column; min-width: 0; }
 .pl-when { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--so-ink2); }
 .pl-when b { color: var(--so-ink); font: 600 1em/1 var(--so-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.pl-when em { color: var(--so-ink2); font-style: normal; }
 .pl-when.is-late b { color: var(--so-red); }
 .pl-when .spin { width: 11px; height: 11px; border-width: 1.5px; }
 .pl-handle { flex: 0 1 auto; color: var(--so-ink3); }
@@ -53,6 +54,21 @@
 .pl-post.is-cell .pl-code, .pl-post.is-cell .pl-handle { display: none; }
 .pl-post.is-cell .pl-ask { grid-column: 1 / -1; margin-top: 3px; font-size: 10.5px; line-height: 1.3; }
 .pl-post.is-cell .pl-ask svg { width: 11px; height: 11px; }
+/* Narrow days: the status gets a line of its own under the picture, and nothing runs over the edge. */
+@container day (max-width: 115px) {
+  .pl-post.is-cell .pl-open { grid-template-columns: 34px minmax(0, 1fr); gap: 0 5px; padding: 4px 1px 4px 3px; }
+  .pl-post.is-cell .thumb { grid-row: 1 / span 2; width: 34px; height: 42px; border-radius: 7px; }
+  .pl-post.is-cell .thumb-mark { padding: 0 2px; font-size: 8px; }
+  .pl-post.is-cell .pl-text { display: contents; }
+  .pl-post.is-cell .pl-when { gap: 3px; margin-top: 1px; }
+  .pl-post.is-cell .pl-title { display: -webkit-box; overflow: hidden; font-size: 10.5px; line-height: 12.5px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .pl-post.is-cell .pl-foot { grid-column: 1 / -1; min-height: 17px; }
+}
+@container day (max-width: 93px) {
+  .pl-post.is-cell .pl-when { flex-wrap: wrap; align-content: start; height: auto; font-size: 11px; line-height: 13px; }
+  .pl-post.is-cell .pl-when > b { flex-basis: 100%; }
+  .pl-post.is-cell .pl-title { display: none; }
+}
 @container day (min-width: 158px) {
   .pl-post.is-cell .pl-code, .pl-post.is-cell .pl-handle { display: block; }
   .pl-post.is-cell .pl-state { flex: 1; }
@@ -88,9 +104,10 @@
 .pl-post.is-row .pl-more:hover { background: var(--so-raise); color: var(--so-ink); }
 
 html[data-device='computer'] .pl-open:hover, html[data-device='computer'] .pl-post:has(.pl-more:is(:hover, :focus-visible)) .pl-open { background: var(--so-card2); }
-html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { top: 6px; right: 6px; width: 22px; height: 22px; opacity: 0; box-shadow: 0 0 0 2px var(--so-card2); transition: opacity 0.15s; }
+/* The menu button sits on the picture, so it never hides the time. */
+html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { top: 6px; left: 6px; width: 20px; height: 20px; background: rgba(0, 0, 0, 0.68); color: #fff; opacity: 0; transition: opacity 0.15s; }
+html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; left: 9px; width: 26px; height: 26px; }
 html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-more[aria-expanded='true'] { opacity: 1; }
-html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; right: auto; left: 9px; box-shadow: none; background: rgba(0, 0, 0, 0.62); color: #fff; }
 
 /* ---- Computer: what waits on the left, the weeks on the right ---- */
 .pl.is-desk { display: grid; grid-template-columns: 296px minmax(0, 1fr); height: 100%; min-height: 0; }
@@ -99,6 +116,21 @@ html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; right: auto; 
 .pl-head p { margin-top: 5px; color: var(--so-ink2); font-size: 13px; text-wrap: pretty; }
 .pl-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
 .is-desk .pl-do .btn { flex: 1 1 auto; min-height: 42px; padding-inline: 13px; }
+
+/* In a narrow window the same things go above the weeks. */
+.pl.is-narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.pl-band { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-width: 0; padding: 14px 16px 12px 24px; border-bottom: 1px solid var(--so-line); }
+.pl-band .pl-head { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.pl-band .pl-do { flex: none; flex-wrap: nowrap; margin: 0; }
+.pl-band .pl-alert { flex: 0 1 auto; width: auto; max-width: 100%; min-height: 34px; margin: 0; padding: 0 9px 0 11px; border-radius: 999px; font-size: 12.5px; }
+.pl-band .pl-chips { flex: 1 1 340px; gap: 6px; min-width: 0; margin: 0 -16px 0 0; padding: 0 16px 0 0; scrollbar-width: none; }
+.pl-band .pl-chips .chip b { font-size: 11.5px; }
+.pl-band .pl-alert ~ .pl-chips { flex-basis: 100%; }
+.pl-undated { flex: none; margin-left: auto; border-style: dashed; }
+.pl-undated b { color: var(--so-ink3); }
+.pl-band:not(:has(.pl-alert)) .pl-undated { order: 3; }
+.pl-undated.is-over { border: 1px solid var(--so-ink); background: var(--so-raise); color: var(--so-ink); }
+.pl-band-wait { display: block; width: 100%; height: 88px; }
 
 .pl-states { display: flex; flex-direction: column; gap: 10px; }
 .pl-states h3, .pl-wait h3, .pl-tray h3 { display: flex; align-items: center; gap: 7px; min-height: 22px; color: var(--so-ink3); font-size: 12px; font-weight: 500; }
@@ -134,10 +166,11 @@ html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; right: auto; 
 .pl-answer > span { display: flex; flex-wrap: wrap; gap: 4px; }
 .pl-answer .btn { min-height: 30px; padding-inline: 11px; font-size: 12px; }
 
-.pl-tray { position: sticky; bottom: 0; z-index: 2; flex: none; margin: auto -16px 0 -24px; padding: 10px 14px 14px 22px; border-top: 1px solid var(--so-line); border-radius: 0 0 0 26px; background: var(--so-panel); }
+.pl-tray { position: sticky; bottom: 0; z-index: 2; flex: none; margin: auto -16px 0 -24px; padding: 10px 14px 10px 22px; border-top: 1px solid var(--so-line); border-radius: 0 0 0 26px; background: var(--so-panel); }
 .pl-tray h3 { padding-left: 2px; color: var(--so-ink); font-size: 13px; font-weight: 600; }
-.pl-tray > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; max-height: 136px; margin: 4px -4px 0; overflow: hidden auto; }
-.pl-tray .pl-when em { font-size: 11px; }
+/* On a low screen the second row only peeks out, so that the lists above keep their room. */
+.pl-tray > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; max-height: clamp(84px, calc(100vh - 806px), 250px); margin: 4px -4px 0; overflow: hidden auto; }
+.pl-tray .pl-post.is-cell .pl-handle { display: block; font-size: 11px; }
 .pl-tray > p { padding: 16px 10px; border: 1px dashed var(--so-line2); border-radius: 14px; color: var(--so-ink3); font-size: 12.5px; text-align: center; }
 .pl-tray.is-over { background: var(--so-card); box-shadow: inset 0 0 0 1.5px var(--so-ink2); }
 .pl-bones { display: flex; flex-direction: column; gap: 10px; }
@@ -156,16 +189,27 @@ html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; right: auto; 
 .pl-month svg { width: 14px; height: 14px; color: var(--so-ink3); }
 .pl-filters { flex: 0 1 auto; justify-content: flex-end; }
 .pl-filters .field { flex: 0 0 auto; }
-.pl-filters .select { min-height: 34px; max-width: 170px; padding: 0 28px 0 13px; background-position: right 9px center; border-color: var(--so-line2); }
+.pl-filters .select { width: 128px; min-height: 34px; padding: 0 28px 0 13px; background-position: right 9px center; border-color: var(--so-line2); }
+@supports (field-sizing: content) {
+  .pl-filters .select { field-sizing: content; width: auto; max-width: 158px; }
+}
 .pl-filters .field.is-set .select { border-color: var(--so-ink2); font-weight: 600; }
 .pl-filters .combo { flex: 1 1 88px; min-width: 88px; max-width: 170px; }
+/* While somebody types, the field opens over its neighbour. */
+@container board (min-width: 861px) {
+  .pl-filters .combo { transition: margin-left 0.3s var(--so-ease), border-color 0.25s; }
+  .pl-filters .combo:focus-within { z-index: 2; max-width: none; margin-left: -124px; background: var(--so-panel); }
+}
 .pl-filters .seg > button { padding: 0 12px; }
 .pl-filters .combo .icb { width: 26px; height: 26px; margin-right: -2px; }
 .pl-filters .combo input::-webkit-search-cancel-button { display: none; }
 @container board (max-width: 860px) {
   .pl-bar { flex-wrap: wrap; }
   .pl-filters { flex: 1 1 100%; justify-content: flex-start; }
-  .pl-filters .field, .pl-filters .combo { flex: 1 1 100px; }
+  .pl-filters .combo { max-width: none; }
+}
+@container board (max-width: 600px) {
+  .pl-filters { flex-wrap: wrap; }
 }
 
 .pl-found { display: flex; align-items: center; gap: 12px; flex: none; min-height: 44px; padding: 5px 16px 5px 20px; border-top: 1px solid var(--so-line); background: var(--so-card); font-size: 13px; }
@@ -189,6 +233,7 @@ html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; right: auto; 
 .pl-day > header { display: flex; align-items: center; justify-content: space-between; flex: none; height: 28px; padding: 0 2px 0 4px; }
 .pl-date { display: inline-flex; align-items: center; gap: 4px; color: var(--so-ink2); font-size: 12px; white-space: nowrap; }
 .pl-date b { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 999px; font: 500 12.5px/1 var(--so-font); font-variant-numeric: tabular-nums; }
+.pl-date i { font-style: normal; }
 .pl-date.is-first { color: var(--so-ink); font-weight: 600; }
 .pl-date.is-first b { font-weight: 650; }
 .pl-date em { margin-left: 1px; color: var(--so-ink); font-size: 11.5px; font-style: normal; font-weight: 600; }
@@ -224,6 +269,16 @@ html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; right: auto; 
 .pl-stream:hover { border-color: var(--so-ink3); color: var(--so-ink); }
 .pl-stream svg { flex: none; width: 13px; height: 13px; }
 .pl-stream b { color: var(--so-ink); font: 600 11px/1 var(--so-mono); }
+@container day (max-width: 115px) {
+  .pl-date em { font-size: 11px; }
+  .pl-day.is-today .pl-date i { display: none; }
+  .pl-stream { gap: 5px; margin-inline: 1px; padding: 0 6px; }
+  .pl-stream:not(.is-row) > .clip { display: none; }
+}
+@container day (max-width: 93px) {
+  .pl-date em, .pl-post.is-cell .pl-ask svg { display: none; }
+  .pl-rest { padding: 0 4px; }
+}
 .pl-stream.is-row { height: 44px; margin: 0 0 4px; padding: 0 12px; border-radius: 14px; font-size: 13.5px; }
 .pl-stream.is-row > .clip { flex: 1; }
 .pl-stream.is-row b { margin-right: 4px; font-size: 12.5px; }
@@ -254,10 +309,14 @@ html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; right: auto; 
 /* ---- In somebody's hand ---- */
 .pl-ghost { position: fixed; top: 0; left: 0; z-index: 160; pointer-events: none; animation: so-fade 0.15s both; }
 .pl-ghost .thumb { border-radius: 12px; box-shadow: 0 0 0 2px var(--so-panel), 0 20px 34px -10px rgba(0, 0, 0, 0.7); transform: rotate(2.5deg); }
+.pl-ghost .thumb-mark { display: none; }
 .pl-ghost > b { position: absolute; top: calc(100% + 11px); left: 50%; padding: 7px 12px; border-radius: 999px; background: var(--so-ink); color: var(--so-panel); font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; translate: calc(-50% + var(--nudge, 0px)) 0; }
 .pl-ghost.is-up > b { top: auto; bottom: calc(100% + 11px); }
 .pl-ghost > b.is-no { background: var(--so-danger-fill); color: #fff; }
 html.pl-carrying, html.pl-carrying * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+.pl-within { display: contents; }
+html.pl-carrying .pl-post .pl-more { opacity: 0 !important; }
+html.pl-carrying .pl-post:not(.is-traded) .pl-open { background: transparent !important; }
 html.pl-carrying :is(.scrim, .pop) { visibility: hidden; pointer-events: none; }
 html.pl-carrying :is(.so-dock, .toasts) { opacity: 0; pointer-events: none; }
 
