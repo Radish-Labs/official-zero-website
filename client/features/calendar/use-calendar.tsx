@@ -1,0 +1,342 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { refresh, send, useApi } from '../../app/api.ts'
+import { t } from '../../app/i18n.ts'
+import { navigate, useQuery } from '../../app/router.tsx'
+import { useAt, useBrandId, useCan, useGo } from '../../app/session.tsx'
+import { Composer, type ComposerProps } from '../composer/composer.tsx'
+import { useNow } from '../../ui/dates.tsx'
+import { Menu, isPhone, layerOpen } from '../../ui/overlay.tsx'
+import { lastUndo, toast, toastError } from '../../ui/toast.tsx'
+import { PLATFORMS } from '../../../shared/platforms.ts'
+import { BOARD, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
+import type { Account } from '../../../shared/types.ts'
+import { addDays, clockOf, dayOf, weekStart, type Day } from '../../../shared/time.ts'
+import type { Anchor } from './anchor.ts'
+import { Ghost, useCarry, useGlide } from './carry.tsx'
+import { DayPanel, MoveDialog } from './dialogs.tsx'
+import type { Counts, PostTools } from './lead.tsx'
+import { useMoves, type Board } from './moves.ts'
+import { aim, byDay, inOrder, isFiltered, isSettled, matches, queue, stepDay, whyFixed, widen, type Aim, type Filters, type Goal, type Window } from './plan.ts'
+import { readStreams, streamsByDay, type DayTools, type Stream } from './weeks.tsx'
+
+/** What the page still knows when somebody comes back from the review screen. */
+type Memory = { window: Window; week: Day; anchor: Anchor | null; lead: number; query: string; from: string; back: boolean; /** The first day of the list on phones. */ start: Day }
+const memories = new Map<string, Memory>()
+
+const NONE: Filters = { status: '', account: '', campaign: '', q: '' }
+const STATUSES = BOARD.map((b) => b.id) as string[]
+/** The part for live streams may not be there. One “not found” is enough to know. */
+let noStreams = false
+
+/** Everything that the calendar knows and does. The computer and the phone draw it differently. */
+export function useCalendar() {
+  const brand = useBrandId()
+  const at = useAt()
+  const go = useGo()
+  const can = useCan()
+  const writer = can('create')
+  const approver = can('approve')
+  const now = useNow()
+  const today = dayOf(now)
+
+  const [memory] = useState<Memory>(() => {
+    const kept = memories.get(brand)
+    if (kept?.back) {
+      // The way back carries no filters of its own, so the page puts back the ones that were there.
+      if (!location.search && kept.query) history.replaceState(null, '', location.pathname + kept.query)
+      return { ...kept, back: false }
+    }
+    const asked = new URLSearchParams(location.search).get('day') ?? ''
+    const week = weekStart(/^\d{4}-\d\d-\d\d$/.test(asked) ? asked : dayOf(Date.now()))
+    const around = isPhone() ? { from: week, to: addDays(week, 34) } : { from: addDays(week, -35), to: addDays(week, 62) }
+    return { window: around, week, anchor: null, lead: 0, query: '', from: '', back: false, start: asked && isPhone() ? week : dayOf(Date.now()) }
+  })
+  const keep = useRef(memory)
+  useEffect(() => {
+    memories.set(brand, keep.current)
+    return () => void memories.set(brand, keep.current)
+  }, [brand])
+
+  const [query, change] = useQuery()
+  const status = query.get('status') ?? ''
+  const filters: Filters = useMemo(
+    () => ({ status: STATUSES.includes(status) ? (status as BoardStatus) : '', account: query.get('account') ?? '', campaign: query.get('campaign') ?? '', q: query.get('q') ?? '' }),
+    [status, query.get('account'), query.get('campaign'), query.get('q')],
+  )
+  const setFilters = useCallback((changes: Partial<Filters>) => change({ ...changes, day: null }), [])
+  const filtered = isFiltered(filters)
+
+  const [window_, setWindow] = useState(memory.window)
+  keep.current.window = window_
+  const reach = useCallback((week: Day, before?: number, after?: number) => setWindow((old) => widen(old, week, before, after)), [])
+
+  const board = useApi<Board>(at(`/board?from=${window_.from}&to=${window_.to}`), { keep: true })
+  const accountList = useApi<Account[]>(at('/accounts')).data
+  const accounts = useMemo(() => (accountList ?? []).filter((account) => !account.archived), [accountList])
+  const streamData = useApi(noStreams ? null : at(`/streams?from=${window_.from}&to=${window_.to}`), { keep: true })
+  if (streamData.error?.status === 404) noStreams = true
+  const streams = useMemo(() => streamsByDay(readStreams(streamData.data)), [streamData.data])
+
+  const root = useRef<HTMLDivElement>(null)
+  const glide = useGlide(root)
+  const moves = useMoves({ board, api: at, before: glide.note })
+  const { posts } = moves
+
+  /* ---- What the filters show ---- */
+
+  // A filter looks through everything, also through weeks that are not loaded.
+  const wide = new URLSearchParams({ limit: '200' })
+  if (filters.status) wide.set('board', filters.status)
+  if (filters.account && !(filters.account in PLATFORMS)) wide.set('account', filters.account)
+  if (filters.campaign) wide.set('campaign', filters.campaign)
+  if (filters.q.trim()) wide.set('q', filters.q.trim())
+  const search = useApi<{ items: PostCard[]; more: boolean }>(filtered ? at(`/posts?${wide}`) : null, { keep: true })
+  const shown = useMemo(() => posts.filter((post) => matches(post, filters)), [posts, filters])
+  const found = useMemo(() => {
+    if (!filtered) return []
+    const near = new Set(posts.map((post) => post.id))
+    return [...shown, ...(search.data?.items ?? []).filter((post) => !near.has(post.id) && matches(post, filters))].sort(inOrder)
+  }, [filtered, posts, shown, search.data, filters])
+  const days = useMemo(() => byDay(shown), [shown])
+
+  const counts = useMemo(() => {
+    const out = Object.fromEntries(STATUSES.map((id) => [id, 0])) as Counts
+    const others = { ...filters, status: '' as const }
+    if (filters.q.trim()) for (const post of posts.filter((p) => matches(p, others))) out[post.board]++
+    else
+      for (const group of board.data?.groups ?? []) {
+        const account = accounts.find((one) => one.id === group.account)
+        if (filters.account && filters.account !== group.account && filters.account !== account?.platform) continue
+        if (filters.campaign && filters.campaign !== group.campaign?.id && filters.campaign !== group.campaign?.code) continue
+        out[group.board] += group.n
+      }
+    return out
+  }, [board.data, posts, filters, accounts])
+  const campaigns = useMemo(() => {
+    const out = new Map<string, NonNullable<PostCard['campaign']>>()
+    for (const { campaign } of board.data?.groups ?? []) if (campaign) out.set(campaign.id, campaign)
+    return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }, [board.data])
+
+  const inFilter = useMemo(() => posts.filter((post) => matches(post, { ...filters, status: '', q: '' })), [posts, filters])
+  const todo = useMemo(() => queue(inFilter), [inFilter])
+
+  /* ---- Opening ---- */
+
+  const [from, setFrom] = useState(memory.from)
+  const link = useCallback((post: PostCard) => go(`/review/${post.id}?from=calendar`), [go])
+  const open = useCallback(
+    (post: PostCard, event?: MouseEvent) => {
+      if (event && (event.metaKey || event.ctrlKey || event.shiftKey)) return
+      Object.assign(keep.current, { query: location.search, from: post.id, back: true })
+      // The picture grows into the review screen, when it is on the page.
+      const box = root.current?.querySelector(`[data-post="${post.id}"] .thumb`)?.getBoundingClientRect()
+      const near = !!box && box.bottom > 0 && box.top < innerHeight
+      flushSync(() => {
+        setMenu(null)
+        setMore(null)
+        setFrom(near ? post.id : '')
+      })
+      navigate(link(post), { smooth: near })
+    },
+    [link],
+  )
+  useEffect(() => {
+    // The review screen loads ahead of time, so that the picture has somewhere to go.
+    const wait = setTimeout(() => void import('../review/page.tsx').catch(() => {}), 1200)
+    return () => clearTimeout(wait)
+  }, [])
+
+  /* ---- Moving ---- */
+
+  /** The time of day that each post had before it made room for another one. */
+  const own = useRef(new Map<string, string>())
+  const plan: Aim = {
+    posts,
+    now,
+    approver,
+    slots: (id) => accounts.find((account) => account.id === id)?.slots ?? [],
+    own: (id) => own.current.get(id),
+  }
+  const latest = useRef(plan)
+  latest.current = plan
+  const [moving, setMoving] = useState<PostCard | null>(null)
+  const [menu, setMenu] = useState<{ post: PostCard; at: HTMLElement | { x: number; y: number } } | null>(null)
+  const [more, setMore] = useState<{ day: Day; anchor: HTMLElement | null } | null>(null)
+  const [compose, setCompose] = useState<Omit<ComposerProps, 'close'> | null>(null)
+  const scroller = useRef<() => HTMLElement | null>(() => null)
+  const refocus = useRef('')
+
+  const act = (post: PostCard, goal: Goal, note?: string) => {
+    if (goal.kind === 'move' && goal.at !== null && post.scheduledAt !== null && !own.current.has(post.id)) own.current.set(post.id, clockOf(post.scheduledAt))
+    moves.act(post, goal, note)
+  }
+  const carry = useCarry({
+    find: moves.find,
+    aim: (post, day, upon) => aim(post, day, upon, latest.current),
+    drop: (post, box, goal) => {
+      setMore(null)
+      if (box) glide.put(post.id, box)
+      if (!goal) {
+        if (isSettled(post)) toast(t(whyFixed(post)!), { tone: 'info' })
+        return
+      }
+      act(post, goal)
+    },
+    scroller: () => scroller.current(),
+    lifted: () => (setTip(null), setMenu(null)),
+  })
+  useEffect(() => {
+    if (!carry.held) glide.glide()
+    if (!refocus.current) return
+    const id = refocus.current
+    const el = root.current?.querySelector<HTMLElement>(`[data-post="${id}"] .pl-open`)
+    refocus.current = ''
+    const target = el ?? root.current?.querySelector<HTMLElement>(`[data-day="${stepped.current}"] :is(.pl-rest, .pl-plus)`)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest' })
+  })
+  const stepped = useRef<Day>('')
+
+  /** Shift and an arrow key move the post that has the focus. */
+  const keys = (event: KeyboardEvent) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key]
+    const id = (event.target as Element).closest<HTMLElement>('[data-post]')?.dataset.post
+    const post = id && moves.find(id)
+    if (!by || !post || !event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || !writer) return
+    event.preventDefault()
+    const day = stepDay(post, by, now)
+    const goal = aim(post, day, '', latest.current)
+    if (goal.kind === 'move') {
+      refocus.current = post.id
+      stepped.current = day
+      reach(weekStart(day))
+    }
+    act(post, goal)
+  }
+  useEffect(() => {
+    const undo = (event: globalThis.KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return
+      if ((event.target as Element | null)?.closest?.('input, textarea, [contenteditable]') || layerOpen()) return
+      if (moves.undo()) return event.preventDefault()
+      const other = lastUndo()
+      if (other) (event.preventDefault(), other.run())
+    }
+    document.addEventListener('keydown', undo)
+    return () => document.removeEventListener('keydown', undo)
+  }, [moves.undo])
+
+  /* ---- A closer look at a small post ---- */
+
+  const [tip, setTip] = useState<{ post: PostCard; box: DOMRect } | null>(null)
+  const rest = useRef(0)
+  const over = (event: React.PointerEvent) => {
+    if (event.pointerType !== 'mouse' || carry.held) return
+    const el = (event.target as Element).closest<HTMLElement>('.pl-post.is-cell')
+    if (el && tip?.post.id === el.dataset.post) return
+    clearTimeout(rest.current)
+    const post = el && !(event.target as Element).closest('.pl-more') && moves.find(el.dataset.post!)
+    if (!post) return void (tip && setTip(null))
+    rest.current = window.setTimeout(() => el.isConnected && !layerOpen() && setTip({ post, box: el.getBoundingClientRect() }), tip ? 60 : 480)
+  }
+  const out = () => {
+    clearTimeout(rest.current)
+    if (tip) setTip(null)
+  }
+  useEffect(() => () => clearTimeout(rest.current), [])
+
+  /* ---- The menu of a post ---- */
+
+  const remove = async (post: PostCard) => {
+    try {
+      await send('DELETE', at(`/posts/${post.id}?version=${post.version}`))
+      const again = () => ['/board', '/posts', '/counts'].forEach((part) => refresh(at(part)))
+      again()
+      toast(t('Deleted'), {
+        note: post.title,
+        icon: 'trash',
+        action: { label: t('Undo'), run: () => void send('POST', at(`/posts/${post.id}/restore`)).then(again, toastError) },
+      })
+    } catch (error) {
+      toastError(error as Error)
+      refresh(at('/board'))
+    }
+  }
+  const onMenu = useCallback((post: PostCard, spot: HTMLElement | { x: number; y: number }) => {
+    clearTimeout(rest.current)
+    setTip(null)
+    setMenu({ post, at: spot })
+  }, [])
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const closeMore = useCallback(() => setMore(null), [])
+
+  const menuFor = (post: PostCard) => {
+    const free = writer && !isSettled(post)
+    const suggests = post.status === 'approved' && !approver
+    return (
+      <Menu
+        label={post.title}
+        anchor={menu!.at}
+        close={closeMenu}
+        items={[
+          { label: post.board === 'review' && approver ? t('Review it') : t('Open it'), icon: 'eye', onClick: () => open(post) },
+          free && { label: t('Change the content'), icon: 'edit', note: post.status === 'approved' ? t('It needs a new approval afterwards.') : undefined, onClick: () => setCompose({ postId: post.id }) },
+          free && { label: suggests ? t('Suggest another time') : t('Change date and time'), icon: 'clock', onClick: () => setMoving(post) },
+          free && !suggests && post.scheduledAt !== null && { label: t('Take off the date'), icon: 'minus', onClick: () => act(post, { kind: 'move', at: null }) },
+          !!post.liveUrl && { label: t('See it on {platform}', { platform: PLATFORMS[post.platform].name }), icon: 'open', href: post.liveUrl },
+          free && !suggests && 'line',
+          free && !suggests && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => void remove(post) },
+        ]}
+      />
+    )
+  }
+
+  const onNew = useCallback((day?: Day) => setCompose(day ? { day } : {}), [])
+  const saved = () => {
+    setCompose(null)
+    for (const part of ['/board', '/posts', '/counts']) refresh(at(part))
+  }
+
+  const many = useMemo(() => {
+    const seen = new Map<string, number>()
+    for (const account of accounts) seen.set(account.platform, (seen.get(account.platform) ?? 0) + 1)
+    return new Set([...seen].filter(([, n]) => n > 1).map(([platform]) => platform))
+  }, [accounts])
+  const tools: PostTools = {
+    now,
+    link,
+    open,
+    menu: onMenu,
+    named: (post) => many.has(post.platform),
+    waits: moves.waits,
+    held: carry.held?.post.id ?? '',
+    traded: carry.held?.goal?.kind === 'trade' ? carry.held.goal.other.id : '',
+    from,
+  }
+  const streamLink = useCallback((stream: Stream) => go(`/live/${stream.id}`), [go])
+  const dayTools: DayTools = { ...tools, hover: carry.held, canCreate: writer, streams, streamLink, onNew, onMore: (day, anchor) => setMore({ day, anchor }) }
+
+  const layers: ReactNode = (
+    <>
+      <Ghost held={carry.held} ghost={carry.ghost} />
+      {more && <DayPanel day={more.day} anchor={more.anchor} posts={days.get(more.day) ?? []} streams={filtered ? [] : (streams.get(more.day) ?? [])} streamLink={streamLink} tools={tools} canCreate={writer} onNew={onNew} close={closeMore} />}
+      {menu && menuFor(moves.find(menu.post.id) ?? menu.post)}
+      {moving && <MoveDialog post={moves.find(moving.id) ?? moving} plan={plan} act={act} close={() => setMoving(null)} />}
+      {compose && <Composer {...compose} close={() => setCompose(null)} onSaved={saved} />}
+    </>
+  )
+
+  return {
+    brand, now, today, writer, approver, query, change,
+    filters, setFilters, filtered, clear: () => setFilters(NONE), found, search,
+    board, accounts, campaigns, posts, shown, days, counts, todo, inFilter, streams: filtered ? NO_STREAMS : streams,
+    window: window_, reach, keep: keep.current, memory,
+    tools, dayTools: filtered ? { ...dayTools, streams: NO_STREAMS } : dayTools, held: carry.held, layers, tip,
+    setMore, onNew, scroller, root,
+    /** Everything that the root of the page listens to. */
+    listen: { onPointerDown: (event: React.PointerEvent) => (out(), writer && carry.press(event)), onPointerOver: over, onPointerLeave: out, onKeyDown: keys },
+  }
+}
+const NO_STREAMS = new Map<Day, Stream[]>()
+export type Calendar = ReturnType<typeof useCalendar>

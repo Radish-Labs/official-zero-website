@@ -61,7 +61,7 @@ const note = (value: string | undefined, max = 2000) => {
 const CARD = `
 SELECT p.*, a.platform, a.handle,
   (SELECT count(*) FROM post_media m WHERE m.post_id = p.id) AS media_count,
-  c.id AS cover_id, c.kind AS cover_kind, c.thumb AS cover_thumb,
+  c.id AS cover_id, c.kind AS cover_kind, c.thumb AS cover_thumb, c.duration_ms AS cover_duration,
   k.code AS campaign_code, k.name AS campaign_name
 FROM posts p
 JOIN accounts a ON a.id = p.account_id
@@ -88,25 +88,53 @@ export function toCard(row: Row): PostCard {
     board: boardStatus(status),
     changed: isChanged({ revision: row.revision, seenRevision: row.seen_revision, status: row.status }),
     revision: row.revision,
-    cover: row.cover_id ? { assetId: row.cover_id, kind: row.cover_kind, thumb: !!row.cover_thumb } : null,
+    cover: row.cover_id ? { assetId: row.cover_id, kind: row.cover_kind, thumb: !!row.cover_thumb, durationMs: row.cover_duration } : null,
     mediaCount: row.media_count,
     campaign: row.campaign_code ? { id: row.campaign_id, code: row.campaign_code, name: row.campaign_name } : null,
     proposal: row.proposed_at ? { at: row.proposed_at, by: json(row.proposed_by, NOBODY), note: row.proposed_note } : null,
     liveUrl: row.live_url,
     noted: !!row.note,
+    remark: [...(row.delivery === 'failed' ? row.delivery_note : ['sent_back', 'hold'].includes(row.status) ? row.note : '').replace(/\s+/g, ' ')].slice(0, 200).join(''),
     updatedAt: row.updated_at,
     version: row.version,
   }
 }
 
-/** The calendar: every post in the window, everything without a date, and the counts for the whole brand. */
+/**
+ * The calendar: every post in the window, everything without a date, and the counts for the whole brand. `waiting` holds what stops
+ * until somebody does something but is planned outside the window, so that no list on the page forgets it.
+ */
 export function board(ctx: Ctx, input: { from: string; to: string }) {
   guard(ctx, 'view', 'read')
   check(isDay(input.from) && isDay(input.to) && input.from <= input.to && at(input.to) - at(input.from) <= 400 * DAY, 'Choose a shorter period.')
+  const from = at(input.from)
+  const to = at(addDays(input.to, 1))
+  const order = 'ORDER BY coalesce(p.live_at, p.scheduled_at), p.id'
   const posts = ctx.db
-    .all(`${CARD} AND (p.scheduled_at IS NULL AND p.delivery <> 'live' OR coalesce(p.live_at, p.scheduled_at) >= ? AND coalesce(p.live_at, p.scheduled_at) < ?) ORDER BY coalesce(p.live_at, p.scheduled_at), p.id`, ctx.brand, at(input.from), at(addDays(input.to, 1)))
+    .all(`${CARD} AND (p.scheduled_at IS NULL AND p.delivery <> 'live' OR coalesce(p.live_at, p.scheduled_at) >= ? AND coalesce(p.live_at, p.scheduled_at) < ?) ${order}`, ctx.brand, from, to)
     .map(toCard)
-  return { posts, counts: counts(ctx), now: ctx.now }
+  const waiting = ctx.db
+    .all(
+      `${CARD} AND p.delivery <> 'live' AND (p.scheduled_at < ? OR p.scheduled_at >= ?)
+         AND (p.status IN ('review','sent_back','hold') OR p.proposed_at IS NOT NULL OR p.status = 'approved' AND (p.delivery = 'failed' OR p.delivery = 'none' AND p.scheduled_at < ?)) ${order} LIMIT 200`,
+      ctx.brand,
+      from,
+      to,
+      ctx.now,
+    )
+    .map(toCard)
+  return { posts, waiting, counts: counts(ctx), groups: groups(ctx), now: ctx.now }
+}
+
+/** The same counts split by account and campaign, so that a filter on the page shows true numbers without asking again. */
+function groups(ctx: Ctx): { account: string; campaign: { id: string; code: string; name: string } | null; board: BoardStatus; n: number }[] {
+  return ctx.db
+    .all(
+      `SELECT p.account_id, p.campaign_id, k.code, k.name, p.status, p.delivery, count(*) AS n FROM posts p LEFT JOIN campaigns k ON k.id = p.campaign_id
+       WHERE p.brand_id=? AND p.deleted_at IS NULL GROUP BY p.account_id, p.campaign_id, p.status, p.delivery`,
+      ctx.brand,
+    )
+    .map((row) => ({ account: row.account_id, campaign: row.code ? { id: row.campaign_id, code: row.code, name: row.name } : null, board: boardStatus(row as any), n: row.n }))
 }
 
 export function counts(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>) {

@@ -66,12 +66,14 @@ export type PostCard = {
   board: BoardStatus
   changed: boolean
   revision: number
-  cover: { assetId: string; kind: 'image' | 'video' | 'document'; thumb: boolean } | null
+  cover: { assetId: string; kind: 'image' | 'video' | 'document'; thumb: boolean; durationMs?: number | null } | null
   mediaCount: number
   campaign: { id: string; code: string; name: string } | null
   proposal: { at: number; by: Stamp; note: string } | null
   liveUrl: string
   noted: boolean
+  /** Why it waits, in a few words: the note of the reviewer, or what the network said when it was not sent. */
+  remark?: string
   updatedAt: number
   /** Send it back with every change. The server refuses a change to something that moved on in the meantime. */
   version: number

@@ -24,6 +24,11 @@ export function toast(title: string, options: Partial<Omit<Toast, 'id' | 'title'
 }
 /** Shows why something did not work. */
 export const toastError = (error: ApiError | Error) => toast(error.message, { tone: 'error' })
+/** Takes a message away as soon as it is no longer true, such as “Waiting for an answer”. */
+export const dropToast = (title: string) => {
+  list = list.filter((one) => one.title !== title)
+  tell()
+}
 export const clearToasts = () => {
   list = []
   tell()
