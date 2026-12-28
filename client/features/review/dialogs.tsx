@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { refresh, send, useAction, useApi } from '../../app/api.ts'
+import { make, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { t, tn } from '../../app/i18n.ts'
 import { useAt } from '../../app/session.tsx'
 import { Button, Check, TextArea } from '../../ui/controls.tsx'
@@ -63,7 +63,7 @@ export function CopyDialog({ post, close, onOpen }: { post: PostFull; close: () 
   const [chosen, setChosen] = useState<string[]>([])
   const [sameTime, setSameTime] = useState(true)
   const [copy, busy] = useAction(async () => {
-    const { ids } = await send<{ ids: string[] }>('POST', at(`/posts/${post.id}/copy`), { accountIds: chosen, sameSet: true, scheduledAt: sameTime && post.scheduledAt && post.scheduledAt > Date.now() ? post.scheduledAt : null })
+    const { ids } = await make<{ ids: string[] }>(at(`/posts/${post.id}/copy`), { accountIds: chosen, sameSet: true, scheduledAt: sameTime && post.scheduledAt && post.scheduledAt > Date.now() ? post.scheduledAt : null })
     refresh(at('/board'))
     refresh(at('/posts'))
     refresh(at('/counts'))

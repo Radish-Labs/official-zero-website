@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { send, useAction } from '../../app/api.ts'
+import { make, useAction } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, MoneyField, TextArea, TextField, cx } from '../../ui/controls.tsx'
@@ -134,7 +134,7 @@ export function ResultsForm({ live: current, close, saved }: { live: LiveFull; c
       if (value === undefined) return setWrong(true)
       values[key] = value !== null && key === 'live_minutes' ? value * MINUTE : value
     }
-    const next = await send<LiveFull>('POST', at(`/live/${live.id}/results`), { ...(Object.keys(values).length ? { values } : {}), ...(notes !== live.notes ? { notes } : {}), ...(before ? { tookPlace: true } : {}) })
+    const next = await make<LiveFull>(at(`/live/${live.id}/results`), { ...(Object.keys(values).length ? { values } : {}), ...(notes !== live.notes ? { notes } : {}), ...(before ? { tookPlace: true } : {}) })
     saved(next)
     toast(t('The results are saved.'))
     close()

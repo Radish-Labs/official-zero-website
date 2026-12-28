@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { t, tn } from '../../app/i18n.ts'
-import { refresh, send, useAction } from '../../app/api.ts'
+import { make, refresh, send, useAction } from '../../app/api.ts'
 import { navigate } from '../../app/router.tsx'
 import { useAt, useGo } from '../../app/session.tsx'
 import { Button, Chip, MoneyField, TextArea, TextField } from '../../ui/controls.tsx'
@@ -91,7 +91,7 @@ export function Builder({ close }: { close: () => void }) {
   const planOk = plan.name.trim().length >= 2 && !wrongDays(plan, today()) && !badRoas(plan.roas)
   const placeOk = checkPlace(place, places.data).ok
   const [create, busy] = useAction(async (start: boolean) => {
-    const page = await send<CampaignPageData>('POST', at('/campaigns'), { ...bodyOf(plan), landing: placeOk ? place : null, links: placeOk ? linksOf(spots) : [], start })
+    const page = await make<CampaignPageData>(at('/campaigns'), { ...bodyOf(plan), landing: placeOk ? place : null, links: placeOk ? linksOf(spots) : [], start })
     refresh(at('/campaigns'))
     refresh(at('/links'))
     if (page.links.length) setMade(page)
@@ -224,7 +224,7 @@ export function AddLinks({ campaign, close, done }: { campaign: CampaignFull; cl
   const ready = !!usual || checkPlace(place, places.data).ok
   const [create, busy] = useAction(async () => {
     const links = linksOf(spots).map((link) => ('to' in link || usual ? link : { ...link, to: place }))
-    const result = await send<{ links: TrackLink[] }>('POST', at(`/campaigns/${campaign.id}/links`), { links })
+    const result = await make<{ links: TrackLink[] }>(at(`/campaigns/${campaign.id}/links`), { links })
     refresh(at('/links'))
     done()
     setMade(result.links)

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Button, CopyButton, Select, TextField } from '../../ui/controls.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { toastError } from '../../ui/toast.tsx'
-import { refresh, send, useAction, useApi } from '../../app/api.ts'
+import { make, refresh, useAction, useApi } from '../../app/api.ts'
 import { useAt } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import type { CampaignCard, TrackLink } from '../../../shared/campaigns.ts'
@@ -47,7 +47,7 @@ function Links({ campaignId, setDraft, checked, now }: Props & { campaignId: str
   const use = (list: { one: Checked; link: TrackLink | null }[]) => setDraft((old) => list.reduce((next, { one, link }) => (link ? put(next, one, link, now, checked.length === 1) : next), old))
   const [create, creating] = useAction(async () => {
     const wanted = without.map(({ one }) => ({ placement: placementFor(one.version), platform: one.target.platform, accountId: one.target.id }))
-    const made = await send<{ links: TrackLink[] }>('POST', at(`/campaigns/${campaignId}/links`), { links: wanted })
+    const made = await make<{ links: TrackLink[] }>(at(`/campaigns/${campaignId}/links`), { links: wanted })
     use(without.map(({ one }, i) => ({ one, link: made.links[i] ?? null })))
     refresh(at('/campaigns'))
     refresh(at('/links'))

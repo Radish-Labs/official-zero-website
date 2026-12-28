@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PlaceProps } from '../../app/app.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
-import { send, useAction, useApi } from '../../app/api.ts'
+import { make, useAction, useApi } from '../../app/api.ts'
 import { navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useBrandId, useCan, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
@@ -150,7 +150,7 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
   const can = useCan()
   const go = useGo()
   const [copy] = useAction(async (page: PageCard) => {
-    const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: page.title }), 120) })
+    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: page.title }), 120) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const away = useAway()
@@ -267,7 +267,7 @@ function NewPage({ kind: first, campaign, pages, close }: { kind: PageKind; camp
   }, [wanted, kind])
 
   const [create, busy] = useAction(async () => {
-    const made = await send<PageFull>('POST', at('/pages'), {
+    const made = await make<PageFull>(at('/pages'), {
       kind,
       title: title.trim(),
       ...(template === 'copy' ? { from } : { template: template === 'empty-landing' ? 'empty' : template }),

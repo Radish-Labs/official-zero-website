@@ -10,6 +10,8 @@ export const server: Record<string, string> = {
   'You cannot see profit for this brand. Ask the owner for access.': 'Anda tidak bisa melihat profit brand ini. Minta aksesnya ke pemilik.',
   'That is too large to send in one go.': 'Terlalu besar untuk dikirim sekaligus.',
   'That could not be read. Reload the page and try again.': 'Tidak bisa dibaca. Muat ulang halaman, lalu coba lagi.',
+  'This is still being saved. Wait a moment, then try again.': 'Ini masih disimpan. Tunggu sebentar, lalu coba lagi.',
+  'This was sent before, but the answer got lost. Look whether it is there. If not, send it again.': 'Ini sudah pernah dikirim, tetapi jawabannya hilang. Cek dulu apakah sudah ada. Kalau belum, kirim lagi.',
   'This request did not come from the dashboard. Reload the page and try again.': 'Permintaan ini bukan dari dashboard. Muat ulang halaman, lalu coba lagi.',
   'Send this as JSON.': 'Kirim ini sebagai JSON.',
   'Only the owner can do this.': 'Hanya pemilik yang bisa melakukan ini.',

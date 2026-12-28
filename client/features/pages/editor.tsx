@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PlaceProps } from '../../app/app.tsx'
-import { api, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
+import { api, make, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
 import { useRead } from '../../app/read.ts'
 import { navigate } from '../../app/router.tsx'
 import { useAt, useBrand, useCan, useGo, useMe } from '../../app/session.tsx'
@@ -177,7 +177,7 @@ function Desk({ first }: { first: PageFull }) {
   }, toastError)
   const [copyPage] = useAction(async () => {
     if (!(await work.flush())) return
-    const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: doc.title }), 120) })
+    const made = await make<PageFull>(at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: doc.title }), 120) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const away = useAway()

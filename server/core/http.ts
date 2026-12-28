@@ -10,6 +10,7 @@ import { isBrand, type BrandId } from '../../shared/brands.ts'
 import { Problem, check, fail } from './errors.ts'
 import { requireBrand } from './actor.ts'
 import { browserActor } from './sessions.ts'
+import { once } from './once.ts'
 import type { Ctx } from './ctx.ts'
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -259,9 +260,16 @@ async function run(app: App, req: IncomingMessage, url: URL, route: Route, param
     else if (route.access !== 'person') requireBrand(call.actor, brand, route.access)
     call.ctx = app.ctx(call.actor, brand)
   }
-  const out = await route.handler(call)
-  if (out instanceof Reply) return out
-  return new Reply(JSON.stringify(out ?? { ok: true }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  // An answer that has its own headers, such as a file, is handed on as it is and never kept.
+  let own = null as Reply | null
+  const work = async () => {
+    const out = await route.handler(call)
+    if (out instanceof Reply) own = out
+    return own ? '' : JSON.stringify(out ?? { ok: true })
+  }
+  const key = route.access !== 'public' && route.method !== 'GET' && req.headers['x-zfm-once']
+  const body = key ? await once(app, { who: call.actor.id, method: route.method, address: url.pathname + url.search, key: String(key) }, work) : await work()
+  return own ?? new Reply(body, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
 }
 
 export function problemReply(problem: Problem): Reply {

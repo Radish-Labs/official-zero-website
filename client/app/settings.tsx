@@ -5,7 +5,7 @@ import { Dialog, Scrim, useLayer } from '../ui/overlay.tsx'
 import { Alert, Dot, Ready, ago, initials } from '../ui/data.tsx'
 import { Net } from '../ui/net.tsx'
 import { toast, toastError } from '../ui/toast.tsx'
-import { api, forgetAll, send, useAction, useApi } from './api.ts'
+import { api, forgetAll, make, send, useAction, useApi } from './api.ts'
 import { BrandContext, useAt, useBrand, useCan, useMe } from './session.tsx'
 import { changeLang } from './lang.ts'
 import { lang, t } from './i18n.ts'
@@ -259,7 +259,7 @@ function AddPerson({ close, done }: { close: () => void; done: () => void }) {
   const [taken, setTaken] = useState<{ name: string; since: number } | null>(null)
   const mayProfit = useCan()('profit')
   const [save, busy] = useAction(async () => {
-    const result = await send('POST', at('/team'), { name, login, role, profit, known: taken?.name })
+    const result = await make(at('/team'), { name, login, role, profit, known: taken?.name })
     done()
     if (result.link) return setAdded(result)
     toast(t('{name} can now open {brand}', { name: result.name, brand: brand.name }))

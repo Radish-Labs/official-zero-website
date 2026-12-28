@@ -32,6 +32,7 @@ npm run preview      # the demo as one file, dist/preview.html
 - Approving, publishing, auto-publish and keys also call `requirePerson(ctx.actor)`. No agent ever gets past that.
 - A change writes the row, the `audit()` line and `touch(ctx, area)` in one `ctx.db.tx(() => …)` (synchronous; never `await` inside).
 - `version` travels with every change; an old one gets a 409.
+- What makes something new is sent with `make('/posts', …)` and not with `send('POST', …)`. The answer to it can get lost, and then people press again: the key that `make` sends along lets the server give the first answer again instead of making a second one (`client/app/once.ts`, `server/core/once.ts`).
 - A day travels as `2026-12-25`. `t()` writes it for the reader, so the server never formats dates for people.
 - Say what went wrong with `fail(status, 'Sentence.', vars, code)` or `check(ok, 'Sentence.', status)`. The sentence is shown to people and is the translation key.
 - Unknown is `null`, never 0. Secrets are sealed with `seal(app.config.key, value, purpose)` and never leave the server.

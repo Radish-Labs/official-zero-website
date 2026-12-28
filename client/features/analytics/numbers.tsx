@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
+import { api, make, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { Button, Segmented, Select, TextField, cx, type Option } from '../../ui/controls.tsx'
@@ -52,7 +52,7 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
   const [reading, setReading] = useState(false)
   const turn = useRef(0)
   const address = (path: string, settings: Partial<ImportSettings>) => at(`${path}?name=${encodeURIComponent(file!.name)}&settings=${encodeURIComponent(JSON.stringify(settings))}`)
-  const upload = <T,>(path: string, settings: Partial<ImportSettings>) => api<T>(address(path, settings), { method: 'POST', raw: file!, headers: { 'Content-Type': 'application/octet-stream' } })
+  const upload = <T,>(path: string, settings: Partial<ImportSettings>, once?: { content: string }) => api<T>(address(path, settings), { method: 'POST', raw: file!, headers: { 'Content-Type': 'application/octet-stream' }, once })
   useEffect(() => {
     if (!file) return
     const mine = ++turn.current
@@ -63,7 +63,7 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
       .finally(() => mine === turn.current && setReading(false))
   }, [file, wish])
   const [save, busy] = useAction(async () => {
-    const result = await upload<ImportResult>('/analytics/imports', { ...look!.settings })
+    const result = await upload<ImportResult>('/analytics/imports', { ...look!.settings }, { content: `${file!.name} ${file!.size} ${file!.lastModified}` })
     after()
     toast(tn(result.values, '{n} number saved', '{n} numbers saved', { n: num(result.values) }), {
       action: { label: t('Undo'), run: () => void undo({ id: result.run, typed: false }) },
@@ -261,7 +261,7 @@ export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[
   const values = Object.fromEntries(keys.map((k) => [k, read(k)]).filter(([, v]) => v !== undefined))
   const bad = Object.values(values).some((v) => v === null)
   const [save, busy] = useAction(async () => {
-    const result = await send<{ run: number; saved: number; kept: MetricKey[]; platform: string }>('POST', at('/analytics/numbers'), { ...(post ? { postId: post.id } : { accountId: id }), day, values })
+    const result = await make<{ run: number; saved: number; kept: MetricKey[]; platform: string }>(at('/analytics/numbers'), { ...(post ? { postId: post.id } : { accountId: id }), day, values })
     after()
     toast(tn(result.saved, '{n} number saved', '{n} numbers saved'), {
       note: result.kept.length ? t('{platform} reported these itself, so they stay: {names}', { platform: result.platform, names: result.kept.map((k) => t(METRICS[k].label)).join(', ') }) : undefined,

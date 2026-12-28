@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, IconButton, Select, TextField } from '../../ui/controls.tsx'
 import { Confirm, Dialog } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
-import { send, useAction } from '../../app/api.ts'
+import { make, send, useAction } from '../../app/api.ts'
 import { useAt } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
@@ -50,7 +50,7 @@ export function AccountDialog({ account, close, done }: { account?: AccountView;
     async () => {
       const body = { handle, name, url, slots }
       if (account) await send('PATCH', at(`/accounts/${account.id}`), body)
-      else await send('POST', at('/accounts'), { platform, ...body })
+      else await make(at('/accounts'), { platform, ...body })
       toast(account ? t('Saved') : t('{handle} is added', { handle: handle.trim().replace(/^@+/, '') }))
       done()
       close()

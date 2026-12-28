@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { refresh, send, useAction, useApi } from '../../app/api.ts'
+import { make, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useBrand, useCan } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Alert, Empty, Ready, ago, nameOf } from '../../ui/data.tsx'
@@ -257,7 +257,7 @@ function GiveOrder({ order, close }: { order: OrderRow; close: () => void }) {
     setTried(true)
     if (wrong.campaign || wrong.note) return
     const before = order.decision
-    await send('POST', at('/profit/credit'), { order: order.id, campaignId: campaign === '-' ? null : campaign, note })
+    await make(at('/profit/credit'), { order: order.id, campaignId: campaign === '-' ? null : campaign, note })
     refresh(at('/profit'))
     refresh(at('/campaigns'))
     close()

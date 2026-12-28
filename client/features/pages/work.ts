@@ -17,24 +17,29 @@ export function useWork(first: PageFull) {
   const [state, setState] = useState<SaveState>('saved')
   const [problem, setProblem] = useState('')
   const [, redraw] = useReducer((n: number) => n + 1, 0)
-  const now = useRef({ page: first, doc: first.doc, saved: first.doc, tries: 0, gone: false })
+  // `sent` is on its way, or nobody knows whether it arrived. It goes once more before anything new does. Otherwise the page would take its
+  // own words for somebody else's.
+  const now = useRef({ page: first, doc: first.doc, saved: first.doc, tries: 0, sent: null as { doc: PageDoc; change: object } | null })
   const past = useRef<PageDoc[]>([])
   const future = useRef<PageDoc[]>([])
   const last = useRef({ key: '', at: 0 })
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const running = useRef<Promise<boolean> | null>(null)
-  const dirty = () => now.current.doc !== now.current.saved
+  const dirty = () => now.current.doc !== now.current.saved || !!now.current.sent
 
   const later = (ms: number) => {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void save(), ms)
   }
   const failed = (error: ApiError) => {
-    if (error.code === 'stale') setState('stale')
-    else if (error.status === 0 || error.status === 429 || error.status >= 500) {
+    if (error.status === 0 || error.status === 429 || error.status >= 500 || error.code === 'running') {
       setState('offline')
       later(Math.min(30_000, 3000 * ++now.current.tries))
-    } else {
+      return false
+    }
+    now.current.sent = null
+    if (error.code === 'stale') setState('stale')
+    else {
       setState('refused')
       setProblem(error.message)
     }
@@ -46,10 +51,11 @@ export function useWork(first: PageFull) {
     if (!dirty()) return Promise.resolve(true)
     const { page, doc, saved } = now.current
     const parts = Object.fromEntries(Object.entries(doc).filter(([key, value]) => value !== saved[key as keyof PageDoc]))
+    const sent = (now.current.sent ??= { doc, change: { version: page.version, ...parts } })
     setState('saving')
-    running.current = send<PageFull>('PATCH', at(`/pages/${page.id}`), { version: page.version, ...parts })
+    running.current = send<PageFull>('PATCH', at(`/pages/${page.id}`), sent.change)
       .then((next) => {
-        now.current = { ...now.current, page: next, saved: doc, tries: 0 }
+        now.current = { ...now.current, page: next, saved: sent.doc, tries: 0, sent: null }
         setPage(next)
         if (dirty()) (setState('waiting'), later(700))
         else setState('saved')
@@ -140,7 +146,7 @@ export function useWork(first: PageFull) {
     theirs: async () => {
       const next = await load()
       past.current = [...past.current.slice(-99), now.current.doc]
-      now.current = { ...now.current, page: next, doc: next.doc, saved: next.doc }
+      now.current = { ...now.current, page: next, doc: next.doc, saved: next.doc, sent: null }
       setPage(next)
       setDoc(next.doc)
       setState('saved')
@@ -148,7 +154,7 @@ export function useWork(first: PageFull) {
     /** Or keep ours. Theirs stays in the history as its own version. */
     ours: async () => {
       const next = await load()
-      now.current = { ...now.current, page: next, saved: next.doc }
+      now.current = { ...now.current, page: next, saved: next.doc, sent: null }
       setState('waiting')
       return save()
     },

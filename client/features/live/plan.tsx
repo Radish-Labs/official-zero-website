@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { send, useAction, useApi } from '../../app/api.ts'
+import { make, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, IconButton, Segmented, Select, TextArea, TextField, cx } from '../../ui/controls.tsx'
@@ -117,7 +117,7 @@ export function PlanForm({ live, day, close, done }: { live?: LiveFull; day?: Da
       ]
       for (const [key, unchanged] of same) if (unchanged) delete input[key]
     }
-    const next = live ? await send<LiveFull>('PATCH', at(`/live/${live.id}`), { version: live.version, ...input }) : await send<LiveFull>('POST', at('/live'), input)
+    const next = live ? await send<LiveFull>('PATCH', at(`/live/${live.id}`), { version: live.version, ...input }) : await make<LiveFull>(at('/live'), input)
     renew(at)
     toast(live ? t('Saved.') : t('The live is planned.'))
     close()

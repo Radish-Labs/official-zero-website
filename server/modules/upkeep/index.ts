@@ -2,6 +2,7 @@ import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { App } from '../../core/app.ts'
 import { copyTo } from '../../core/db.ts'
+import { forgetAnswers } from '../../core/once.ts'
 import { DAY, HOUR, at, dayOf } from '../../../shared/time.ts'
 
 /**
@@ -41,6 +42,7 @@ export function install(app: App) {
     const today = join(folderOf(app), `marketing-${dayOf(app.now())}.sqlite`)
     if (!existsSync(today) || !statSync(today).size) backup(app)
   })
+  app.jobs.every(6 * HOUR, 'upkeep.answers', () => void forgetAnswers(app))
   app.attention.push((ctx) => {
     if (app.config.mode !== 'live') return []
     const day = latest(app)

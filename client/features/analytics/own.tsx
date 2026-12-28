@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ApiError, refresh, send, useAction } from '../../app/api.ts'
+import { ApiError, api, make, refresh, send, useAction } from '../../app/api.ts'
 import { useAt, useCan } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, Chip, Field, Segmented, Select, TextField, cx } from '../../ui/controls.tsx'
@@ -128,7 +128,7 @@ function Editor({ metric, filters, close, saved }: { metric: CustomMetric | null
     const timer = setTimeout(async () => {
       try {
         const { from, to, compare, accounts } = filters
-        const found = await send<Tested>('POST', at('/metrics/test'), { formula, from, to, compare, ...(accounts.length ? { accounts } : {}) })
+        const found = await api<Tested>(at('/metrics/test'), { body: { formula, from, to, compare, ...(accounts.length ? { accounts } : {}) } })
         if (!stop.signal.aborted) setResult(found), setWrong('')
       } catch (error) {
         if (!stop.signal.aborted) setResult(null), setWrong((error as Error).message)
@@ -139,7 +139,7 @@ function Editor({ metric, filters, close, saved }: { metric: CustomMetric | null
   const [save, busy] = useAction(async () => {
     const body = { name: name.trim(), formula, unit, good, note: note.trim() }
     if (metric) await send('PATCH', at(`/metrics/${metric.id}`), { version: metric.version, ...body })
-    else await send('POST', at('/metrics'), body)
+    else await make(at('/metrics'), body)
     saved()
     toast(t('Saved'))
     close()

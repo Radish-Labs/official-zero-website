@@ -5,7 +5,7 @@ import { DayField, today } from '../../ui/dates.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { Empty } from '../../ui/data.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
-import { send, useAction } from '../../app/api.ts'
+import { make, send, useAction } from '../../app/api.ts'
 import { useAt, useBrand } from '../../app/session.tsx'
 import { lang, t } from '../../app/i18n.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
@@ -71,7 +71,7 @@ export function ConnectDialog({ owner, brands, close, done }: { owner: boolean; 
   const [made, setMade] = useState<{ id: string; page: ConnectionsPage } | null>(null)
   const [connect, busy] = useAction(
     async () => {
-      const result = await send<{ id: string; page: ConnectionsPage }>('POST', at('/connections'), { key, expiresOn, ...(shared ? { shared } : {}) })
+      const result = await make<{ id: string; page: ConnectionsPage }>(at('/connections'), { key, expiresOn, ...(shared ? { shared } : {}) })
       done()
       setMade(result)
     },

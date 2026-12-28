@@ -6,7 +6,7 @@ import { DropZone, useUploads } from '../../ui/media.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { today, useNow } from '../../ui/dates.tsx'
-import { api, refresh, send, useAction, useApi } from '../../app/api.ts'
+import { api, make, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useBrand, useBrandId, useCan, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { PLATFORMS, showsTitle, takesComment } from '../../../shared/platforms.ts'
@@ -361,7 +361,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   }
   const [create, creating] = useAction(async (submit: boolean) => {
     if (held(submit)) return
-    const { ids } = await send<{ ids: string[] }>('POST', at('/posts'), { posts: checked.map(({ version }) => bodyOf(version)), campaignId: draft.campaignId, submit })
+    const { ids } = await make<{ ids: string[] }>(at('/posts'), { posts: checked.map(({ version }) => bodyOf(version)), campaignId: draft.campaignId, submit }, keepId)
     toast(submit ? tn(ids.length, 'Sent for review', '{n} posts sent for review') : tn(ids.length, 'Draft saved', '{n} drafts saved'), { note: spread(checked.map(({ version }) => version.when)) })
     done(ids)
   }, toastError)

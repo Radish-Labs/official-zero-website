@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Page, Tool } from '../../app/shell.tsx'
-import { send, useAction, useApi } from '../../app/api.ts'
+import { api, send, useAction, useApi } from '../../app/api.ts'
 import { useRead } from '../../app/read.ts'
 import { Link, navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useCan, useGo, useMe } from '../../app/session.tsx'
@@ -92,7 +92,7 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
     let gone = false
     const look = async () => {
       if (document.hidden) return
-      const next = await send<LiveFull>('POST', at(`/live/${live.id}/look`), { auto: true }).catch(() => null)
+      const next = await api<LiveFull>(at(`/live/${live.id}/look`), { body: { auto: true } }).catch(() => null)
       if (!gone && next) latest.current(next)
     }
     const timer = setInterval(look, 4000)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { t, type Vars } from './i18n.ts'
+import { answered, keyFor } from './once.ts'
 
 /** What the server said, in the language of the reader. `code` is for the few cases that a screen handles itself. */
 export class ApiError extends Error {
@@ -14,33 +15,55 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: string; body?: unknown; signal?: AbortSignal; raw?: BodyInit; headers?: Record<string, string> }
+type Options = {
+  method?: string
+  body?: unknown
+  signal?: AbortSignal
+  raw?: BodyInit
+  headers?: Record<string, string>
+  /** For what a person sends. `content` is for what must never be done twice, and `thing` says which of those that share this address it is. */
+  once?: { content?: string; thing?: string }
+}
 
-export async function api<T = any>(path: string, { method, body, signal, raw, headers }: Options = {}): Promise<T> {
+export async function api<T = any>(path: string, { method, body, signal, raw, headers, once }: Options = {}): Promise<T> {
+  const verb = method ?? (body === undefined && raw === undefined ? 'GET' : 'POST')
+  const key = once?.content === undefined ? null : keyFor(verb, path, once.content, once.thing)
   let response: Response
+  let text: string
   try {
     response = await fetch(path, {
-      method: method ?? (body === undefined && raw === undefined ? 'GET' : 'POST'),
-      headers: { 'X-ZFM': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+      method: verb,
+      headers: { 'X-ZFM': '1', ...(key ? { 'X-ZFM-Once': key } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal,
       credentials: 'same-origin',
     })
+    text = await response.text()
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error
     throw new ApiError(t('No connection. Check your internet and try again.'), 0, 'offline')
   }
   if (response.status === 204) return undefined as T
-  const text = await response.text()
   let data: any = null
   try {
     data = text ? JSON.parse(text) : null
   } catch {}
+  // A proxy that waited too long, a fault and the question to sign in say nothing about what became of it, so the key stays for the next try.
+  if (once && data && response.status < 500 && response.status !== 401 && data.code !== 'running') answered(verb, path, once.thing)
   if (response.ok) return data as T
   if (response.status === 401 && !path.startsWith('/api/sign-in')) window.dispatchEvent(new Event('zfm:signed-out'))
   throw new ApiError(data?.error ? t(data.error, data.vars as Vars) : t('Something went wrong. Try again in a moment.'), response.status, data?.code ?? '', data?.vars)
 }
-export const send = <T = any>(method: string, path: string, body?: unknown) => api<T>(path, { method, body: body ?? {} })
+
+/** Sends a change. One that names the version it starts from can only be meant once, so sending it again after a lost answer is no second change. */
+export const send = <T = any>(method: string, path: string, body: unknown = {}) =>
+  api<T>(path, { method, body, once: { content: (body as { version?: number }).version !== undefined || /[?&]version=/.test(path) ? JSON.stringify(body) : undefined } })
+
+/**
+ * Makes something new, such as a post, a page or an invitation. Pressing again because the answer got lost never makes a second one.
+ * `thing` tells apart what goes to the same address, such as the drafts that wait in this browser.
+ */
+export const make = <T = any>(path: string, body: object, thing?: string) => api<T>(path, { method: 'POST', body, once: { content: JSON.stringify(body), thing } })
 
 /* ---- A small cache, so going back to a page shows it at once ---- */
 
