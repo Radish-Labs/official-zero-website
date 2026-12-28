@@ -142,6 +142,20 @@ export async function run({ demo, as, phone, picture }) {
   await small.getByRole('button', { name: 'Baca sekarang' }).click()
   await until('every account was read again', async () => (await reads.allInnerTexts()).every((text) => /dibaca baru saja/.test(text)))
   await fits(small, 'where the numbers come from')
+  // On a slow line the old table stays until the new one is there, with the names that belong to it.
+  await small.goto('/zero/analytics')
+  const aside = small.getByRole('region', { name: 'Berdampingan' })
+  await aside.getByRole('button', { name: 'Kampanye' }).click()
+  await aside.getByText('Segar tanpa gula').first().waitFor()
+  await small.route('**/analytics/table?*', async (route) => {
+    const response = await route.fetch()
+    await new Promise((r) => setTimeout(r, 700))
+    await route.fulfill({ response }).catch(() => {})
+  })
+  await aside.getByRole('button', { name: 'Format' }).click()
+  const between = []
+  await until('the table of the formats is there', async () => (between.push(await aside.innerText()), /Reel/.test(between.at(-1))))
+  check(!between.some((text) => /\bca_\w/.test(text)), 'an id is no name', between[0])
   const doors = await (await fetch(`${demo.url}/.well-known/oauth-authorization-server`)).json()
   const redirect_uri = 'http://127.0.0.1:9/callback'
   const { client_id } = await (await fetch(doors.registration_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [redirect_uri], token_endpoint_auth_method: 'none' }) })).json()

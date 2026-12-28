@@ -14,7 +14,7 @@ import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { dayOf } from '../../../shared/time.ts'
 import { Change, askText, campaignName, colourOf, formatName, num, plainDay, platformName, say, signed, wordOf, type Filters } from './bits.tsx'
 
-type Answer = { rows: { key: string; label: string; posts?: number; archived?: true; values: Record<string, { value: number | null; change?: number | null; about?: string; typed?: string[] }> }[] }
+type Answer = { by: string; rows: { key: string; label: string; posts?: number; archived?: true; values: Record<string, { value: number | null; change?: number | null; about?: string; typed?: string[] }> }[] }
 type View = 'accounts' | 'campaigns' | 'formats'
 
 const ACCOUNT_COLUMNS: MetricKey[] = ['views', 'reach', 'interactions', 'engagement', 'followers', 'growth']
@@ -91,12 +91,16 @@ function Split({ view, filters, set }: { view: 'campaigns' | 'formats'; filters:
   const at = useAt()
   const can = useCan()
   const go = useGo()
-  const keys: MetricKey[] = view === 'campaigns' ? ['views', 'interactions', 'visits', 'orders', 'net_sales', 'ad_spend', 'cost_per_order', ...(can('profit') ? (['contribution'] as MetricKey[]) : [])] : ['views', 'reach', 'interactions', 'engagement', 'shares', 'saves']
-  const table = useApi<Answer>(at(`/analytics/table${askText(filters, { by: view === 'campaigns' ? 'campaign' : 'format', measures: keys.join(',') })}`), { keep: true })
+  const by = view === 'campaigns' ? 'campaign' : 'format'
+  const keysOf = (what: string): MetricKey[] => (what === 'campaign' ? ['views', 'interactions', 'visits', 'orders', 'net_sales', 'ad_spend', 'cost_per_order', ...(can('profit') ? (['contribution'] as MetricKey[]) : [])] : ['views', 'reach', 'interactions', 'engagement', 'shares', 'saves'])
+  const table = useApi<Answer>(at(`/analytics/table${askText(filters, { by, measures: keysOf(by).join(',') })}`), { keep: true })
+  // The old table stays until the new one is there, with the columns and the names that belong to its rows.
+  const shown = table.data?.by ?? by
+  const campaigns = shown === 'campaign'
   const columns: Column<Answer['rows'][number]>[] = [
-    { key: 'name', label: view === 'campaigns' ? t('Campaign') : t('Format'), first: true, render: (r) => <span className="an-account"><strong>{view === 'formats' ? formatName(r.key) : campaignName(r.key, r.label)}</strong>{r.archived && <small>{t('Archived')}</small>}</span>, sort: (r) => r.label },
+    { key: 'name', label: campaigns ? t('Campaign') : t('Format'), first: true, render: (r) => <span className="an-account"><strong>{campaigns ? campaignName(r.key, r.label) : formatName(r.key)}</strong>{r.archived && <small>{t('Archived')}</small>}</span>, sort: (r) => r.label },
     { key: 'posts', label: t('Posts'), num: true, render: (r) => (r.posts == null ? MISSING : num(r.posts)), sort: (r) => r.posts },
-    ...keys.map((key): Column<Answer['rows'][number]> => ({
+    ...keysOf(shown).map((key): Column<Answer['rows'][number]> => ({
       key,
       label: t(METRICS[key].label),
       num: true,
@@ -104,13 +108,13 @@ function Split({ view, filters, set }: { view: 'campaigns' | 'formats'; filters:
       sort: (r) => r.values[key]?.value,
       render: (r) => (r.values[key]?.value == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : <>{say(r.values[key].value, METRICS[key].unit)}{r.values[key].typed && <Typed />}</>),
     })),
-    ...(view === 'campaigns' ? [{ key: 'open', label: '', render: (r: Answer['rows'][number]) => r.key !== NO_CAMPAIGN && <MoreMenu small bare label={t('More for {name}', { name: r.label })} items={[{ label: t('Only this campaign'), icon: 'filter', onClick: () => set({ campaign: r.key }) }, { label: t('Open campaign'), icon: 'campaigns', to: go(`/campaigns/${r.key}`) }]} />, width: 44, hidePhone: true }] : []),
+    ...(campaigns ? [{ key: 'open', label: '', render: (r: Answer['rows'][number]) => r.key !== NO_CAMPAIGN && <MoreMenu small bare label={t('More for {name}', { name: r.label })} items={[{ label: t('Only this campaign'), icon: 'filter', onClick: () => set({ campaign: r.key }) }, { label: t('Open campaign'), icon: 'campaigns', to: go(`/campaigns/${r.key}`) }]} />, width: 44, hidePhone: true }] : []),
   ]
   return (
     <Ready of={table}>
       {(data) =>
         data.rows.length ? (
-          <Table key={view} rows={data.rows} columns={columns} id={(r) => r.key} caption={t('Side by side')} start={{ key: 'views' }} onOpen={(r) => set(view === 'campaigns' ? { campaign: r.key } : { formats: [r.key] })} />
+          <Table key={shown} rows={data.rows} columns={columns} id={(r) => r.key} caption={t('Side by side')} start={{ key: 'views' }} onOpen={(r) => set(campaigns ? { campaign: r.key } : { formats: [r.key] })} />
         ) : (
           <Empty small icon="campaigns" title={t('Nothing in this period')} />
         )
