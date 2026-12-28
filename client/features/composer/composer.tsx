@@ -219,8 +219,8 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const changes = base && mine ? changesOf(base.shot, mine) : []
   const outcome = post ? outcomeOf(post, changes, can('approve')) : null
   const relinked = !!base && !!mine && base.shot.linkId !== mine.linkId
-  // A time that only followed the accounts is nothing that somebody wrote.
-  const written = (one: Draft) => JSON.stringify(touched ? one : { ...one, shared: { ...one.shared, when: null } })
+  // A time that only followed the accounts is nothing that somebody wrote, but another day is.
+  const written = (one: Draft) => JSON.stringify(touched || one.shared.when === null ? one : { ...one, shared: { ...one.shared, when: dayOf(one.shared.when) } })
   const dirty = post ? changes.length > 0 || relinked || !!reply.trim() : !isBlank(draft) && written(draft) !== written(start)
 
   /* ---- Nothing typed is ever lost ---- */
