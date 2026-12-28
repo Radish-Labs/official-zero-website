@@ -25,8 +25,8 @@ export function Activity() {
   const [older, setOlder] = useState<Line[]>([])
   const [more, setMore] = useState<boolean | null>(null)
   useEffect(() => (setOlder([]), setMore(null)), [address])
-  const [next, busy] = useAction(async (before: number) => {
-    const page = await api<Page>(`${address}&before=${before}`)
+  const [next, busy] = useAction(async (last: Line) => {
+    const page = await api<Page>(`${address}&before=${last.at}.${last.id}`)
     setOlder((old) => [...old, ...page.items])
     setMore(page.more)
   }, toastError)
@@ -48,7 +48,8 @@ export function Activity() {
       </div>
       <Ready of={first}>
         {(data) => {
-          const all = [...data.items, ...older.filter((one) => one.id < (data.items.at(-1)?.id ?? Infinity))]
+          const known = new Set(data.items.map((one) => one.id))
+          const all = [...data.items, ...older.filter((one) => !known.has(one.id))]
           if (!all.length) return <Empty icon="history" title={who || person ? t('Nothing with this filter') : t('Nothing happened yet')} />
           const days = [...new Set(all.map((one) => dayOf(one.at)))]
           return (
@@ -61,7 +62,7 @@ export function Activity() {
                   </ol>
                 </section>
               ))}
-              {(more ?? data.more) && <Button busy={busy} onClick={() => void next(all.at(-1)!.id)}>{t('Show older')}</Button>}
+              {(more ?? data.more) && <Button busy={busy} onClick={() => void next(all.at(-1)!)}>{t('Show older')}</Button>}
             </div>
           )
         }}

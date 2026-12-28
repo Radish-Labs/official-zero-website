@@ -86,7 +86,7 @@ CREATE TABLE audit_log (
   note TEXT NOT NULL,
   detail TEXT
 ) STRICT;
-CREATE INDEX audit_brand ON audit_log (brand_id, id);
+CREATE INDEX audit_brand ON audit_log (brand_id, at, id);
 CREATE INDEX audit_target ON audit_log (target_type, target_id, id);
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'The activity log is append-only'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'The activity log is append-only'); END;

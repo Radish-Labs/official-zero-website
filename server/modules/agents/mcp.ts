@@ -286,7 +286,7 @@ async function callTool(app: App, live: Live, id: Id, params: Json, version: str
   }
   if (!live.agent.scopes.includes(tool.scope)) {
     log(false, ['This permission was not given.'])
-    return missingScope(app, live, id, tool, version)
+    return missingScope(app, live, id, tool)
   }
   let args: Json = {}
   try {
@@ -363,13 +363,12 @@ function withoutEmpty(schema: Schema, args: Json): Json {
  * The app asked for something that the person did not give it. Claude reads a 403 and asks the person again; ChatGPT reads a field in the
  * answer. Both hear every permission that the connection should end up with, so a new sign-in does not lose the old ones.
  */
-function missingScope(app: App, live: Live, id: Id, tool: Tool, version: string): Done {
+function missingScope(app: App, live: Live, id: Id, tool: Tool): Done {
   const label = SCOPES.find((one) => one.id === tool.scope)!.label
   const scopes = SCOPES.map((one) => one.id).filter((one) => live.agent.scopes.includes(one) || one === tool.scope)
   const text = `This connection may not do this: “${label}”. ${live.person.name} can allow it by connecting again and choosing it there. Nothing was changed.`
   const header = challenge(app, scopes, { error: 'insufficient_scope', about: `This needs ${tool.scope}` })
   const result: Json = { content: [{ type: 'text', text }], isError: true, _meta: { 'mcp/www_authenticate': [header] } }
-  void version
   return live.grant.via === 'chatgpt.com' ? { body: answer(id, result) } : { body: answer(id, result), status: 403, headers: { 'WWW-Authenticate': header } }
 }
 

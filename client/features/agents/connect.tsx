@@ -3,19 +3,34 @@ import { t } from '../../app/i18n.ts'
 import { useBrand, useSession } from '../../app/session.tsx'
 import { Button, CopyButton, Segmented } from '../../ui/controls.tsx'
 import { Alert } from '../../ui/data.tsx'
+import { usePhone } from '../../ui/overlay.tsx'
 
 /** The address and the few steps, for one app at a time. The rest of the way happens in the app itself. */
 export function HowToConnect({ address }: { address: string }) {
   const { mode } = useSession()
   const brand = useBrand()
+  const phone = usePhone()
   const [app, setApp] = useState<'claude' | 'chatgpt'>('claude')
   const name = app === 'claude' ? 'Claude' : 'ChatGPT'
   const link = `https://claude.ai/customize/connectors?${new URLSearchParams({ modal: 'add-custom-connector', connectorName: 'Zero Foods Marketing', connectorUrl: address })}`
-  const copy = (
-    <div className="combo">
-      <input readOnly value={address} className="mono" onFocus={(e) => e.target.select()} aria-label={t('Address of this connection')} />
-      <CopyButton text={address} small kind={app === 'claude' ? 'ghost' : 'main'} />
-    </div>
+  const open = <Button kind="main" icon="open" href={link}>{t('Open Claude')}</Button>
+  // A phone is too narrow for the address and the button side by side, and half an address helps nobody.
+  const copy = phone ? (
+    <>
+      <p className="ag-address">{address}</p>
+      <div className="row">
+        {app === 'claude' && open}
+        <CopyButton text={address} kind={app === 'claude' ? 'ghost' : 'main'} />
+      </div>
+    </>
+  ) : (
+    <>
+      <div className="combo">
+        <input readOnly value={address} className="mono" onFocus={(e) => e.target.select()} aria-label={t('Address of this connection')} />
+        <CopyButton text={address} small kind={app === 'claude' ? 'ghost' : 'main'} />
+      </div>
+      {app === 'claude' && open}
+    </>
   )
   return (
     <div className="ag-how">
@@ -34,7 +49,6 @@ export function HowToConnect({ address }: { address: string }) {
             <strong>{t('Add this address in Claude')}</strong>
             <p>{t('The button opens Claude with everything filled in. By hand it is under Customize → Connectors → Add custom connector.')}</p>
             {copy}
-            <Button kind="main" icon="open" href={link}>{t('Open Claude')}</Button>
           </li>
           <li>
             <strong>{t('Press Add, then Connect')}</strong>

@@ -147,6 +147,13 @@ describe('signing an app in', () => {
     }
     assert.ok(!world.apps.seen.some((path) => path.startsWith('example.com')), 'only the two makers are ever asked')
 
+    // A maker that does not answer is no reason to say that the app is wrong.
+    world.apps.down = true
+    const busy = await open({ id: 'https://chatgpt.com/oauth/never-seen.json', redirect: CHATGPT.redirect })
+    world.apps.down = false
+    assert.equal(busy.status, 503)
+    assert.match(await busy.text(), /Try again/)
+
     // Once the address is known to be right, the app hears what is wrong.
     for (const [more, code] of [
       [{ code_challenge_method: 'plain' }, 'invalid_request'],
@@ -548,6 +555,19 @@ describe('the tools', () => {
     assert.equal(changed.status, 'review')
   })
 
+  test('what a reviewer put on hold stays on hold', async () => {
+    const id = newPost('Menunggu stok')
+    const dimas = { ...world.kit.ctx('zero', 'approver'), now: world.clock.now }
+    await posts.holdPost(dimas, id, { version: versionOf(id), note: 'Tunggu stok datang.' })
+    const agent = await agentFor(world, 'putri')
+    const post = await agent.call('posts_get', { post_id: id })
+    assert.equal(post.status, 'hold')
+    assert.match(await agent.refusal('posts_submit', { post_id: id, version: post.version }), /Only a person can take it off hold/)
+    assert.match(await agent.refusal('posts_revise', { post_id: id, version: post.version, note: 'x', caption: 'Lain', submit: true }), /Only a person can take it off hold/)
+    const better = await agent.call('posts_revise', { post_id: id, version: post.version, note: 'Lebih singkat', caption: 'Kopi pagi.' })
+    assert.equal(better.status, 'hold')
+  })
+
   test('new posts, one for each account, with their own words', async () => {
     const agent = await agentFor(world, 'putri')
     const made = await agent.call('posts_create', {
@@ -834,6 +854,23 @@ describe('seeing and stopping it', () => {
     await assert.rejects(sari.json('PATCH', `/api/agents/${id}`, { brands: [] }), { status: 400 })
   })
 
+  test('the calls of a connection name what they were about, but nothing of another brand', async () => {
+    const mine = newPost('Judul yang terlihat')
+    const secret = posts.createPosts(world.kit.ctx('jenang-gemi', 'creator'), { posts: [{ accountId: 'ac_jg_ig', title: 'Rahasia Jenang', caption: 'x' }] }).ids[0]
+    const putri = await Browser.as(world, 'putri')
+    const keys = await connect(world, putri, { brands: ['zero'], scopes: ['read'] })
+    const agent = new Agent(world, keys.access_token)
+    await agent.call('posts_get', { post_id: mine })
+    await agent.refusal('posts_get', { post_id: secret })
+    await agent.refusal('posts_list', { brand: 'jenang-gemi' })
+    const id = db().get('SELECT grant_id FROM agent_tokens WHERE id=?', sha256(keys.access_token))!.grant_id
+    const { items } = await putri.json('GET', `/api/agents/${id}/calls`)
+    assert.deepEqual(items.map((one: any) => [one.title, one.about, one.ok]), [['Find posts', '', false], ['Read one post', '', false], ['Read one post', 'Judul yang terlihat', true]])
+    assert.ok(!JSON.stringify(items).includes('Rahasia'))
+    // The reasons are sentences for people, without the names of tools or fields.
+    assert.ok(items.every((one: any) => one.ok || (one.why.message && !/_/.test(one.why.message))))
+  })
+
   test('the history shows who did it and for whom', async () => {
     const [sari, putri] = [await Browser.as(world, 'sari'), await Browser.as(world, 'putri')]
     const all = await sari.json('GET', '/api/b/zero/activity?who=agent')
@@ -847,8 +884,10 @@ describe('seeing and stopping it', () => {
     const sneaky = await putri.json('GET', '/api/b/zero/activity?person=us_sari')
     assert.ok(sneaky.items.every((one: any) => one.by.person === 'Putri'))
     const page = await sari.json('GET', '/api/b/zero/activity')
-    const next = await sari.json('GET', `/api/b/zero/activity?before=${page.items.at(-1).id}`)
-    assert.ok(next.items[0].id < page.items.at(-1).id)
+    const next = await sari.json('GET', `/api/b/zero/activity?before=${page.items.at(-1).at}.${page.items.at(-1).id}`)
+    const [last, first] = [page.items.at(-1), next.items[0]]
+    assert.ok(first.at < last.at || (first.at === last.at && first.id < last.id))
+    assert.ok(!page.items.some((one: any) => next.items.some((other: any) => other.id === one.id)))
     assert.equal((await putri.send('GET', '/api/b/jenang-gemi/activity')).status, 404)
   })
 })

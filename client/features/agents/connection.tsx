@@ -25,7 +25,7 @@ export type Connection = {
   calls: number
   state: 'on' | 'paused' | 'expired' | 'off'
 }
-type Call = { id: number; at: number; title: string; area: string; reads: boolean; brand: BrandId | null; ok: boolean; why: { message: string; vars: Record<string, string | number> } | null }
+type Call = { id: number; at: number; title: string; area: string; reads: boolean; brand: BrandId | null; about: string; ok: boolean; why: { message: string; vars: Record<string, string | number> } | null }
 
 export const day = (ms: number) => dayLabel(dayOf(ms), lang(), today())
 const AREA: Record<string, IconName> = { context: 'info', briefing: 'bell', posts: 'calendar', assets: 'library', accounts: 'person', campaigns: 'campaigns', links: 'link', pages: 'pages', articles: 'pages', live: 'live', analytics: 'analytics', metrics: 'analytics', profit: 'profit' }
@@ -120,7 +120,7 @@ function Calls({ id, many }: { id: string; many: boolean }) {
   }, toastError)
   return (
     <section className="ag-part">
-      <h4>{t('What it did')}</h4>
+      <h4>{t('What it asked for')}</h4>
       <Ready of={first}>
         {(data) => {
           const all = [...data.items, ...older.filter((one) => one.id < (data.items.at(-1)?.id ?? Infinity))]
@@ -132,10 +132,8 @@ function Calls({ id, many }: { id: string; many: boolean }) {
                   <li key={one.id} className={one.ok ? undefined : 'is-refused'}>
                     <Icon name={one.ok ? (AREA[one.area] ?? 'text') : 'lock'} />
                     <div>
-                      <strong>
-                        {one.title ? t(one.title) : t('Something that does not exist')}
-                        {many && one.brand && <span className="faint"> · {BRANDS[one.brand].name}</span>}
-                      </strong>
+                      <strong>{one.title ? t(one.title) : t('Something that does not exist')}</strong>
+                      {(one.about || (many && one.brand)) && <span>{[one.about, many && one.brand && BRANDS[one.brand].name].filter(Boolean).join(' · ')}</span>}
                       {!one.ok && <small>{t('Refused')}{one.why && <>: {t(one.why.message, one.why.vars)}</>}</small>}
                     </div>
                     <time>{ago(one.at)}</time>

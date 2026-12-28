@@ -1,6 +1,6 @@
 import type { App } from '../../core/app.ts'
 import type { Actor } from '../../core/actor.ts'
-import { requirePerson } from '../../core/actor.ts'
+import { can, requirePerson } from '../../core/actor.ts'
 import { audit, touch } from '../../core/ctx.ts'
 import { json, type Row } from '../../core/db.ts'
 import { check, missing } from '../../core/errors.ts'
@@ -155,7 +155,18 @@ export function endGrant(app: App, row: Row, actor: Actor, action: 'agent.ended'
   })
 }
 
-export type CallLine = { id: number; at: number; title: string; area: string; reads: boolean; brand: BrandId | null; ok: boolean; why: { message: string; vars: Record<string, string | number> } | null }
+export type CallLine = { id: number; at: number; title: string; area: string; reads: boolean; brand: BrandId | null; about: string; ok: boolean; why: { message: string; vars: Record<string, string | number> } | null }
+
+const NAMES = { po: ['posts', 'title'], as: ['assets', 'title'], ca: ['campaigns', 'name'], pg: ['pages', 'title'], st: ['streams', 'title'] } as const
+/** The name of the first thing that a call was about. An app can ask with any id, so a name only shows when the thing is in the brand of the call. */
+function named(app: App, brand: BrandId, target: string): string {
+  for (const id of target.split(' ')) {
+    const place = NAMES[id.slice(0, 2) as keyof typeof NAMES]
+    const found = place && app.db.get<{ name: string }>(`SELECT ${place[1]} AS name FROM ${place[0]} WHERE id=? AND brand_id=?`, id, brand)
+    if (found?.name) return found.name
+  }
+  return ''
+}
 
 /** What a connection did, newest first. Reading is in here too, and what was refused. */
 export function listCalls(app: App, actor: Actor, id: string, before = Number.MAX_SAFE_INTEGER): { items: CallLine[]; more: boolean } {
@@ -165,7 +176,8 @@ export function listCalls(app: App, actor: Actor, id: string, before = Number.MA
     items: rows.slice(0, 40).map((r) => {
       const tool = app.tools.find(r.tool)
       const [message, vars] = json<[string, Record<string, string | number>] | []>(r.note || null, [])
-      return { id: r.id, at: r.at, title: tool?.title ?? '', area: r.tool.split('_')[0], reads: tool?.readOnly ?? true, brand: isBrand(r.brand_id) ? r.brand_id : null, ok: !!r.ok, why: message ? { message, vars: vars ?? {} } : null }
+      const brand = isBrand(r.brand_id) ? r.brand_id : null
+      return { id: r.id, at: r.at, title: tool?.title ?? '', area: r.tool.split('_')[0], reads: tool?.readOnly ?? true, brand, about: brand && can(actor, brand, 'view') ? named(app, brand, r.target) : '', ok: !!r.ok, why: message ? { message, vars: vars ?? {} } : null }
     }),
     more: rows.length > 40,
   }

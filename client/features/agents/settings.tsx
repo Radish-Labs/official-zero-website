@@ -50,11 +50,10 @@ function Connections() {
       {({ address, connections }) => {
         const working = connections.filter((c) => c.state === 'on' || c.state === 'paused')
         const past = connections.filter((c) => !working.includes(c))
-        const mine = working.some((c) => c.person.me)
         const chosen = connections.find((c) => c.id === open)
         return (
           <div className="stack loose">
-            {mine ? (
+            {working.length ? (
               <div className="row ag-intro">
                 <p className="soft grow">{t('These apps work here with the rights of their person. They never approve or publish.')}</p>
                 <Button kind="main" icon="plus" onClick={() => setAdding(true)}>{t('Connect')}</Button>
@@ -62,13 +61,7 @@ function Connections() {
             ) : (
               <p className="soft">{t('Claude and ChatGPT can write posts, revise what was sent back and answer questions about your results. A person still approves and publishes everything.')}</p>
             )}
-            {!mine && <HowToConnect address={address} />}
-            {working.length > 0 && (
-              <section className="ag-part">
-                {!mine && <h4>{t('Connected by your team')}</h4>}
-                <List of={working} onOpen={setOpen} />
-              </section>
-            )}
+            {working.length ? <List of={working} onOpen={setOpen} /> : <HowToConnect address={address} />}
             {past.length > 0 && (
               <section className="ag-part is-past">
                 <h4>{t('Ended in the last 30 days')}</h4>
@@ -107,7 +100,7 @@ const List = ({ of, onOpen }: { of: Connection[]; onOpen: (id: string) => void }
             </small>
           </div>
           {state ? <span className={`pill ${state[0]}`}>{t(state[1])}</span> : c.calls > 0 && <span className="ag-count">{tn(c.calls, '{n} request', '{n} requests', { n: num(c.calls) })}</span>}
-          <Icon name="next" size={14} className="faint" />
+          <Icon name="next" size={14} className="ic faint" />
         </button>
       )
     })}

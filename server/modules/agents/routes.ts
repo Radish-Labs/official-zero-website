@@ -46,7 +46,7 @@ export function agentRoutes(app: App) {
     } catch (error) {
       if (!(error instanceof AskError)) throw error
       if (error.back) return new Reply(null, { Location: error.back, 'Cache-Control': 'no-store' }, 302)
-      return refusedPage(app, call.req)
+      return refusedPage(app, call.req, error.code)
     }
     return fileReply(join(app.config.webDir, 'index.html'), { ...pageHeaders(), 'Content-Type': 'text/html; charset=utf-8' })
   })
@@ -111,7 +111,7 @@ export function agentRoutes(app: App) {
   r.get('/api/b/:brand/voice', 'view', ({ ctx }) => getVoice(ctx))
   r.put('/api/b/:brand/voice', 'manage', async (call) => setVoice(call.ctx, accept(s.object({ text: s.text(LONGEST_VOICE + 200) }, ['text']), await call.body(30_000))))
   r.get('/api/b/:brand/activity', 'view', ({ ctx, query: q }) =>
-    activity(ctx, { who: q.get('who') ?? undefined, person: q.get('person') ?? undefined, kind: q.get('kind') ?? undefined, before: Number(q.get('before')) || undefined }),
+    activity(ctx, { who: q.get('who') ?? undefined, person: q.get('person') ?? undefined, kind: q.get('kind') ?? undefined, before: q.get('before') ?? undefined }),
   )
 }
 

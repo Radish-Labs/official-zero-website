@@ -108,12 +108,13 @@ async function read(app: App, url: URL): Promise<{ document: Record<string, unkn
     redirect: 'error',
     signal: AbortSignal.timeout(5000),
   })
+  if (response.status === 404 || response.status === 410) throw new OAuthError('invalid_client', 'There is no app at this address.')
   if (!response.ok || !response.body) throw new Error(`answered ${response.status}`)
   const parts: Uint8Array[] = []
   let size = 0
   for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
     size += part.length
-    if (size > LARGEST) throw new Error('is too large')
+    if (size > LARGEST) throw new OAuthError('invalid_client', 'The description of this app is too long.')
     parts.push(part)
   }
   const document = JSON.parse(Buffer.concat(parts).toString('utf8'))

@@ -29,16 +29,15 @@ export function seed(kit: Seed) {
     return { id, user: who.id, brands, at }
   }
   type Made = ReturnType<typeof connect>
+  const visits: { at: number; write: () => void }[] = []
   /** One visit: a few calls in a row, `gone` before now. */
   const visit = (to: Made, gone: number, calls: ([tool: string, target?: string] | [tool: string, target: string, why: string])[], brand: BrandId | null = to.brands[0]) => {
     let at = kit.now - gone
     if (at < to.at) return
     calls.forEach(([tool, target = '', why], i) => {
       at += (6 + ((i * 7) % 23)) * 1000
-      db.run(
-        'INSERT INTO agent_calls (at, grant_id, user_id, brand_id, tool, target, ok, note, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        at, to.id, to.user, tool === 'context_get' ? null : brand, tool, target, why ? 0 : 1, why ? JSON.stringify([why, {}]) : '', 9 + ((i * 13) % 41),
-      )
+      const line = [at, to.id, to.user, tool === 'context_get' ? null : brand, tool, target, why ? 0 : 1, why ? JSON.stringify([why, {}]) : '', 9 + ((i * 13) % 41)]
+      visits.push({ at, write: () => db.run('INSERT INTO agent_calls (at, grant_id, user_id, brand_id, tool, target, ok, note, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', ...line) })
     })
     db.run('UPDATE agent_grants SET calls = calls + ?, used_at = max(coalesce(used_at, 0), ?) WHERE id=?', calls.length, at, to.id)
   }
@@ -77,6 +76,7 @@ export function seed(kit: Seed) {
   const old = connect('gr_demo_codex', putri, { client: 'ap_demo0000000codex', name: 'Codex', via: 'local' }, ['zero'], ['read'], 16 * DAY, 30)
   visit(old, 15.9 * DAY, [['context_get'], ['posts_list'], ['posts_create', '', 'This permission was not given.']])
   db.run("UPDATE agent_grants SET revoked_at=?, revoked_by='us_putri' WHERE id='gr_demo_codex'", kit.now - 12 * DAY)
+  for (const { write } of visits.sort((a, b) => a.at - b.at)) write()
   audit({ db, brand: 'zero', actor: { type: 'user', id: putri.id, name: putri.name, owner: false, memberships: {}, sessionId: '' }, now: kit.now - 12 * DAY }, 'agent.ended', { type: 'agent', id: 'gr_demo_codex', name: 'Codex' })
 }
 

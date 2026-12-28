@@ -6,7 +6,6 @@ import { useMe, useSession } from '../../app/session.tsx'
 import { ROLE } from '../../app/shell.tsx'
 import { Button, Check, Chip, Segmented, Switch } from '../../ui/controls.tsx'
 import { Alert, Ready, ago } from '../../ui/data.tsx'
-import { Icon } from '../../ui/icons.tsx'
 import { toastError } from '../../ui/toast.tsx'
 import { allows, SCOPES, type Need, type Role, type Scope } from '../../../shared/access.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
@@ -70,7 +69,10 @@ function Question({ ask, query }: { ask: Ask; query: string }) {
         <header>
           <Mark />
           <h1>{t('Let {app} work in Marketing?', { app: name })}</h1>
-          <p>{only ? t('It works for you in {brand}, and only does what you choose here.', { brand: only }) : t('It works for you, and only does what you choose here.')}</p>
+          <p>
+            {only ? t('{app} works for you in {brand}, and only does what you choose here.', { app: name, brand: only }) : t('{app} works for you, and only does what you choose here.', { app: name })}{' '}
+            <strong>{t('{app} can never approve or publish. Only people do that.', { app: name })}</strong>
+          </p>
         </header>
 
         {via === 'local' && (
@@ -133,11 +135,6 @@ function Question({ ask, query }: { ask: Ask; query: string }) {
             )}
           </>
         )}
-
-        <p className="ag-never">
-          <Icon name="lock" />
-          <span>{t('{app} can never approve or publish anything. Only people do that, here in the dashboard.', { app: name })}</span>
-        </p>
       </div>
       <footer>
         <div>

@@ -45,7 +45,6 @@ export function Settings({ start, close }: { start: SettingsTab; close: () => vo
               type="button"
               role="tab"
               className="settings-tab"
-              style={{ width: '100%' }}
               aria-selected={one.id === tab}
               tabIndex={one.id === tab ? 0 : -1}
               onClick={() => setTab(one.id)}

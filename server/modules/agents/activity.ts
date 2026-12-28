@@ -10,7 +10,7 @@ export type ActivityLine = {
   target: { type: string; id: string; name: string }
   note: string
 }
-export type ActivityFilter = { who?: string; person?: string; kind?: string; before?: number }
+export type ActivityFilter = { who?: string; person?: string; kind?: string; before?: string }
 
 const WHO = ['user', 'agent', 'system']
 
@@ -20,13 +20,15 @@ export function activity(ctx: Ctx, input: ActivityFilter = {}): { items: Activit
   check(!input.who || WHO.includes(input.who), 'Choose people or apps.')
   const all = can(ctx.actor, ctx.brand, 'manage')
   const person = all ? input.person || '' : ctx.actor.type === 'agent' ? ctx.actor.userId : ctx.actor.id
+  // The place of a line is its time and then its number, so that a page starts exactly where the last one ended.
+  const [at = Number.MAX_SAFE_INTEGER, id = 0] = /^\d+\.\d+$/.test(input.before ?? '') ? input.before!.split('.').map(Number) : []
   const rows = ctx.db.all(
     `SELECT a.id, a.at, a.actor_type, a.actor_name, a.action, a.target_type, a.target_id, a.target_name, a.note, u.name AS person
      FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
-     WHERE a.brand_id = ? AND a.id < ? AND (? = '' OR a.actor_type = ?) AND (? = '' OR a.user_id = ?) AND (? = '' OR a.target_type = ?)
-     ORDER BY a.id DESC LIMIT 41`,
+     WHERE a.brand_id = ? AND (a.at, a.id) < (?, ?) AND (? = '' OR a.actor_type = ?) AND (? = '' OR a.user_id = ?) AND (? = '' OR a.target_type = ?)
+     ORDER BY a.at DESC, a.id DESC LIMIT 41`,
     ctx.brand,
-    input.before ?? Number.MAX_SAFE_INTEGER,
+    at, id,
     input.who ?? '', input.who ?? '',
     person, person,
     input.kind ?? '', input.kind ?? '',

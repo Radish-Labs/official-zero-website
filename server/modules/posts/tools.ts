@@ -27,7 +27,7 @@ const NEXT: Record<BoardStatus, string> = {
   draft: 'Revise it with posts_revise, or send it to a reviewer with posts_submit.',
   review: 'Nothing to do until a person decides. You can still revise it; it stays in review and is marked as changed.',
   sent_back: 'Change what reviewer_note asks for with posts_revise, say in note what you changed, then posts_submit.',
-  hold: 'Nothing to do until a person decides.',
+  hold: 'Nothing to do until a person takes it off hold. You cannot submit it.',
   approved: 'Nothing to do. For another time use posts_propose_time. A change of the content takes the approval away.',
   scheduled: 'Nothing to do. For another time use posts_propose_time. A change of the content takes the approval away.',
   live: 'Nothing to do. For a new version write a new post.',
@@ -130,6 +130,9 @@ const files = s.list(
 const time = s.moment('Jakarta date and time, such as 2026-12-30T19:00')
 const campaign = s.text(40, 'The code of a campaign, such as ZERO-0012')
 const title = s.text(200, 'A short working title. On YouTube this is the public title.')
+
+/** Hold is a decision of a reviewer, so an app cannot end it. */
+const notHeld = (post: PostFull) => check(post.board !== 'hold', 'A reviewer put this post on hold. Only a person can take it off hold, in the dashboard.', 409)
 
 type Files = { asset_id: string; alt?: string }[]
 const toMedia = (list: Files | undefined) => list?.map((f) => ({ assetId: f.asset_id, alt: f.alt ?? '' }))
@@ -305,6 +308,7 @@ export function postTools(app: App) {
         },
       ) {
         const now = posts.getPost(ctx, args.post_id)
+        if (args.submit) notHeld(now)
         const publicTitle = args.title !== undefined && !!PLATFORMS[now.platform].title
         const material = publicTitle || [args.caption, args.first_comment, args.link, args.files, args.format, args.account_id].some((one) => one !== undefined)
         check(
@@ -341,7 +345,10 @@ export function postTools(app: App) {
       brand: 'one',
       readOnly: false,
       input: s.object({ post_id: postId, version, note: s.text(2000, 'What you changed since the reviewer last saw it. Leave it out when posts_revise already said it.') }, ['post_id', 'version']),
-      run: (ctx, args: { post_id: string; version: number; note?: string }) => state(ctx, posts.submitPost(ctx, args.post_id, { version: args.version, note: args.note })),
+      run(ctx, args: { post_id: string; version: number; note?: string }) {
+        notHeld(posts.getPost(ctx, args.post_id))
+        return state(ctx, posts.submitPost(ctx, args.post_id, { version: args.version, note: args.note }))
+      },
     },
     {
       name: 'posts_propose_time',
