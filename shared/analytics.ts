@@ -33,6 +33,30 @@ export function comparison(period: Period, compare: Compare): Period | null {
   return { from: addDays(from, -lengthOf(period)), to: addDays(from, -1) }
 }
 
+/**
+ * The days of two periods that can be compared: like with like. `known` are the days of this period that have numbers. `open` is the
+ * day that is not over yet, or that was read halfway: half a day would always look like a fall, so it is left out on both sides, and so
+ * is every day that nobody has read yet. Null when less than half of the period is left.
+ */
+export function pairOf(period: Period, before: Period, known: Period | null, open: Day): { now: Period; before: Period; all: boolean } | null {
+  if (!known) return null
+  const to = known.to < open ? known.to : addDays(open, -1)
+  // Whole periods are compared as a whole, also when a month has more days than the one before.
+  if (known.from === period.from && to === period.to) return { now: period, before, all: true }
+  const now = { from: known.from, to }
+  if (now.from > now.to || lengthOf(now) * 2 < lengthOf(period)) return null
+  const from = addDays(before.from, daysBetween(period.from, now.from))
+  const end = addDays(from, lengthOf(now) - 1)
+  return from > before.to ? null : { now, before: { from, to: end < before.to ? end : before.to }, all: false }
+}
+
+/** The part of a period that lies between two days, or null when nothing is left. */
+export function cutTo(period: Period, from: Day | null, to: Day | null): Period | null {
+  if (!from || !to) return null
+  const cut = { from: period.from < from ? from : period.from, to: period.to > to ? to : period.to }
+  return cut.from <= cut.to ? cut : null
+}
+
 /** How a value over several days, posts or accounts came together. */
 export type How =
   /** Added up. */

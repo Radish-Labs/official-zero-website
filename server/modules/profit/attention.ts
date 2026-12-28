@@ -26,7 +26,7 @@ export function profitAttention(ctx: Ctx): Attention[] {
   if (open.spend.amount >= SMALL)
     out.push({ key: 'spend-open', level: 'amber', title: open.spend.count === 1 ? '{amount} of spend has no campaign yet.' : '{amount} of spend in {n} charges has no campaign yet.', vars: wordVars({ amount: open.spend.amount, n: open.spend.count }), to: '/profit?open=costs-open', action: 'Look' })
   if (!sees) return out
-  for (const c of campaignResults(ctx, book, null, true))
+  for (const c of campaignResults(ctx, span, book, null, true))
     if (c.advice?.tone === 'red' && (c.status === 'active' || c.status === 'paused'))
       out.push({ key: `campaign-loss:${c.id}`, level: c.status === 'active' ? 'red' : 'amber', title: '“{name}” loses money: {loss} in 4 weeks.', vars: { name: c.name, ...wordVars({ loss: -(c.result.contribution ?? -(c.result.ad_spend + c.result.campaign_costs)) }) }, to: `/profit?campaign=${c.id}`, action: 'Look', need: 'profit' })
   const missing = brandResult(book.mine).no_cost!

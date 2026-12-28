@@ -19,8 +19,8 @@ export type OrderRecord = {
   /** Who gets the credit, see attribution.ts. */
   campaign: { id: string; brand: BrandId } | null
   linkId: string | null
-  /** A person decided where it belongs, or that it belongs to no campaign. */
-  decided: boolean
+  /** The brands whose team decided where it belongs, or that it belongs to no campaign. */
+  decided: string[]
   lines: OrderLine[]
 }
 export type RefundRecord = { id: string; orderId: string; brand: BrandId | ''; day: Day; amount: number; label: string }
@@ -127,7 +127,7 @@ export function entriesOf(records: Records): Entry[] {
         campaignId: place === 'campaign' ? order.campaign!.id : null,
         via: place === 'cross' ? order.campaign!.id : null,
         linkId: order.linkId,
-        open: place === 'none' && !order.decided,
+        open: place === 'none' && !order.decided.includes(line.brand),
         sold: line.net,
         product_cost: line.cost,
         packing: line.packing,
@@ -305,13 +305,17 @@ export const FEW_ORDERS = 5
 /** With less spend than this, no orders is not a verdict yet. */
 export const LITTLE_SPEND = 250_000
 
-/** One plain recommendation for a campaign. The words are translation keys; the page formats the numbers. `blind`: see blindSpend. */
-export function advise(result: Result, campaign: { status: string; blind?: number }): Advice {
+/**
+ * One plain recommendation for a campaign. The words are translation keys; the page formats the numbers. `blind`: see blindSpend.
+ * `until`: sales and costs are only known until this day, although the period goes on.
+ */
+export function advise(result: Result, campaign: { status: string; blind?: number; until?: Day | null }): Advice {
   const { ad_spend, campaign_costs, contribution, roas, break_even_roas: need, no_cost } = result
   const spent = ad_spend + campaign_costs
   const ended = campaign.status === 'ended'
   const say = (tone: Advice['tone'], text: string, vars: Advice['vars'] = {}): Advice => ({ tone, text, vars })
   const blind = campaign.blind ?? 0
+  if (campaign.until) return say('amber', 'Not judged: sales and costs are only known until {day}.', { day: campaign.until })
   // Telling somebody to stop would be wrong when most of what the campaign sells is invisible here.
   if (spent && blind * 2 >= spent && (contribution == null || contribution < 0)) return say('amber', 'Cannot be judged here: {blind} went to marketplace ads, and orders there cannot be traced.', { blind })
   if (!result.orders) {

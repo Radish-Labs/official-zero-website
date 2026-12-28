@@ -4,7 +4,8 @@ import { json } from '../../core/db.ts'
 import { touch } from '../../core/ctx.ts'
 import { digestOf } from '../../core/ids.ts'
 import { BRAND_IDS } from '../../../shared/brands.ts'
-import type { Fresh } from '../../../shared/profit.ts'
+import { cutTo, pairOf } from '../../../shared/analytics.ts'
+import type { Fresh, Span } from '../../../shared/profit.ts'
 import { DAY, HOUR, MINUTE, addDays, addMonths, dayOf, monthOf, type Day } from '../../../shared/time.ts'
 import { creditOf, tagOf, campaignCode, type Known } from './attribution.ts'
 import { ExecutiveProblem, linkOf, readCompany, readOrders, readRefunds, readSales, readSpend, readStatus, sendCampaigns, type FeedCommitted, type FeedGap, type FeedOrder, type FeedRefund, type FeedSale, type FeedSpend } from './executive.ts'
@@ -21,6 +22,8 @@ export const STALE = 6 * HOUR
 
 export const PART_IDS = ['orders', 'refunds', 'sales', 'spend', 'company'] as const
 export type PartId = (typeof PART_IDS)[number]
+/** Sales without their costs look brilliant and costs without their sales look like a disaster, so these four only count together. */
+export const TOGETHER = ['orders', 'refunds', 'sales', 'spend'] as const satisfies readonly PartId[]
 export type Outcome = { state: 'ok' | 'part' | 'failed'; note: string; changed: boolean; parts: Partial<Record<PartId | 'status', { ok: boolean; count: number; note: string }>> }
 
 const running = new WeakMap<App, Promise<Outcome>>()
@@ -110,7 +113,7 @@ async function work(app: App, { far }: { far?: boolean }): Promise<Outcome> {
         const store = await read()
         const count = db.tx(() => {
           const stored = store()
-          cover(db, part, span.from, app.now())
+          cover(db, part, span.from, started)
           return stored
         })
         done(part, count)
@@ -284,7 +287,8 @@ export function knownOf(db: Db): Known {
     links,
     tags,
     campaigns: new Map(db.all('SELECT id, code, brand_id FROM campaigns').map((c) => [campaignCode(c.code), { id: c.id, brand: c.brand_id }])),
-    decisions: new Map(db.all('SELECT order_id, campaign_id FROM order_credits').map((d) => [d.order_id, { campaignId: d.campaign_id }])),
+    // Each team decides for its own products, and one of them can give the order to a campaign. The first one keeps it.
+    decisions: new Map(db.all('SELECT order_id, campaign_id FROM order_credits WHERE campaign_id IS NOT NULL ORDER BY at DESC').map((d) => [d.order_id, { campaignId: d.campaign_id }])),
   }
 }
 
@@ -316,15 +320,16 @@ const setting = (db: Db, name: string) => db.get<{ value: string }>("SELECT valu
 const setSetting = (db: Db, name: string, value: string, now: number) =>
   db.run("INSERT INTO settings (brand_id, name, value, updated_at) VALUES ('', ?, ?, ?) ON CONFLICT (brand_id, name) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", name, value, now)
 
+/** From which day on a part was read, and in which run. All parts of one run have the same moment, so a part that is behind is easy to see. */
 type Coverage = Partial<Record<PartId, { from: Day; at: number }>>
 export const coverage = (db: Db) => json<Coverage>(setting(db, 'executive.coverage'), {})
-function cover(db: Db, part: PartId, from: Day, now: number) {
+function cover(db: Db, part: PartId, from: Day, started: number) {
   const all = coverage(db)
   const before = all[part]
   // After a long break there are days in between that nobody read, so the old days do not count any more until they are read again.
   const joined = before && dayOf(before.at) >= from
-  all[part] = { from: joined && before.from < from ? before.from : from, at: now }
-  setSetting(db, 'executive.coverage', JSON.stringify(all), now)
+  all[part] = { from: joined && before.from < from ? before.from : from, at: started }
+  setSetting(db, 'executive.coverage', JSON.stringify(all), started)
 }
 /**
  * Older sales in Executive are totals that somebody typed in, and the sales per day do not have them. A gap names the first day after
@@ -340,21 +345,43 @@ export function salesStart(gaps: Pick<FeedGap, 'id' | 'month' | 'note'>[]): Day 
 /** The first day for which orders, refunds, sales and spend were all read, and on which Executive already knew something. */
 export function coveredFrom(db: Db): Day | null {
   const all = coverage(db)
-  const parts = (['orders', 'refunds', 'sales', 'spend'] as const).map((part) => all[part]?.from)
+  const parts = TOGETHER.map((part) => all[part]?.from)
   if (!parts.every(Boolean)) return null
   // Days before the first sale in Executive were read too, but a comparison with them would say nothing.
   const first = db.get<{ day: Day | null }>('SELECT min(day) AS day FROM (SELECT min(day) AS day FROM ex_orders WHERE gone_at IS NULL UNION ALL SELECT min(day) FROM ex_sales)')?.day
   const start = setting(db, 'executive.sales_from')
   return [...(parts as Day[]), ...(first ? [first] : []), ...(start ? [start] : [])].reduce((a, b) => (a > b ? a : b))
 }
+/**
+ * The last day for which all four are known, when that was read, and which of them hold the others back. A part that fails for days
+ * does that on purpose: with its half of the truth missing, every campaign would look lost or brilliant.
+ */
+export function coveredTo(db: Db, now: number): Pick<Fresh, 'to' | 'at' | 'late'> {
+  const all = coverage(db)
+  const unread = TOGETHER.filter((part) => !all[part])
+  if (unread.length) return { to: null, at: null, late: unread }
+  const times = TOGETHER.map((part) => all[part]!.at)
+  const at = Math.min(...times)
+  const late = at < Math.max(...times) ? TOGETHER.filter((part) => all[part]!.at === at) : []
+  // The others went on during the day on which one part stopped, so that day is only half known. Today is not over for anybody.
+  return { to: late.length && dayOf(at) < dayOf(now) ? addDays(dayOf(at), -1) : dayOf(at), at, late }
+}
+type Asks = { db: Db; now: number }
+/** The days of a period for which sales and costs are known, or null when there is none. */
+export const knownDays = ({ db, now }: Asks, span: Span): Span | null => cutTo(span, coveredFrom(db), coveredTo(db, now).to)
+/** Which days of two periods can be compared, or null when the earlier one is not known from its first to its last day. */
+export function comparable(ask: Asks, span: Span, before: Span): ReturnType<typeof pairOf> {
+  const old = knownDays(ask, before)
+  if (old?.from !== before.from || old.to !== before.to) return null
+  return pairOf(span, before, knownDays(ask, span), dayOf(coveredTo(ask.db, ask.now).at!))
+}
 
 export function freshnessOf(app: App): Fresh {
   const { db } = app
-  const from = coveredFrom(db)
-  if (!linkOf(app)) return { state: 'off', at: null, note: 'Executive is not connected yet.', running: false, from }
-  const last = db.get("SELECT state, note, ended_at FROM sync_runs WHERE source='executive' AND state<>'running' ORDER BY id DESC LIMIT 1")
-  const good = db.get("SELECT ended_at FROM sync_runs WHERE source='executive' AND state IN ('ok','part') ORDER BY id DESC LIMIT 1")
-  return { state: last ? last.state : 'never', at: good?.ended_at ?? null, note: last ? last.note : 'The first refresh is still to come.', running: isRunning(app), from }
+  const known = { from: coveredFrom(db), ...coveredTo(db, app.now()) }
+  if (!linkOf(app)) return { ...known, state: 'off', note: 'Executive is not connected yet.', running: false }
+  const last = db.get("SELECT state, note FROM sync_runs WHERE source='executive' AND state<>'running' ORDER BY id DESC LIMIT 1")
+  return { ...known, state: last ? last.state : 'never', note: last ? last.note : 'The first refresh is still to come.', running: isRunning(app) }
 }
 
 /* ---- The campaign list for Executive ---- */

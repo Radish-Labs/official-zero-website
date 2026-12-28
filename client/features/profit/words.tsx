@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react'
 import { lang, t } from '../../app/i18n.ts'
+import { Alert } from '../../ui/data.tsx'
 import { today } from '../../ui/dates.tsx'
-import { CHANNELS, SPEND_CHANNELS, executiveWords, wordVars, type Span } from '../../../shared/profit.ts'
+import { CHANNELS, SPEND_CHANNELS, executiveWords, wordVars, type Remark, type Span } from '../../../shared/profit.ts'
 import { idr, idrShort } from '../../../shared/money.ts'
 import { dayLabel, daysBetween, monthName } from '../../../shared/time.ts'
 
@@ -24,6 +25,9 @@ export function say(text: string, vars: Record<string, string | number> = {}): s
   if (typeof vars.note === 'string') words.note = fromExecutive(vars.note)
   return t(text, words)
 }
+
+/** Above a list: which of its days nobody knows, and why. Otherwise an empty list would look like a period without sales. */
+export const Unknown = ({ remarks }: { remarks: Remark[] }) => (remarks.length ? <Alert tone="amber" title={remarks.map((r) => say(r.text, r.vars)).join(' ')} /> : null)
 
 /** A sentence in which some of the words are more than text, for example a bold amount. */
 export function rich(text: string, parts: Record<string, ReactNode>): ReactNode {

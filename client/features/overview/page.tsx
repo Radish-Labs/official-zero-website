@@ -7,7 +7,7 @@ import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t } from '../../app/i18n.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Alert, Bone, Delta, Empty, Kpis, Ready, ago, type Kpi } from '../../ui/data.tsx'
-import { PeriodPicker, periodLabel, today, type Period } from '../../ui/dates.tsx'
+import { PeriodPicker, periodLabel, periodOf, today, type Period } from '../../ui/dates.tsx'
 import { usePhone } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Figure } from '../../charts/figure.tsx'
@@ -15,7 +15,7 @@ import { LineChart } from '../../charts/plot.tsx'
 import { Composer } from '../composer/composer.tsx'
 import { METRICS, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { MISSING, idr, idrShort, num, numShort, percent, times } from '../../../shared/money.ts'
-import { addDays, dayLabel, isDay } from '../../../shared/time.ts'
+import { dayLabel } from '../../../shared/time.ts'
 import type { Overview } from '../../../shared/overview.ts'
 import { BestPosts, CampaignLines, Todo, Week } from './parts.tsx'
 import './overview.css'
@@ -23,11 +23,7 @@ import './overview.css'
 /** A period from the address, so that a link and the way back show the same numbers. */
 export function usePeriod(days = 28): [Period, (next: Period) => void] {
   const [query, change] = useQuery()
-  const now = today()
-  const from = query.get('from')
-  const to = query.get('to')
-  const period = isDay(from) && isDay(to) && from <= to && to <= now ? { from, to } : { from: addDays(now, 1 - days), to: now }
-  return [period, (next) => change({ from: next.from, to: next.to })]
+  return [periodOf(query, days), (next) => change({ from: next.from, to: next.to })]
 }
 
 const show = (key: MetricKey, value: number | null | undefined, short = false) => {

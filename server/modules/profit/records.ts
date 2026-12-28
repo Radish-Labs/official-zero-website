@@ -27,7 +27,7 @@ function toOrders(rows: Row[], lines: Row[], campaignBrand: Map<string, BrandId>
       affiliate: !!o.affiliate,
       campaign: brand ? { id: o.campaign_id, brand } : null,
       linkId: o.link_id,
-      decided: !!o.decided,
+      decided: o.decided ? o.decided.split(',') : [],
       lines: (byOrder.get(o.order_id) ?? []).map((l) => ({ brand: brandOr(l.brand_id), sku: l.sku, name: l.name, quantity: l.quantity, net: l.net, cost: l.cost, packing: l.packing, variable: l.variable })),
     }
   })
@@ -42,7 +42,7 @@ function inBlocks<T>(ids: string[], read: (ids: string[]) => T[]): T[] {
   return out
 }
 
-const DECIDED = 'EXISTS (SELECT 1 FROM order_credits d WHERE d.order_id = o.order_id) AS decided'
+const DECIDED = '(SELECT group_concat(d.brand_id) FROM order_credits d WHERE d.order_id = o.order_id) AS decided'
 /** The orders with these numbers, with every line. Orders that Executive no longer lists are left out. */
 export function ordersById(db: Db, ids: string[]): Map<string, OrderRecord> {
   const unique = [...new Set(ids)].filter(Boolean)

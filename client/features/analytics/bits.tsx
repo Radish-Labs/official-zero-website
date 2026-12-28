@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '../../app/router.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
-import { today } from '../../ui/dates.tsx'
+import { periodOf, today } from '../../ui/dates.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Popover } from '../../ui/overlay.tsx'
 import { Delta } from '../../ui/data.tsx'
@@ -9,7 +9,7 @@ import { cx } from '../../ui/controls.tsx'
 import { COLORS } from '../../charts/scale.ts'
 import { METRICS, isMetric, type MetricKey, type Unit } from '../../../shared/metrics.ts'
 import { MISSING, decimal, duration, idr, idrShort, num, numShort, percent, times } from '../../../shared/money.ts'
-import { addDays, dayLabel, isDay, type Day } from '../../../shared/time.ts'
+import { dayLabel, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { COMPARE, comparison, type Cell, type Compare, type CustomMetric, type Period, type Report, type ReportAccount } from '../../../shared/analytics.ts'
 
@@ -57,15 +57,10 @@ export const plainDay = (day: Day, weekday = false) => dayLabel(day, lang(), tod
 export type Filters = Period & { compare: Compare; accounts: string[]; formats: string[]; campaign: string }
 export function useFilters() {
   const [query, change] = useQuery()
-  const now = today()
-  const from = query.get('from')
-  const to = query.get('to')
-  const good = isDay(from) && isDay(to) && from! <= to! && to! <= now
   const compare = query.get('compare') as Compare
   const list = (name: string) => (query.get(name) ?? '').split(',').filter(Boolean)
   const filters: Filters = {
-    from: good ? from! : addDays(now, -27),
-    to: good ? to! : now,
+    ...periodOf(query),
     compare: COMPARE.includes(compare) ? compare : 'before',
     accounts: list('accounts'),
     formats: list('formats'),

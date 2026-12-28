@@ -120,7 +120,7 @@ export type CampaignResult = {
   name: string
   status: string
   result: Result
-  before: Result | null
+  compared: Pick<Compared, 'now' | 'before'> | null
   /** Products of other brands that people bought after a click on this campaign. They belong to the other brand's result. */
   others: { sold: number; orders: number }
   /** Given to this campaign in Executive, but not paid yet. */
@@ -164,23 +164,32 @@ export type Unassigned = {
 export type FreshState = 'ok' | 'part' | 'failed' | 'never' | 'off'
 export type Fresh = {
   state: FreshState
-  /** When everything or most of it was last read. */
+  /** Until this moment everything is known. The part that was read the longest ago decides, so one part that fails is never hidden. */
   at: number | null
   note: string
   running: boolean
-  /** The first day that was read completely. Earlier days are unknown. */
+  /** Sales and costs are known from this day … */
   from: Day | null
+  /** … until this one. The days outside are unknown and in no number. null: some part was never read. */
+  to: Day | null
+  /** The parts that hold the others back, because they were not read for longer, or never. */
+  late: string[]
 }
+
+/** Like with like: the days of this period that can be compared, and the same days of the period before. */
+export type Compared = { span: Span; now: Result; beforeSpan: Span; before: Result }
 
 export type ProfitPage = {
   span: Span
-  /** The period to compare with, or null when it was not read completely. */
-  beforeSpan: Span | null
+  /** The days of it for which sales and costs are known. Every number is about these days only. */
+  known: Span | null
   /** May this person see costs, margins and contribution? */
   sees: boolean
   fresh: Fresh
-  result: Result
-  before: Result | null
+  /** null when no day of the period is known. The remarks say why. */
+  result: Result | null
+  /** null when the period before is not completely known. */
+  compared: Compared | null
   complete: boolean
   remarks: Remark[]
   campaigns: CampaignResult[]

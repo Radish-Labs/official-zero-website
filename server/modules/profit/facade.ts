@@ -1,12 +1,15 @@
 import type { Ctx } from '../../core/ctx.ts'
 import { guard } from '../../core/ctx.ts'
 import type { Values } from '../../../shared/metrics.ts'
-import type { Result } from '../../../shared/profit.ts'
+import type { Remark, Result } from '../../../shared/profit.ts'
 import { WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { add, advise, blindSpend, group, type Entry } from './contribution.ts'
-import { bookOf, brandResult, gapSentence, profitDays, remarksOf, seesProfit } from './service.ts'
+import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit } from './service.ts'
 import { freshnessOf } from './sync.ts'
+
+/** Which days are known, and which days of two periods can be compared. The same answer as on the profit page. */
+export { comparable, knownDays } from './sync.ts'
 
 /** What the rest of the app may ask about money. Everything comes from the copy of Executive's records. */
 export type Span = { from: Day; to: Day }
@@ -21,9 +24,11 @@ export type Money = {
   values: Values
   /** Only our own website, for example to compare orders with visits. Only for a whole brand. */
   website?: Values
+  /** The days that the values are about. null: nothing is known, and there are no values. */
+  known: Span | null
   /** False when a part is missing, such as a product without a cost or a wallet month that was not imported. */
   complete: boolean
-  /** Why, as sentences that are translation keys. */
+  /** What to know about the values, as sentences that are translation keys. */
   notes: { text: string; vars?: Record<string, string | number> }[]
   /** Only for a campaign, and only for people who may see profit: what to do with it, in one sentence. */
   advice?: { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string> }
@@ -50,18 +55,25 @@ function valuesOf(r: Result, sees: boolean): Values {
 }
 const website = (entries: Entry[]) => entries.filter((e) => e.channel === WEBSITE)
 
-export function moneyOfBrand(ctx: Ctx, span: Span): Money {
+/** The sentences of the profit page for the other pages. That today is not over is said there already. */
+const notesOf = (remarks: Remark[]) =>
+  remarks
+    .filter((r) => r.level === 'missing' || r.key === 'fees' || r.key === 'before')
+    .map(({ key, text, vars = {} }) => (key.startsWith('gap:') ? gapSentence(key.slice(4), { source: String(vars.source), month: vars.month as string | undefined, note: String(vars.note) }) : { text, vars: wordVars(vars) }))
+
+/** `before` is the period that the page compares with, because what is missing there changes the comparison. */
+export function moneyOfBrand(ctx: Ctx, span: Span, before: Span | null = null): Money {
   guard(ctx, 'view', 'read')
-  if (!freshnessOf(ctx.app).from) return { values: {}, complete: false, notes: [] }
   const sees = seesProfit(ctx)
   const book = bookOf(ctx, span)
-  const result = brandResult(book.mine)
-  const remarks = remarksOf(ctx, span, book, result, sees)
+  const result = book.known && brandResult(book.mine)
+  const remarks = remarksOf(ctx, span, book, result, sees, before)
   return {
-    values: valuesOf(result, sees),
-    website: valuesOf(add(website(book.mine)), sees),
+    values: result ? valuesOf(result, sees) : {},
+    ...(result ? { website: valuesOf(add(website(book.mine)), sees) } : {}),
+    known: book.known,
     complete: !remarks.some((r) => r.level === 'missing'),
-    notes: remarks.filter((r) => r.level === 'missing').map(({ key, text, vars = {} }) => (key.startsWith('gap:') ? gapSentence(key.slice(4), { source: String(vars.source), month: vars.month as string | undefined, note: String(vars.note) }) : { text, vars: wordVars(vars) })),
+    notes: notesOf(remarks),
   }
 }
 
@@ -70,12 +82,16 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
   guard(ctx, 'view', 'read')
   const sees = seesProfit(ctx)
   const status = new Map(ctx.db.all('SELECT id, status, archived_at FROM campaigns WHERE brand_id=?', ctx.brand).map((c) => [c.id as string, (c.archived_at ? 'ended' : c.status) as string]))
+  const { known, mine } = bookOf(ctx, span)
+  const until = missingAfter(ctx, span, known)
+  const days = notesOf(dayRemarks(ctx, span))
   const out = new Map<string, Money>()
-  for (const [id, entries] of group(bookOf(ctx, span).mine, (e) => e.campaignId)) {
+  for (const [id, entries] of group(mine, (e) => e.campaignId)) {
     const result = add(entries)
     const missing = sees && result.no_cost!.units ? [{ text: 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: wordVars(result.no_cost) }] : []
-    const advice = sees ? advise(result, { status: status.get(id) ?? '', blind: blindSpend(entries) }) : undefined
-    out.set(id, { values: valuesOf(result, sees), complete: !missing.length, notes: missing, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) }, breakEvenRoas: result.break_even_roas } : {}) })
+    const advice = sees ? advise(result, { status: status.get(id) ?? '', blind: blindSpend(entries), until }) : undefined
+    const notes = [...days, ...missing]
+    out.set(id, { values: valuesOf(result, sees), known, complete: !notes.length, notes, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) }, breakEvenRoas: result.break_even_roas } : {}) })
   }
   return out
 }
