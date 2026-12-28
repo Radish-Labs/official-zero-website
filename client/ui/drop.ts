@@ -31,7 +31,8 @@ export function useDropAnywhere(active: boolean, onFiles: (files: File[], place:
     if (!active) return
     let timer: ReturnType<typeof setTimeout>
     const carries = (event: DragEvent) => holdsFiles(event) && !layerOpen(part?.current)
-    const place = ({ target }: DragEvent) => latest.current.placeOf(target instanceof Element ? target : ((target as Node).parentElement ?? document.body))
+    // A message can lie over the day that somebody aims at, and nobody means the message.
+    const place = ({ clientX, clientY }: DragEvent) => latest.current.placeOf(document.elementsFromPoint(clientX, clientY).find((one) => !one.closest('.toasts')) ?? document.body)
     const moving = (event: DragEvent) => {
       if (!carries(event)) return
       event.preventDefault()

@@ -332,8 +332,12 @@ export async function run({ as, demo, phone, picture }) {
       await form.waitFor({ state: 'detached' })
       await putri.getByText('“zero-tea-hari” is in the library').waitFor()
 
-      // The older draft goes, and the file goes into the new post on its day.
+      // The older draft goes, and the file goes into the new post on its day, although that message lies right over the day.
+      const { x, y, width, height } = await cell(day).boundingBox()
+      const over = await putri.addStyleTag({ content: `.toasts { top: ${y + height / 2 - 20}px !important; bottom: auto !important; left: ${x + width / 2}px !important; }` })
+      check(await putri.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.toasts'), [x + width / 2, y + height / 2]), 'the message lies over the day')
       await drop(putri, cell(day), [second])
+      await over.evaluate((style) => style.remove())
       await form.getByText('You did not finish this one').waitFor()
       await button('Delete').click()
       await until('the file is in the new post', async () => (await form.locator('.cmp-tile img').count()) === 1)
