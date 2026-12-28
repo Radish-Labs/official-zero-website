@@ -558,7 +558,10 @@ describe('the feed', () => {
     assert.equal((await call(src.pathname + src.search)).status, 200)
     assert.equal((await call(src.pathname)).status, 404, 'the picture is not public yet')
     assert.equal((await see(first, 'jenang-gemi')).status, 404)
-    assert.equal((await see(first.slice(0, -1) + 'x')).status, 404)
+    // Always another letter, whatever the address happens to start or end with
+    const other = (c: string) => (c === 'a' ? 'b' : 'a')
+    assert.equal((await see(other(first[0]) + first.slice(1))).status, 404)
+    assert.equal((await see(first.slice(0, -1) + other(first.at(-1)!))).status, 404)
     assert.equal((await see('')).status, 404)
     page = pages.renewPreview(kit.ctx('zero'), page.id)
     assert.notEqual(token(page), first)
