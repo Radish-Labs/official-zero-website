@@ -203,6 +203,12 @@ function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) 
         ]}
       />
       {advice && <p className={cx('cp-advice', advice.tone && `t-${advice.tone}`)}>{say(advice)}</p>}
+      {data.others && v.orders ? (
+        <p className="soft cp-small cp-notes">
+          {t('It also sold {amount} for other brands.', { amount: idrShort(data.others.sold) })}
+          <Why label={t('Sold for other brands')}>{t('These products are not in the numbers above. They count for their own brand, and for none of its campaigns.')}</Why>
+        </p>
+      ) : null}
       {!data.complete && <p className="faint cp-small cp-notes">{data.notes.map(say).join(' ')}</p>}
     </>
   )
@@ -333,7 +339,11 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
       <div className="section-head">
         <h2>{t('Posts')}</h2>
         <span className="push row tight">
-          {shown.length < posts.length && <Button kind="plain" small onClick={() => setAll(true)}>{t('Show all {n}', { n: posts.length })}</Button>}
+          {data.postCount > posts.length ? (
+            <Link to={go(`/calendar?campaign=${data.campaign.id}`)}>{t('All {n} in the calendar', { n: num(data.postCount) })}</Link>
+          ) : (
+            shown.length < posts.length && <Button kind="plain" small onClick={() => setAll(true)}>{t('Show all {n}', { n: posts.length })}</Button>
+          )}
           {add && <Button small icon="plus" onClick={add}>{t('New post')}</Button>}
         </span>
       </div>
@@ -377,7 +387,7 @@ function Costs({ data }: { data: CampaignPageData }) {
       <div className="card-head">
         <div className="grow">
           <h2>{t('Costs')}</h2>
-          <p>{t('Ad spend is assigned to campaigns in Executive, under Ads.')}</p>
+          <p>{t('Costs get their campaign in Executive, under “Ads without a campaign”.')}</p>
         </div>
       </div>
       {c.budget != null && (
@@ -413,7 +423,7 @@ function Costs({ data }: { data: CampaignPageData }) {
           ))}
         </ul>
       ) : (
-        <p className="soft cp-small">{never ? t('Executive is not connected yet, so paid orders and costs are not known.') : t('Nothing is assigned yet. In Executive, open Ads, choose the top-up or bill and pick {code}.', { code: c.code })}</p>
+        <p className="soft cp-small">{never ? t('Executive is not connected yet, so paid orders and costs are not known.') : t('Nothing is assigned yet. In Executive, open “Ads without a campaign”, choose the charge and pick {code}.', { code: c.code })}</p>
       )}
       {costs.items.length > items.length && <Button kind="plain" small className="cp-start" onClick={() => setAll(true)}>{tn(costs.items.length - items.length, 'Show 1 more', 'Show {n} more')}</Button>}
     </section>

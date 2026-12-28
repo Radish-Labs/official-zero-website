@@ -40,7 +40,7 @@ export function postRoutes(app: App) {
   r.get('/api/b/:brand/posts', 'view', ({ ctx, query }) =>
     posts.findPosts(ctx, {
       ...filterOf(query),
-      order: query.get('order') === 'new' ? 'new' : 'time',
+      order: (['new', 'near'] as const).find((order) => order === query.get('order')) ?? 'time',
       before: Number(query.get('before')) || undefined,
       limit: Number(query.get('limit')) || undefined,
     }),

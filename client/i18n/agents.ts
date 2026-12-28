@@ -40,7 +40,7 @@ export const agents: Record<string, string> = {
   'Add photos and videos to the library': 'Menambahkan foto dan video ke pustaka',
   'And change their names, descriptions and tags. Up to 1 GB a file': 'Juga mengubah nama, deskripsi, dan tagnya. Maksimal 1 GB per file',
   'Create campaigns and tracking links': 'Membuat kampanye dan link pelacakan',
-  'Budgets are plans. Nothing is bought': 'Anggaran hanya rencana. Tidak ada yang dibeli',
+  'Also gives an order without a link to its campaign. Budgets are plans, nothing is bought': 'Juga memasangkan pesanan tanpa link ke kampanyenya. Anggaran hanya rencana, tidak ada yang dibeli',
   'Write landing pages and articles': 'Menulis landing page dan artikel',
   'A person approves before anything goes online': 'Harus disetujui orang sebelum tayang',
   'Plan live streams': 'Merencanakan live',
