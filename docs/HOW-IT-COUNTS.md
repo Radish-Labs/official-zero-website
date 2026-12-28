@@ -17,7 +17,7 @@ A number is the same on every page, in the files and for connected apps: the ove
 
 1. Every placement has its own link: Instagram story, TikTok bio, a creator, an ad. It carries a stable campaign code such as `ZERO-0012` and a short code of its own such as `k7m2qd`.
 2. The website keeps the last link of a visitor for 30 days, together with the first one. Coming back directly, through a bookmark or a search does not erase it. Opening another campaign link replaces it.
-3. The codes travel with the checkout into Executive and stay with the order. **Only a paid order counts.** Orders that nobody paid are never sales.
+3. The codes travel with the checkout into Executive and stay with the order. **Only a paid order counts.** Orders that nobody paid are never sales. The website itself only knows that an order was made, not whether it was paid, so what it counts is called a checkout everywhere, also in the list of pages.
 4. The 30 days run from opening the link to sending the order, not to the payment.
 5. Without a usable link code, the campaign code in the address counts. Without that, a manager can give the order to a campaign by hand, with a note. Such orders are marked.
 6. Everything else is **Unassigned**. It stays visible and is never spread over the campaigns.

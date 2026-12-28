@@ -91,7 +91,7 @@ SELECT p.*, r.content, r.actor AS changed_by, r.created_at AS changed_at
 FROM pages p JOIN page_revisions r ON r.page_id = p.id AND r.revision = p.revision
 WHERE p.brand_id = ? AND p.archived_at IS NULL`
 
-type Counts = Map<string, { visits: number; orders: number }> | null
+type Counts = Map<string, { visits: number; checkouts: number }> | null
 /** What the website counted in the last 30 days. null means that it has not reported anything yet, which is not the same as zero. */
 function countsFor(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, ids: string[]): Counts {
   const brands = SITE_BRANDS[siteOf(ctx.brand)]
@@ -99,11 +99,11 @@ function countsFor(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, ids: string[]): Count
   const out: Counts = new Map()
   if (!ids.length) return out
   for (const row of ctx.db.all(
-    `SELECT page_id, sum(CASE event WHEN 'visit' THEN n ELSE 0 END) AS visits, sum(CASE event WHEN 'checkout' THEN n ELSE 0 END) AS orders
+    `SELECT page_id, sum(CASE event WHEN 'visit' THEN n ELSE 0 END) AS visits, sum(CASE event WHEN 'checkout' THEN n ELSE 0 END) AS checkouts
      FROM site_counts WHERE day >= ? AND page_id IN (${marks(ids)}) GROUP BY page_id`,
     addDays(dayOf(ctx.now), -29),
     ...ids,
-  )) out.set(row.page_id, { visits: row.visits, orders: row.orders })
+  )) out.set(row.page_id, { visits: row.visits, checkouts: row.checkouts })
   return out
 }
 
@@ -133,7 +133,7 @@ function toCard(ctx: Ctx, row: Row, counts: Counts): PageCard {
     checkedAt: row.live_checked_at,
     cover: thumb ? { assetId: cover, thumb: !!thumb.thumb } : null,
     visits: counts && row.first_live_at ? (numbers?.visits ?? 0) : null,
-    orders: counts && row.first_live_at ? (numbers?.orders ?? 0) : null,
+    checkouts: counts && row.first_live_at ? (numbers?.checkouts ?? 0) : null,
     updatedAt: row.updated_at,
     updatedBy: json(row.changed_by, NOBODY),
     version: row.version,

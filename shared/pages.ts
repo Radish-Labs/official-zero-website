@@ -1008,9 +1008,9 @@ export type PageCard = {
   check: LiveCheck
   checkedAt: number | null
   cover: { assetId: string; thumb: boolean } | null
-  /** Of the last 30 days. null: the website has not reported anything yet. */
+  /** Of the last 30 days. null: the website has not reported anything yet. The website does not know which checkouts were paid. */
   visits: number | null
-  orders: number | null
+  checkouts: number | null
   updatedAt: number
   updatedBy: Stamp
   version: number
