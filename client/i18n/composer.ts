@@ -141,6 +141,7 @@ export const composer: Record<string, string> = {
   // Preview
   'Choose where it goes, and see here how it will look.': 'Pilih akunnya, lalu lihat hasilnya di sini.',
   'Preview for': 'Pratinjau untuk',
+  'There is no preview right now.': 'Pratinjau belum bisa ditampilkan.',
   'Phone or computer': 'Ponsel atau komputer',
   Phone: 'Ponsel',
   Computer: 'Komputer',

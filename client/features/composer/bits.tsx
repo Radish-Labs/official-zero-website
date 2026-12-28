@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Component, type ReactNode } from 'react'
 import { Button, cx } from '../../ui/controls.tsx'
 import { Dot } from '../../ui/data.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
@@ -87,6 +87,18 @@ export function Counters({ checked }: { checked: Checked[] }) {
       })}
     </div>
   )
+}
+
+/** A preview that cannot be drawn never takes the text away that somebody is writing. It is tried again when `about` changes. */
+export class Guard extends Component<{ about: string; instead: ReactNode; children: ReactNode }, { broken: boolean }> {
+  override state = { broken: false }
+  static getDerivedStateFromError = () => ({ broken: true })
+  override componentDidUpdate(before: { about: string }) {
+    if (this.state.broken && before.about !== this.props.about) this.setState({ broken: false })
+  }
+  override render() {
+    return this.state.broken ? this.props.instead : this.props.children
+  }
 }
 
 /** The line above a field: its name, and whether an account has its own or shares it. */

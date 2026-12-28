@@ -405,6 +405,20 @@ test('only what changed travels, and a new link also changes the text above it',
   assert.deepEqual(patchOf({ ...base, link: '' }, { ...base, link: '', media: [] }), { media: [] })
 })
 
+test('a name that came from the first line follows it, and a chosen one stays', async () => {
+  const [face] = accounts('facebook')
+  const write = (title: string) => {
+    const { ids } = posts.createPosts(seed.ctx(zero), { posts: [{ ...bodyOf(versionOf({ ...emptyDraft(), accountIds: [face.id], shared: { ...emptyDraft().shared, caption: 'Baris pertama\nlanjutannya' } }, face, seed.now)), ...(title ? { title } : {}) }] })
+    return posts.getPost(seed.ctx(zero), ids[0])
+  }
+  const change = async (post: ReturnType<typeof write>) => {
+    const base: Shot = { ...versionOf(draftOf(post), face, seed.now), campaignId: null }
+    return (await posts.revisePost(seed.ctx(zero), post.id, { version: post.version, ...patchOf(base, { ...base, caption: 'Baris baru\nlanjutannya' }, post.title) })).title
+  }
+  assert.equal(await change(write('')), 'Baris baru')
+  assert.equal(await change(write('Nama pilihan')), 'Nama pilihan')
+})
+
 test('the library filters by kind, tag, use and age, and says on which networks a file is', () => {
   seedLibrary(seed)
   const ctx = seed.ctx(zero)
