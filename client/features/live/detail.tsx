@@ -483,7 +483,7 @@ const MakeNote = ({ live }: { live: LiveFull }) => (
       {live.cover && live.platform === 'youtube' && <CoverThumb cover={live.cover} />}
       <Facts live={live} quiet={live.platform === 'facebook'} />
     </div>
-    <p className="lv-go-words" tabIndex={0}>{live.description || t('There is no description yet.')}</p>
+    <Said live={live} />
     <p className="soft">
       {live.platform === 'youtube'
         ? live.privacy === 'public'
@@ -502,9 +502,9 @@ const Facts = ({ live, quiet }: { live: LiveFull; quiet?: boolean }) => (
     <Where live={live} name />
     <span>{upper(whenLabel(live.startsAt))} · {lengthLabel(live.minutes)}</span>
     {!quiet && <span>{t(PRIVACY[live.privacy])}</span>}
-    <span className="lv-said">{live.description || t('There is no description yet.')}</span>
   </span>
 )
+const Said = ({ live }: { live: LiveFull }) => <p className="lv-go-words" tabIndex={0}>{live.description || t('There is no description yet.')}</p>
 
 /** The clock ran on because nobody pressed “We are done”. The planned end is the best guess, and the person knows better. */
 function Stopped({ live, busy, close, yes }: { live: LiveFull; busy: boolean; close: () => void; yes: (endedAt?: number) => void }) {
@@ -547,6 +547,7 @@ function GoLive({ live, busy, close, yes }: { live: LiveFull; busy: boolean; clo
         {live.cover && <CoverThumb cover={live.cover} />}
         <Facts live={live} />
       </div>
+      <Said live={live} />
       {early && <Alert tone="amber" title={t('The live is planned for {when}. You are early.', { when: whenLabel(live.startsAt) })} />}
       {!live.signal && <Alert tone="amber" title={t('No picture arrives from OBS yet. {platform} says no until it does.', name)} />}
       <Check checked={sure} onChange={setSure}>

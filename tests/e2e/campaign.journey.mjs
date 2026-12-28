@@ -98,7 +98,6 @@ export async function run({ demo, as, phone, picture }) {
   await claude.leave()
 
   // A campaign that has been selling for weeks. Its links and what came without one are together the total, and a bill that waits is there.
-  const sari = await as('sari')
   await sari.goto('/zero/campaigns/ca_zero_kopi')
   const selling = (await sari.api('/api/b/zero/campaigns/ca_zero_kopi')).body
   const rest = selling.values.orders - selling.links.reduce((sum, l) => sum + (l.values.orders ?? 0), 0)
