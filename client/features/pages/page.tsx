@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PlaceProps } from '../../app/app.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
-import { send, useAction, useApi } from '../../app/api.ts'
+import { refresh, send, useAction, useApi } from '../../app/api.ts'
 import { navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useBrandId, useCan, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
@@ -152,9 +152,11 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
     navigate(go(`/editor/${made.id}`))
   }, toastError)
   const [away] = useAction(async (page: PageCard) => {
+    const again = () => (refresh(at('/pages')), refresh(at('/counts')))
     await send('DELETE', at(`/pages/${page.id}?version=${page.version}`))
+    again()
     toast(t('“{title}” is deleted.', { title: page.title || t('Untitled') }), {
-      action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${page.id}/restore`)).catch(toastError) },
+      action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${page.id}/restore`)).then(again, toastError) },
     })
   }, toastError)
   const columns: Column<PageCard>[] = [

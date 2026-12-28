@@ -4,7 +4,7 @@ import { Button, Field, IconButton, Segmented, Select, TextArea, TextField, cx, 
 import { Dialog, MoreMenu, usePhone } from '../../ui/overlay.tsx'
 import { Icon, type IconName } from '../../ui/icons.tsx'
 import {
-  BLOCKS, MOST_BLOCKS, SITE_PLACES, blockRule, blockTitle, marketplaceOf, newBlock, newBlockId, newButton, phoneOf, productsFor, siteOf, youtubeId,
+  BLOCKS, EMPTY_BLOCK, MOST_BLOCKS, SITE_PLACES, blockRule, blockTitle, marketplaceOf, newBlock, newBlockId, newButton, phoneOf, productsFor, siteOf, youtubeId,
   type Block, type BlockField, type BlockType, type ButtonKind, type Item, type PageButton, type PageDoc, type PageIssue, type Picture,
 } from '../../../shared/pages.ts'
 import { cleanHref } from '../../../shared/rich.ts'
@@ -20,7 +20,8 @@ export const DETAILS = 'head'
 export function BlockForm({ block, change }: { block: Block; change: Change }) {
   const { issues } = useDesk()
   const value = block as unknown as Record<string, any>
-  const own = issues.filter((i) => i.block === block.id)
+  // An empty form says by itself that it is empty.
+  const own = issues.filter((i) => i.block === block.id && i.message !== EMPTY_BLOCK)
   const put = (patch: Record<string, unknown>, typing = false) =>
     change((doc) => ({ ...doc, blocks: doc.blocks.map((b) => (b.id === block.id ? ({ ...b, ...patch } as Block) : b)) }), typing ? `${block.id}.${Object.keys(patch).join()}` : undefined)
   return (
@@ -150,7 +151,7 @@ const BUTTON_WORDS: Record<ButtonKind, { name: string; what: string }> = {
 const LABELS: Record<ButtonKind, string> = { product: 'Tambah ke keranjang', link: 'Beli sekarang', marketplace: 'Beli di Shopee', whatsapp: 'Tanya lewat WhatsApp', page: 'Baca selengkapnya', website: 'Lihat selengkapnya' }
 
 function ButtonsField({ label, max, value, set }: { label: string; max: number; value: PageButton[]; set: (next: PageButton[], typing?: boolean) => void }) {
-  const { brand, choices } = useDesk()
+  const { id, brand, choices } = useDesk()
   const put = (i: number, patch: Partial<PageButton>, typing = false) => set(value.map((b, n) => (n === i ? { ...b, ...patch } : b)), typing)
   const place = (b: PageButton, i: number) => {
     const words = t(BUTTON_WORDS[b.kind].what)
@@ -161,7 +162,7 @@ function ButtonsField({ label, max, value, set }: { label: string; max: number; 
       case 'link':
         return pick((choices?.links ?? []).filter((l) => l.active || l.id === b.value).map((l) => ({ value: l.id, label: l.label, group: l.campaign })), t('No campaign links yet'))
       case 'page':
-        return pick((choices?.pages ?? []).map((p) => ({ value: p.id, label: p.online ? p.title : t('{title} (not online)', { title: p.title || t('Untitled') }), group: p.kind === 'article' ? t('Articles') : t('Landing pages') })), t('No other pages yet'))
+        return pick((choices?.pages ?? []).filter((p) => p.id !== id).map((p) => ({ value: p.id, label: p.online ? p.title : t('{title} (not online)', { title: p.title || t('Untitled') }), group: p.kind === 'article' ? t('Articles') : t('Landing pages') })), t('No other pages yet'))
       case 'website':
         return pick(SITE_PLACES[siteOf(brand)].map((p) => ({ value: p.path, label: t(p.name) })), '')
       case 'marketplace': {

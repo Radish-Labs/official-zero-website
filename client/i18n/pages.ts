@@ -448,6 +448,7 @@ export const pages: Record<string, string> = {
   'Describe the picture for people who cannot see it.': 'Jelaskan isi gambar untuk orang yang tidak dapat melihatnya.',
   'Question {n} has no answer or no question.': 'Pertanyaan {n} belum punya pertanyaan atau jawaban.',
   'Number {n} has no title.': 'Nomor {n} belum punya judul.',
+  'Button {n} is empty. Fill it in or delete it.': 'Tombol {n} masih kosong. Isi atau hapus tombolnya.',
   'Write what the button says.': 'Isi tulisan di tombol.',
   'Choose where the button “{label}” leads.': 'Pilih tujuan tombol “{label}”.',
   'The button “{label}” leads to a page that does not exist any more.': 'Tombol “{label}” mengarah ke halaman yang sudah tidak ada.',

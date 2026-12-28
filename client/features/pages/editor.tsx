@@ -175,7 +175,7 @@ function Desk({ first }: { first: PageFull }) {
     const { id, version } = work.latest()
     await send('DELETE', at(`/pages/${id}?version=${version}`))
     navigate(go('/pages'))
-    toast(t('“{title}” is deleted.', { title: doc.title || t('Untitled') }), { action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${id}/restore`)).then(() => refresh(at('/pages')), toastError) } })
+    toast(t('“{title}” is deleted.', { title: doc.title || t('Untitled') }), { action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${id}/restore`)).then(() => (refresh(at('/pages')), refresh(at('/counts'))), toastError) } })
   }, toastError)
   const showChecks = () => {
     setTab('checks')

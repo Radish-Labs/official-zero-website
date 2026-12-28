@@ -490,7 +490,7 @@ export const minutesOf = (doc: PageDoc) => Math.max(1, Math.round(wordsOf(doc) /
 /** What a list shows for a block: its own first words. */
 export function blockTitle(block: Block): string {
   if (block.type === 'products') return block.title
-  if (block.type === 'video') return block.title
+  if (block.type === 'video') return block.title || (block.youtube && 'YouTube')
   if (block.type === 'button') return block.buttons.map((b) => b.label).filter(Boolean).join(' · ')
   return piecesOf(block).find((p) => p.field !== 'side' && p.field !== 'eyebrow')?.text ?? ''
 }
@@ -769,6 +769,7 @@ function linksIn(doc: PageDoc): { block: string; field: string; href: string; wo
 }
 const plainInline = (parts: Inline[]): string => parts.map((p) => (p.t === 'text' ? p.v : p.t === 'br' ? ' ' : plainInline(p.c))).join('')
 
+export const EMPTY_BLOCK = 'The block “{name}” is empty. Fill it in or delete it.'
 /** What stands between this page and the public. `block` stops it from being submitted, `warn` is for a person to judge. */
 export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
   const out: PageIssue[] = []
@@ -805,11 +806,11 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
       if (field.kind === 'items') return v.some((i: Item) => i.title || i.text)
       if (field.kind === 'rows') return v.some((r: { label: string; cells: string[] }) => r.label || r.cells.some(Boolean))
       if (field.kind === 'columns') return v.some(Boolean)
-      if (field.kind === 'buttons') return v.length > 0
+      if (field.kind === 'buttons') return v.some((b: PageButton) => b.label || b.value)
       return v.length > 0
     }
     if (rule.fields.filter((f) => f.kind !== 'side').every((f) => !filled(f))) {
-      add('block', 'The block “{name}” is empty. Fill it in or delete it.', { ...at, vars: { name: rule.name } })
+      add('block', EMPTY_BLOCK, { ...at, vars: { name: rule.name } })
       continue
     }
     for (const field of rule.fields) {
@@ -830,9 +831,13 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
       const half = block.items.findIndex((i) => !i.title !== !i.text && (block.type === 'faq' || !i.title))
       if (half >= 0) add('block', block.type === 'faq' ? 'Question {n} has no answer or no question.' : 'Number {n} has no title.', { ...at, field: 'items', vars: { n: half + 1 } })
     }
-    for (const button of buttonsIn(block)) {
+    for (const [i, button] of buttonsIn(block).entries()) {
+      if (!button.label && !button.value) {
+        add('block', 'Button {n} is empty. Fill it in or delete it.', { ...at, field: 'buttons', vars: { n: i + 1 } })
+        continue
+      }
       if (!button.label) add('block', 'Write what the button says.', { ...at, field: 'buttons' })
-      if (!button.value) add('block', 'Choose where the button “{label}” leads.', { ...at, field: 'buttons', vars: { label: button.label || '…' } })
+      if (!button.value) add('block', 'Choose where the button “{label}” leads.', { ...at, field: 'buttons', vars: { label: button.label } })
       else if (button.kind === 'page') {
         const page = facts.page(button.value)
         if (!page) add('block', 'The button “{label}” leads to a page that does not exist any more.', { ...at, field: 'buttons', vars: { label: button.label } })
