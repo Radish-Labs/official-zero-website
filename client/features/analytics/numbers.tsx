@@ -41,6 +41,10 @@ export function useUndo() {
 
 /* ---- A file from a network ---- */
 
+/** Why a file has no numbers that anybody can read. Said here as well as by the server, because a film can be larger than what it takes. */
+const noTable = ({ type }: File) =>
+  type.startsWith('image/') ? 'This is a picture. Export the numbers as CSV or Excel.' : type.startsWith('video/') ? 'This is a video. Export the numbers as CSV or Excel.' : type === 'application/pdf' ? 'This is a PDF. Export the numbers as CSV or Excel.' : null
+
 const PLACES: { platforms: Platform[]; text: string }[] = [
   { platforms: ['instagram', 'facebook'], text: 'Meta Business Suite on a computer: Insights, then Export.' },
   { platforms: ['tiktok'], text: 'TikTok Studio on a computer: Analytics, then Download data.' },
@@ -48,10 +52,6 @@ const PLACES: { platforms: Platform[]; text: string }[] = [
 ]
 
 const AD_ICONS: Record<AdNetwork, Platform[]> = { meta: ['instagram', 'facebook'], tiktok: ['tiktok'], google: [], shopee: ['shopee'] }
-
-/** Why a file has no numbers that anybody can read. Said here as well as by the server, because a film can be larger than what it takes. */
-const noTable = ({ type }: File) =>
-  type.startsWith('image/') ? 'This is a picture. Export the numbers as CSV or Excel.' : type.startsWith('video/') ? 'This is a video. Export the numbers as CSV or Excel.' : type === 'application/pdf' ? 'This is a PDF. Export the numbers as CSV or Excel.' : null
 
 /** `account` or `campaign` is what the numbers belong to when somebody comes from there. The file itself says whether it is about ads. */
 export function ImportDialog({ accounts, campaigns = [], account, campaign, ads = !!campaign, onType, close }: { accounts: Account[]; campaigns?: Campaign[]; account?: string; campaign?: Campaign; ads?: boolean; onType: () => void; close: () => void }) {
