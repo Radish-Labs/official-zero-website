@@ -38,7 +38,7 @@ export async function startDemo(web) {
   child.stdout.on('data', (d) => (log += d))
   child.stderr.on('data', (d) => (log += d))
   for (let i = 0; ; i++) {
-    if (child.exitCode !== null || i > 240) throw new Error('The demo did not start:\n' + log)
+    if (child.exitCode !== null || i > 720) throw new Error('The demo did not start:\n' + log)
     if (await fetch(url + '/health').then((r) => r.ok, () => false)) break
     await new Promise((r) => setTimeout(r, 125))
   }

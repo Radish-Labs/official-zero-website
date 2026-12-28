@@ -1,0 +1,88 @@
+import { app, check, until } from './kit.mjs'
+
+/**
+ * Brands stay apart: in the menu, in the address, in the data and for apps. A brand that somebody does not belong to answers exactly
+ * like a brand that does not exist, so not even its name leaks out.
+ */
+export const name = 'brands stay apart, for people and for apps'
+
+const PARTS = ['board?from=2026-01-01&to=2026-02-01', 'counts', 'posts', 'accounts', 'assets', 'campaigns', 'pages', 'live', 'analytics', 'profit', 'connections', 'team', 'activity', 'voice']
+
+export async function run({ demo, as, phone, picture }) {
+  // Putri only works for ZERO: no other brand in the menu, and nothing behind the address of one.
+  const putri = await as('putri')
+  await putri.goto('/zero/calendar')
+  await putri.locator('[data-day] [data-post]').first().waitFor()
+  if (!phone) check((await putri.getByRole('button', { name: /Change brand/ }).count()) === 0, 'with one brand there is nothing to choose')
+  putri.expect(/^404 /)
+  for (const brand of ['jenang-gemi', 'zfit', 'not-a-brand']) {
+    const answers = await Promise.all(PARTS.map((part) => putri.api(`/api/b/${brand}/${part}`)))
+    const wrong = answers.map((a, i) => [PARTS[i], a.status, JSON.stringify(a.body)]).filter(([, status]) => status !== 404)
+    check(!wrong.length, `${brand} is closed for Putri`, wrong)
+    check(new Set(answers.map((a) => JSON.stringify(a.body))).size === 1, 'every part gives the same answer', answers.map((a) => a.body))
+  }
+  await putri.goto('/jenang-gemi/calendar')
+  await putri.getByText(/no page here|not found/i).first().waitFor()
+  check(!/Jenang Gemi/.test(await putri.locator('body').innerText()), 'the page does not say the name of the brand')
+  await picture(putri, '1-closed')
+
+  // She sees sales, but no costs and no profit.
+  const seen = JSON.stringify((await putri.api('/api/b/zero/profit')).body)
+  check(!/product_cost|contribution|"margin"|break_even/.test(seen), 'costs and margins stay on the server', seen.slice(0, 300))
+  putri.expect(/^403 /)
+  const refused = await Promise.all([
+    putri.api('/api/b/zero/team', 'POST', { name: 'Orang Baru', role: 'manager' }),
+    putri.api('/api/b/zero/accounts/ac_zero_ig/auto-publish', 'POST', { on: true }),
+    putri.api('/api/b/zero/connections', 'POST', { key: 'x'.repeat(24) }),
+  ])
+  check(refused.every((r) => r.status === 403), 'a creator changes no team, no account and no connection', refused)
+
+  // Sari works for two brands. An address of one brand never opens something of the other.
+  const sari = await as('sari')
+  sari.expect(/^404 /)
+  const zero = (await sari.api('/api/b/zero/posts?limit=1')).body.items[0]
+  const file = (await sari.api('/api/b/zero/assets?limit=1')).body
+  const asset = (file.items ?? file.assets ?? file)[0]
+  const crossed = await Promise.all([
+    sari.api(`/api/b/zfit/posts/${zero.id}`),
+    sari.api(`/api/b/zfit/assets/${asset.id}/file`),
+    sari.api(`/api/b/zfit/posts/${zero.id}/approve`, 'POST', { version: 1, revision: 1 }),
+    sari.api('/api/b/zfit/posts', 'POST', { posts: [{ accountId: 'ac_zero_ig', caption: 'Salah merek' }] }),
+  ])
+  check(crossed.every((r) => r.status === 404), 'nothing crosses over', crossed.map((r) => [r.status, r.body]))
+  await sari.goto('/zero/calendar')
+  await (phone ? sari.getByRole('button', { name: /^ZERO|Change brand/ }) : sari.getByRole('button', { name: /Change brand/ })).first().click()
+  await picture(sari, '2-choose-a-brand')
+  await sari.getByRole('menuitem', { name: 'ZFIT' }).click()
+  await sari.waitForURL(/\/zfit/)
+  await sari.goto('/zfit/calendar')
+  await sari.locator('[data-day] [data-post]').first().waitFor()
+  check(!/zerofoods\.demo/.test(await sari.locator('main, .so-main, body').first().innerText()), 'the calendar of ZFIT has no ZERO account')
+
+  // An app has the brands and rights that the person gave it, and no more.
+  const [narrow, reader] = await Promise.all([app(demo, 'sari', { brands: 'zero' }), app(demo, 'dimas', { brands: 'zero,zfit', scopes: 'read' })])
+  check((await narrow.call('posts_list', { limit: 1 })).posts.length === 1, 'the app reads its brand')
+  const other = await narrow.refused('posts_list', { brand: 'zfit' })
+  check(!/zfit/i.test(other.replace('brand: zfit', '')) || /zero/i.test(other), 'the app gets no other brand', other)
+  const allowed = await reader.tools()
+  check(allowed.includes('posts_list') && !allowed.includes('posts_create'), 'an app that may only read has no tools to write', allowed)
+  await reader.refused('posts_create', { brand: 'zero', caption: 'Tidak boleh', accounts: [{ account_id: 'ac_zero_ig' }] })
+  // “read” shows sales and spend. Product costs, margins and what is left need a right of their own.
+  const { result } = await reader.call('profit_brand', { brand: 'zero' })
+  check(result.net_sales > 0 && !['product_cost', 'packing', 'earned', 'contribution', 'margin', 'break_even_roas'].some((key) => key in result), 'profit needs its own right', Object.keys(result))
+
+  // One button ends it, at once.
+  const connections = (await sari.api('/api/agents')).body
+  const list = connections.items ?? connections.agents ?? connections.connections ?? connections
+  check(list.length >= 1, 'the settings list the connection', connections)
+  for (const one of list) await sari.api(`/api/agents/${one.id}`, 'DELETE')
+  const ended = await narrow.refused('posts_list', { limit: 1 })
+  check(/ended|connect again|401|invalid/i.test(ended), 'a connection that was ended does nothing more', ended)
+
+  // Somebody who leaves the team is out at once, also with the page still open.
+  const team = (await sari.api('/api/b/zero/team')).body
+  const member = (team.members ?? team).find((m) => m.name === 'Putri')
+  await sari.api(`/api/b/zero/team/${member.id}`, 'DELETE')
+  putri.expect(/^40[134] /)
+  await until('Putri is out', async () => [401, 404].includes((await putri.api('/api/b/zero/posts')).status))
+}

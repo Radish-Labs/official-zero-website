@@ -1,0 +1,84 @@
+import { app, check, until } from './kit.mjs'
+
+/**
+ * A campaign from the idea to its links: every place gets its own address, visits and handoffs are counted for exactly that place,
+ * and the numbers of the shop and of the platforms stay apart. The sale itself is followed in tests/world, with the real shops.
+ */
+export const name = 'campaign, links for every place, visits'
+
+export async function run({ demo, as, phone, picture }) {
+  const page = await as('putri')
+  await page.goto('/zero/campaigns')
+  await page.getByRole('button', { name: 'New campaign' }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'New campaign' })
+  const main = (label) => sheet.getByRole('button', { name: label }).last()
+
+  // The plan. Only the name is needed.
+  await main('Next').click()
+  await sheet.getByLabel('Name').fill('Ramadan tanpa gula')
+  await sheet.getByLabel('Budget').fill('5 jt')
+  await picture(page, '1-plan')
+  await main('Next').click()
+
+  // Where people land, then where it is shared.
+  await sheet.getByRole('radio', { name: /Home page/ }).click()
+  await picture(page, '2-landing')
+  await main('Next').click()
+  const row = (platform) => sheet.locator('li', { hasText: platform })
+  await row('Instagram').getByRole('button', { name: /Story/ }).first().click()
+  await row('Instagram').getByRole('button', { name: /Bio/ }).first().click()
+  await row('TikTok').getByRole('button').first().click()
+  await sheet.getByRole('button', { name: /Creator/ }).click()
+  await sheet.getByLabel('Name of the link').last().fill('Dapur Rina')
+  await picture(page, '3-places')
+  await main(/Create with 4 links/).click()
+
+  // Four links, all different, all with the campaign and their own code.
+  const done = page.getByRole('dialog', { name: 'Your links are ready' })
+  await done.waitFor()
+  await picture(page, '4-links')
+  await done.getByRole('link', { name: 'Open the campaign' }).or(done.getByRole('button', { name: 'Open the campaign' })).click()
+  await page.waitForURL(/\/zero\/campaigns\/[a-z]{2}_/)
+  const id = page.url().split('/campaigns/')[1].split(/[?/]/)[0]
+  const { campaign, links } = (await page.api(`/api/b/zero/campaigns/${id}`)).body
+  check(/^ZERO-\d{4}$/.test(campaign.code) && links.length === 4, 'the campaign has a code and four links', [campaign.code, links.length])
+  const seen = links.map((l) => new URL(l.url))
+  check(new Set(seen.map((u) => u.searchParams.get('mk'))).size === 4, 'every link has its own code', links.map((l) => l.url))
+  check(seen.every((u) => u.hostname === 'zerofoods.id' && u.searchParams.get('utm_campaign') && u.searchParams.get('utm_source')), 'every link says where it is', links.map((l) => l.url))
+  await page.getByText(campaign.code).first().waitFor()
+
+  // Visitors come through two of them. A page that sends the same visit again, or another website, changes nothing.
+  const story = links.find((l) => /story/i.test(l.label + l.placement))
+  const creator = links.find((l) => l.label === 'Dapur Rina')
+  const send = (code, mark, origin = 'https://zerofoods.id') => fetch(`${demo.url}/api/site/zero/collect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8', Origin: origin },
+    body: JSON.stringify({ events: [{ event: 'visit', brand: 'zero', page: '/', link: code, mark }] }),
+  })
+  const answers = await Promise.all([
+    send(story.code, 'visit-one-0000000001'), send(story.code, 'visit-two-0000000002'), send(creator.code, 'visit-three-00000003'),
+    send(story.code, 'visit-four-00000004', 'https://example.com'),
+  ])
+  answers.push(await send(story.code, 'visit-one-0000000001'))
+  check(answers.every((r) => r.status === 204), 'the shop always gets the same quiet answer', answers.map((r) => r.status))
+  const after = await until('the visits are there', async () => {
+    const data = (await page.api(`/api/b/zero/campaigns/${id}`)).body
+    return data.links.some((l) => l.values?.visits) && data
+  })
+  const visits = Object.fromEntries(after.links.map((l) => [l.label, l.values?.visits ?? null]))
+  check(visits[story.label] === 2 && visits['Dapur Rina'] === 1, 'each place has its own visits, without copies', visits)
+  await page.reload()
+  await page.getByText(campaign.code).first().waitFor()
+  await picture(page, '5-campaign')
+
+  // Claude can answer the question behind all of this, and keeps what is not known apart from zero.
+  const claude = await app(demo, 'putri', { brands: ['zero'] })
+  const answer = await claude.call('campaigns_get', { campaign: campaign.code }).catch(() => claude.call('campaigns_get', { campaign_id: id }))
+  check(JSON.stringify(answer).includes('Dapur Rina'), 'Claude sees the same links', answer)
+  await claude.leave()
+
+  // The team of another brand sees nothing of it.
+  const wulan = await as('wulan')
+  wulan.expect(/^404 /)
+  check((await wulan.api(`/api/b/jenang-gemi/campaigns/${id}`)).status === 404, 'another brand cannot open it')
+}
