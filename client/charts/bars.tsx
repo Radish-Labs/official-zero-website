@@ -111,7 +111,7 @@ export function Bridge({ steps, format, label }: { steps: BridgeStep[]; format: 
             </span>
             <span className="bars-track">
               {low < 0 && <i className="bars-zero" style={{ left: `${pos(0)}%` }} />}
-              {step.amount != null && <i className="bars-fill" style={{ left: `${Math.min(pos(from), pos(to))}%`, width: `max(2px, ${Math.abs(pos(to) - pos(from))}%)`, background: color }} />}
+              {!!step.amount && <i className="bars-fill" style={{ left: `${Math.min(pos(from), pos(to))}%`, width: `max(2px, ${Math.abs(pos(to) - pos(from))}%)`, background: color }} />}
             </span>
             <b className={cx('mono', step.kind === 'total' && to < 0 && 't-red')}>{step.amount == null ? MISSING : format(step.amount)}</b>
           </>

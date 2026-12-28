@@ -143,11 +143,13 @@ CREATE TABLE ex_spend (
   why TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'posted',            -- posted, void, pending
   source TEXT NOT NULL DEFAULT '',                 -- accounting, wallet, import
+  counts_on TEXT NOT NULL,                         -- the day, or the nearest day of the month in which Profit and Loss counts it
+  no_campaign INTEGER NOT NULL DEFAULT 0,          -- 1: somebody said in Executive that the rest belongs to no campaign
   digest TEXT NOT NULL,
   seen_at INTEGER NOT NULL,
   gone_at INTEGER
 ) STRICT;
-CREATE INDEX ex_spend_day ON ex_spend (day);
+CREATE INDEX ex_spend_day ON ex_spend (counts_on);
 
 CREATE TABLE ex_allocations (
   spend_id TEXT NOT NULL,
@@ -158,6 +160,17 @@ CREATE TABLE ex_allocations (
   PRIMARY KEY (spend_id, campaign_code)
 ) STRICT;
 CREATE INDEX ex_allocations_campaign ON ex_allocations (campaign_id);
+
+-- Bills that nobody has paid yet. They are a promise and not a cost: a bill counts when it is paid.
+CREATE TABLE ex_committed (
+  id TEXT PRIMARY KEY,
+  brand_id TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  due TEXT NOT NULL DEFAULT '',
+  allocations TEXT NOT NULL DEFAULT '[]',          -- the same shape as in the feed
+  seen_at INTEGER NOT NULL
+) STRICT;
 
 -- Profit and Loss of the whole company, per month, as Executive shows it.
 CREATE TABLE ex_months (

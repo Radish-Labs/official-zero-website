@@ -1,0 +1,149 @@
+import type { App } from '../../core/app.ts'
+import { s } from '../../../shared/schema.ts'
+import { wordVars, type Advice, type Remark } from '../../../shared/profit.ts'
+import * as profit from './service.ts'
+
+/**
+ * What Claude and ChatGPT can ask about money. Without the scope profit.read, or when the person behind the connection may not see
+ * profit, the same tools answer without costs, margins and contribution, and say so.
+ */
+const RULES = [
+  'Money rules: Executive is the authority for accounting, and this is a copy of it, so never correct a number here.',
+  'null means unknown, which is not zero: do not add it up and do not call a result complete when `complete` is false.',
+  'A bill counts once, when it is paid. Never add a bill and its payments. Topping up an ad wallet is not spend. Voids do not count.',
+  'Net sales are already after marketplace fees and discounts, without shipping. Contribution is what is left for salaries, rent and other shared costs. It is not net profit.',
+].join(' ')
+
+const period = {
+  from: s.day('First day, Jakarta, YYYY-MM-DD. Without it: the last 28 days'),
+  to: s.day('Last day, Jakarta, YYYY-MM-DD. Without it: today'),
+}
+const fill = (text: string, vars: Record<string, string | number> | undefined) => {
+  const words = wordVars(vars)
+  return text.replace(/\{(\w+)\}/g, (whole, key) => words[key] ?? whole)
+}
+const sayRemark = (r: Remark) => fill(r.text, r.vars)
+const sayAdvice = (a: Advice | null) => (a ? fill(a.text, a.vars) : undefined)
+const HIDDEN = 'Costs, margins and contribution are left out: this connection or its person may not see profit.'
+
+export function profitTools(app: App) {
+  app.tools.add(
+    {
+      name: 'profit_brand',
+      title: 'Result of a brand',
+      description: `What a brand sold, spent and kept in a period: net sales over all channels, refunds, product cost, packing, other costs per order, ad spend, other campaign costs, contribution, margin, ROAS against break-even, cost per order and cost per new customer, with the same period before. The field where_it_comes_from splits the same result into website orders of campaigns, other website orders, each marketplace or other channel, refunds without an order and spend without a campaign; these rows add up to it. It also returns the Profit and Loss of the whole company per month, which is something else than contribution. ${RULES}`,
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object(period),
+      readOnly: true,
+      run(ctx, args) {
+        const page = profit.profitPage(ctx, args)
+        return {
+          period: page.span,
+          compared_with: page.beforeSpan,
+          read_from_executive_at: page.fresh.at === null ? null : new Date(page.fresh.at).toISOString(),
+          known_since: page.fresh.from,
+          complete: page.complete,
+          to_know: page.remarks.map(sayRemark),
+          result: page.result,
+          result_before: page.before,
+          where_it_comes_from: page.sources,
+          not_paid_yet: page.committed,
+          wallet_top_ups_not_counted: page.deposits,
+          company_profit_and_loss: page.company,
+          ...(page.sees ? {} : { hidden: HIDDEN }),
+        }
+      },
+    },
+    {
+      name: 'profit_campaigns',
+      title: 'Result of each campaign',
+      description: `Every campaign of a brand with orders or costs in a period: net sales, refunds, ad spend, other campaign costs, contribution, ROAS and break-even ROAS, cost per order, new customers, and one plain recommendation. A campaign gets the credit for an order when its link was the last one that the customer clicked in the 30 days before, and only for products of its own brand. \`others\` is what people bought from another brand after a click on this campaign; it is already in the result of that brand. New and repeat customers are mostly matched by name, so the cost per new customer is an estimate. ${RULES}`,
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object(period),
+      readOnly: true,
+      run(ctx, args) {
+        const page = profit.profitPage(ctx, args)
+        return {
+          period: page.span,
+          complete: page.complete,
+          to_know: page.remarks.map(sayRemark),
+          campaigns: page.campaigns.map(({ advice, before, ...c }) => ({ ...c, contribution_before: before?.contribution, net_sales_before: before?.net_sales, recommendation: sayAdvice(advice) })),
+          ...(page.sees ? {} : { hidden: HIDDEN }),
+        }
+      },
+    },
+    {
+      name: 'profit_unassigned',
+      title: 'What no campaign carries',
+      description: `Money and orders of a brand that belong to no campaign yet: charges without a campaign, spend that several brands share, website orders that came without a campaign link, refunds without an order, and sold products without a known brand. Use it to find what a person should sort out. A charge gets its campaign in Executive (the address is in the answer), which only a person can do. An order can get one with orders_assign_campaign when there is a good reason. ${RULES}`,
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object({ ...period, limit: s.int(1, 100, 'How many charges and orders to list. Default 25') }),
+      readOnly: true,
+      run(ctx, args) {
+        const limit = args.limit ?? 25
+        const page = profit.profitPage(ctx, args)
+        const costs = profit.listCosts(ctx, { ...args, kind: 'open' })
+        const orders = profit.listOrders(ctx, { ...args, kind: 'open', limit })
+        return {
+          period: page.span,
+          totals: page.unassigned,
+          charges: costs.items.slice(0, limit).map((c) => ({ id: c.id, day: c.day, kind: c.kind, channel: c.channel, label: c.label, amount: c.amount, without_campaign: c.left, shared_by_brands: c.shared })),
+          resolve_charges_at: costs.executive,
+          orders: orders.items.map((o) => ({ id: o.id, day: o.day, net_sales: o.sold, products: o.lines.map((l) => `${l.quantity} × ${l.name}`), why: o.reason === 'late' ? 'The click was more than 30 days before the order' : o.reason === 'unknown' ? 'The link is not known here' : 'It came without a campaign link' })),
+          orders_in_total: orders.total,
+          refunds: profit.listRefunds(ctx, { ...args, kind: 'open' }).items.slice(0, limit),
+        }
+      },
+    },
+    {
+      name: 'orders_list',
+      title: 'Paid website orders',
+      description: `Paid website orders of a brand in a period, newest first: order number, day, products of this brand, net sales, the campaign and link that got the credit and why, new or repeat customer, affiliate, refunds, and how much of the same order went to other brands. There is never a name, phone number or address, because Executive does not send them. Marketplace orders are not in here: marketplaces only report totals. ${RULES}`,
+      scope: 'read',
+      need: 'view',
+      brand: 'one',
+      input: s.object({
+        ...period,
+        campaign: s.text(40, 'Only orders of this campaign (its id, from profit_campaigns)'),
+        kind: s.pick(['open', 'none', 'cross', 'nocost'], 'open: no campaign and nobody looked at it. none: no campaign. cross: brought by a campaign of another brand. nocost: a product has no cost'),
+        search: s.text(80, 'Order number, product or campaign'),
+        limit: s.int(1, 100, 'Default 25'),
+        offset: s.int(0, 100_000, 'Skip this many, to read on'),
+      }),
+      readOnly: true,
+      run(ctx, { search, ...args }) {
+        const { items, total, sold, sees } = profit.listOrders(ctx, { ...args, q: search, limit: args.limit ?? 25 })
+        return { total, net_sales: sold, orders: items.map((o) => ({ ...o, at: new Date(o.at).toISOString() })), ...(sees ? {} : { hidden: HIDDEN }) }
+      },
+    },
+    {
+      name: 'orders_assign_campaign',
+      title: 'Give an order to a campaign',
+      description:
+        'Gives one paid website order that came without a campaign link to a campaign of the same brand, or says that it belongs to no campaign (campaign_id null). Only do this when the person asked for it or gave the reason, for example an order after a chat or a live; never guess to make a campaign look better. The reason is kept and shown to the team. An order that came through a tracked link cannot be changed, because that is a fact. It can be taken back at any time with undo: true, and everything is in the activity log.',
+      scope: 'campaigns.write',
+      need: 'create',
+      brand: 'one',
+      input: s.object(
+        {
+          order_id: s.text(160, 'The order number, from orders_list'),
+          campaign_id: s.orNull(s.text(40, 'The id of the campaign, or null for “no campaign”')),
+          reason: s.text(300, 'Why, in one sentence. Needed unless you undo'),
+          undo: s.bool('Take an earlier decision back'),
+        },
+        ['order_id'],
+      ),
+      readOnly: false,
+      run(ctx, args) {
+        const row = args.undo ? profit.releaseOrder(ctx, args.order_id) : profit.assignOrder(ctx, args.order_id, { campaignId: args.campaign_id ?? null, note: args.reason ?? '' })
+        return { order: row.id, campaign: row.campaign, credit: row.credit, reason: row.decision?.note ?? null }
+      },
+    },
+  )
+}

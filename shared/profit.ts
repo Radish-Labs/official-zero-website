@@ -1,0 +1,249 @@
+import type { BrandId } from './brands.ts'
+import type { Day } from './time.ts'
+import type { Stamp } from './types.ts'
+import { idrShort, num, times } from './money.ts'
+
+/**
+ * Words and shapes of the profit part, for the server and the page. Amounts are whole rupiah. null means that nobody knows, and
+ * a field that is missing altogether means that this person may not see it.
+ */
+export type Span = { from: Day; to: Day }
+
+/** Our own websites. Every other channel only reports totals per day, so its sales cannot be traced to a campaign. */
+export const WEBSITE = 'website'
+export const CHANNELS: Record<string, string> = {
+  website: 'Website',
+  shopee: 'Shopee',
+  tiktok: 'TikTok Shop',
+  tokopedia: 'Tokopedia',
+  whatsapp: 'WhatsApp',
+  walk_in: 'Walk-in',
+  partner: 'Partners',
+}
+export const SPEND_CHANNELS: Record<string, string> = { meta: 'Meta', tiktok: 'TikTok', google: 'Google', shopee: 'Shopee', youtube: 'YouTube', creator: 'Creators', other: 'Other' }
+
+/** What was sold, what it cost and what is left. */
+export type Result = {
+  /** What we receive for the sold products, before refunds. */
+  sold: number
+  refunds: number
+  /** sold − refunds */
+  net_sales: number
+  product_cost?: number | null
+  packing?: number | null
+  /** null: Executive does not record payment fees and the like. */
+  variable_costs?: number | null
+  /** net_sales − product cost − packing − other costs per order. Marketing is paid from this. */
+  earned?: number | null
+  ad_spend: number
+  campaign_costs: number
+  /** earned − ad spend − other campaign costs */
+  contribution?: number | null
+  /** Paid website orders. A marketplace only reports a total, see all_orders. */
+  orders: number
+  /** With the orders of every other channel. null when one of them does not report orders. */
+  all_orders: number | null
+  units: number
+  new_customers: number
+  repeat_customers: number
+  unknown_customers: number
+  /** Orders that an affiliate also claims. */
+  affiliate_orders: number
+  /** Orders of customers that were only recognised by their name, or not at all, so new and repeat are an estimate. */
+  guessed_customers: number
+  roas: number | null
+  cost_per_order: number | null
+  cac: number | null
+  /** Net sales per website order. */
+  aov: number | null
+  margin?: number | null
+  /** The ROAS at which nothing is left and nothing is lost. */
+  break_even_roas?: number | null
+  /** How many orders like these pay for the marketing. */
+  break_even_orders?: number | null
+  /** Sold products for which Executive has no product cost. */
+  no_cost?: { units: number; net: number }
+}
+
+/** Something to know about the numbers. `level` missing: the result is not complete because of it. */
+export type Remark = { key: string; level: 'missing' | 'note'; text: string; vars?: Record<string, string | number>; open?: 'products' | 'costs' | 'orders' | 'refunds' | 'connection' }
+
+export type Advice = { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string | number> }
+
+/**
+ * The amounts and ratios inside a sentence, written the way people read them. Months and days are written with numbers, because the
+ * server does not know the language of the reader; the page writes them with words.
+ */
+export function wordVars(vars: Record<string, string | number> = {}): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(vars).map(([key, value]) => {
+      if (typeof value === 'string') return [key, key === 'month' || key === 'day' ? value.split('-').reverse().join('/') : value]
+      return [key, key === 'roas' || key === 'need' ? times(value) : key === 'n' || key === 'units' ? num(value) : idrShort(value)]
+    }),
+  )
+}
+
+export type CampaignResult = {
+  id: string
+  code: string
+  name: string
+  status: string
+  result: Result
+  before: Result | null
+  /** Products of other brands that people bought after a click on this campaign. They belong to the other brand's result. */
+  others: { sold: number; orders: number }
+  /** Given to this campaign in Executive, but not paid yet. */
+  committed: number
+  advice: Advice | null
+}
+/**
+ * Where the result of a brand comes from. The rows add up to it exactly: website orders that campaigns brought (with the costs of the
+ * campaigns), other website orders, each marketplace and other channel, refunds without an order, and spend without a campaign.
+ */
+export type SourceResult = { key: 'campaigns' | 'website' | 'refunds' | 'spend' | (string & {}); result: Result }
+
+export type CompanyMonth = {
+  month: string
+  complete: boolean
+  why: string
+  revenue: number | null
+  product_cost: number | null
+  packing: number | null
+  gross_profit: number | null
+  ads: number | null
+  other_marketing: number | null
+  /** Salaries, operations and fees together. */
+  shared: number | null
+  net_profit: number | null
+  /** The parts of `shared`, only for the owner. */
+  parts?: { payroll: number | null; operations: number | null; fees: number | null }
+}
+
+export type Unassigned = {
+  /** These three are in the result of the brand, but no campaign carries them and nobody has looked at them yet. */
+  spend: { amount: number; count: number }
+  orders: { count: number; sold: number }
+  refunds: { count: number; amount: number }
+  /** Sold through a campaign of another brand. It is in the result of this brand, and not in the campaign's. */
+  others: { count: number; sold: number }
+  /** In no brand's result: what several brands share or what Executive could not give to a brand. Every brand sees it. */
+  nobody: { spend: { amount: number; count: number }; refunds: { count: number; amount: number }; products: { units: number; sold: number } }
+}
+
+export type FreshState = 'ok' | 'part' | 'failed' | 'never' | 'off'
+export type Fresh = {
+  state: FreshState
+  /** When everything or most of it was last read. */
+  at: number | null
+  note: string
+  running: boolean
+  /** The first day that was read completely. Earlier days are unknown. */
+  from: Day | null
+}
+
+export type ProfitPage = {
+  span: Span
+  /** The same number of days before, or null when it was not read completely. */
+  beforeSpan: Span | null
+  /** May this person see costs, margins and contribution? */
+  sees: boolean
+  fresh: Fresh
+  result: Result
+  before: Result | null
+  complete: boolean
+  remarks: Remark[]
+  campaigns: CampaignResult[]
+  sources: SourceResult[]
+  unassigned: Unassigned
+  /** Bills of this brand that nobody has paid yet. */
+  committed: { amount: number; count: number }
+  /** Not part of the result: money that only moved into an ad wallet. */
+  deposits: { amount: number; count: number }
+  company: CompanyMonth[] | null
+  /** Where spend gets its campaign: a page of Executive. */
+  executive: string | null
+}
+
+export type Credit = 'link' | 'campaign' | 'person' | 'none'
+export type OrderRow = {
+  id: string
+  at: number
+  day: Day
+  website: string
+  /** Net sales of this brand's products in the order. */
+  sold: number
+  product_cost?: number | null
+  packing?: number | null
+  variable_costs?: number | null
+  /** sold − costs. Refunds are listed on their own day. */
+  earned?: number | null
+  lines: { name: string; sku: string; quantity: number; net: number; cost?: number | null; brand: BrandId | '' }[]
+  /** The other brands in the same order, without details. */
+  others: { brand: BrandId; net: number }[]
+  campaign: { id: string; code: string; name: string; brand: BrandId } | null
+  link: { id: string; label: string } | null
+  credit: Credit
+  /** Why it has no campaign: late, unknown or nothing. */
+  reason: '' | 'late' | 'unknown'
+  decision: { note: string; by: Stamp; at: number; campaign: boolean } | null
+  customer: 'new' | 'repeat' | 'unknown'
+  matchedBy: string
+  affiliate: boolean
+  returned: number
+  refunds: { day: Day; amount: number }[]
+}
+export type CostRow = {
+  id: string
+  /** When it was paid. */
+  day: Day
+  /** The month in which Profit and Loss counts it. */
+  month: string
+  kind: 'ads' | 'campaign_cost' | 'deposit' | 'tax'
+  channel: string
+  label: string
+  /** The whole charge, and the part that this brand carries. */
+  amount: number
+  mine: number
+  counted: boolean
+  why: string
+  state: string
+  source: string
+  /** Which campaigns of this brand carry which part. */
+  given: { campaignId: string | null; code: string; name: string; amount: number }[]
+  /** What campaigns of other brands carry. */
+  others: number
+  /** No campaign carries this part. */
+  left: number
+  /** Somebody said in Executive that this part belongs to no campaign. */
+  settled: boolean
+  /** More was given away than the charge itself. */
+  over: boolean
+  shared: boolean
+}
+export type RefundRow = {
+  id: string
+  day: Day
+  amount: number
+  label: string
+  /** '' when nobody entered it. */
+  order: string
+  /** The order came through one of our websites. Otherwise it is an order of a marketplace, of WhatsApp or from before the first day that was read. */
+  website: boolean
+  orderDay: Day | null
+  /** false: Executive does not know the brand, so it is in no brand's result. */
+  mine: boolean
+  campaign: { id: string; name: string } | null
+}
+export type ProductRow = { key: string; name: string; sku: string; channel: string; units: number; net: number; cost?: number | null; missing: number; before_marketing?: number | null }
+export type DayRow = { day: Day; result: Result }
+
+export type ExecutiveState = Fresh & {
+  /** Hidden from everybody: the tokens. This only says whether they are there. */
+  linked: boolean
+  sends: boolean
+  host: string
+  parts: { id: string; ok: boolean; at: number | null; count: number | null; note: string }[]
+  gaps: { id: string; brand: string; source: string; month: string; note: string }[]
+  campaigns: { all: number; shared: number }
+  page: string | null
+}
