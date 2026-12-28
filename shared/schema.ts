@@ -25,7 +25,8 @@ export type Schema = {
 type Extra = Partial<Schema>
 export const s = {
   text: (maxLength: number, description?: string, extra: Extra = {}): Schema => ({ type: 'string', maxLength, ...(description ? { description } : {}), ...extra }),
-  id: (description?: string): Schema => ({ type: 'string', pattern: '^[a-z]{2,3}_[0-9a-z]{16}$', ...(description ? { description } : {}) }),
+  /** Our own ids. The demo uses readable ones such as ca_zero_ramadan. */
+  id: (description?: string): Schema => ({ type: 'string', pattern: '^[a-z]{2,3}_[0-9a-z_]{2,48}$', ...(description ? { description } : {}) }),
   pick: (values: readonly (string | number)[], description?: string): Schema => ({ type: typeof values[0] === 'number' ? 'number' : 'string', enum: [...values], ...(description ? { description } : {}) }),
   bool: (description?: string): Schema => ({ type: 'boolean', ...(description ? { description } : {}) }),
   int: (minimum: number, maximum: number, description?: string): Schema => ({ type: 'integer', minimum, maximum, ...(description ? { description } : {}) }),
