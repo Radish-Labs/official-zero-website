@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Page, Tool } from '../../app/shell.tsx'
 import { send, useAction, useApi } from '../../app/api.ts'
+import { useRead } from '../../app/read.ts'
 import { Link, navigate, useQuery } from '../../app/router.tsx'
-import { useAt, useCan, useGo } from '../../app/session.tsx'
+import { useAt, useCan, useGo, useMe } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, Check, CopyButton, IconButton, Segmented, cx } from '../../ui/controls.tsx'
 import { Alert, Bone, Dot, Meter, Ready, Timeline, ago, nameOf } from '../../ui/data.tsx'
@@ -15,12 +16,17 @@ import {
 } from '../../../shared/live.ts'
 import { MISSING, num } from '../../../shared/money.ts'
 import { HOUR, MINUTE, clockOf } from '../../../shared/time.ts'
+import { Marked } from '../review/changes.tsx'
+import '../review/review.css'
 import { CoverThumb, StateWord, Where, howLabel, lengthLabel, renew, untilLabel, upper, useAwake, useClock, whenLabel } from './parts.tsx'
 import { PlanForm } from './plan.tsx'
 import { Results, ResultsForm, ViewersChart } from './results.tsx'
 
 type Ask = 'make' | 'start' | 'end' | 'cancel' | 'results' | 'edit' | null
 const ASKS = ['make', 'start', 'results', 'edit'] as const
+/** Everything that the public gets to see. */
+const print = (live: LiveFull) => JSON.stringify([live.title, live.description, live.accountId, live.startsAt, live.minutes, live.privacy, live.cover?.assetId])
+const newest = (live: LiveFull) => live.events.find((event) => event.kind === 'changed' || event.kind === 'moved')
 
 export function LivePage({ id }: { id: string }) {
   const at = useAt()
@@ -43,6 +49,12 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
   const phone = usePhone()
   const [query, change] = useQuery()
   const [ask, setAsk] = useState<Ask>(null)
+  const me = useMe()
+  const { before: read, seen } = useRead(live, print, (next) => { const by = newest(next)?.by; return by?.type === 'user' && by.id === me.id })
+  // A question about the old words closes. The person looks at the new ones first.
+  useEffect(() => {
+    if (read) setAsk((old) => (old === 'make' || old === 'start' ? null : old))
+  }, [!!read]) // eslint-disable-line react-hooks/exhaustive-deps
   const [now, setSpeed] = useSpeed(live)
   const phase = phaseOf(live, now)
   const running = phase === 'live' || phase === 'running' || phase === 'ending'
@@ -138,7 +150,8 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
     >
       <div className="stack">
         {phone && running && <Strip live={live} now={now} />}
-        <Now live={live} now={now} phase={phase} busy={busy} ask={setAsk} act={act} />
+        {read && <Changed before={read} live={live} seen={seen} />}
+        <Now live={live} now={now} phase={phase} busy={busy} ask={setAsk} act={act} unread={read ? seen : undefined} />
         {phone ? (
           <div className="stack">{order(over ? ['results', 'chart', 'rundown', 'words', 'history'] : running ? ['rundown', 'chart', 'words', 'encoder', 'platform', 'history'] : ['checks', 'encoder', 'rundown', 'words', 'platform', 'history'])}</div>
         ) : (
@@ -149,7 +162,7 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
         )}
       </div>
 
-      {ask === 'make' && live.connection && (
+      {ask === 'make' && !read && live.connection && (
         <Confirm
           title={t(live.state === 'failed' ? 'Make the live again?' : 'Make the live at {platform}?', name)}
           note={<MakeNote live={live} />}
@@ -159,7 +172,7 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
           onYes={() => void act('make', { version: live.version }, t('{platform} has the live. The address and the key for OBS are ready.', name))}
         />
       )}
-      {ask === 'start' && <GoLive live={live} busy={busy} close={() => setAsk(null)} yes={() => void act('start', { title: live.title, accountId: live.accountId })} />}
+      {ask === 'start' && !read && <GoLive live={live} busy={busy} close={() => setAsk(null)} yes={() => void act('start', { title: live.title, accountId: live.accountId, privacy: live.privacy })} />}
       {ask === 'end' && (
         <Confirm
           title={t('End the live?')}
@@ -206,6 +219,45 @@ function useSpeed(live: LiveFull): [number, (fast: boolean) => void] {
   return [useClock(fast), setFast]
 }
 
+/** What somebody else changed since this person read the plan. */
+function Changed({ before, live, seen }: { before: LiveFull; live: LiveFull; seen: () => void }) {
+  const last = newest(live)
+  const when = (one: LiveFull) => `${upper(whenLabel(one.startsAt))} · ${lengthLabel(one.minutes)}`
+  const rows: [string, string, string][] = [
+    [t('Title'), before.title, live.title],
+    [t('Description'), before.description, live.description],
+    [t('Account'), `${before.platformName} · ${before.handle}`, `${live.platformName} · ${live.handle}`],
+    [t('Day and time'), when(before), when(live)],
+    [t('Who can watch'), t(PRIVACY[before.privacy]), t(PRIVACY[live.privacy])],
+  ]
+  return (
+    <>
+      <Alert tone="amber" title={t('This live changed while you were looking at it.')} action={<Button small onClick={seen}>{t('I have seen it')}</Button>}>
+        {t('{name} saved a new version {when}. The changes are marked below.', { name: nameOf(last?.by), when: ago(last?.at ?? live.updatedAt) })}
+      </Alert>
+      <section className="card">
+        <header className="card-head">
+          <h2>{t('What changed just now')}</h2>
+        </header>
+        <dl className="rv-diff">
+          {rows.filter(([, a, b]) => a !== b).map(([label, a, b]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd><Marked before={a} now={b} /></dd>
+            </div>
+          ))}
+          {before.cover?.assetId !== live.cover?.assetId && (
+            <div>
+              <dt>{t('Cover')}</dt>
+              <dd className="lv-swap"><CoverThumb cover={before.cover} /><Icon name="next" /><CoverThumb cover={live.cover} /></dd>
+            </div>
+          )}
+        </dl>
+      </section>
+    </>
+  )
+}
+
 /* ---- What happens now ---- */
 
 /** On a phone the clock stays on top while the rundown scrolls. */
@@ -219,7 +271,8 @@ const Strip = ({ live, now }: { live: LiveFull; now: number }) => (
 
 type Act = (path: string, body?: unknown, say?: string) => Promise<LiveFull | undefined>
 
-function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number; phase: LivePhase; busy: boolean; ask: (ask: Ask) => void; act: Act }) {
+/** `unread`: somebody else changed the live, and this says that the person has looked at it. Making it public waits for that. */
+function Now({ live, now, phase, busy, ask, act, unread }: { live: LiveFull; now: number; phase: LivePhase; busy: boolean; ask: (ask: Ask) => void; act: Act; unread?: () => void }) {
   const can = useCan()
   const go = useGo()
   const approve = can('approve')
@@ -227,6 +280,7 @@ function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number
   const name = { platform: live.platformName }
   const running = phase === 'live' || phase === 'running' || phase === 'ending'
   const main = ((): ReactNode => {
+    if (unread && approve && ['make', 'again', 'start'].includes(step.key)) return <Button kind="main" tall onClick={unread}>{t('I have seen the changes')}</Button>
     switch (step.key) {
       case 'connect':
         return can('manage') ? <Button kind="main" tall icon="plug" to={go(`/live?setup=${live.platform}`)}>{t('Connect {platform}', name)}</Button> : null
@@ -387,6 +441,7 @@ const Facts = ({ live, quiet }: { live: LiveFull; quiet?: boolean }) => (
     <Where live={live} name />
     <span>{upper(whenLabel(live.startsAt))} · {lengthLabel(live.minutes)}</span>
     {!quiet && <span>{t(PRIVACY[live.privacy])}</span>}
+    <span className="lv-said">{live.description || t('There is no description yet.')}</span>
   </span>
 )
 

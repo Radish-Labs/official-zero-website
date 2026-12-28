@@ -7,6 +7,7 @@ import { app, check, misfits, until } from './kit.mjs'
  */
 export const name = 'calendar, review, send back, revision by Claude, approve, delivery'
 
+const HOUR = 3600_000
 const NOTE = 'Sebutkan botol 250 ml di baris pertama.'
 const CAPTION = 'Botol 250 ml, cukup untuk seminggu lembur ☕\n\nBikin ini dulu, lima menit saja.\n\n#Lembur #KopiSusu'
 
@@ -124,6 +125,15 @@ export async function run({ demo, as, phone, picture }) {
   if (phone) await page.locator('.rv-grip, .rv-sheet').first().click({ trial: false }).catch(() => {})
   await page.getByText('Botol 250 ml sekarang di baris pertama.').first().waitFor({ state: 'attached' })
   await picture(page, '5-what-changed')
+  // The time is a part of what is approved. When it moves while somebody reads, they see it first.
+  await page.waitForTimeout(1600)
+  const later = new Date((await read(post.id)).scheduledAt + 8 * HOUR).toISOString().slice(0, 16)
+  await claude.call('posts_revise', { post_id: post.id, version: (await read(post.id)).version, scheduled_for: later, note: 'Satu jam lebih lambat.' })
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await decide('I have seen the changes').waitFor()
+  check(!(await decide('Approve').count()), 'nobody approves a time that they have not seen')
+  await picture(page, '5b-another-time')
+  await decide('I have seen the changes').click()
   await decide('Approve').click()
   const approved = await until('the post is approved', async () => { const p = await read(post.id); return p.status === 'approved' && p })
   check(approved.delivery === 'none', 'approved is not published', approved.delivery)
@@ -166,7 +176,7 @@ export async function run({ demo, as, phone, picture }) {
   await until('every approved post with a time is in line', async () => { await demo.tick(); return !(await open()).length }, { timeout: 30_000, every: 400 })
 
   // Its time comes. It is live when the network has it, and it went out exactly once.
-  await demo.later(Math.max(0, post.scheduledAt - Date.now()) + 3600_000)
+  await demo.later(Math.max(0, approved.scheduledAt - Date.now()) + HOUR)
   const live = await until('the post is live', async () => { await demo.tick(); const p = await read(post.id); return p.delivery === 'live' && p }, { timeout: 30_000, every: 400 })
   check(live.liveUrl, 'it has the address on the network', live)
   await page.goto('/zero/calendar')

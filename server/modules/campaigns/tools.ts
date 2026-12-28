@@ -1,10 +1,11 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
-import { GOALS, PLACEMENTS, type CampaignPageData, type TrackLink } from '../../../shared/campaigns.ts'
+import { GOALS, PLACEMENTS, type CampaignCard, type CampaignPageData, type Note, type TrackLink } from '../../../shared/campaigns.ts'
 import { PLATFORM_IDS } from '../../../shared/platforms.ts'
 import * as campaigns from './service.ts'
 import { campaignRow } from './service.ts'
+import { sayFilled } from '../profit/facade.ts'
 
 const campaign = s.text(60, 'The id or the code of the campaign, for example ZERO-0012')
 const day = (text: string): Schema => s.orNull(s.day(`${text} A Jakarta date, YYYY-MM-DD`))
@@ -63,6 +64,8 @@ const brief = (link: TrackLink) => ({
   ...(link.page && !link.page.online ? { warning: 'The page behind this link is not online. Do not share it before a person has published the page.' } : {}),
   ...(link.values ? { results: link.values } : {}),
 })
+const said = (notes: Note[] = []) => notes.map((n) => sayFilled(n.text, n.vars))
+const recommended = (advice: CampaignCard['advice']) => (advice ? { recommendation: sayFilled(advice.text, advice.vars) } : {})
 const whole = (data: CampaignPageData) => ({
   ...data.campaign,
   links: data.links.map(brief),
@@ -71,10 +74,13 @@ const whole = (data: CampaignPageData) => ({
   period: data.span,
   confirmed_results: data.values,
   results_complete: data.complete,
-  notes: data.notes,
-  platform_estimates: { from_ad_accounts: data.estimates.ads, from_posts: data.estimates.posts, note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.' },
+  ...recommended(data.advice),
+  notes: said(data.notes),
+  from_visit_to_order: data.way,
+  platform_estimates: { from_ad_accounts: data.estimates.ads, from_posts: data.estimates.posts, ...(data.estimates.typed.length ? { typed_by_hand: data.estimates.typed } : {}), note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.' },
   costs: data.costs,
-  attribution: 'The last campaign link that somebody opened in the 30 days before a paid website order gets the credit. handoffs are clicks to a marketplace or WhatsApp: no sale is known for them.',
+  attribution:
+    'The last campaign link that somebody opened in the 30 days before a paid website order gets the credit. The links can add up to fewer orders than the campaign: some came with its code alone, or a person assigned them. handoffs are clicks to a marketplace or WhatsApp: no sale is known for them.',
 })
 
 export function campaignTools(app: App) {
@@ -89,7 +95,10 @@ export function campaignTools(app: App) {
       brand: 'one',
       readOnly: true,
       input: s.object({ from: s.day(), to: s.day(), status: s.pick(['draft', 'active', 'paused', 'ended']), q: s.text(80, 'Part of the name or code'), archived: s.bool('Show archived campaigns instead') }),
-      run: (ctx: Ctx, args) => campaigns.listCampaigns(ctx, args),
+      run: (ctx: Ctx, args) => {
+        const list = campaigns.listCampaigns(ctx, args)
+        return { ...list, items: list.items.map(({ advice, ...c }) => ({ ...c, notes: said(c.notes), ...recommended(advice) })), notes: said(list.notes) }
+      },
     },
     {
       name: 'campaigns_get',
@@ -149,7 +158,7 @@ export function campaignTools(app: App) {
       name: 'links_change',
       title: 'Change a tracking link',
       description:
-        'Changes the name, placement, creative, destination, utm fields or planned budget of one link, or switches it off and on with active. The code never changes. A full address that was already shared keeps leading to its old page; the short address follows the change.',
+        'Changes the name, placement, creative, destination, utm fields or planned budget of one link, or switches it off and on with active. The code never changes. A full address that was already shared keeps leading to its old page; the short address follows the change. Once people opened a link, or a page, post or live with it is approved or waits for approval, only an approver can change where it leads, in the dashboard: make a new link instead.',
       scope: 'campaigns.write',
       need: 'create',
       brand: 'one',

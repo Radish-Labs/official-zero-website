@@ -1,14 +1,16 @@
 import type { App } from '../../core/app.ts'
+import { nameOfStamp } from '../../core/actor.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
 import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
-import { decimal, duration, idr, num, percent } from '../../../shared/money.ts'
+import { decimal } from '../../../shared/money.ts'
 import { clockOf, dayOf } from '../../../shared/time.ts'
 import { formatName, content, lives, works } from './content.ts'
 import { GROUP_BY, ask, definitions, type AnswerCell } from './question.ts'
 import { nameOf, report } from './service.ts'
 import { addNumbers } from './manual.ts'
 import { numbersOf } from './routes.ts'
+import { say, sayCell } from './say.ts'
 import { sources } from './collect/run.ts'
 
 const day = (what: string) => s.text(10, `${what} day, YYYY-MM-DD in Jakarta. Leave it out for the last 28 days.`)
@@ -18,16 +20,7 @@ const filters: Record<string, Schema> = {
   compare: s.pick(COMPARE, 'before: the period just before it (default). year: the same days one year earlier. none: no comparison.'),
   accounts: s.list(s.text(40), 20, 'Account ids. Leave it out for all accounts. analytics_overview lists them.'),
   formats: s.list(s.pick(['feed', 'carousel', 'reel', 'story', 'short', 'video', 'text']), 7, 'Only posts of these formats. Then numbers of whole accounts, visits and money are not available.'),
-  campaign: s.text(40, 'Id or code of one campaign, for example ZERO-2612-01.'),
-}
-/** The value as a person would read it. Agents quote this instead of working out units themselves. */
-export function say(key: string, value: number | null | undefined, unit = METRICS[key as MetricKey]?.unit): string {
-  if (value == null) return 'unknown'
-  if (unit === 'percent') return percent(value, 1)
-  if (unit === 'idr') return idr(value)
-  if (unit === 'ms') return duration(value)
-  if (unit === 'times') return `${decimal(value, 1)}×`
-  return num(Math.round(value * 10) / 10)
+  campaign: s.text(40, 'Id or code of one campaign, for example ZERO-0002. none: everything that belongs to no campaign.'),
 }
 const RULES = 'Unknown is not zero: a number without a value was not reported. Reach counts people and is never added up. Always mention coverage when days or accounts are missing.'
 
@@ -59,16 +52,13 @@ export function metricTools(app: App) {
           numbers: keys.map((key) => {
             const c = shown.totals[key]
             const own = shown.custom.find((m) => m.id === key)
-            const people = c.best && c.how === 'best' ? `At least this many people: best single day ${c.best.day} on ${name(c.best.account)}.` : c.best && c.how === 'period' ? `People counted by ${name(c.best.account)} for the whole period.` : ''
+            const about = c.best && c.how === 'best' ? `At least this many people: ${c.best.days ? `${name(c.best.account)} counted them in ${c.best.days} days until ${c.best.day}` : `best single day ${c.best.day} on ${name(c.best.account)}`}.` : c.best && c.how === 'period' ? `People counted by ${name(c.best.account)} for the whole period.` : ''
             return {
               key,
               label: own?.name ?? METRICS[key as MetricKey].label,
-              value: c.value,
-              text: say(key, c.value, own?.unit),
-              before: c.before,
-              change: c.fair && c.fair.before ? percent((c.fair.now - c.fair.before) / Math.abs(c.fair.before), 1) : null,
-              ...(c.of ? { days_with_numbers: `${c.days} of ${c.of}` } : {}),
-              ...(people ? { note: people } : {}),
+              ...sayCell(key, c, own?.unit),
+              ...(about || own?.notes.length ? { note: [about, ...(own?.notes ?? [])].filter(Boolean).join(' ') } : {}),
+              ...(c.typed ? { typed_by_hand: c.typed.map(name) } : {}),
             }
           }),
           not_reported: METRIC_KEYS.filter((k) => shown.totals[k] && shown.totals[k].value === null).map((k) => METRICS[k].label),
@@ -108,11 +98,11 @@ export function metricTools(app: App) {
             live: `${dayOf(r.liveAt)} ${clockOf(r.liveAt)}`,
             url: r.liveUrl,
             campaign: r.campaign?.code ?? null,
-            values: Object.fromEntries(Object.entries(r.values).filter(([k]) => !isProfitKey(k)).map(([k, v]) => [k, { value: v, text: say(k, v) }])),
+            values: Object.fromEntries(Object.entries(r.values).filter(([k]) => !isProfitKey(k)).map(([k, v]) => [k, { value: v, text: say(k, v), ...(r.typed[k] ? { typed_by: nameOfStamp(r.typed[k]) } : {}) }])),
             usual: r.usual ? { times: Math.round(r.usual.times * 100) / 100, after_days: r.usual.age, compared_with_posts: r.usual.n } : null,
             numbers_read: r.readAt ? `${dayOf(r.readAt)} ${clockOf(r.readAt)}` : null,
           })),
-          note: 'Values are totals since the post went live. Older posts had more time.',
+          note: 'Values are totals since the post went live. Older posts had more time. A value with typed_by was typed by somebody; the network did not report it.',
         }
       },
     },
@@ -150,7 +140,7 @@ export function metricTools(app: App) {
     {
       name: 'metrics_add',
       title: 'Add numbers by hand',
-      description: 'Saves numbers that a person gives you, for example from a screenshot of TikTok Studio. Say exactly one of account_id, post_id or live_id. A number for the same day is replaced. Only save numbers that the person gave or showed you in this chat, never an estimate of your own. Leave out what is not shown; do not write 0 for it.',
+      description: 'Saves numbers that a person gives you, for example from a screenshot of TikTok Studio. Say exactly one of account_id or post_id; the results of a live go through live_results_add. Only save numbers that the person gave or showed you in this chat, never an estimate of your own. Leave out what is not shown; do not write 0 for it. This only fills gaps: a number that the network reported, or that a person typed, stays, and the answer lists those under not_saved. Everything that you save is shown as typed by you, and people can take it back under Analytics, Where the numbers come from.',
       scope: 'metrics.write',
       need: 'create',
       brand: 'one',
@@ -158,7 +148,6 @@ export function metricTools(app: App) {
         {
           account_id: s.text(40, 'For numbers of a whole account on one day.'),
           post_id: s.text(40, 'For everything a post collected until that day.'),
-          live_id: s.text(40, 'For the results of a live.'),
           day: s.text(10, 'The day the numbers belong to, YYYY-MM-DD. Today when left out.'),
           reach_days: s.int(1, 28, 'For reach of an account: 7 or 28 when the network shows the people of 7 or 28 days together.'),
           numbers: s.list(s.object({ metric: s.text(30, 'A metric key, for example views.'), value: s.number(-1e12, 1e12, 'Times in milliseconds, shares as a fraction (0.45 is 45%), money in whole rupiah.') }, ['metric', 'value']), 30),
@@ -167,8 +156,8 @@ export function metricTools(app: App) {
       ),
       readOnly: false,
       run: (ctx, args) => {
-        const done = addNumbers(ctx, { accountId: args.account_id, postId: args.post_id, streamId: args.live_id, day: args.day, reachDays: args.reach_days, values: numbersOf(Object.fromEntries(args.numbers.map((n: { metric: string; value: number }) => [n.metric, n.value]))) })
-        return { saved: done.saved, replaced: done.replaced, about: done.about }
+        const done = addNumbers(ctx, { accountId: args.account_id, postId: args.post_id, day: args.day, reachDays: args.reach_days, values: numbersOf(Object.fromEntries(args.numbers.map((n: { metric: string; value: number }) => [n.metric, n.value]))) })
+        return { saved: done.saved, replaced: done.replaced, about: done.about, ...(done.kept.length ? { not_saved: done.kept, why: `${done.platform} or a person already gave these numbers, so they stay.` } : {}) }
       },
     },
   )

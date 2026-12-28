@@ -4,7 +4,7 @@ import { Button, cx } from './controls.tsx'
 import { Why } from './overlay.tsx'
 import { lang, t } from '../app/i18n.ts'
 import { today } from './dates.tsx'
-import { MISSING, percent } from '../../shared/money.ts'
+import { MISSING, numShort, percent } from '../../shared/money.ts'
 import { DAY, HOUR, MINUTE, clockOf, dayLabel, dayOf } from '../../shared/time.ts'
 import type { ApiError } from '../app/api.ts'
 import type { Stamp } from '../../shared/types.ts'
@@ -56,11 +56,14 @@ export function Ready<T>({ of, children, wait }: { of: { data: T | undefined; er
   return <>{wait ?? <Worm />}</>
 }
 
-/** Higher or lower than the period before. `good` says which direction is good news; without it the arrow has no colour. */
-export function Delta({ now, before, good }: { now: number | null | undefined; before: number | null | undefined; good?: 'up' | 'down' }) {
-  if (now == null || before == null || !before) return null
-  const change = (now - before) / Math.abs(before)
-  if (Math.abs(change) < 0.0005) return <span className="delta faint">0%</span>
+/**
+ * Higher or lower than the period before. `good` says which direction is good news; without it the arrow has no colour. `whole` gives the
+ * difference itself, for a number that goes above and below zero: there a percentage says nothing.
+ */
+export function Delta({ now, before, good, whole }: { now: number | null | undefined; before: number | null | undefined; good?: 'up' | 'down'; whole?: boolean }) {
+  if (now == null || before == null || (!before && !whole)) return null
+  const change = whole ? now - before : (now - before) / Math.abs(before)
+  if (Math.abs(change) < 0.0005) return <span className="delta faint">{whole ? 0 : '0%'}</span>
   const up = change > 0
   const tone = !good ? 'faint' : (good === 'up') === up ? 't-mint' : 't-red'
   return (
@@ -69,7 +72,7 @@ export function Delta({ now, before, good }: { now: number | null | undefined; b
         <path d={up ? 'M12 19V6M6.5 11 12 5.5l5.5 5.5' : 'M12 5v13M6.5 13l5.5 5.5 5.5-5.5'} />
       </svg>
       <span className="sr">{up ? t('up') : t('down')} </span>
-      {Math.abs(change) >= 10 ? '>1.000%' : percent(Math.abs(change), 1)}
+      {whole ? numShort(Math.abs(change)) : Math.abs(change) >= 10 ? '>1.000%' : percent(Math.abs(change), 1)}
     </span>
   )
 }
@@ -107,7 +110,9 @@ export function Kpis({ items }: { items: Kpi[] }) {
 export function TableWrap({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
   const box = useRef<HTMLDivElement>(null)
   const look = () => {
-    const el = box.current!
+    const el = box.current
+    // The size changes once more while the table goes away.
+    if (!el) return
     el.toggleAttribute('data-wide', el.scrollWidth > el.clientWidth + 1)
     el.toggleAttribute('data-more', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
   }
@@ -219,6 +224,17 @@ export function ago(ms: number, now = Date.now()): string {
 }
 /** The name of a person, or the agent and whose connection it used. */
 export const nameOf = (by: Stamp | null | undefined) => (!by ? t('Somebody') : by.type === 'agent' && by.userName ? t('{agent} for {person}', { agent: by.name, person: by.userName }) : by.name)
+
+/** The pencil beside a number that somebody typed: no network reported it, or not all of it. `by` is who, when it was one person. */
+export function Typed({ by }: { by?: Stamp }) {
+  const text = by ? t('typed in by {name}', { name: nameOf(by) }) : t('partly typed in')
+  return (
+    <span className="typed" title={text}>
+      <Icon name="edit" />
+      <span className="sr">, {text}</span>
+    </span>
+  )
+}
 
 export function Timeline({ items }: { items: { key: string | number; icon: IconName; title: ReactNode; at?: number; by?: Stamp | null; body?: ReactNode }[] }) {
   return (

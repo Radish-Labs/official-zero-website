@@ -9,7 +9,7 @@ import { today, useNow } from '../../ui/dates.tsx'
 import { api, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useBrand, useBrandId, useCan, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
+import { PLATFORMS, showsTitle, takesComment } from '../../../shared/platforms.ts'
 import { blocks, type PostFull } from '../../../shared/posts.ts'
 import { dayOf, momentLabel, weekdayName, dayLabel } from '../../../shared/time.ts'
 import type { Account, Asset } from '../../../shared/types.ts'
@@ -38,7 +38,6 @@ import {
   solved,
   spotOf,
   startMoment,
-  takesComment,
   toMedia,
   versionOf,
   type Change,
@@ -405,7 +404,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const comment = checked.filter(({ version }) => takesComment(version.platform, version.format))
   const linked = checked.filter(({ version }) => !version.linkId && isLink(version.link))
   const looking = checked.find(({ target }) => target.id === looked) ?? checked[0]
-  const oneTitle = checked.filter(({ target }) => PLATFORMS[target.platform].title).length === 1
+  const oneTitle = checked.filter(({ version }) => showsTitle(version.platform, version.media)).length === 1
   const answers = !!post && post.status !== 'draft' && (post.status === 'sent_back' || post.seenRevision > 0)
   const asking = outcome?.suggests ? t('Why this time?') : t('What did you change?')
   const busy = creating || saving
@@ -509,8 +508,10 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
                 onChange={(firstComment) => change({ firstComment })}
                 placeholder={t('For example more hashtags')}
                 rows={2}
+                data-spot="firstComment"
               />
             )}
+            {more.comment && <Remarks list={gather(sharing(draft, comment, 'firstComment'), 'firstComment', !asked)} checked={checked} all={checked.length} />}
             {more.link && <LinkField value={draft.shared.link} onChange={(link) => change({ link, linkId: null })} asked={asked} autoFocus={!start.shared.link} />}
             {more.link && linked.length > 0 && <LinkPlaces checked={linked} />}
             {((!more.comment && comment.length > 0) || !more.link) && (

@@ -1,5 +1,5 @@
 import type { App } from '../../core/app.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
+import { PLATFORMS, takesComment } from '../../../shared/platforms.ts'
 import { s } from '../../../shared/schema.ts'
 import { listAccounts } from './service.ts'
 
@@ -29,7 +29,7 @@ export function accountTools(app: App) {
           caption_limit: rule.caption,
           title_limit: rule.title,
           hashtag_limit: rule.hashtags,
-          first_comment: rule.firstComment,
+          first_comment_limit: rule.firstComment || undefined,
           links: LINKS[rule.links],
           formats: rule.formats.map((f) => ({
             format: f.id,
@@ -38,6 +38,7 @@ export function accountTools(app: App) {
             kinds: f.kinds.length ? f.kinds : undefined,
             best_shape: f.media[1] ? shape(f.best) : undefined,
             seconds: f.seconds ? `${f.seconds[0]} to ${f.seconds[1]}` : undefined,
+            first_comment: takesComment(a.platform, f.id),
           })),
           publishing: a.auto ? 'Approved posts go out by themselves at their time.' : 'A person starts publishing after the approval.',
         }

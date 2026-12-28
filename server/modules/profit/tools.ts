@@ -1,6 +1,6 @@
 import type { App } from '../../core/app.ts'
 import { s } from '../../../shared/schema.ts'
-import { wordVars, type Advice, type Remark } from '../../../shared/profit.ts'
+import type { Advice, Remark } from '../../../shared/profit.ts'
 import * as profit from './service.ts'
 
 /**
@@ -18,12 +18,9 @@ const period = {
   from: s.day('First day, Jakarta, YYYY-MM-DD. Without it: the last 28 days'),
   to: s.day('Last day, Jakarta, YYYY-MM-DD. Without it: today'),
 }
-const fill = (text: string, vars: Record<string, string | number> | undefined) => {
-  const words = wordVars(vars)
-  return text.replace(/\{(\w+)\}/g, (whole, key) => words[key] ?? whole)
-}
-const sayRemark = (r: Remark) => fill(r.text, r.vars)
-const sayAdvice = (a: Advice | null) => (a ? fill(a.text, a.vars) : undefined)
+const sayRemark = (r: Remark) => profit.sayFilled(r.text, r.vars)
+const sayAdvice = (a: Advice | null) => (a ? profit.sayFilled(a.text, a.vars) : undefined)
+const DAYS = 'All numbers are about known_days, the part of the period that was read; null means that nothing is known.'
 const HIDDEN = 'Costs, margins and contribution are left out: this connection or its person may not see profit.'
 
 export function profitTools(app: App) {
@@ -31,7 +28,7 @@ export function profitTools(app: App) {
     {
       name: 'profit_brand',
       title: 'Result of a brand',
-      description: `What a brand sold, spent and kept in a period: net sales over all channels, refunds, product cost, packing, other costs per order, ad spend, other campaign costs, contribution, margin, ROAS against break-even, cost per order and cost per new customer, with the same period before. The field where_it_comes_from splits the same result into website orders of campaigns, other website orders, each marketplace or other channel, refunds without an order and spend without a campaign; these rows add up to it. It also returns the Profit and Loss of the whole company per month, which is something else than contribution. ${RULES}`,
+      description: `What a brand sold, spent and kept in a period: net sales over all channels, refunds, product cost, packing, other costs per order, ad spend, other campaign costs, contribution, margin, ROAS against break-even, cost per order and per new customer, compared over days that both periods know. ${DAYS} where_it_comes_from splits it into website orders of campaigns, other website orders, each other channel, refunds without an order and spend without a campaign; its rows add up. The net profit of the company is not in here: only the owner sees it, in the dashboard. ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',
@@ -41,17 +38,16 @@ export function profitTools(app: App) {
         const page = profit.profitPage(ctx, args)
         return {
           period: page.span,
-          compared_with: page.beforeSpan,
+          known_days: page.known,
           read_from_executive_at: page.fresh.at === null ? null : new Date(page.fresh.at).toISOString(),
           known_since: page.fresh.from,
           complete: page.complete,
           to_know: page.remarks.map(sayRemark),
           result: page.result,
-          result_before: page.before,
+          compared: page.compared && { days: page.compared.span, result: page.compared.now, days_before: page.compared.beforeSpan, result_before: page.compared.before },
           where_it_comes_from: page.sources,
           not_paid_yet: page.committed,
           wallet_top_ups_not_counted: page.deposits,
-          company_profit_and_loss: page.company,
           ...(page.sees ? {} : { hidden: HIDDEN }),
         }
       },
@@ -59,7 +55,7 @@ export function profitTools(app: App) {
     {
       name: 'profit_campaigns',
       title: 'Result of each campaign',
-      description: `Every campaign of a brand with orders or costs in a period: net sales, refunds, ad spend, other campaign costs, contribution, ROAS and break-even ROAS, cost per order, new customers, and one plain recommendation. A campaign gets the credit for an order when its link was the last one that the customer clicked in the 30 days before, and only for products of its own brand. \`others\` is what people bought from another brand after a click on this campaign; it is already in the result of that brand. New and repeat customers are mostly matched by name, so the cost per new customer is an estimate. ${RULES}`,
+      description: `Every campaign of a brand with orders or costs in a period: net sales, refunds, ad spend, other campaign costs, contribution, ROAS and break-even ROAS, cost per order, new customers, and one plain recommendation. A campaign gets the credit for an order when its link was the last one clicked in the 30 days before, and only for products of its own brand. \`others\` is what people bought from another brand after such a click; that brand already counts it. New and repeat customers are mostly matched by name, so the cost per new customer is an estimate. ${DAYS} ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',
@@ -69,9 +65,11 @@ export function profitTools(app: App) {
         const page = profit.profitPage(ctx, args)
         return {
           period: page.span,
+          known_days: page.known,
           complete: page.complete,
           to_know: page.remarks.map(sayRemark),
-          campaigns: page.campaigns.map(({ advice, before, ...c }) => ({ ...c, contribution_before: before?.contribution, net_sales_before: before?.net_sales, recommendation: sayAdvice(advice) })),
+          compared: page.compared && { days: page.compared.span, days_before: page.compared.beforeSpan },
+          campaigns: page.known && page.campaigns.map(({ advice, compared, ...c }) => ({ ...c, compared: compared && { contribution: compared.now.contribution, contribution_before: compared.before.contribution, net_sales: compared.now.net_sales, net_sales_before: compared.before.net_sales }, recommendation: sayAdvice(advice) })),
           ...(page.sees ? {} : { hidden: HIDDEN }),
         }
       },
@@ -79,7 +77,7 @@ export function profitTools(app: App) {
     {
       name: 'profit_unassigned',
       title: 'What no campaign carries',
-      description: `Money and orders of a brand that belong to no campaign yet: charges without a campaign, spend that several brands share, website orders that came without a campaign link, refunds without an order, and sold products without a known brand. Use it to find what a person should sort out. A charge gets its campaign in Executive (the address is in the answer), which only a person can do. An order can get one with orders_assign_campaign when there is a good reason. ${RULES}`,
+      description: `Money and orders of a brand that belong to no campaign yet: charges without a campaign, spend that several brands share, website orders that came without a campaign link, refunds without an order, and sold products without a known brand. Use it to find what a person should sort out. A charge gets its campaign in Executive (the address is in the answer), which only a person can do. An order can get one with orders_assign_campaign when there is a good reason. ${DAYS} ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',
@@ -92,7 +90,9 @@ export function profitTools(app: App) {
         const orders = profit.listOrders(ctx, { ...args, kind: 'open', limit })
         return {
           period: page.span,
-          totals: page.unassigned,
+          known_days: page.known,
+          to_know: page.remarks.map(sayRemark),
+          totals: page.known && page.unassigned,
           charges: costs.items.slice(0, limit).map((c) => ({ id: c.id, day: c.day, kind: c.kind, channel: c.channel, label: c.label, amount: c.amount, without_campaign: c.left, shared_by_brands: c.shared })),
           resolve_charges_at: costs.executive,
           orders: orders.items.map((o) => ({ id: o.id, day: o.day, net_sales: o.sold, products: o.lines.map((l) => `${l.quantity} × ${l.name}`), why: o.reason === 'late' ? 'The click was more than 30 days before the order' : o.reason === 'unknown' ? 'The link is not known here' : 'It came without a campaign link' })),
@@ -104,7 +104,7 @@ export function profitTools(app: App) {
     {
       name: 'orders_list',
       title: 'Paid website orders',
-      description: `Paid website orders of a brand in a period, newest first: order number, day, products of this brand, net sales, the campaign and link that got the credit and why, new or repeat customer, affiliate, refunds, and how much of the same order went to other brands. There is never a name, phone number or address, because Executive does not send them. Marketplace orders are not in here: marketplaces only report totals. ${RULES}`,
+      description: `Paid website orders of a brand in a period, newest first: order number, day, products of this brand, net sales, the campaign and link that got the credit and why, new or repeat customer, affiliate, refunds, and how much of the same order went to other brands. There is never a name, phone number or address, because Executive does not send them. Marketplace orders are not in here: marketplaces only report totals. When total is null, nothing is known about this period, and to_know says why. ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',
@@ -118,8 +118,8 @@ export function profitTools(app: App) {
       }),
       readOnly: true,
       run(ctx, { search, ...args }) {
-        const { items, total, sold, sees } = profit.listOrders(ctx, { ...args, q: search, limit: args.limit ?? 25 })
-        return { total, net_sales: sold, orders: items.map((o) => ({ ...o, at: new Date(o.at).toISOString() })), ...(sees ? {} : { hidden: HIDDEN }) }
+        const { items, total, sold, sees, remarks } = profit.listOrders(ctx, { ...args, q: search, limit: args.limit ?? 25 })
+        return { to_know: remarks.map(sayRemark), total, net_sales: sold, orders: items.map((o) => ({ ...o, at: new Date(o.at).toISOString() })), ...(sees ? {} : { hidden: HIDDEN }) }
       },
     },
     {

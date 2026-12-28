@@ -28,7 +28,7 @@ export function nextToReview(items: PostCard[], id: string): PostCard | undefine
 
 const DECISIONS = ['approved', 'sent_back', 'held', 'released']
 /** What Buffer reports. It does not change what people decided. */
-const REPORTS = ['queued', 'scheduled', 'reminded', 'live', 'failed', 'taken_back']
+const REPORTS = ['queued', 'scheduled', 'reminded', 'live', 'failed', 'taken_back', 'rewritten', 'corrected', 'unmarked']
 /** Your own last decision, while the server still lets you take it back. */
 export function undoable(post: Pick<PostFull, 'events' | 'delivery'>, person: string) {
   const last = post.events.find((event) => !REPORTS.includes(event.kind))

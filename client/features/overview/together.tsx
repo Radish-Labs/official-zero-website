@@ -8,13 +8,13 @@ import { Settings } from '../../app/settings.tsx'
 import { ThemeButton, Tool } from '../../app/shell.tsx'
 import { Toned } from './toned.tsx'
 import { Button } from '../../ui/controls.tsx'
-import { Bone, Delta, Ready, Table, type Column } from '../../ui/data.tsx'
+import { Bone, Ready, Table, Typed, type Column } from '../../ui/data.tsx'
 import { PeriodPicker, today } from '../../ui/dates.tsx'
 import { Why, usePhone } from '../../ui/overlay.tsx'
 import { Spark } from '../../charts/plot.tsx'
+import { Change, Part, signed, wordOf } from '../analytics/bits.tsx'
 import { BRANDS } from '../../../shared/brands.ts'
-import { METRICS, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { MISSING, idr, idrShort, num, numShort, percent, times } from '../../../shared/money.ts'
+import { METRICS, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { clockOf, dayLabel, dayOf } from '../../../shared/time.ts'
 import type { Together } from '../../../shared/overview.ts'
 import { Todo } from './parts.tsx'
@@ -22,12 +22,7 @@ import { usePeriod } from './page.tsx'
 import './overview.css'
 
 type Brand = Together['brands'][number]
-const read = (key: MetricKey, values: Values) => values[key] ?? ratio(key, values)
-const show = (key: MetricKey, value: number | null | undefined, short = true) => {
-  if (value == null) return MISSING
-  const unit = METRICS[key].unit
-  return unit === 'idr' ? (short ? idrShort : idr)(value) : unit === 'times' ? times(value) : unit === 'percent' ? percent(value) : (short ? numShort : num)(value)
-}
+const show = (key: MetricKey, value: number | null | undefined, short = false) => signed(key, value, METRICS[key].unit, short)
 
 /** Every brand of this person side by side: how it goes, what waits, and one press to get there. */
 export default function TogetherPage() {
@@ -59,7 +54,7 @@ export default function TogetherPage() {
                 <div className="tg-brands">
                   {all.brands.map((b) => (
                     <BrandContext.Provider key={b.id} value={b.id}>
-                      <Card b={b} now={all.now} />
+                      <Card b={b} />
                     </BrandContext.Provider>
                   ))}
                 </div>
@@ -79,7 +74,25 @@ export default function TogetherPage() {
 
 const KEYS: MetricKey[] = ['net_sales', 'contribution', 'ad_spend', 'orders', 'visits', 'growth']
 
-function Card({ b }: { b: Brand; now: number }) {
+/** Below a number: how it changed, or why it does not say everything yet. */
+function Below({ b, id }: { b: Brand; id: MetricKey }) {
+  const cell = b.numbers[id]
+  if (cell?.value == null) return <>{t('Not reported yet')}</>
+  if (id === 'contribution' && !b.money.complete)
+    return (
+      <span className="t-amber">
+        {t('Not complete yet')} <Why label={t('Not complete yet')}>{b.money.notes.map((n) => t(n.text, n.vars)).join(' ')}</Why>
+      </span>
+    )
+  return (
+    <>
+      <Change cell={cell} word={wordOf(id)} />
+      <Part cell={cell} />
+    </>
+  )
+}
+
+function Card({ b }: { b: Brand }) {
   const keys = KEYS.filter((k) => k !== 'contribution' || b.profit).slice(0, 4)
   const sales = b.days.map((d) => d.values.net_sales ?? null)
   const next = b.nextPost
@@ -95,16 +108,18 @@ function Card({ b }: { b: Brand; now: number }) {
         {sales.some((v) => v != null) && <Spark values={sales} width={96} height={28} label={t('Net sales per day')} />}
       </header>
       <div className="tg-numbers">
-        {keys.map((key) => {
-          const value = read(key, b.now)
-          return (
-            <div key={key}>
-              <span>{t(METRICS[key].label)}</span>
-              <strong>{show(key, value)}</strong>
-              <small className="faint">{value == null ? t('Not reported yet') : key === 'contribution' && !b.complete ? <span className="t-amber">{t('A cost is missing')}</span> : <Delta now={value} before={read(key, b.before)} good={METRICS[key].good} />}</small>
-            </div>
-          )
-        })}
+        {keys.map((key) => (
+          <div key={key}>
+            <span>{t(METRICS[key].label)}</span>
+            <strong>
+              {show(key, b.numbers[key]?.value, true)}
+              {b.numbers[key]?.typed && <Typed />}
+            </strong>
+            <small>
+              <Below b={b} id={key} />
+            </small>
+          </div>
+        ))}
       </div>
       <Todo items={b.todo} base={`/${b.id}`} />
       {b.planned > 0 && (
@@ -125,50 +140,62 @@ function Card({ b }: { b: Brand; now: number }) {
   )
 }
 
-const ROWS: MetricKey[] = ['net_sales', 'ad_spend', 'roas', 'orders', 'new_customers', 'contribution', 'visits', 'views', 'interactions', 'growth']
+const ROWS: MetricKey[] = ['net_sales', 'ad_spend', 'campaign_costs', 'roas', 'orders', 'new_customers', 'contribution', 'visits', 'views', 'interactions', 'growth']
 
 /** The same numbers in one table. Only things that can be added get a total; people never do. */
 function Side({ all }: { all: Together }) {
   const everyProfit = all.brands.every((b) => b.profit)
-  type Row = { key: MetricKey; total: number | null }
-  const sum = (key: MetricKey): number | null => {
-    if (METRICS[key].sum === 'ratio') {
-      const parts = METRICS[key].parts!
-      const values: Values = {}
-      for (const part of [...parts.top, parts.bottom]) values[part] = sum(part)
-      return ratio(key, values)
-    }
-    // A total with a hole in it would look like a smaller result.
-    const values = all.brands.map((b) => b.now[key])
-    return values.some((v) => v == null) ? null : values.reduce<number>((a, v) => a + v!, 0)
-  }
-  const rows: Row[] = ROWS.filter((k) => k !== 'contribution' || everyProfit).map((key) => ({ key, total: sum(key) }))
-  const columns: Column<Row>[] = [
-    { key: 'what', label: t('Number'), first: true, render: (r) => <>{t(METRICS[r.key].label)} <Why label={t(METRICS[r.key].label)}>{t(METRICS[r.key].about)}</Why></> },
+  // A product without a brand has no known cost either, so what is left of it is unknown and the total is an upper limit.
+  const complete = all.brands.every((b) => b.money.complete) && all.nobody?.contribution !== null
+  const rows = ROWS.filter((k) => k !== 'contribution' || everyProfit)
+  const of = (values: Values, key: MetricKey) => (key in values ? show(key, values[key]) : null)
+  const columns: Column<MetricKey>[] = [
+    { key: 'what', label: t('Number'), first: true, render: (key) => <span>{t(METRICS[key].label)} <Why label={t(METRICS[key].label)}>{t(METRICS[key].about)}</Why></span> },
     ...all.brands.map(
-      (b): Column<Row> => ({
+      (b): Column<MetricKey> => ({
         key: b.id,
         label: b.name,
         num: true,
-        render: (r) => (
+        render: (key) => (
           <Toned>
-            {show(r.key, read(r.key, b.now), false)}
-            <Delta now={read(r.key, b.now)} before={read(r.key, b.before)} good={METRICS[r.key].good} />
+            <span>
+              {show(key, b.numbers[key]?.value)}
+              {b.numbers[key]?.typed && <Typed />}
+            </span>
+            <small>
+              <Below b={b} id={key} />
+            </small>
           </Toned>
         ),
       }),
     ),
-    { key: 'total', label: t('Together'), num: true, render: (r) => <strong>{show(r.key, r.total, false)}</strong> },
+    // Only money can be without a brand. Everything else is counted on an account or on a website.
+    ...(all.nobody ? [{ key: 'nobody', label: t('Without a brand'), num: true, render: (key: MetricKey) => of(all.nobody!, key) }] : []),
+    {
+      key: 'total',
+      label: t('Together'),
+      num: true,
+      render: (key) => (
+        <Toned>
+          <strong>{show(key, all.all[key])}</strong>
+          {key === 'contribution' && all.all[key] != null && !complete && (
+            <small>
+              <span className="t-amber">{t('Not complete yet')}</span>
+            </small>
+          )}
+        </Toned>
+      ),
+    },
   ]
   return (
-    <section className="card">
+    <section className="card tg-side">
       <header className="card-head">
         <div className="grow">
           <h2>{t('Side by side')}</h2>
-          <p>{t('A total appears only when every brand has the number. Reach is not here, because the same person can follow two brands.')}</p>
+          <p>{t('A total appears only when every brand has the number. An order with products of two brands counts for both, and once in the total. Reach is not here, because the same person can follow two brands.')}</p>
         </div>
       </header>
-      <Table caption={t('Side by side')} rows={rows} columns={columns} id={(r) => r.key} />
+      <Table caption={t('Side by side')} rows={rows} columns={columns} id={(key) => key} />
     </section>
   )
 }

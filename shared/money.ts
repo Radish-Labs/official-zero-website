@@ -5,14 +5,21 @@
 const whole = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 })
 const one = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
 const two = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
+const little = new Intl.NumberFormat('id-ID', { maximumSignificantDigits: 2 })
 export const MISSING = '–'
 
 const clean = (n: number) => (Object.is(n, -0) ? 0 : n)
+/**
+ * A number that would be rounded to nothing keeps two digits that say something: six saves per thousand views is 0,0064 per view, and
+ * 0 would say that nobody saved anything. Below a billionth it is only what is left over from calculating.
+ */
+const format = (n: number, usual: Intl.NumberFormat, step: number) => (Math.abs(n) < step && Math.abs(n) > 1e-9 ? little : usual).format(clean(n))
 
 export function idr(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return MISSING
-  const n = clean(Math.round(value))
-  return (n < 0 ? '-Rp' : 'Rp') + whole.format(Math.abs(n))
+  // Less than one rupiah is never an amount, only a rate such as ad spend per view.
+  const n = Math.abs(value) < 1 && Math.abs(value) > 1e-9 ? value : clean(Math.round(value))
+  return (n < 0 ? '-Rp' : 'Rp') + format(Math.abs(n), whole, 1)
 }
 
 /** Rp12,4 jt · Rp1,2 mlr. The same short words in both languages, because 'M' means billion in Indonesian. */
@@ -23,7 +30,7 @@ export function idrShort(value: number | null | undefined): string {
   if (n >= 999_950_000) return sign + one.format(n / 1e9) + ' mlr'
   if (n >= 999_950) return sign + one.format(n / 1e6) + ' jt'
   if (n >= 10_000) return sign + one.format(n / 1e3) + ' rb'
-  return sign + whole.format(n)
+  return sign + format(n, whole, 1)
 }
 
 export function num(value: number | null | undefined): string {
@@ -37,22 +44,24 @@ export function numShort(value: number | null | undefined): string {
   const sign = value < 0 ? '-' : ''
   if (n >= 999_950) return sign + one.format(n / 1e6) + ' jt'
   if (n >= 10_000) return sign + one.format(n / 1e3) + ' rb'
-  return sign + whole.format(n)
+  return sign + plain(n)
 }
 
 export function decimal(value: number | null | undefined, digits: 1 | 2 = 1): string {
   if (value == null || !Number.isFinite(value)) return MISSING
-  return (digits === 1 ? one : two).format(clean(value))
+  return digits === 1 ? format(value, one, 0.1) : format(value, two, 0.01)
 }
+/** A number without a unit: whole when it is large, with a decimal when that says something. */
+export const plain = (value: number) => (!Number.isInteger(value) && Math.abs(value) < 100 ? decimal(value) : num(value))
 
 /** Takes a ratio: 0.123 becomes 12,3%. */
 export function percent(value: number | null | undefined, digits: 1 | 2 = 1): string {
   if (value == null || !Number.isFinite(value)) return MISSING
-  return (digits === 1 ? one : two).format(clean(value * 100)) + '%'
+  return decimal(value * 100, digits) + '%'
 }
 
 /** 1,8× */
-export const times = (value: number | null | undefined) => (value == null || !Number.isFinite(value) ? MISSING : two.format(clean(value)) + '×')
+export const times = (value: number | null | undefined) => (value == null || !Number.isFinite(value) ? MISSING : decimal(value, 2) + '×')
 
 /** 0:45, 12:30, 1:02:05 */
 export function duration(ms: number | null | undefined): string {

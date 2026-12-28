@@ -9,7 +9,10 @@ npm install          # also builds
 npm run demo         # everything offline with invented data, http://localhost:4300, password demo-marketing
 npm run check        # types
 npm test             # unit tests (tests/unit/*.test.ts, node:test)
+npm run preview      # the demo as one file, dist/preview.html
 ```
+
+**How one file can hold a server.** `dev/in-page/` bundles the page, the server, the stand-ins and the demo data for the browser. Node's own parts are replaced by small ones in `dev/in-page/node/` (files in memory, SQLite as WebAssembly, `http` without a network), and `network.mjs` answers every request inside the page; nothing can leave it. These packages belong to the preview alone, so they have their own `package.json` there. When the server starts to use a new part of Node, the build names the missing piece.
 
 ## Where things are
 
@@ -29,6 +32,7 @@ npm test             # unit tests (tests/unit/*.test.ts, node:test)
 - Approving, publishing, auto-publish and keys also call `requirePerson(ctx.actor)`. No agent ever gets past that.
 - A change writes the row, the `audit()` line and `touch(ctx, area)` in one `ctx.db.tx(() => …)` (synchronous; never `await` inside).
 - `version` travels with every change; an old one gets a 409.
+- A day travels as `2026-12-25`. `t()` writes it for the reader, so the server never formats dates for people.
 - Say what went wrong with `fail(status, 'Sentence.', vars, code)` or `check(ok, 'Sentence.', status)`. The sentence is shown to people and is the translation key.
 - Unknown is `null`, never 0. Secrets are sealed with `seal(app.config.key, value, purpose)` and never leave the server.
 - Outside services: their address comes from `app.config.endpoints.<name> ?? 'https://…'`, every call has a timeout, and nothing is reported as done before the service confirmed it.

@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PlaceProps } from '../../app/app.tsx'
 import { api, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
+import { useRead } from '../../app/read.ts'
 import { navigate } from '../../app/router.tsx'
-import { useAt, useBrand, useCan, useGo } from '../../app/session.tsx'
+import { useAt, useBrand, useCan, useGo, useMe } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, IconButton, Segmented, cx } from '../../ui/controls.tsx'
-import { Alert, Empty, Worm } from '../../ui/data.tsx'
+import { Alert, Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Confirm, MoreMenu, Sheet, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { clearToasts, toast, toastError } from '../../ui/toast.tsx'
-import { blockRule, stops, type PageChoices, type PageFull, type PageIssue, type PageMedia } from '../../../shared/pages.ts'
+import { blockRule, materialOf, stops, type PageChoices, type PageFull, type PageIssue, type PageMedia } from '../../../shared/pages.ts'
 import { cut } from '../../../shared/text.ts'
 import { BlockForm, BlockList, DETAILS } from './blocks.tsx'
+import { useAway } from './away.ts'
 import { DeskContext } from './desk.ts'
 import { PageState } from './page.tsx'
 import { ChecksPanel, DetailsForm, HistoryPanel, SettingsPanel } from './panels.tsx'
 import { Preview, type Device, type Pick } from './preview.tsx'
-import { CompareDialog, Note, PublishDialog, SendBackDialog, SubmitDialog, useVersions, type Version } from './review.tsx'
+import { ChangedDialog, CompareDialog, LeadsHere, Note, PublishDialog, SendBackDialog, SubmitDialog, useVersions, type Version } from './review.tsx'
 import { useWork, type SaveState } from './work.ts'
 import { liveState } from './words.ts'
 import './pages.css'
@@ -51,16 +53,18 @@ export default function Editor({ rest }: PlaceProps) {
 }
 
 type Tab = 'blocks' | 'settings' | 'checks' | 'history'
-type Asked = 'submit' | 'publish' | 'send-back' | 'offline' | 'edit' | { compare: [number, number] } | { back: number } | null
+type Asked = 'changed' | 'submit' | 'publish' | 'send-back' | 'offline' | 'edit' | { compare: [number, number] } | { back: number } | null
 
 function Desk({ first }: { first: PageFull }) {
   const at = useAt()
   const go = useGo()
   const can = useCan()
+  const me = useMe()
   const brand = useBrand()
   const phone = usePhone()
   const work = useWork(first)
   const { page, doc } = work
+  const { before: read, seen } = useRead(page, (one) => JSON.stringify(materialOf(one.doc)), ({ updatedBy: by }) => by.type === 'user' && by.id === me.id)
   const choices = useApi<PageChoices>(at('/pages/choices')).data
   const [media, setMedia] = useState<PageMedia>(first.media)
   const [tab, setTab] = useState<Tab>('blocks')
@@ -136,9 +140,12 @@ function Desk({ first }: { first: PageFull }) {
 
   const [act, acting] = useAction(
     async (name: string, body: object, done: (next: PageFull) => void) => {
-      if (!(await work.flush())) return
-      const { version, revision, id } = work.latest()
       const exact = ['approve', 'publish', 'roll-back'].includes(name)
+      if (read && ['approve', 'publish'].includes(name)) return setAsked('changed')
+      // A decision is about the version on this screen, not about one that arrived in this very moment.
+      const typed = work.state !== 'saved'
+      if (!(await work.flush())) return
+      const { version, revision, id } = typed ? work.latest() : page
       const next = await send<PageFull>('POST', at(`/pages/${id}/${name}`), { version, ...(exact ? { revision } : {}), ...body })
       work.adopt(next)
       setAsked(null)
@@ -150,7 +157,7 @@ function Desk({ first }: { first: PageFull }) {
     },
     (error) => {
       setAsked(null)
-      if (error.code === 'stale') return work.markStale()
+      if (error.code === 'stale') void work.catchUp().catch(toastError)
       if (error.code === 'not-ready') (setTab('checks'), setSide('checks'))
       toastError(error)
     },
@@ -171,13 +178,8 @@ function Desk({ first }: { first: PageFull }) {
     const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: doc.title }), 120) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
-  const [remove] = useAction(async () => {
-    if (!(await work.flush())) return
-    const { id, version } = work.latest()
-    await send('DELETE', at(`/pages/${id}?version=${version}`))
-    navigate(go('/pages'))
-    toast(t('“{title}” is deleted.', { title: doc.title || t('Untitled') }), { action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${id}/restore`)).then(() => (refresh(at('/pages')), refresh(at('/counts'))), toastError) } })
-  }, toastError)
+  const away = useAway()
+  const remove = async () => (await work.flush()) && away(work.latest(), () => navigate(go('/pages')))
   const showChecks = () => {
     setTab('checks')
     setSide('checks')
@@ -211,7 +213,9 @@ function Desk({ first }: { first: PageFull }) {
   const live = liveState(page)
   const actions: ReactNode[] = []
   if (!looking) {
-    if (page.status === 'approved') {
+    // Nobody decides about words that came while they were reading others.
+    if (read && decides) actions.push(<Button key="changed" kind="main" onClick={() => setAsked('changed')}>{t('See what changed')}</Button>)
+    else if (page.status === 'approved') {
       if (page.board === 'live') actions.push(<Button key="see" kind={phone ? 'main' : 'ghost'} icon="open" href={page.url}>{t('See it on the website')}</Button>)
       else if (decides) actions.push(<Button key="publish" kind="main" icon="globe" onClick={() => setAsked('publish')}>{t('Publish…')}</Button>)
     } else if (decides) {
@@ -227,7 +231,7 @@ function Desk({ first }: { first: PageFull }) {
     { label: t('Open the preview link'), note: t('Shows the draft on {site}', { site: host }), icon: 'eye', href: page.previewUrl },
     !readOnly && { label: t('Make a copy'), icon: 'copy', onClick: () => void copyPage() },
     decides && (page.status === 'draft' || page.status === 'sent_back') && { label: t('Submit for review'), icon: 'send', onClick: askSubmit },
-    decides && page.status === 'draft' && { label: t('Send back'), icon: 'comment', onClick: () => setAsked('send-back') },
+    decides && page.status === 'draft' && !read && { label: t('Send back'), icon: 'comment', onClick: () => setAsked('send-back') },
     decides && page.online && 'line',
     decides && page.online && { label: t('Take it off the website'), icon: 'hold', danger: true, onClick: () => setAsked('offline') },
     !readOnly && !page.online && 'line',
@@ -252,9 +256,14 @@ function Desk({ first }: { first: PageFull }) {
           </span>
         </Alert>
       )}
+      {read && (
+        <Alert tone="amber" title={t('This page changed while you were looking at it.')} action={!decides && <Button small onClick={() => setAsked('changed')}>{t('See what changed')}</Button>}>
+          {t('{name} saved a new version {when}.', { name: nameOf(page.updatedBy), when: ago(page.updatedAt) })}
+        </Alert>
+      )}
       {work.state === 'refused' && <Alert tone="red" title={t('The last change could not be saved.')}>{work.problem}</Alert>}
       {(page.status === 'sent_back' || page.status === 'review') && <Note page={page} reply={page.status === 'review'} />}
-      {page.status === 'review' && page.changed && page.before && (
+      {page.status === 'review' && page.changed && page.before && !read && (
         <div className="pg-notice">
           <p>
             <strong>{t('Changed since version {n}', { n: page.before.revision })}</strong>
@@ -430,11 +439,14 @@ function Desk({ first }: { first: PageFull }) {
         )}
       </div>
 
+      {asked === 'changed' && read && <ChangedDialog read={read} page={page} close={() => setAsked(null)} seen={() => (seen(), setAsked(null))} />}
       {asked === 'submit' && <SubmitDialog page={page} busy={acting} close={() => setAsked(null)} submit={(note) => void submit(note)} />}
       {asked === 'send-back' && <SendBackDialog busy={acting} close={() => setAsked(null)} send={(note) => void sendBack(note)} />}
       {asked === 'publish' && <PublishDialog page={page} busy={acting} close={() => setAsked(null)} publish={() => void publish()} />}
       {asked === 'offline' && (
-        <Confirm danger title={t('Take this page off the website?')} note={t('Visitors read that it is no longer available. Your campaign links lead to the start page instead. You can put it online again at any time.')} yes={t('Take it off')} busy={acting} onYes={() => void offline()} close={() => setAsked(null)} />
+        <Confirm danger title={t('Take this page off the website?')} note={t('Visitors read that it is no longer available. Your campaign links lead to the start page instead. You can put it online again at any time.')} yes={t('Take it off')} busy={acting} onYes={() => void offline()} close={() => setAsked(null)}>
+          <LeadsHere id={page.id} />
+        </Confirm>
       )}
       {asked === 'edit' && (
         <Confirm

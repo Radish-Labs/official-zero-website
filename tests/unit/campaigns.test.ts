@@ -1,21 +1,27 @@
-import { after, before, describe, it } from 'node:test'
+import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { LINK_CODE, PLANS, linkId, seed as seedCampaigns } from '../../dev/seed/campaigns.ts'
+import { booksOf } from './books.kit.ts'
 import * as campaigns from '../../server/modules/campaigns/service.ts'
 import * as posts from '../../server/modules/posts/service.ts'
+import * as pages from '../../server/modules/pages/service.ts'
+import * as live from '../../server/modules/live/service.ts'
 import { publicLink } from '../../server/modules/campaigns/facade.ts'
 import { trackingUrl } from '../../server/modules/campaigns/links.ts'
 import { campaignAttention } from '../../server/modules/campaigns/attention.ts'
+import { profitPage } from '../../server/modules/profit/service.ts'
 import { newLinkCode } from '../../server/core/ids.ts'
 import { Problem } from '../../server/core/errors.ts'
 import { validate } from '../../shared/schema.ts'
 import { LINK_LETTERS, cleanPhone, cleanUtm, isLinkCode, ownAddress, shopAddress, utmFor, whatsAppAddress, withFields } from '../../shared/links.ts'
-import { addDays, dayOf } from '../../shared/time.ts'
-import { phaseOf } from '../../shared/campaigns.ts'
+import { DAY, addDays, dayOf } from '../../shared/time.ts'
+import { LONGEST, phaseOf, type TrackLink } from '../../shared/campaigns.ts'
+import { newBlock, newButton, type PageFull } from '../../shared/pages.ts'
+import type { BrandId } from '../../shared/brands.ts'
 import { indonesian } from '../../client/i18n/index.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'zfm-campaigns-'))
@@ -35,7 +41,7 @@ before(async () => {
   for (const [id, brand] of [['pg_test_article', 'zero'], ['pg_test_artikel', 'jenang-gemi']]) {
     page(id, brand, 'label-gula', 1)
     kit.app.db.run("UPDATE pages SET kind='article' WHERE id=?", id)
-    kit.app.db.run("INSERT INTO page_revisions (page_id, revision, brand_id, digest, content, actor, created_at) VALUES (?, 1, ?, '', ?, '{}', ?)", id, brand, JSON.stringify({ topic: 'nutrition' }), kit.now)
+    kit.app.db.run("INSERT INTO page_revisions (page_id, revision, brand_id, digest, content, actor, created_at) VALUES (?, 1, ?, '', ?, '{}', ?)", id, brand, JSON.stringify({ topic: 'nutrition', blocks: [] }), kit.now)
   }
 })
 after(() => {
@@ -201,11 +207,104 @@ describe('campaigns', () => {
     assert.equal(campaigns.known(sold, new Set(['ads'])).ad_spend, 0, 'spent earlier, but not in this period')
     const creator = campaigns.known({ ...sold, campaign_costs: 90_000, cost_per_order: 22_500 }, new Set(['campaign_cost']))
     assert.deepEqual([creator.ad_spend, creator.campaign_costs, creator.cost_per_order], [null, 90_000, 22_500])
+    assert.equal(campaigns.known({ orders: 0, net_sales: 0, contribution: 0 }, undefined).contribution, null, 'nothing sold and nothing assigned is no result')
+    assert.equal(campaigns.known({ orders: 1, net_sales: 9_000, contribution: 0 }, undefined).contribution, 0)
   })
   it('asks for the campaign list to be shared after every change', () => {
     const waiting = () => kit.app.db.get("SELECT count(*) AS n FROM jobs WHERE kind='campaigns.share'")?.n
     make()
     assert.equal(waiting(), 1, 'one job is enough for many changes')
+  })
+})
+
+describe('numbers', () => {
+  const books = booksOf(() => kit)
+  const ago = (days: number) => addDays(today, -days)
+  /** A campaign that began forty days ago, with one link to our website. */
+  const running = (name: string) => {
+    const { campaign, links } = kit.at(kit.now - 40 * DAY, () => make(name, { start: true, links: [{ placement: 'email' }] }))
+    return { ...campaign, link: links[0] }
+  }
+  const page = (id: string, span?: { from: string; to: string }) => campaigns.getCampaign(kit.ctx('zero', 'manager'), id, span)
+  const inList = (id: string, span?: { from: string; to: string }) => campaigns.listCampaigns(kit.ctx('zero', 'manager'), span).items.find((c) => c.id === id)!
+  beforeEach(() => books.clear())
+  after(() => books.clear())
+
+  it('divides orders by visits only over the days on which both are known', () => {
+    const c = running('Dari kunjungan ke pesanan')
+    books.executive(ago(39))
+    for (const days of [30, 20, 10, 2, 1]) books.sold(ago(days), 100_000, { campaign: c.id, link: c.link.id })
+    books.visits(ago(2), c.link.code, 40)
+    books.visits(ago(1), c.link.code, 60)
+    const { values, way, links, notes, complete } = page(c.id)
+    assert.deepEqual([values.orders, values.visits], [5, 100])
+    assert.deepEqual([values.order_rate, links[0].values!.order_rate, inList(c.id).values!.order_rate], [0.02, 0.02, 0.02], 'two orders, not five')
+    assert.deepEqual(way, { days: { from: ago(2), to: today }, values: { visits: 100, carts: 0, checkouts: 0, orders: 2 } })
+    assert.deepEqual(notes.find((n) => n.text === 'Visits are only known from {day} on.')?.vars, { day: ago(2) })
+    assert.equal(complete, false)
+  })
+  it('calls the days that nobody read unknown, for the campaign, its links and the list', () => {
+    const c = running('Sebelum terbaca')
+    books.executive(ago(20))
+    const early = { from: ago(35), to: ago(25) }
+    for (const values of [page(c.id, early).values, page(c.id, early).links[0].values!, inList(c.id, early).values!]) assert.deepEqual([values.orders ?? null, values.net_sales ?? null, values.ad_spend ?? null, values.contribution ?? null], [null, null, null, null])
+    const why = 'Sales and costs are only known from {day} on.'
+    assert.equal(page(c.id, early).complete, false)
+    assert.ok(page(c.id, early).notes.some((n) => n.text === why))
+    assert.ok(campaigns.listCampaigns(kit.ctx('zero'), early).notes.some((n) => n.text === why))
+    assert.equal(page(c.id, { from: ago(15), to: ago(10) }).values.orders, 0, 'these days were read, so nothing really is nothing')
+  })
+  it('does not set the costs of this week against orders that stopped arriving', () => {
+    const c = running('Setengah terbaca')
+    books.executive(ago(39), { orders: kit.now - 5 * DAY })
+    books.sold(ago(12), 300_000, { campaign: c.id, link: c.link.id })
+    books.spent(ago(10), 100_000, c.id)
+    books.spent(ago(1), 900_000, c.id)
+    const { values, notes, campaign } = page(c.id)
+    assert.deepEqual([values.ad_spend, values.roas, campaign.spent], [100_000, 3, 100_000])
+    assert.ok(notes.some((n) => n.text.startsWith('Website orders are only known until {day}.')))
+  })
+  it('shows a bill that nobody paid yet, and does not count it', () => {
+    const c = running('Tagihan')
+    books.executive(ago(39))
+    books.spent(ago(3), 400_000, c.id)
+    books.bill(addDays(today, 9), 900_000, c.code)
+    books.bill(addDays(today, 9), 70_000, 'ZERO-9999')
+    const { costs, campaign, values } = page(c.id)
+    assert.deepEqual(costs.items.map((i) => [i.kind, i.amount, i.counted, i.pending]), [['bill', 900_000, false, true], ['ads', 400_000, true, false]])
+    assert.deepEqual([costs.pending, campaign.spent, values.ad_spend], [900_000, 400_000, 400_000])
+  })
+  it('names the same costs without a campaign as the profit page', () => {
+    const c = running('Biaya terbuka')
+    books.executive(ago(60))
+    books.spent(ago(5), 100_000)
+    books.spent(ago(5), 11_000, null, 'zero', { kind: 'tax' })
+    books.spent(ago(4), 50_000, null, 'zero', { kind: 'campaign_cost' })
+    books.spent(ago(4), 70_000, null, 'zero', { settled: true })
+    books.spent(ago(4), 90_000, null, 'zero', { state: 'pending' })
+    books.spent(ago(50), 80_000)
+    assert.equal(page(c.id).costs.unassigned, 161_000)
+    assert.equal(profitPage(kit.ctx('zero', 'manager'), { from: ago(40), to: today }).unassigned.spend.amount, 161_000)
+  })
+  it('keeps the last numbers when somebody takes the connection away, and says so', () => {
+    const c = running('Terputus')
+    books.executive(ago(39))
+    books.sold(ago(10), 300_000, { campaign: c.id })
+    const { values, fresh } = page(c.id)
+    assert.equal(values.orders, 1)
+    assert.deepEqual([fresh.state, fresh.note], ['failed', 'Executive is not connected any more. These are the last numbers that arrived.'])
+  })
+  it('reads a period by the same rules as every other page', () => {
+    const c = running('Periode')
+    const list = (from: string, to: string) => campaigns.listCampaigns(kit.ctx('zero'), { from, to })
+    assert.deepEqual(page(c.id, { from: ago(5), to: addDays(today, 10) }).span, { from: ago(5), to: today })
+    assert.deepEqual(list(ago(5), addDays(today, 10)).span, { from: ago(5), to: today })
+    assert.throws(() => list(ago(1), ago(5)), /comes after/)
+    assert.throws(() => list(addDays(today, 3), addDays(today, 5)), /not started/)
+    assert.throws(() => list('kemarin', today), /first and a last day/)
+    assert.deepEqual(campaigns.listCampaigns(kit.ctx('zero')).span, { from: ago(89), to: today })
+    const forever = kit.at(kit.now - 2000 * DAY, () => make('Selalu')).campaign
+    assert.equal(page(forever.id).span.from, ago(LONGEST - 1), 'a campaign that runs for years still opens')
   })
 })
 
@@ -298,6 +397,103 @@ describe('links', () => {
   })
 })
 
+describe('a link that people already use', () => {
+  const shop = { kind: 'marketplace' as const, url: 'https://shopee.co.id/contoh' }
+  const away = { kind: 'whatsapp' as const, phone: '0899 1111 2222', message: 'Halo' }
+  const fresh = (n = 1) => make('Dipakai', { links: Array.from({ length: n }, () => ({ placement: 'other', to: shop })) }).links
+  const now = (link: TrackLink) => campaigns.listLinks(kit.ctx('zero'), { q: link.code, off: true }).items[0]
+  const change = (who: 'creator' | 'claude' | 'approver', link: TrackLink, what: Omit<campaigns.LinkChange, 'version'>) => campaigns.changeLink(kit.ctx('zero', who), link.id, { version: now(link).version, ...what })
+  /** Neither a creator nor an app gets it to another place. An approver does, and puts it back. */
+  const belongsToApprovers = (link: TrackLink, also: { switch: boolean }, what: string) => {
+    for (const who of ['creator', 'claude'] as const) {
+      assert.throws(() => change(who, link, { to: away }), refused(403, 'approver-only'), `${what}: ${who}`)
+      if (also.switch) assert.throws(() => change(who, link, { active: false }), refused(403, 'approver-only'), `${what}: ${who}`)
+      assert.equal(change(who, link, { label: `Nama dari ${who} ${link.code}`, to: shop, active: true }).destUrl, shop.url, 'the rest stays free')
+    }
+    assert.equal(publicLink(kit.app, 'zero', link.code)?.url, shop.url, what)
+    assert.match(change('approver', link, { to: away }).destUrl, /^https:\/\/wa\.me\//)
+    change('approver', link, { to: shop })
+  }
+  const free = (link: TrackLink) => {
+    assert.match(change('claude', link, { to: away, active: false }).destUrl, /^https:\/\/wa\.me\//)
+    change('creator', link, { to: shop, active: true })
+  }
+  const page = (brand: BrandId, button: TrackLink | null, words: string) =>
+    pages.createPage(kit.ctx(brand), {
+      kind: 'landing', title: `Halaman ${words}`, summary: 'Ringkasan halaman ini.',
+      blocks: [
+        newBlock('hero', { title: 'Kopi susu', image: { assetId: kit.asset(brand, brand === 'zero' ? 'zero-coffee' : 'zfit-acvs-1'), alt: 'Foto' }, buttons: [button ? newButton('link', button.id, 'Pesan') : newButton('product', 'syrup', 'Beli')] }),
+        newBlock('text', { text: words }),
+      ],
+    } as any)
+  const publish = (brand: BrandId, draft: PageFull) => {
+    const asked = pages.submitPage(kit.ctx(brand), draft.id, { version: draft.version })
+    const approved = pages.approvePage(kit.ctx(brand, 'approver'), draft.id, { version: asked.version, revision: asked.revision })
+    return pages.publishPage(kit.ctx(brand, 'approver'), draft.id, { version: approved.version, revision: approved.revision })
+  }
+
+  it('stays where a reviewer saw it on a page, from the question on', () => {
+    const [button, text, other] = fresh(3)
+    const draft = page('zero', button, `Pesan di [sini](/go/${text.code}) ya.`)
+    for (const link of [button, text]) {
+      free(link)
+      assert.throws(() => campaigns.removeLink(kit.ctx('zero'), link.id, { version: now(link).version }), refused(409, 'used'), 'the button would lead nowhere')
+    }
+    const asked = pages.submitPage(kit.ctx('zero'), draft.id, { version: draft.version })
+    for (const link of [button, text]) belongsToApprovers(link, { switch: true }, 'waits for approval')
+    pages.approvePage(kit.ctx('zero', 'approver'), draft.id, { version: asked.version, revision: asked.revision })
+    for (const link of [button, text]) belongsToApprovers(link, { switch: true }, 'approved')
+    const ready = pages.getPage(kit.ctx('zero'), draft.id)
+    const online = pages.publishPage(kit.ctx('zero', 'approver'), draft.id, { version: ready.version, revision: ready.revision })
+    // A new version without the links changes nothing for the one that people see.
+    const next = pages.savePage(kit.ctx('zero', 'claude'), draft.id, { version: online.version, blocks: [newBlock('text', { text: `Lihat [ini](/go/${other.code}).` })] as any })
+    assert.equal(next.status, 'draft')
+    for (const link of [button, text]) belongsToApprovers(link, { switch: true }, 'online')
+    free(other)
+  })
+  it('knows pages of the other brand on the same website once they are online, and not before', () => {
+    const [link] = fresh()
+    const draft = page('zfit', null, `Juga di [ZERO](/go/${link.code}).`)
+    pages.submitPage(kit.ctx('zfit'), draft.id, { version: draft.version })
+    free(link)
+    campaigns.removeLink(kit.ctx('zero'), fresh()[0].id, { version: 1 })
+    const second = page('zfit', null, `Sekali lagi di [ZERO](/go/${link.code}).`)
+    publish('zfit', second)
+    belongsToApprovers(link, { switch: true }, 'online at ZFIT')
+  })
+  it('stays where it was in an approved post, also while that is on hold, and in a live', async () => {
+    const [field, caption, stream] = fresh(3)
+    const ctx = kit.ctx('zero')
+    const { ids } = posts.createPosts(ctx, {
+      posts: [
+        { accountId: kit.account('zero', 'facebook'), title: 'Kolom', caption: 'Coba', link: field.shortUrl, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: 'Kopi' }] },
+        { accountId: kit.account('zero', 'instagram'), title: 'Teks', caption: `Pesan di zerofoods.id/go/${caption.code}`, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: 'Kopi' }] },
+      ],
+    })
+    for (const link of [field, caption]) free(link)
+    for (const [i, link] of [field, caption].entries()) {
+      const asked = posts.submitPost(ctx, ids[i], { version: posts.getPost(ctx, ids[i]).version })
+      belongsToApprovers(link, { switch: true }, 'waits for approval')
+      const approved = posts.approvePost(kit.ctx('zero', 'approver'), ids[i], { version: asked.version, revision: asked.revision })
+      belongsToApprovers(link, { switch: true }, 'approved')
+      const held = await posts.holdPost(kit.ctx('zero', 'approver'), ids[i], { version: approved.version })
+      belongsToApprovers(link, { switch: true }, 'on hold')
+      await posts.removePost(kit.ctx('zero', 'approver'), ids[i], { version: held.version })
+      free(link)
+    }
+    const planned = live.planLive(ctx, { accountId: kit.account('zero', 'tiktok'), title: 'Live kopi', startsAt: kit.now + 86_400_000, linkId: stream.id } as any)
+    free(stream)
+    kit.app.db.run("UPDATE streams SET state='live' WHERE id=?", planned.id)
+    belongsToApprovers(stream, { switch: true }, 'live')
+  })
+  it('leads to the same place for everybody who has opened it before', () => {
+    const [link] = fresh()
+    kit.app.db.run("INSERT INTO site_counts (brand_id, day, link_code, event, page_id, n) VALUES ('zero', ?, ?, 'handoff', '', 1)", today, link.code)
+    belongsToApprovers(link, { switch: false }, 'opened')
+    assert.equal(change('creator', link, { active: false }).active, false, 'visitors then land on the home page')
+  })
+})
+
 describe('who may do what', () => {
   it('keeps brands apart', () => {
     const c = make('Rahasia ZERO', { links: [{ placement: 'print' }] })
@@ -382,6 +578,66 @@ describe('a post with a tracking link', () => {
     assert.deepEqual([renamed.caption, renamed.linkId, renamed.revision], [other.caption, second.id, other.revision])
     const without = await posts.revisePost(ctx, post.id, { version: renamed.version, link: '' })
     assert.deepEqual([without.caption, without.linkId], ['Coba sekarang', null])
+  })
+})
+
+describe('a link that something approved uses', () => {
+  const linked = (name: string, more: object = {}) => make(name, { links: [{ placement: 'print', to: { kind: 'url', url: '/lab-tests/' } }], ...more }).links[0]
+  /** A post on Facebook, where the link stands in the text, up to its approval. */
+  const approved = (link: string, more: object = {}) => {
+    const { ids } = posts.createPosts(kit.ctx('zero'), { submit: true, posts: [{ accountId: kit.account('zero', 'facebook'), title: 'Es kopi pagi', caption: 'Coba resepnya', link, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: 'Es kopi' }], ...more }] })
+    const { version, revision } = posts.getPost(kit.ctx('zero'), ids[0])
+    return posts.approvePost(kit.ctx('zero', 'approver'), ids[0], { version, revision })
+  }
+  const elsewhere = { kind: 'whatsapp' as const, phone: '0899 9999 9999', message: 'halo' }
+
+  it('is redirected or switched off by an approver only', async () => {
+    let link = linked('Dipakai posting')
+    link = campaigns.changeLink(kit.ctx('zero', 'claude'), link.id, { version: link.version, to: { kind: 'url', url: '/lab-tests/#kopi' } })
+    const post = approved(link.shortUrl)
+    const before = publicLink(kit.app, 'zero', link.code)!.url
+    for (const who of ['creator', 'claude'] as const) {
+      assert.throws(() => campaigns.changeLink(kit.ctx('zero', who), link.id, { version: link.version, to: elsewhere }), refused(403, 'approver-only'), who)
+      assert.throws(() => campaigns.changeLink(kit.ctx('zero', who), link.id, { version: link.version, active: false }), refused(403, 'approver-only'), who)
+    }
+    // An app is an app, also when the person behind it may approve.
+    const strong = { ...kit.ctx('zero', 'claude') }
+    strong.actor = { ...(strong.actor as any), memberships: { zero: { role: 'manager', profit: true } } }
+    assert.throws(() => campaigns.changeLink(strong, link.id, { version: link.version, active: false }), refused(403, 'approver-only'))
+    assert.equal(publicLink(kit.app, 'zero', link.code)!.url, before)
+    assert.throws(() => campaigns.removeLink(kit.ctx('zero'), link.id, { version: link.version }), refused(409, 'used'))
+    // What does not change where people end up stays free.
+    link = campaigns.changeLink(kit.ctx('zero'), link.id, { version: link.version, label: 'Nama lain' })
+    // On hold, the approval still stands.
+    await posts.holdPost(kit.ctx('zero', 'approver'), post.id, { version: post.version, note: 'Tunggu stok' })
+    assert.throws(() => campaigns.changeLink(kit.ctx('zero'), link.id, { version: link.version, active: false }), refused(403, 'approver-only'))
+    const moved = campaigns.changeLink(kit.ctx('zero', 'approver'), link.id, { version: link.version, to: elsewhere })
+    assert.equal(moved.uses, 1)
+    assert.equal(publicLink(kit.app, 'zero', link.code)!.url, 'https://wa.me/6289999999999?text=halo')
+  })
+  it('that leads to nothing stops a post before anybody approves it', async () => {
+    const off = linked('Mati')
+    campaigns.changeLink(kit.ctx('zero'), off.id, { version: off.version, active: false })
+    const { ids } = posts.createPosts(kit.ctx('zero'), { posts: [{ accountId: kit.account('zero', 'facebook'), title: 'Tautan mati', caption: `Lihat ${off.shortUrl}.`, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: '' }] }] })
+    const post = posts.getPost(kit.ctx('zero'), ids[0])
+    assert.deepEqual(post.issues.filter((one) => one.level === 'block').map((one) => [one.message, one.vars?.name]), [['The link “{name}” is switched off. Choose another one, or switch it on again.', off.label]])
+    assert.throws(() => posts.submitPost(kit.ctx('zero'), post.id, { version: post.version }), refused(422))
+    // A page that comes online later is fine. The reviewer reads that it is not there yet.
+    const early = linked('Terlalu cepat', { links: [{ placement: 'print', to: { kind: 'page', pageId: 'pg_test_draft' } }] })
+    const waits = approved(early.url)
+    assert.deepEqual(waits.issues.map((one) => [one.level, one.message]).filter(([, message]) => message.includes('not online')), [['warn', 'The link leads to “{name}”, which is not online. Publish that page before this goes out.']])
+    await posts.removePost(kit.ctx('zero', 'approver'), waits.id, { version: waits.version })
+  })
+  it('that leads to nothing afterwards is on the overview until somebody repairs it', () => {
+    const link = linked('Hilang nanti')
+    const post = approved(link.url, { scheduledAt: kit.now + 3 * 3_600_000 })
+    const about = () => campaignAttention(kit.ctx('zero')).filter((one) => one.key === `lead.off:${link.id}`)
+    assert.deepEqual(about(), [])
+    const off = campaigns.changeLink(kit.ctx('zero', 'approver'), link.id, { version: link.version, active: false })
+    const [said] = about()
+    assert.deepEqual([said.level, said.title, said.vars?.title, said.to], ['red', '“{title}” uses the link “{place}”, which is switched off', 'Es kopi pagi', `/review/${post.id}`])
+    campaigns.changeLink(kit.ctx('zero', 'approver'), link.id, { version: off.version, active: true })
+    assert.deepEqual(about(), [])
   })
 })
 

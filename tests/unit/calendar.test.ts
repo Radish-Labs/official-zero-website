@@ -161,10 +161,14 @@ describe('a post on another day', () => {
     assert.equal(aim(post({ delivery: 'scheduled', status: 'approved' }), '2027-01-05', '', ctx([])).kind, 'move')
   })
   it('is only a suggestion when it is approved and somebody else decides', () => {
-    const p = post({ status: 'approved', board: 'approved' })
-    assert.equal(aim(p, '2027-01-05', '', ctx([p], { approver: false })).kind, 'suggest')
-    assert.equal(aim(p, '', '', ctx([p], { approver: false })).kind, 'no')
-    assert.equal(aim(p, '2027-01-05', '', ctx([p])).kind, 'move')
+    // On hold, the approval of before still stands.
+    for (const p of [post({ status: 'approved', board: 'approved' }), post({ status: 'hold', heldFrom: 'approved', board: 'hold' })]) {
+      assert.equal(aim(p, '2027-01-05', '', ctx([p], { approver: false })).kind, 'suggest')
+      assert.equal(aim(p, '', '', ctx([p], { approver: false })).kind, 'no')
+      assert.equal(aim(p, '2027-01-05', '', ctx([p])).kind, 'move')
+    }
+    const waits = post({ status: 'hold', heldFrom: 'review', board: 'hold' })
+    assert.equal(aim(waits, '2027-01-05', '', ctx([waits], { approver: false })).kind, 'move')
   })
   it('trades times with a post of the same day', () => {
     const [a, b] = [post({ when: '2026-12-30 09:00' }), post({ when: '2026-12-30 19:00', accountId: 'ac_2' })]

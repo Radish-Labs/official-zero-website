@@ -66,7 +66,7 @@ function Media({ s, shape, fit, blur }: { s: Scene; shape?: number; fit?: 'cover
   const items = s.content.media
   const style = shape ? { aspectRatio: shape } : { height: '100%' }
   if (!items.length) return <Nothing shape={shape} />
-  if (items.length === 1 || s.content.format !== 'carousel') return <Shot brand={s.brand} item={items[0]} fit={fit} blur={blur} style={style} onZoom={() => s.zoom(0)} />
+  if (items.length === 1 || s.content.format !== 'carousel') return <Shot brand={s.brand} item={items[0]} title={s.content.title} fit={fit} blur={blur} style={style} onZoom={() => s.zoom(0)} />
   return (
     <Slides at={s.at} onAt={s.onAt} count={items.length}>
       {items.map((item, i) => (

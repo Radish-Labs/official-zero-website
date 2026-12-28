@@ -8,8 +8,7 @@ import { MISSING, num } from '../../../shared/money.ts'
 import { dayLabel, daysBetween } from '../../../shared/time.ts'
 import { PLATFORMS, isPlatform } from '../../../shared/platforms.ts'
 import { phaseOf, type CampaignCard, type CampaignPageData, type Goal, type Note, type Phase, type Placement } from '../../../shared/campaigns.ts'
-import type { MetricKey, Values } from '../../../shared/metrics.ts'
-import { judge } from '../../../shared/overview.ts'
+import type { MetricKey } from '../../../shared/metrics.ts'
 import { cut } from '../../../shared/text.ts'
 
 export const goalName = (goal: Goal): string =>
@@ -69,6 +68,8 @@ export const say = (note: Note) => t(note.text, note.vars)
 export function reason(key: MetricKey, about: { links: number; fresh?: CampaignPageData['fresh']; spend?: number | null; orders?: number | null }): string {
   if (key === 'visits' || key === 'carts' || key === 'checkouts' || key === 'handoffs') return about.links ? t('The website has not reported any visits yet.') : t('This campaign has no tracking link yet.')
   if (!about.fresh || about.fresh.state === 'never') return t('Executive is not connected yet, so paid orders and costs are not known.')
+  // When not even the orders of these days are known, nothing can be said about the costs either.
+  if (about.orders == null) return t('Executive has not reported this yet.')
   if (key === 'roas' || key === 'ad_spend' || key === 'contribution') return about.spend === 0 ? t('Nothing was spent on ads in this period.') : t('No ad spend is assigned to this campaign in Executive yet.')
   if (key === 'cost_per_order') return about.spend == null ? t('No ad spend is assigned to this campaign in Executive yet.') : t('There is no paid order in this period yet.')
   return t('Executive has not reported this yet.')
@@ -92,12 +93,6 @@ export function Missing({ why }: { why: string }) {
   )
 }
 export const Value = ({ of, format = num, why }: { of: number | null | undefined; format?: (value: number) => string; why: string }): ReactNode => (of == null ? <Missing why={why} /> : format(of))
-
-/** A ROAS that loses money is red and one below the goal amber, by the same rule as on the overview. */
-export function roasTone(values: Values | undefined, goal: number | null): 'red' | 'amber' | undefined {
-  const verdict = values && judge(values, false, goal).verdict
-  return verdict === 'loses' ? 'red' : verdict === 'below' ? 'amber' : undefined
-}
 
 /** Whether this person may change campaigns. The server decides again. */
 export const useWrite = () => useCan()('create')

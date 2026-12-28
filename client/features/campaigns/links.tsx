@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { t, tn } from '../../app/i18n.ts'
 import { refresh, send, useAction } from '../../app/api.ts'
-import { useAt } from '../../app/session.tsx'
+import { useAt, useCan } from '../../app/session.tsx'
 import { Button, CopyButton, IconButton, MoneyField, Select, TextField, copyText, cx } from '../../ui/controls.tsx'
 import { Table, type Column } from '../../ui/data.tsx'
 import { Confirm, MoreMenu, Sheet, usePhone } from '../../ui/overlay.tsx'
@@ -70,15 +70,16 @@ export function CopyLines({ links, campaign }: { links: TrackLink[]; campaign: s
 export function LinkTables({ data, done }: { data: CampaignPageData; done: () => void }) {
   const at = useAt()
   const write = useWrite()
+  const approver = useCan()('approve')
   const phone = usePhone()
   const [qr, setQr] = useState<TrackLink | null>(null)
   const [edit, setEdit] = useState<TrackLink | null>(null)
   const [gone, setGone] = useState<TrackLink | null>(null)
   const about = { links: data.links.length, fresh: data.fresh }
   const [flip] = useAction(async (link: TrackLink) => {
-    await send('PATCH', at(`/links/${link.id}`), { version: link.version, active: !link.active })
+    const { uses } = await send<TrackLink>('PATCH', at(`/links/${link.id}`), { version: link.version, active: !link.active })
     done()
-    toast(link.active ? t('Link switched off') : t('Link switched on'), link.active ? { note: t('People who still open it see the home page.') } : {})
+    toast(link.active ? t('Link switched off') : t('Link switched on'), { note: [link.active && t('People who still open it see the home page.'), usedBy(uses)].filter(Boolean).join(' ') })
   }, toastError)
   const [remove, removing] = useAction(async (link: TrackLink) => {
     await send('DELETE', at(`/links/${link.id}?version=${link.version}`))
@@ -121,7 +122,7 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
             { label: t('Copy the short address'), note: short(link.shortUrl), icon: 'link', onClick: () => void copyText(link.shortUrl).then(() => toast(t('Copied'))) },
             write && { label: t('Edit link'), icon: 'edit', onClick: () => setEdit(link) },
             write && 'line',
-            write && { label: link.active ? t('Switch off') : t('Switch on'), icon: link.active ? 'pause' : 'play', onClick: () => void flip(link) },
+            write && { label: link.active ? t('Switch off') : t('Switch on'), icon: link.active ? 'pause' : 'play', onClick: () => void flip(link), ...(link.approved && !approver && { disabled: true, note: t('It is part of something that was approved. Only an approver can do this.') }) },
             write && !link.used && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => setGone(link) },
           ]}
         />
@@ -137,6 +138,9 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
   })
   const site = data.links.filter((link) => !isHandoff(link))
   const away = data.links.filter(isHandoff)
+  // Some orders carry only the code of the campaign, and others were assigned by a person. Without this line the links seem to lose them.
+  const left = (key: 'orders' | 'net_sales') => (data.values[key] ?? 0) - site.reduce((sum, link) => sum + (link.values?.[key] ?? 0), 0)
+  const others = left('orders')
   return (
     <>
       {site.length > 0 && (
@@ -146,6 +150,11 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
           id={(link) => link.id}
           columns={[first, number('visits', t('Visits')), number('carts', t('Carts')), number('checkouts', t('Checkouts')), number('orders', t('Paid orders')), number('net_sales', t('Net sales'), idrShort), tools]}
         />
+      )}
+      {others > 0 && (
+        <p className="faint cp-small">
+          {tn(others, '1 more paid order ({amount}) belongs to this campaign without a link of its own: its address had only the campaign code, or somebody assigned it.', '{n} more paid orders ({amount}) belong to this campaign without a link of their own: their address had only the campaign code, or somebody assigned them.', { amount: idr(left('net_sales')) })}
+        </p>
       )}
       {away.length > 0 && (
         <div className="stack tight">
@@ -163,8 +172,12 @@ export function LinkTables({ data, done }: { data: CampaignPageData; done: () =>
   )
 }
 
+/** An approver who changes where a link leads changes it for everything that uses it. */
+const usedBy = (uses = 0) => (uses ? tn(uses, '{n} approved post or page uses it.', '{n} approved posts and pages use it.') : undefined)
+
 function EditLink({ link, close, done }: { link: TrackLink; close: () => void; done: () => void }) {
   const at = useAt()
+  const mayMove = useCan()('approve') || !(link.opened || link.approved)
   const accounts = useApi<Account[]>(at('/accounts'))
   const [label, setLabel] = useState(link.label)
   const [placement, setPlacement] = useState<Placement>(link.placement)
@@ -187,10 +200,10 @@ function EditLink({ link, close, done }: { link: TrackLink; close: () => void; d
       ...(to ? { to } : {}),
     }
     const fields = Object.fromEntries((['source', 'medium', 'content', 'term'] as const).filter((name) => utm[name] !== link.utm[name]).map((name) => [name, utm[name]]))
-    await send('PATCH', at(`/links/${link.id}`), { version: link.version, ...changed, ...(Object.keys(fields).length ? { utm: fields } : {}) })
+    const { uses } = await send<TrackLink>('PATCH', at(`/links/${link.id}`), { version: link.version, ...changed, ...(Object.keys(fields).length ? { utm: fields } : {}) })
     refresh(at('/links'))
     done()
-    toast(t('Saved'))
+    toast(t('Saved'), { note: usedBy(uses) })
     close()
   }, toastError)
   const field = (name: 'source' | 'medium' | 'content' | 'term', title: string) => (
@@ -225,9 +238,9 @@ function EditLink({ link, close, done }: { link: TrackLink; close: () => void; d
         <div className="setting">
           <div>
             <strong className="clip">{to ? t('New destination chosen') : leadsTo(link)}</strong>
-            <small>{link.used ? t('The full address that you already shared keeps its old page. The short address follows the change.') : t('Where this link leads')}</small>
+            <small>{!mayMove ? t('This link is already in use, so only an approver can change where it leads. You can make a new link instead.') : link.used ? t('The full address that you already shared keeps its old page. The short address follows the change.') : t('Where this link leads')}</small>
           </div>
-          <Button small onClick={() => setOpen('to')}>{t('Change')}</Button>
+          {mayMove && <Button small onClick={() => setOpen('to')}>{t('Change')}</Button>}
         </div>
         <MoneyField label={t('Planned budget')} value={budget} onChange={setBudget} hint={budget == null ? t('Part of the campaign budget. Only a plan.') : idr(budget)} />
         <details className="cp-fields">

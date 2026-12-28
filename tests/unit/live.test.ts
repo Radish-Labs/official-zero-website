@@ -311,6 +311,7 @@ describe('a live on YouTube', () => {
   })
   it('goes live only for a person who saw the right title and account', async () => {
     await refuses(() => control.goLive(ctx('zero'), live.id, { title: 'Something else', accountId: live.accountId }), 'stale')
+    await refuses(() => control.goLive(ctx('zero'), live.id, { title: live.title, accountId: live.accountId, privacy: 'private' }), 'stale')
     await refuses(() => control.goLive(ctx('zero', 'creator'), live.id, { title: live.title, accountId: live.accountId }), 'no-permission')
     await refuses(() => control.goLive(kit.app.ctx({ type: 'system', id: 'system', name: 'Marketing' }, 'zero'), live.id, { title: live.title, accountId: live.accountId }), 'person-only')
     live = await start(live)
@@ -390,6 +391,30 @@ describe('a live on YouTube', () => {
     assert.equal(read(live.id).results.likes, undefined)
     assert.equal(kit.app.db.get("SELECT count(*) AS n FROM metric_points WHERE subject_id=? AND metric='likes'", live.id)!.n, 0)
     assert.equal(kit.app.db.get('SELECT count(*) AS n FROM jobs WHERE key=?', 'live:' + live.id)!.n, 0, 'nobody keeps asking')
+  })
+  it('never lets an app write over the platform or a person, and gives a person the number of the platform back', async () => {
+    const [person, app] = [ctx('zero', 'creator'), ctx('zero', 'claude')]
+    const reported = read(live.id).results.views!
+    const point = (metric: string) => ({ ...kit.app.db.get("SELECT value, source FROM metric_points WHERE subject='stream' AND subject_id=? AND metric=?", live.id, metric) })
+    assert.equal(reported.source, 'youtube')
+    await refuses(() => lives.saveResults(app, live.id, { values: { views: 99_999, live_peak: 88_888 } }), 'reported')
+    // What nobody gave yet is taken, and stands there as typed by the app.
+    const tool = kit.app.tools.find('live_results_add')!
+    const answer = (await tool.run(app, { id: live.id, values: { views: 99_999, est_orders: 5000, likes: 40 } })) as any
+    assert.deepEqual(answer.not_saved, ['views', 'est_orders'])
+    assert.equal(answer.results.find((r: any) => r.result === 'likes').source, 'typed in by Claude (Putri)')
+    let now = read(live.id).results
+    assert.deepEqual([now.views, now.est_orders!.value, now.likes!.source, now.likes!.by!.type], [reported, 12, 'assistant', 'agent'])
+    // A person may correct both. The number of the platform is kept beside it and returns with an empty field.
+    now = lives.saveResults(person, live.id, { values: { views: 2000, likes: 41 } }).results
+    assert.deepEqual([now.views!.value, now.views!.by!.type, now.views!.said!.value, now.likes!.said], [2000, 'user', reported.value, undefined])
+    assert.deepEqual(point('views'), { value: 2000, source: 'person' })
+    await refuses(() => lives.saveResults(app, live.id, { values: { views: null, likes: null } }), 'reported')
+    now = lives.saveResults(person, live.id, { values: { views: null, likes: null } }).results
+    assert.deepEqual([now.views, now.likes], [reported, undefined])
+    assert.deepEqual(point('views'), { value: reported.value, source: 'youtube' })
+    // What a platform reported cannot be emptied, by nobody.
+    await refuses(() => lives.saveResults(person, live.id, { values: { views: null } }), 'reported')
   })
 })
 

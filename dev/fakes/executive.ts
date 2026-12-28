@@ -324,13 +324,14 @@ export function makeWorld(now: number, campaigns: FakeCampaign[], links: FakeLin
     const gross_profit = revenue - product_cost - packing
     return { month, complete: !running, why: running ? 'This month is not over yet.' : '', revenue, product_cost, packing, gross_profit, ads, other_marketing, payroll, operations, fees, net_profit: gross_profit - ads - other_marketing - payroll - operations - fees }
   })
-  const last = monthOf(addMonths(today, -1))
+  // The wallet of one month has ads that nobody booked yet; the month before was never imported.
+  const unbooked = monthOf(addDays(today, -21)), missing = monthOf(addMonths(monthStart(addDays(today, -21)), -1))
   const waiting = orders.filter((o) => o.lines.some((l: any) => l.variable === null)).length
   return {
     from, to: today, orders: orders.sort((a, b) => a.paid_at - b.paid_at), refunds, sales, spend, committed, months,
     gaps: [
-      { id: `wallet:zero-shopee:${last}`, brand: 'zero', source: 'Shopee wallet', month: last, note: 'Nothing of this wallet was imported for this month. Ads that were paid from it are missing.' },
-      { id: `wallet-ads:zero-shopee:${monthOf(addDays(today, -21))}`, brand: 'zero', source: 'Shopee wallet', month: monthOf(addDays(today, -21)), note: 'Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.' },
+      { id: `wallet:zero-shopee:${missing}`, brand: 'zero', source: 'Shopee wallet', month: missing, note: 'Nothing of this wallet was imported for this month. Ads that were paid from it are missing.' },
+      { id: `wallet-ads:zero-shopee:${unbooked}`, brand: 'zero', source: 'Shopee wallet', month: unbooked, note: 'Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.' },
       { id: 'payment-fees', brand: 'zero', source: 'Online payments', month: '', note: `What the payment provider keeps is not recorded for ${waiting} online orders, so it is not in the costs of those orders.` },
     ],
   }

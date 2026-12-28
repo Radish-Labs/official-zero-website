@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { addDays, addMonths, at, clockOf, dayLabel, dayOf, monthName, monthStart, weekStart, weekdayNames, type Day } from '../../shared/time.ts'
+import { addDays, addMonths, at, clockOf, dayLabel, dayOf, daysBetween, isDay, monthName, monthStart, weekStart, weekdayNames, type Day } from '../../shared/time.ts'
 import { Button, Field, IconButton, cx } from './controls.tsx'
 import { Popover } from './overlay.tsx'
 import { Icon } from './icons.tsx'
@@ -131,6 +131,20 @@ export function MomentField({ label, value, onChange, min, hint, wrong, slots }:
 }
 
 export type Period = { from: Day; to: Day }
+/**
+ * The period in the address of a page, by the same rules as on the server: days that are still to come are cut off. null when there is
+ * none, or when it cannot be a period.
+ */
+export function periodIn(query: URLSearchParams, longest = 400): Period | null {
+  const now = today()
+  const from = query.get('from')
+  const to = query.get('to')
+  if (!isDay(from) || !isDay(to) || from > to || from > now) return null
+  const period = { from, to: to > now ? now : to }
+  return daysBetween(period.from, period.to) < longest ? period : null
+}
+/** The same, with the last `days` days when nobody chose a period. */
+export const periodOf = (query: URLSearchParams, days = 28, longest = 400): Period => periodIn(query, longest) ?? { from: addDays(today(), 1 - days), to: today() }
 /** The usual periods. All of them end today or yesterday, in Jakarta. */
 export function periods(now = today()): { id: string; label: string; from: Day; to: Day }[] {
   const month = monthStart(now)

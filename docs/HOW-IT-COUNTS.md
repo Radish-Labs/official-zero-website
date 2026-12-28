@@ -2,6 +2,15 @@
 
 Executive owns the orders, the refunds, the product costs and the books. This dashboard reads them, adds the campaign, and never changes a number. When something is not known it shows “–” and says why. Unknown is never shown as 0.
 
+A number is the same on every page, in the files and for connected apps: the overview, all brands, Analytics, Profit and the campaigns ask the same question about the same days.
+
+## Which days count
+
+- Sales and costs begin with the first sale that Executive gave. A period before that shows “–”, not 0.
+- A day counts when its orders, refunds, sales **and** costs were all read. When one of them could not be read, the days after it are left out of every sum. Otherwise the costs of this week would stand against orders that never arrived.
+- **A change only compares days that both periods know**, and never today, because today is not over. When too little is known of the days before, there is no change.
+- A month that is still running is compared with the same days of the month before.
+
 ## Which campaign gets an order
 
 **The last campaign link that somebody opened in the 30 days before the order gets the credit.**
@@ -13,6 +22,10 @@ Executive owns the orders, the refunds, the product costs and the books. This da
 5. Without a usable link code, the campaign code in the address counts. Without that, a manager can give the order to a campaign by hand, with a note. Such orders are marked.
 6. Everything else is **Unassigned**. It stays visible and is never spread over the campaigns.
 
+The links of a campaign can add up to fewer orders than the campaign itself. Some orders came with the campaign code alone or were given to it by hand; the campaign page says how many.
+
+Archiving a campaign only takes it out of the lists to choose from. Its orders and costs stay in every sum.
+
 Not counted as a sale:
 
 - **Handoffs**: somebody pressed a link to Shopee, TikTok Shop, Tokopedia or WhatsApp. What happened there is unknown.
@@ -21,6 +34,8 @@ Not counted as a sale:
 ### Several brands in one order
 
 A campaign gets credit only for products of **its own brand**. When a ZERO campaign brings an order with one ZERO and one ZFIT product, the ZERO product counts for the campaign, and the ZFIT product counts for ZFIT. The campaign page mentions it as “also sold for other brands”.
+
+On the page of all brands such an order counts for both brands, and once in the total. Sales and costs that belong to no brand have a column of their own there, so every row adds up.
 
 ### Refunds
 
@@ -37,7 +52,7 @@ Executive recognises customers by phone number when there is one. The older chec
 ## What a campaign earns
 
 ```
-  what customers paid for the products, after discounts and vouchers, without shipping
+  what customers paid for the products, after discounts, vouchers and the fees of a marketplace, without shipping
 − refunds
 = net sales
 − product cost
@@ -57,14 +72,24 @@ Executive recognises customers by phone number when there is one. The older chec
 | CAC | ad spend and other campaign costs ÷ new customers |
 | Margin | contribution ÷ net sales |
 
-**Contribution is not company profit.** Salaries, rent, software and everything else that all brands share comes afterwards. The Profit page shows both, one below the other, and the last line is the net profit of Executive's Profit and Loss.
+**Contribution is not company profit.** Salaries, rent, software and everything else that all brands share comes afterwards. The owner sees both on the Profit page, one below the other, and the last line is the net profit of Executive's Profit and Loss. Everybody else, also with the profit permission, only sees the numbers of the own brand, and so do connected apps.
 
 Product cost and packing follow Executive's Profit and Loss, so the totals can be compared. Products without a cost in Executive are counted as sold and listed with their amount; the result says that it looks better than it is.
+
+### Does a campaign lose money?
+
+The overview, the reminders, the Profit page and connected apps give the same answer, in the same words.
+
+- It takes 5 paid orders, or Rp250.000 of costs without an order. Before that it is too early to say.
+- A loss is a loss, also when a cost is still missing. A gain is not promised while the product cost of more than a fifth of the sales is missing.
+- Nothing is judged while days are missing. A campaign whose money mostly went into marketplace ads is not called a loss, because the orders they bring cannot be traced.
+- A campaign that is over is looked back on: nobody is told to stop it.
+- People without the profit permission read whether it reaches the ROAS that the team set as its goal. Without a goal there is no verdict.
 
 ## Which spend counts
 
 - A cost counts in the month in which Executive's Profit and Loss counts it.
-- **A bill counts once, through its payments.** The bill, its payment and the transfer from the bank are never added up. Bills that nobody has paid yet are shown as “committed”.
+- **A bill counts once, through its payments.** The bill, its payment and the transfer from the bank are never added up. Bills that nobody has paid yet are shown as “committed”, also on the page of their campaign, and are not in its result.
 - **Topping up an ad wallet is not ad spend** as such. It is shown as a deposit and is not in the result, unless your books treat that top-up as the ad cost itself. What the platform then took from the wallet is the spend.
 - A void stays visible and counts as 0.
 - One charge can be divided over several campaigns and brands in Executive. The parts add up to the charge. Whatever is left over stays under Unassigned until somebody gives it to a campaign or says that it belongs to none.
@@ -79,8 +104,12 @@ Product cost and packing follow Executive's Profit and Loss, so the totals can b
 
 ## Social media numbers
 
-- **Reach is never added up**, neither over days nor over accounts or networks: the same person would count several times. The page shows the reach per post, per account and per day as the platform reports it.
+- **Reach is never added up**, neither over days nor over accounts or networks: the same person would count several times. The page shows the reach per post, per account and per day as the platform reports it. Networks also give the people of 7 and of 28 days as one number; for a longer period the highest of them is shown, because at least so many were reached.
 - Impressions, views, interactions, shares, saves and clicks can be added up and are.
 - Follower growth is the difference between two readings, and says from when to when.
 - Each number says where it comes from, when it was last read and how many of the posts it covers. A platform that does not report a number shows “–”, not 0.
+- When a file only gives some days of an account, those days count as given, and its posts fill the others. No day counts twice.
+- The orders through the link of a live count for the day of the live and the six days after it, or until the next live that uses the same link. When a post or a bio uses the link too, the page says that it is an upper limit.
+- **What a platform reported stays.** People, files and connected apps only fill gaps. A number that the platform read in the last week cannot be typed over, and a later reading of the platform takes the place of a typed number. The results of a live are the one exception: a person can correct them there, and the number of the platform stays beside it and comes back when the field is emptied.
+- **Typed numbers carry a pencil** on every page, in the exports and in the answers for connected apps, with the name of the person, or of the app and the person it works for. They can be taken back under Analytics, Where the numbers come from, just like an imported file. An app never writes over what a person gave.
 - Your own formulas divide sums by sums. The average of percentages would be wrong when posts have different sizes.

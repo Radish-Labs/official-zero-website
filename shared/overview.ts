@@ -1,74 +1,38 @@
-import type { Attention } from './types.ts'
+import type { Cell, Note, Period } from './analytics.ts'
 import type { BrandId } from './brands.ts'
+import type { MetricKey, Values } from './metrics.ts'
 import type { PostCard } from './posts.ts'
-import type { Values } from './metrics.ts'
+import type { Advice } from './profit.ts'
 import type { Day } from './time.ts'
+import type { Attention, Stamp } from './types.ts'
 
-export type Note = { text: string; vars?: Record<string, string | number> }
+/** The numbers of a brand with their change, the same as in Analytics. Reach is not in here, because nobody may add up people. */
+export type Numbers = Partial<Record<MetricKey, Cell>>
+/** Is something missing in the money, and what? `until`: nothing is known after this day, so no campaign can be judged. */
+export type MoneyState = { complete: boolean; until: Day | null; notes: Note[] }
+/** Sales and costs of one day. A day that was never read has no values. */
+export type MoneyDay = { day: Day; values: Values }
 
-/* ---- Does a campaign earn or lose money? ---- */
-
-/** Fewer than this says nothing yet: one lucky or unlucky order would decide. */
-export const ENOUGH_ORDERS = 5
-export const ENOUGH_SPEND = 100_000
-
-export type Judgement = {
-  verdict: 'earns' | 'loses' | 'below' | 'early' | 'unknown'
-  /** What it brought or lost, in rupiah. Null for people who may not see margins. */
-  amount: number | null
-  roas: number | null
-  /** The ROAS at which it neither earns nor loses. */
-  breakEven: number | null
-}
-
-/**
- * Needs the campaign's own numbers from Executive. With the profit permission the answer is its contribution. Without it, only what
- * its sales and its ads say for themselves, and the ROAS that the team set as its goal, because a margin must not leak through a
- * sentence.
- */
-export function judge(values: Values, complete: boolean, targetRoas: number | null): Judgement {
-  const { net_sales = null, contribution = null, orders = null } = values
-  const costs = (values.ad_spend ?? 0) + (values.campaign_costs ?? 0)
-  const roas = net_sales != null && values.ad_spend ? net_sales / values.ad_spend : null
-  const kept = contribution == null ? null : contribution + costs
-  const breakEven = net_sales != null && kept != null && kept > 0 ? net_sales / kept : null
-  const base = { amount: contribution, roas, breakEven }
-  if (!costs && !orders) return { ...base, verdict: 'unknown' }
-  // Money that is gone without a single order is a clear answer, also early on.
-  const enough = (orders ?? 0) >= ENOUGH_ORDERS || costs >= ENOUGH_SPEND
-  if (!enough) return { ...base, verdict: 'early' }
-  if (contribution != null) {
-    // A missing cost can only make the result worse. A loss stays a loss, but a gain is not certain.
-    if (contribution < 0) return { ...base, verdict: 'loses' }
-    return { ...base, verdict: complete ? 'earns' : 'unknown' }
-  }
-  // Sales that do not even pay for their ads are a loss with every margin.
-  if (roas != null && roas < 1) return { ...base, verdict: 'loses' }
-  if (roas != null && targetRoas) return { ...base, verdict: roas < targetRoas ? 'below' : 'earns' }
-  return { ...base, verdict: 'unknown' }
-}
-
-/* ---- Which posts did better than usual? ---- */
-
-/* ---- What the page shows ---- */
-
-export type CampaignResult = { id: string; code: string; name: string; values: Values; complete: boolean; judged: Judgement }
-export type PostResult = { post: PostCard; value: number; times: number; usual: number; sample: number }
+/** A campaign with the sentence of the Profit page. Without the profit permission the sentence is about the goal of the campaign. */
+export type CampaignResult = { id: string; code: string; name: string; values: Values; advice: Advice }
+/** `typed` is who typed the value, when no network reported it. */
+export type PostResult = { post: PostCard; value: number; typed?: Stamp; times: number; usual: number; sample: number }
 export type DayPlan = { day: Day; posts: PostCard[]; lives: { id: string; title: string; at: number }[] }
 
 export type Overview = {
   now: number
   from: Day
   to: Day
-  before: { from: Day; to: Day }
-  money: { now: Values; before: Values; complete: boolean; notes: Note[] }
-  social: { now: Values; before: Values }
-  site: { now: Values; before: Values }
-  days: { day: Day; values: Values }[]
+  /** What the change compares with. */
+  before: Period
+  numbers: Numbers
+  money: MoneyState
+  days: MoneyDay[]
   todo: Attention[]
   review: { count: number; first: string | null }
   week: DayPlan[]
   worked: { posts: PostResult[]; campaigns: CampaignResult[] }
+  /** Every campaign that lost money, the worst first. */
   lost: CampaignResult[]
   fresh: { at: number | null; state: 'ok' | 'part' | 'failed' | 'never'; note: string }
 }
@@ -77,19 +41,22 @@ export type Together = {
   now: number
   from: Day
   to: Day
-  before: { from: Day; to: Day }
+  before: Period
   brands: {
     id: BrandId
     name: string
     profit: boolean
-    now: Values
-    before: Values
-    complete: boolean
-    days: { day: Day; values: Values }[]
+    numbers: Numbers
+    money: MoneyState
+    days: MoneyDay[]
     review: { count: number; first: string | null }
     red: number
     todo: Attention[]
     planned: number
     nextPost: PostCard | null
   }[]
+  /** All of them at once. An order with products of two brands counts once here, so this is not always the sum of the brands. */
+  all: Values
+  /** What belongs to no brand and is part of `all`. null: there is nothing, or this person does not see every brand. */
+  nobody: Values | null
 }

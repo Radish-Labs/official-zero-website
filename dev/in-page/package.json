@@ -1,0 +1,14 @@
+{
+  "name": "zero-foods-marketing-in-page",
+  "private": true,
+  "description": "Packages for the preview that runs the whole dashboard inside one page. The dashboard itself needs none of them.",
+  "devDependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "2.5.1",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "buffer": "6.0.3",
+    "fflate": "0.8.4",
+    "path-browserify": "1.0.1",
+    "readable-stream": "4.8.0"
+  }
+}

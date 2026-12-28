@@ -202,16 +202,16 @@ export function pageTools(app: App) {
     {
       name: 'pages_save',
       title: 'Change a page',
-      description: 'Changes the parts that you send and leaves the rest. `blocks` replaces the whole list, so send all of them and keep the ids. Needs the version from pages_get. A change to an approved page takes the approval away.',
+      description: 'Changes the parts that you send and leaves the rest. `blocks` replaces the whole list, so send all of them and keep the ids. Needs the version from pages_get. A page that is approved and not online yet is refused, because the approval would be lost; only when the person asks for exactly that, repeat it with give_up_approval: true.',
       scope: 'pages.write',
       need: 'create',
       brand: 'one',
-      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: s.text(150), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40)), ...content }, ['page_id', 'version']),
+      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: s.text(150), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40)), give_up_approval: s.bool('Only for a page that is approved and not online yet, and only when the person asked for this change'), ...content }, ['page_id', 'version']),
       readOnly: false,
       destructive: true,
       run: (ctx, args) => {
-        const { page_id, campaign: campaignId, ...rest } = args
-        return linked(ctx, pages.savePage(ctx, page_id, { ...rest, campaignId }))
+        const { page_id, campaign: campaignId, give_up_approval: giveUpApproval, ...rest } = args
+        return linked(ctx, pages.savePage(ctx, page_id, { ...rest, campaignId, giveUpApproval }))
       },
     },
     {

@@ -1,8 +1,11 @@
 import type { Stamp } from './types.ts'
-import type { Values } from './metrics.ts'
+import type { MetricKey, Values } from './metrics.ts'
+import type { Advice } from './profit.ts'
 import type { Day } from './time.ts'
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'ended'
+/** A campaign can run for years, so its pages show up to three of them. Other pages stop earlier. */
+export const LONGEST = 1100
 export const GOALS = ['sales', 'launch', 'traffic', 'awareness', 'retention'] as const
 export type Goal = (typeof GOALS)[number]
 export const PLACEMENTS = ['bio', 'post', 'story', 'live', 'ad', 'creator', 'whatsapp', 'email', 'print', 'other'] as const
@@ -36,6 +39,8 @@ export type CampaignCard = {
   /** False when Executive says that a part is missing. */
   complete?: boolean
   notes?: Note[]
+  /** What to do with it, by its results in the chosen period: the same sentence as on the overview and in Profit. null: nothing can be said. */
+  advice?: Advice | null
 }
 
 export type LinkKind = 'page' | 'url' | 'marketplace' | 'whatsapp'
@@ -65,8 +70,14 @@ export type TrackLink = {
   handle: string
   creative: { id: string; title: string; kind: 'image' | 'video' | 'document'; thumb: boolean } | null
   page: { id: string; title: string; kind: 'landing' | 'article'; online: boolean } | null
-  /** Somebody opened it, ordered through it, or a post or live uses it. Then it can be switched off, but not deleted. */
+  /** Somebody came or ordered through it. From then on an approver decides where it leads. */
+  opened: boolean
+  /** A page, post or live with it is out, approved or waits for approval. Then an approver also decides whether it works. */
+  approved: boolean
+  /** Opened, or some page, post or live has it. Then it can be switched off, but not deleted. */
   used: boolean
+  /** Only after a change of where it leads: how many approved posts and pages use it. */
+  uses?: number
 }
 
 /** A page of this brand that a link can lead to. */
@@ -101,13 +112,16 @@ export type CampaignPageData = {
   values: Values
   complete: boolean
   notes: Note[]
-  /** What the networks and ad accounts say themselves. Never added to confirmed sales. */
-  estimates: { ads: Values; posts: Values; sources: string[]; readAt: number | null }
+  advice: Advice | null
+  /** From a visit to a paid order, counted over the days for which both are known. null: there is no such day. */
+  way: { days: { from: Day; to: Day } | null; values: Values }
+  /** What the networks and ad accounts say themselves. Never added to confirmed sales. `typed` has the numbers of posts that somebody typed, at least in part. */
+  estimates: { ads: Values; posts: Values; typed: MetricKey[]; sources: string[]; readAt: number | null }
   costs: {
     items: CampaignCost[]
-    /** Bills in Executive that nobody paid yet. */
+    /** Bills in Executive that nobody paid yet, and charges that wait for approval. They are among the items, but not in the results. */
     pending: number
-    /** Ad spend of this brand in the time of the campaign that belongs to no campaign yet. null: not known. */
+    /** Costs of this brand in the time of the campaign that belong to no campaign yet, as on the profit page. null: not known. */
     unassigned: number | null
     gaps: { month: string; source: string; note: string }[]
   }

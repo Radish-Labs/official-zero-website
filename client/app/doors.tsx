@@ -3,8 +3,10 @@ import { api, useAction, useApi } from './api.ts'
 import { Link, navigate } from './router.tsx'
 import { useSession } from './session.tsx'
 import { t } from './i18n.ts'
+import { Button } from '../ui/controls.tsx'
 import { Icon } from '../ui/icons.tsx'
 import { Ready } from '../ui/data.tsx'
+import { toast } from '../ui/toast.tsx'
 import { BRANDS } from '../../shared/brands.ts'
 import { ROLE, ThemeButton } from './shell.tsx'
 import type { Invitation } from '../../shared/types.ts'
@@ -44,6 +46,7 @@ export function SignIn({ build, done }: { build: string; done: () => void }) {
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [wrong, setWrong] = useState('')
+  const [forgot, setForgot] = useState(false)
   const [run, busy] = useAction(
     async () => {
       await api('/api/sign-in', { body: { login, password } })
@@ -51,6 +54,7 @@ export function SignIn({ build, done }: { build: string; done: () => void }) {
     },
     (e) => (setWrong(e.message), setPassword('')),
   )
+  if (forgot) return <Forgot build={build} done={done} back={() => setForgot(false)} />
   return (
     <Door title="Zero Foods Marketing" build={build}>
       <form onSubmit={(e: FormEvent) => (e.preventDefault(), setWrong(''), void run())}>
@@ -63,6 +67,47 @@ export function SignIn({ build, done }: { build: string; done: () => void }) {
         </div>
         {wrong && <p className="so-wrong" role="alert">{wrong}</p>}
       </form>
+      <Button kind="plain" onClick={() => setForgot(true)}>{t('Forgot the password?')}</Button>
+    </Door>
+  )
+}
+
+/** Everybody gets a link from the manager. Nobody can make one for the owner, so the owner comes back with a code on the host. */
+function Forgot({ build, done, back }: { build: string; done: () => void; back: () => void }) {
+  const [owner, setOwner] = useState(false)
+  const [code, setCode] = useState('')
+  const [password, setPassword] = useState('')
+  const [wrong, setWrong] = useState('')
+  const [run, busy] = useAction(
+    async () => {
+      const { login } = await api<{ login: string }>('/api/recover', { body: { code, password } })
+      toast(t('You sign in with {login}', { login }), { note: t('Every device and every connected app was signed out.') })
+      done()
+    },
+    (e) => setWrong(e.message),
+  )
+  return (
+    <Door
+      title={t('Forgot the password?')}
+      note={owner ? t('Put a new SETUP_CODE into the settings of the host, start the dashboard again, and enter it here.') : t('Ask the manager of your brand for a link. It is under Settings, Team, behind your name.')}
+      build={build}
+    >
+      {owner && (
+        <form onSubmit={(e: FormEvent) => (e.preventDefault(), setWrong(''), void run())}>
+          <label className="sr" htmlFor="code">{t('Setup code from the host settings')}</label>
+          <input id="code" autoComplete="off" autoFocus placeholder={t('Setup code from the host settings')} value={code} onChange={(e) => setCode(e.target.value)} />
+          <div className="so-pin">
+            <label className="sr" htmlFor="password">{t('New password')}</label>
+            <input id="password" type="password" autoComplete="new-password" placeholder={t('At least 10 characters')} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Go busy={busy} label={t('Start')} />
+          </div>
+          {wrong && <p className="so-wrong" role="alert">{wrong}</p>}
+        </form>
+      )}
+      <div className="stack tight" style={{ justifyItems: 'center' }}>
+        {!owner && <Button onClick={() => setOwner(true)}>{t('I am the owner')}</Button>}
+        <Button kind="plain" onClick={back}>{t('Go to sign in')}</Button>
+      </div>
     </Door>
   )
 }

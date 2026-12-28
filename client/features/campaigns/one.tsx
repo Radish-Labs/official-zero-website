@@ -4,9 +4,9 @@ import { refresh, send, useAction, useApi } from '../../app/api.ts'
 import { Link, useQuery } from '../../app/router.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
-import { Button, copyText } from '../../ui/controls.tsx'
-import { Alert, Bone, Empty, Kpis, Meter, Ready, Timeline, ago } from '../../ui/data.tsx'
-import { PeriodPicker, today } from '../../ui/dates.tsx'
+import { Button, copyText, cx } from '../../ui/controls.tsx'
+import { Alert, Bone, Empty, Kpis, Meter, Ready, Timeline, Typed, ago } from '../../ui/data.tsx'
+import { PeriodPicker, periodIn, periodLabel, today } from '../../ui/dates.tsx'
 import { Confirm, Menu, Why, usePhone } from '../../ui/overlay.tsx'
 import { Icon, PlatformIcon, type IconName } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
@@ -14,15 +14,15 @@ import { toast, toastError } from '../../ui/toast.tsx'
 import { Funnel } from '../../charts/bars.tsx'
 import { Composer } from '../composer/composer.tsx'
 import { idr, idrShort, num, times } from '../../../shared/money.ts'
-import { dayLabel, dayOf, isDay, monthName } from '../../../shared/time.ts'
+import { dayLabel, dayOf, monthName } from '../../../shared/time.ts'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
-import { phaseOf, type CampaignEvent, type CampaignPageData, type CampaignStatus } from '../../../shared/campaigns.ts'
+import { LONGEST, phaseOf, type CampaignEvent, type CampaignPageData, type CampaignStatus } from '../../../shared/campaigns.ts'
 import { BOARD } from '../../../shared/posts.ts'
 import { marketplaceOf } from '../../../shared/links.ts'
 import { About } from './about.tsx'
 import { AddLinks, EditCampaign } from './builder.tsx'
 import { LinkTables, copyAll, isHandoff } from './links.tsx'
-import { Missing, State, Value, countdown, dates, goalName, reason, roasTone, say, useWrite } from './words.tsx'
+import { Missing, State, Value, countdown, dates, goalName, reason, say, useWrite } from './words.tsx'
 
 type Open = 'links' | 'edit' | 'post' | 'end' | 'about' | null
 
@@ -33,9 +33,8 @@ export function One({ id }: { id: string }) {
   const write = useWrite()
   const phone = usePhone()
   const [query, setQuery] = useQuery()
-  const from = query.get('from')
-  const to = query.get('to')
-  const span = isDay(from) && isDay(to) ? `?from=${from}&to=${to}` : ''
+  const asked = periodIn(query, LONGEST)
+  const span = asked ? `?from=${asked.from}&to=${asked.to}` : ''
   const page = useApi<CampaignPageData>(at(`/campaigns/${id}${span}`), { keep: true })
   const [open, setOpen] = useState<Open>(query.get('links') === '1' ? 'links' : null)
   const [more, setMore] = useState<HTMLElement | null>(null)
@@ -188,28 +187,29 @@ function Head({ data, fixed, onPeriod }: { data: CampaignPageData; fixed: boolea
 }
 
 function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) {
-  const { values: v, campaign: c } = data
+  const { values: v, campaign: c, advice } = data
   const about = { links: data.links.length, fresh: data.fresh, spend: v.ad_spend, orders: v.orders }
   const reached = c.targetRoas != null && v.roas != null ? v.roas >= c.targetRoas : null
   return (
     <>
       <Kpis
         items={[
-          { label: t('Paid orders'), value: <Value of={v.orders} why={reason('orders', about)} />, why: t('Paid website orders that came from a link of this campaign, confirmed by Executive.'), foot: v.cost_per_order ? t('{amount} each in ads', { amount: idrShort(v.cost_per_order) }) : undefined },
+          { label: t('Paid orders'), value: <Value of={v.orders} why={reason('orders', about)} />, why: t('Paid website orders that belong to this campaign, confirmed by Executive. What each of them cost is ad spend and other campaign costs together.'), foot: v.cost_per_order ? t('each cost {amount}', { amount: idrShort(v.cost_per_order) }) : undefined },
           { label: t('Net sales'), value: <Value of={v.net_sales} format={idrShort} why={reason('net_sales', about)} />, why: METRICS.net_sales.about ? t(METRICS.net_sales.about) : undefined, foot: v.aov != null ? t('{amount} per order', { amount: idrShort(v.aov) }) : undefined },
           { label: t('Ad spend'), value: <Value of={v.ad_spend} format={idrShort} why={reason('ad_spend', about)} />, foot: c.budget != null ? t('budget {amount}', { amount: idrShort(c.budget) }) : undefined },
-          { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: roasTone(v, c.targetRoas) ?? (reached === null ? undefined : reached ? 'mint' : 'amber') },
+          { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: advice?.tone === 'red' ? 'red' : reached === null ? undefined : reached ? 'mint' : 'amber' },
           ...(profit ? [{ label: t('Contribution'), value: <Value of={v.contribution} format={idrShort} why={reason('contribution', about)} />, why: t('What is left of net sales after product cost, packing, fees, ad spend and other campaign costs.') }] : []),
         ]}
       />
-      {!data.complete && data.fresh.state !== 'never' && data.notes.length > 0 && <p className="faint cp-small cp-notes">{data.notes.map(say).join(' ')}</p>}
+      {advice && <p className={cx('cp-advice', advice.tone && `t-${advice.tone}`)}>{say(advice)}</p>}
+      {!data.complete && <p className="faint cp-small cp-notes">{data.notes.map(say).join(' ')}</p>}
     </>
   )
 }
 
 /** Only our own website and Executive. Nothing in this card is an estimate. */
 function Way({ data }: { data: CampaignPageData }) {
-  const v = data.values
+  const { days, values: v } = data.way
   const about = { links: data.links.length, fresh: data.fresh }
   const own = data.links.filter((link) => !isHandoff(link)).length
   const quiet = !v.visits && !v.carts && !v.checkouts && !v.orders
@@ -226,16 +226,19 @@ function Way({ data }: { data: CampaignPageData }) {
       {own && quiet ? (
         <Empty small icon="globe" title={v.visits === 0 ? t('Nobody has opened a link yet') : t('No numbers yet')} note={v.visits === 0 ? t('Visits, carts and paid orders appear here by themselves.') : reason('visits', about)} />
       ) : own ? (
-        <Funnel
-          label={t('From visit to paid order')}
-          format={num}
-          steps={[
-            step('visits', t('Visits')),
-            step('carts', t('Added to cart')),
-            step('checkouts', t('Checkouts'), t('Ordered, paid or not')),
-            step('orders', t('Paid orders'), data.fresh.at ? t('Executive, {time}', { time: ago(data.fresh.at) }) : t('Confirmed by Executive')),
-          ]}
-        />
+        <>
+          <Funnel
+            label={t('From visit to paid order')}
+            format={num}
+            steps={[
+              step('visits', t('Visits')),
+              step('carts', t('Added to cart')),
+              step('checkouts', t('Checkouts'), t('Ordered, paid or not')),
+              step('orders', t('Paid orders'), data.fresh.at ? t('Executive, {time}', { time: ago(data.fresh.at) }) : t('Confirmed by Executive')),
+            ]}
+          />
+          {days && (days.from > data.span.from || days.to < data.span.to) && <p className="faint cp-small">{t('Only {period}. For the other days, visits or orders are not known.', { period: periodLabel(days) })}</p>}
+        </>
       ) : (
         <Empty small icon="globe" title={t('No link leads to our website')} note={t('Only orders on our own website can be matched with a campaign.')} />
       )}
@@ -273,15 +276,16 @@ function Handoffs({ data }: { data: CampaignPageData }) {
 }
 
 function Estimates({ data }: { data: CampaignPageData }) {
-  const { ads, posts, readAt } = data.estimates
+  const { ads, posts, typed, readAt } = data.estimates
   const line = (key: MetricKey, label: string, value: number | null | undefined, format = num): { key: string; label: string; text: string } | null => (value == null ? null : { key, label, text: format(value) })
   const lines = [
     line('est_orders', t('Orders they claim'), ads.est_orders),
     line('est_sales', t('Sales they claim'), ads.est_sales, idrShort),
     line('impressions', t('Ad impressions'), ads.impressions),
     line('clicks', t('Ad clicks'), ads.clicks),
-    line('views', t('Views of the posts'), posts.views),
-    line('interactions', t('Interactions with the posts'), posts.interactions),
+    // A post collects its numbers for as long as it is online, so these two are not about the chosen period.
+    line('views', t('Views of the posts until now'), posts.views),
+    line('interactions', t('Interactions with the posts until now'), posts.interactions),
   ].filter((one) => one !== null)
   return (
     <section className="card cp-claims">
@@ -298,7 +302,7 @@ function Estimates({ data }: { data: CampaignPageData }) {
             {lines.map((one) => (
               <li key={one.key}>
                 <span>{one.label}</span>
-                <b className="mono">{one.text}</b>
+                <b className="mono">{one.text}{(one.key === 'views' || one.key === 'interactions') && typed.includes(one.key) && <Typed />}</b>
               </li>
             ))}
           </ul>
@@ -357,7 +361,7 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
   )
 }
 
-const KIND = (kind: string): string => ({ ads: t('Ads'), tax: t('Tax on ads'), campaign_cost: t('Campaign cost'), deposit: t('Top-up') })[kind] ?? t('Other cost')
+const KIND = (kind: string): string => ({ ads: t('Ads'), tax: t('Tax on ads'), campaign_cost: t('Campaign cost'), deposit: t('Top-up'), bill: t('Bill') })[kind] ?? t('Other cost')
 const CHANNEL = (channel: string): string => ({ meta: 'Meta', tiktok: 'TikTok', google: 'Google', shopee: 'Shopee', tokopedia: 'Tokopedia', youtube: 'YouTube', creator: t('Creator') })[channel] ?? ''
 function Costs({ data }: { data: CampaignPageData }) {
   const { costs, campaign: c } = data
@@ -379,7 +383,7 @@ function Costs({ data }: { data: CampaignPageData }) {
         <div className="cp-plan">
           <div className="row">
             <span className="grow">{t('Used of the budget')}</span>
-            <b className="mono">{c.spent == null ? <Missing why={reason('ad_spend', { links: data.links.length, fresh: data.fresh })} /> : idr(c.spent)}</b>
+            <b className="mono">{c.spent == null ? <Missing why={reason('ad_spend', { links: data.links.length, fresh: data.fresh, orders: data.values.orders })} /> : idr(c.spent)}</b>
             <span className="faint">{t('of {amount}', { amount: idr(c.budget) })}</span>
           </div>
           <Meter value={c.spent ?? 0} max={c.budget} tone={c.spent != null && c.spent > c.budget ? 'red' : undefined} label={t('Budget used')} />
@@ -388,7 +392,7 @@ function Costs({ data }: { data: CampaignPageData }) {
       <ul className="cp-facts">
         {planned > 0 && <Fact label={t('Planned for single links')} value={idr(planned)} />}
         {costs.pending > 0 && <Fact label={t('Waiting in Executive, not paid yet')} value={idr(costs.pending)} />}
-        {!never && <Fact label={t('Ad spend of this time without a campaign')} value={costs.unassigned == null ? '–' : idr(costs.unassigned)} tone={missing ? 't-amber' : undefined} />}
+        {!never && <Fact label={t('Costs of this time without a campaign')} value={costs.unassigned == null ? '–' : idr(costs.unassigned)} tone={missing ? 't-amber' : undefined} />}
       </ul>
       {missing && <p className="soft cp-small">{t('Part of it may belong here. Until somebody assigns it, this campaign looks cheaper than it is.')}</p>}
       {costs.gaps.map((gap) => (
@@ -398,7 +402,7 @@ function Costs({ data }: { data: CampaignPageData }) {
         <ul className="cp-costs">
           {items.map((item) => (
             <li key={item.id + item.label}>
-              <small className="mono">{dayLabel(item.day, l, today())}</small>
+              <small className="mono">{item.day && dayLabel(item.day, l, today())}</small>
               <span className="grow">
                 <span className="clip">{item.label || KIND(item.kind)}</span>
                 <small className="clip">{[item.label ? KIND(item.kind) : '', CHANNEL(item.channel), item.pending ? t('not paid yet') : !item.counted ? t('not counted') : ''].filter(Boolean).join(' · ')}</small>

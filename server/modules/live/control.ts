@@ -232,7 +232,7 @@ async function look(ctx: Ctx, id: string): Promise<Reading | null> {
       const row = liveRow(ctx, id)
       const source = SOURCE[row.platform]
       const length = row.started_at && row.ended_at && !next.external.rough ? row.ended_at - row.started_at : undefined
-      storeResults(by, row, source, { ...(next.external.peak != null ? { live_peak: next.external.peak } : {}), ...(length !== undefined ? { live_minutes: length } : {}) }, { how: { live_peak: 'seen' } })
+      storeResults(by, row, source, { ...(next.external.peak != null ? { live_peak: next.external.peak } : {}), ...(length !== undefined ? { live_minutes: length } : {}) }, { live_peak: 'seen' })
     }
   })
   return reading
@@ -264,10 +264,11 @@ export async function lookNow(ctx: Ctx, id: string, { auto = false }: { auto?: b
 /* ---- Going live and ending ---- */
 
 /**
- * Puts a live on air. The person sends back the title and the account that the question showed, so nobody starts something other
- * than what they read. The answer of the platform decides what the page says: after this call the live may still be starting.
+ * Puts a live on air. The person sends back the title, the account and the audience that the question showed, so nobody starts
+ * something other than what they read. The answer of the platform decides what the page says: after this call the live may still be
+ * starting.
  */
-export async function goLive(ctx: Ctx, id: string, input: { title: string; accountId: string }): Promise<LiveFull> {
+export async function goLive(ctx: Ctx, id: string, input: { title: string; accountId: string; privacy?: string }): Promise<LiveFull> {
   guard(ctx, 'approve')
   requirePerson(ctx.actor)
   const live = liveRow(ctx, id)
@@ -275,7 +276,7 @@ export async function goLive(ctx: Ctx, id: string, input: { title: string; accou
   const platform = nameOf(live)
   check(live.state !== 'live', 'This live is on air already.', 409)
   check(['created', 'ready'].includes(live.state), 'This live does not exist at {platform} yet.', 409, { platform })
-  check(input.title === live.title && input.accountId === live.account_id, STALE, 409, {}, 'stale')
+  check(input.title === live.title && input.accountId === live.account_id && (input.privacy ?? live.privacy) === live.privacy, STALE, 409, {}, 'stale')
   const { link } = linkOf(ctx, live)
   const adapter = adapterOf(live)
   const made = externalOf(live).made ?? {}

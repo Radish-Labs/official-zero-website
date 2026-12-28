@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
+import { booksOf } from './books.kit.ts'
 import type { Ctx } from '../../server/core/ctx.ts'
 import { Problem } from '../../server/core/errors.ts'
 import { seal } from '../../server/core/seal.ts'
@@ -17,12 +18,13 @@ import { DAY, HOUR, addDays, at, dayOf, type Day } from '../../shared/time.ts'
 import { ACCOUNT_KEYS, comparison, median } from '../../shared/analytics.ts'
 import { METRICS, METRIC_KEYS, ratio, type MetricKey } from '../../shared/metrics.ts'
 import { FormulaError, formulaNotes, parseFormula, runFormula } from '../../shared/formula.ts'
+import { percent, plain } from '../../shared/money.ts'
 import { dateOrder, decimalMark, decodeText, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../shared/csv.ts'
 import type { ImportSettings } from '../../shared/imports.ts'
-import { accountValues, againstUsual, postValues, saveCoverage, savePoints, siteValues } from '../../server/modules/metrics/facade.ts'
+import { againstUsual, postValues, saveCoverage, savePoints, siteValues } from '../../server/modules/metrics/facade.ts'
 import { growthOf } from '../../server/modules/metrics/grid.ts'
 import { report, saveStrip, series } from '../../server/modules/metrics/service.ts'
-import { content, postReport, works } from '../../server/modules/metrics/content.ts'
+import { content, lives, postReport, works } from '../../server/modules/metrics/content.ts'
 import { addCustom, changeCustom, listCustom, mixesChannels, ownPart, testFormula, valuesOf } from '../../server/modules/metrics/custom.ts'
 import { ask, buckets, definitions } from '../../server/modules/metrics/question.ts'
 import { guessRole, listImports, previewImport, saveImport, template, undoImport, unstack } from '../../server/modules/metrics/import.ts'
@@ -36,6 +38,7 @@ import { due } from '../../server/modules/metrics/collect/net.ts'
 import { readMetrics } from '../../server/modules/metrics/collect/buffer.ts'
 import { renewWith } from '../../server/modules/metrics/collect/keys.ts'
 import { readAccount, readNow, sources } from '../../server/modules/metrics/collect/run.ts'
+import { overview } from '../../server/modules/overview/service.ts'
 import { moneyOfBrand } from '../../server/modules/profit/facade.ts'
 
 type Who = Parameters<typeof actorFor>[1]
@@ -93,7 +96,12 @@ function link(campaignId: string, code: string, account: string | null, brand: B
   db().run("INSERT INTO links (id, brand_id, campaign_id, code, label, placement, account_id, dest_kind, dest_url, utm_source, utm_medium, utm_campaign, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'Bio', 'bio', ?, 'url', 'https://example.com/', 'instagram', 'social', 'x', '{}', ?, ?)", id, brand, campaignId, code, account, NOW, NOW)
   return id
 }
-const visits = (day: Day, code: string, n: number, event = 'visit', brand: BrandId = 'zero') => db().run('INSERT INTO site_counts (brand_id, day, link_code, event, page_id, n) VALUES (?, ?, ?, ?, ?, ?)', brand, day, code, event, '', n)
+function live(start: number, title: string, linkId: string | null, account = ZERO.tt): string {
+  const id = `st_${++made}`
+  db().run("INSERT INTO streams (id, brand_id, account_id, title, link_id, starts_at, started_at, ended_at, state, created_by, created_at, updated_at) VALUES (?, 'zero', ?, ?, ?, ?, ?, ?, 'ended', '{}', ?, ?)", id, account, title, linkId, start, start, start + HOUR, NOW, NOW)
+  return id
+}
+const { executive, sold, spent, visits, clear } = booksOf(() => kit)
 const file = (...rows: string[]) => Buffer.from(rows.join('\r\n') + '\r\n')
 const bring = (bytes: Buffer, name: string, wish: Partial<ImportSettings> = {}, who: Who = 'manager', brand: BrandId = 'zero') => {
   const look = previewImport(ctx(brand, who), bytes, name, wish)
@@ -126,8 +134,9 @@ after(async () => {
 beforeEach(() => {
   asked = []
   answers = () => ({ status: 500, body: {} })
-  for (const table of ['metric_points', 'metric_coverage', 'sync_runs', 'custom_metrics', 'site_counts', 'streams', 'links', 'posts', 'campaigns', 'jobs']) db().run(`DELETE FROM ${table}`)
+  for (const table of ['metric_points', 'metric_coverage', 'sync_runs', 'custom_metrics', 'streams', 'links', 'posts', 'campaigns', 'jobs']) db().run(`DELETE FROM ${table}`)
   db().run("DELETE FROM settings WHERE name LIKE 'strip:%' OR name LIKE 'undo:%' OR name LIKE 'metrics:%'")
+  clear()
   db().run('UPDATE accounts SET connection_id=NULL, external_id=NULL, archived_at=NULL')
   db().run('DELETE FROM connections')
   db().run('DELETE FROM limits WHERE 1')
@@ -198,6 +207,23 @@ describe('adding up', () => {
     assert.equal(cell.value, 210)
     assert.equal(cell.before, null)
     assert.equal(cell.fair, null)
+  })
+  it('never reaches fewer people in a longer period: it holds the days that the network counted as one', () => {
+    days(ZERO.ig, 'reach', '2026-11-29', Array(30).fill(900))
+    days(ZERO.ig, 'reach:28', '2026-12-26', [40_000, 41_000, 42_000])
+    days(ZERO.ig, 'reach:28', '2026-11-26', [43_000, 39_000, 38_000])
+    days(ZERO.ig, 'reach:7', '2026-12-26', [12_000, 12_500, 13_000])
+    const of = (from: Day, to: Day) => report(ctx(), { from, to }).totals.reach
+    const month = of('2026-12-01', '2026-12-28')
+    assert.deepEqual([month.value, month.how], [42_000, 'period'])
+    const longer = of('2026-11-29', '2026-12-28')
+    assert.deepEqual([longer.value, longer.how, longer.best], [42_000, 'best', { account: ZERO.ig, day: '2026-12-28', days: 28 }])
+    assert.deepEqual([longer.fair!.now, longer.fair!.before], [42_000, 43_000])
+    // Seven days inside nine: more than the best single day. And seven days are never compared with one.
+    const nine = of('2026-12-20', '2026-12-28')
+    assert.deepEqual([nine.value, nine.best!.days, nine.fair], [13_000, 7, null])
+    // The number of seven days that began before this period says nothing about it.
+    assert.equal(of('2026-12-22', '2026-12-25').value, 900)
   })
   it('keeps unknown apart from zero', () => {
     days(ZERO.ig, 'saves', '2026-12-01', [0, 0, 0, 0])
@@ -460,7 +486,7 @@ describe('posts', () => {
     assert.deepEqual([byFormat.totals.views.of, byFormat.totals.views.silent], [28, []])
     assert.equal(report(ctx(), span).totals.views.value, 10_000)
     const table = ask(ctx(), { ...span, by: 'campaign', measures: ['views'] })
-    assert.deepEqual(table.rows.map((r) => [r.label, r.values.views.value]), [['ZERO-0001 Peluncuran', 300]])
+    assert.deepEqual(table.rows.map((r) => [r.label, r.values.views.value]), [['ZERO-0001 Peluncuran', 300], ['Without a campaign', 70]])
   })
   it('finds the post that a network talks about by address, number, minute or first words, and never guesses', () => {
     const list = [
@@ -528,6 +554,30 @@ describe('formulas', () => {
     assert.deepEqual(tried.parts, [{ key: 'saves', value: 20 }, { key: 'views', value: 1100 }])
     assert.deepEqual(tried.silent.find((x) => x.account.startsWith('Facebook')), { account: 'Facebook ZERO Foods Demo', lacks: ['saves'] })
     assert.equal(db().get<{ n: number }>('SELECT count(*) AS n FROM custom_metrics')!.n, 1)
+  })
+  it('compares like with like, exactly as the number itself', () => {
+    days(ZERO.ig, 'views', '2026-12-02', [100, 100, 100, 100, 100])
+    days(ZERO.ig, 'views', '2026-11-27', [null, 50, 50, 50, 50])
+    days(ZERO.ig, 'saves', '2026-12-02', [1, 1, 1, 1, 1])
+    days(ZERO.ig, 'saves', '2026-11-27', [null, 1, 1, 1, 1])
+    const again = addCustom(ctx(), { name: 'Tayangan lagi', formula: 'views' })
+    const rate = addCustom(ctx(), { name: 'Disimpan', formula: 'saves / views' })
+    const { totals } = report(ctx(), { from: '2026-12-02', to: '2026-12-06' })
+    assert.deepEqual(totals.views.fair, { now: 400, before: 200, days: 4, all: false })
+    assert.deepEqual([totals[again.id].value, totals[again.id].fair], [totals.views.value, totals.views.fair])
+    assert.deepEqual([totals[rate.id].value, totals[rate.id].fair!.now, totals[rate.id].fair!.before], [0.01, 0.01, 0.02])
+  })
+  it('reads and shows numbers the way people here write them', () => {
+    assert.equal(run('views * 1.000', { views: 2 }), 2000)
+    assert.equal(run('views * 1.250.000', { views: 1 }), 1_250_000)
+    assert.equal(run('views * 1.000,5', { views: 1 }), 1000.5)
+    assert.equal(run('views * 0.001', { views: 1000 }), 1)
+    assert.equal(run('views * 1.5', { views: 2 }), 3)
+    // A small rate is small, and not nothing.
+    assert.equal(plain(0.0064), '0,0064')
+    assert.equal(plain(6.35), '6,4')
+    assert.equal(plain(0), '0')
+    assert.equal(percent(0.00004), '0,004%')
   })
   it('is changed, put away and brought back, and never over the change of somebody else', () => {
     const own = addCustom(ctx(), { name: 'Obrolan', formula: 'comments / views' })
@@ -750,6 +800,29 @@ describe('importing', () => {
     refuses(() => previewImport(ctx(), Buffer.from('PK\x03\x04 broken'), 'x.xlsx'), 400)
     refuses(() => previewImport(ctx(), daily, 'x.csv', { roles: { 1: 'views', 2: 'views' } }), /same meaning/)
   })
+  it('takes only the days of a small file from it, and leaves what the posts collected on all others', () => {
+    // Buffer gives running totals of posts and nothing about the account.
+    const id = post({ account: ZERO.tt, format: 'video', live: at('2026-12-01', '10:00') })
+    collected(id, 'views', { 0: 1000, 1: 1500, 2: 1800, 3: 2000, 4: 2100 })
+    collected(id, 'likes', { 0: 10, 1: 20, 2: 30, 3: 40, 4: 50 })
+    collected(id, 'comments', { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5 })
+    const span = { from: '2026-12-01', to: '2026-12-05', accounts: [ZERO.tt], compare: 'none' as const }
+    assert.deepEqual([report(ctx(), span).totals.views.value, report(ctx(), span).totals.views.days], [2100, 5])
+    bring(file('Date,Video views', '2026-12-02,900', '2026-12-03,"1,100"'), 'tiktok.csv', { accountId: ZERO.tt })
+    const { totals } = report(ctx(), span)
+    assert.deepEqual(series(ctx(), span, 'views').accounts[0].values, [1000, 900, 1100, 200, 100])
+    assert.deepEqual([totals.views.value, totals.views.days, totals.views.posts], [3300, 5, true])
+    assert.equal(totals.interactions.value, 55)
+    // What the network said about each post stays, also with a file beside it, so nobody can type the day of the whole account.
+    refuses(() => addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-05', values: { views: 700 } }), 409)
+    // The day of the file and the same day of the posts are two different numbers, so no change is made out of them.
+    assert.equal(report(ctx(), { from: '2026-12-03', to: '2026-12-04', accounts: [ZERO.tt] }).totals.views.fair, null)
+    // When the network itself reports the account, a day without a number is a gap that the posts do not hide.
+    days(ZERO.tt, 'views', '2026-12-01', [5000, null, null, 6000, null], { source: 'tiktok' })
+    assert.deepEqual(series(ctx(), span, 'views').accounts[0].values, [5000, 900, 1100, 6000, null])
+    db().run("DELETE FROM metric_points WHERE source='file'")
+    assert.deepEqual(series(ctx(), span, 'views').accounts[0].values, [5000, null, null, 6000, null])
+  })
   it('keeps numbers that a person types, and marks who gave them', () => {
     assert.equal(addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 500, followers: 9000 } }).saved, 2)
     assert.equal(addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 600 } }).replaced, 1)
@@ -763,6 +836,115 @@ describe('importing', () => {
     refuses(() => addNumbers(ctx(), { accountId: 'ac_zfit_ig', values: { views: 1 } }), 404)
     const old = post({ live: at('2026-12-20', '10:00') })
     refuses(() => addNumbers(ctx(), { postId: old, day: '2026-12-19', values: { views: 1 } }), /not live yet/)
+  })
+  it('never puts a typed number or a file in the place of what a network reported', () => {
+    const app = ctx('zero', 'claude')
+    const reel = post({ live: at('2026-12-20', '10:00') })
+    collected(reel, 'views', { 1: 900, 7: 5200 })
+    days(ZERO.ig, 'views', '2026-12-25', [1000, 1100])
+    days(ZERO.ig, 'followers', '2026-12-25', [10_000, 10_010], { kind: 'total' })
+    for (const who of [ctx(), app]) {
+      refuses(() => addNumbers(who, { postId: reel, day: '2026-12-27', values: { views: 9_999_999 } }), /reported this itself/)
+      // A total of today would hide the one that was read yesterday.
+      refuses(() => addNumbers(who, { postId: reel, values: { views: 9_999_999 } }), 409)
+      refuses(() => addNumbers(who, { accountId: ZERO.ig, day: '2026-12-26', values: { views: 8_888_888 } }), 409)
+      refuses(() => addNumbers(who, { accountId: ZERO.ig, values: { followers: 1 } }), 409)
+    }
+    assert.deepEqual([point('post', reel, 'views', '2026-12-27'), point('post', reel, 'views', '2026-12-28')], [5200, null])
+    // What the network did not say can still be typed, and the answer names what stayed.
+    const done = addNumbers(ctx(), { accountId: ZERO.ig, day: '2026-12-26', values: { views: 7, clicks: 40 } })
+    assert.deepEqual([done.saved, done.kept, done.platform], [1, ['views'], 'Instagram'])
+    assert.deepEqual([point('account', ZERO.ig, 'views', '2026-12-26'), point('account', ZERO.ig, 'clicks', '2026-12-26')], [1100, 40])
+    addNumbers(ctx(), { accountId: ZERO.ig, day: '2026-12-10', values: { followers: 9000 } })
+    // Weeks after the last reading the network says nothing any more, so people go on by hand.
+    const old = post({ live: at('2026-11-20', '10:00') })
+    collected(old, 'views', { 1: 300 })
+    assert.equal(addNumbers(ctx(), { postId: old, values: { views: 800 } }).saved, 1)
+    // The same rule for a file, and a later reading of the network takes the place of a typed number.
+    const look = previewImport(ctx(), file('Tanggal;Tayangan;Suka', '26/12/2026;5;6', '27/12/2026;5;6'), 'rekap.csv', { accountId: ZERO.ig })
+    assert.equal(look.counts.values, 3)
+    assert.ok(look.problems.some((p) => p.text === '{column}: {platform} reported this itself, so its number stays.' && p.n === 1))
+    days(ZERO.ig, 'clicks', '2026-12-26', [31])
+    assert.equal(point('account', ZERO.ig, 'clicks', '2026-12-26'), 31)
+    assert.deepEqual(undoImport(ctx(), done.run), { removed: 0, restored: 0 })
+    assert.equal(point('account', ZERO.ig, 'clicks', '2026-12-26'), 31)
+  })
+  it('marks growth that starts from a typed number, and leaves the room between two readings alone', () => {
+    addNumbers(ctx(), { accountId: ZERO.ig, day: '2026-11-30', values: { followers: 10 } })
+    days(ZERO.ig, 'followers', '2026-12-01', [10_000, 10_010], { kind: 'total' })
+    days(ZERO.ig, 'followers', '2026-12-20', [10_300], { kind: 'total' })
+    const old = post({ live: at('2026-11-20', '10:00') })
+    addNumbers(ctx(), { postId: old, day: '2026-11-25', values: { views: 1 } })
+    collected(old, 'views', { 15: 5000 })
+    const shown = report(ctx(), { from: '2026-12-01', to: '2026-12-28', compare: 'none' })
+    assert.deepEqual([shown.totals.growth.value, shown.totals.growth.typed], [10_300 - 10, [ZERO.ig]])
+    assert.deepEqual(shown.totals.views.typed, [ZERO.ig])
+    refuses(() => addNumbers(ctx(), { accountId: ZERO.ig, day: '2026-12-12', values: { followers: 1 } }), 409)
+    refuses(() => addNumbers(ctx(), { accountId: ZERO.ig, day: '2026-12-22', values: { followers: 1 } }), 409)
+  })
+  it('keeps the sum of the posts when the network reports a number only for each post', () => {
+    const one = post({ account: ZERO.tt, format: 'video', live: at('2026-12-05', '10:00') })
+    const span = { from: '2026-12-01', to: '2026-12-28', compare: 'none' as const }
+    const views = () => report(ctx(), span).totals.views
+    // Typed before the network said anything: that is all there is.
+    addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-26', values: { views: 9_999_999, likes: 5 } })
+    assert.deepEqual([views().value, views().typed], [9_999_999, [ZERO.tt]])
+    collected(one, 'views', { 1: 300, 5: 700 })
+    assert.deepEqual([views().value, views().typed, views().posts], [700, undefined, true])
+    refuses(() => addNumbers(ctx('zero', 'claude'), { accountId: ZERO.tt, day: '2026-12-27', values: { views: 8 } }), 409)
+    refuses(() => addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-27', values: { views: 8 } }), 409)
+    // A file of the network counts for its own days. The posts keep the others, and what was typed still does not push them aside.
+    bring(file('Tanggal;Tayangan', '20/12/2026;4000', '21/12/2026;5000'), 'tiktok.csv', { accountId: ZERO.tt })
+    assert.deepEqual([views().value, views().typed, views().posts], [700 + 9000, undefined, true])
+  })
+  it('lets an app fill gaps, and never write over what a person gave', () => {
+    const app = ctx('zero', 'claude')
+    addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 500 } })
+    bring(file('Tanggal;Suka', '20/12/2026;60'), 'tiktok.csv', { accountId: ZERO.tt })
+    refuses(() => addNumbers(app, { accountId: ZERO.tt, day: '2026-12-20', values: { views: 9, likes: 9 } }), /an app cannot replace it/)
+    assert.deepEqual(addNumbers(app, { accountId: ZERO.tt, day: '2026-12-20', values: { views: 9, shares: 9 } }).kept, ['views'])
+    assert.equal(addNumbers(app, { accountId: ZERO.tt, day: '2026-12-20', values: { shares: 12 } }).replaced, 1)
+    assert.equal(addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { shares: 14 } }).replaced, 1)
+    assert.deepEqual(['views', 'likes', 'shares'].map((k) => point('account', ZERO.tt, k, '2026-12-20')), [500, 60, 14])
+  })
+  it('says next to every typed number who typed it, and takes the typed ones back', () => {
+    const app = ctx('zero', 'claude')
+    const person = actorFor('zero', 'manager').name
+    const video = post({ account: ZERO.tt, format: 'video', live: at('2026-12-20', '10:00') })
+    days(ZERO.ig, 'views', '2026-12-01', [1000])
+    collected(video, 'views', { 1: 700 })
+    addNumbers(ctx(), { postId: video, day: '2026-12-22', values: { likes: 30, comments: 6 } })
+    const typed = addNumbers(app, { accountId: ZERO.fb, day: '2026-12-26', values: { views: 8_000 } })
+    const span = { from: '2026-12-01', to: '2026-12-28', compare: 'none' as const }
+    const shown = report(ctx(), span)
+    assert.deepEqual(shown.totals.views.typed, [ZERO.fb])
+    assert.deepEqual([ZERO.ig, ZERO.tt, ZERO.fb].map((id) => shown.accounts.find((a) => a.id === id)!.cells.views!.typed), [undefined, undefined, [ZERO.fb]])
+    // Typing is no reading, so the page does not say that the account was read just now.
+    assert.equal(shown.accounts.find((a) => a.id === ZERO.fb)!.readAt, null)
+    const by = `Claude (${(app.actor as { userName: string }).userName})`
+    assert.deepEqual(shown.notes[0], { typed: true, text: '{accounts}: some of these numbers were typed in by {names}. No network reported them.', vars: { accounts: 'TikTok zerofoods.demo, Facebook ZERO Foods Demo', names: `${person}, ${by}` } })
+    assert.deepEqual(series(ctx(), span, 'views').marks.map((m) => [m.day, m.to, m.vars]), [['2026-12-26', undefined, { account: 'Facebook ZERO Foods Demo', names: by }]])
+    const [row] = content(ctx(), span).rows
+    assert.deepEqual(Object.entries(row.typed).map(([key, who]) => [key, who!.name]).sort(), [['comments', person], ['engagement', person], ['interactions', person], ['likes', person]])
+    assert.equal(postReport(ctx(), video).typed[0].keys.join(), 'likes,comments')
+    assert.deepEqual(ask(ctx(), { ...span, measures: ['views', 'visits'] }).rows[0].values.views.typed, ['Facebook ZERO Foods Demo'])
+    assert.match(exportCsv(ctx(), span, 'posts', 'id').csv, new RegExp(`Diketik, bukan dilaporkan[^]*${person}: Suka, Komentar`))
+    assert.match(exportCsv(ctx(), span, 'overview', 'id').csv, /Sebagian diketik: [^.]*Facebook ZERO Foods Demo\./)
+    // The list of what came by hand has the files and the typed numbers, each with a way back.
+    assert.deepEqual(listImports(ctx()).map((x) => [x.typed, x.left, x.by!.name]), [[true, 1, 'Claude'], [true, 2, person]])
+    refuses(() => undoImport(ctx('zfit'), typed.run), 404)
+    assert.deepEqual(undoImport(ctx(), typed.run), { removed: 1, restored: 0 })
+    assert.equal(report(ctx(), span).totals.views.typed, undefined)
+    assert.equal(report(ctx(), span).accounts.find((a) => a.id === ZERO.fb)!.known, 0)
+  })
+  it('brings back what a typed number replaced', () => {
+    bring(file('Tanggal;Tayangan', '20/12/2026;400'), 'tiktok.csv', { accountId: ZERO.tt })
+    const one = addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 500 } })
+    const two = addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-20', values: { views: 600 } })
+    undoImport(ctx(), one.run)
+    assert.equal(point('account', ZERO.tt, 'views', '2026-12-20'), 600)
+    assert.deepEqual(undoImport(ctx(), two.run), { removed: 1, restored: 1 })
+    assert.equal(point('account', ZERO.tt, 'views', '2026-12-20'), 400)
   })
 })
 
@@ -786,6 +968,25 @@ describe('exporting', () => {
     assert.equal(line('shares').at(-1), 'Tidak ada yang melaporkan ini.')
     assert.ok(table.some((r) => r[0] === 'Instagram zerofoods.demo' && r[1] === '3' && r[2] === '3'))
     assert.ok(table.some((r) => r[0] === views[0] && r.length === 2 && r[1].length > 20))
+  })
+  it('holds every post of the period, also when there are more than a screen can show', () => {
+    db().tx(() => { for (let i = 0; i < 520; i++) post({ live: at('2026-12-02', '10:00') + i * 1000, title: `Posting nomor ${i}` }) })
+    const span = { from: '2026-12-01', to: '2026-12-03' }
+    const lines = rows(exportCsv(ctx(), span, 'posts', 'en').csv).filter((r) => r[0]?.startsWith('Posting nomor'))
+    assert.equal(new Set(lines.map((r) => r[0])).size, 520)
+    const shown = content(ctx(), { ...span, limit: 100 })
+    assert.deepEqual([shown.rows.length, shown.total], [100, 520])
+  })
+  it('says in every file with money what is missing in it', () => {
+    executive('2026-12-01')
+    sold('2026-12-01', 100_000)
+    const span = { from: '2026-12-01', to: '2026-12-03' }
+    // Executive is not connected here, which the profit part says about every number that it gives.
+    const said = moneyOfBrand(ctx(), span).notes.map((n) => n.text)
+    assert.ok(said.length)
+    for (const what of ['overview', 'days', 'lives'] as const) for (const text of said) assert.ok(exportCsv(ctx(), span, what, 'en').csv.includes(text), `${what}: ${text}`)
+    const warned = ask(ctx(), { ...span, measures: ['net_sales'] }).warnings.map((n) => n.text)
+    assert.deepEqual(said.filter((text) => !warned.includes(text)), [])
   })
   it('leaves days without numbers empty, and a title cannot run in Excel', () => {
     days(ZERO.ig, 'views', '2026-12-01', [1000, null, 0])
@@ -865,7 +1066,6 @@ describe('who sees what', () => {
     assert.equal(report(other, span).totals.views.value, 7)
     assert.equal(report(other, span).totals.visits?.value ?? null, null)
     assert.deepEqual(content(other, span).rows, [])
-    assert.equal(accountValues(other, span).has(ZERO.ig), false)
     assert.equal(postValues(other, [mine]).size, 0)
     refuses(() => report(other, { ...span, accounts: [ZERO.ig] }), 404)
     refuses(() => report(other, { ...span, campaign: launch }), 404)
@@ -1241,6 +1441,8 @@ describe('what needs attention', () => {
     const level = (list: number[]) => days(ZERO.ig, 'followers', '2026-12-19', list, { kind: 'total' })
     level([10_000, 9990, 9980, 9960, 9950, 9940, 9930, 9920, 9900])
     assert.deepEqual(keys(), [`followers:${ZERO.ig}:2026-12`])
+    // Seven days, from the 21st to the 27th, and not what was lost on the 20th.
+    assert.equal(attention(ctx())[0].vars!.n, 90)
     level([10_000, 9999, 9998, 9997, 9996, 9995, 9994, 9993, 9990])
     assert.deepEqual(keys(), [])
   })
@@ -1250,6 +1452,16 @@ describe('what needs attention', () => {
     collected(star, 'views', { 0: 50, 1: 200, 2: 300, 3: 350 })
     const [found] = attention(ctx())
     assert.deepEqual([found.key, found.level, found.vars!.times, found.to], [`metrics-great:${star}`, 'info', '3,5', `/analytics/post/${star}`])
+  })
+  it('gives a young post one value in the reminder, on the overview and in the list', () => {
+    // After three weeks the older posts have more views than the new one after three days, but not at the same age.
+    for (let i = 0; i < 5; i++) collected(post({ live: at(addDays('2026-11-10', i), '10:00') }), 'views', { 0: 10, 1: 60, 2: 80, 3: 100, 21: 900 })
+    const star = post({ title: 'Kopi susu', live: at('2026-12-24', '10:00') })
+    collected(star, 'views', { 0: 50, 1: 200, 2: 300, 3: 350 })
+    const span = { from: '2026-12-22', to: '2026-12-28' }
+    assert.equal(attention(ctx())[0].vars!.times, '3,5')
+    assert.deepEqual(content(ctx(), span).rows.map((r) => [r.id, r.usual!.times]), [[star, 3.5]])
+    assert.deepEqual(overview(ctx(), span).worked.posts.map((p) => [p.post.id, p.times, p.value, p.usual, p.sample]), [[star, 3.5, 350, 100, 5]])
   })
 })
 
@@ -1278,6 +1490,115 @@ describe('website and money', () => {
     // Before the website counted anything the number is unknown.
     assert.equal(report(ctx(), { from: '2026-11-01', to: '2026-11-30', compare: 'none' }).totals.visits.value, null)
     assert.deepEqual(series(ctx(), { ...span, from: '2026-11-30' }, 'visits').together!.values, [null, 50, 5, 0])
+  })
+  it('knows a click on a link to a marketplace, and never a visit', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const [shop, own] = [link(launch, 'shop1', null), link(launch, 'own11', ZERO.tt)]
+    db().run("UPDATE links SET dest_kind='marketplace', placement='live' WHERE id=?", shop)
+    db().run("UPDATE links SET placement='live' WHERE id=?", own)
+    db().run('UPDATE links SET created_at=?', at('2026-12-01', '08:00'))
+    visits('2026-12-01', '', 40)
+    visits('2026-12-03', 'shop1', 7, 'handoff')
+    assert.deepEqual(siteValues(ctx(), span).byLink.get(shop), { handoffs: 7 })
+    live(at('2026-12-02', '19:00'), 'Live Shopee', shop)
+    live(at('2026-12-02', '20:00'), 'Live kita', own)
+    const rows = lives(ctx(), { from: '2026-12-01', to: '2026-12-10' }).rows
+    assert.deepEqual(rows.map((r) => [r.title, r.visits, r.handoffs]).sort(), [['Live Shopee', null, 7], ['Live kita', 0, null]])
+  })
+  it('gives each visit and each order to one live, also when two lives share a link', () => {
+    executive('2026-12-01')
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const [shared, bio] = [link(launch, 'live1', ZERO.tt), link(launch, 'bio11', ZERO.tt)]
+    db().run("UPDATE links SET placement='live' WHERE id=?", shared)
+    db().run('UPDATE links SET created_at=?', at('2026-12-01', '08:00'))
+    visits('2026-12-01', '', 1)
+    for (const [day, n] of [['2026-12-10', 5], ['2026-12-13', 7], ['2026-12-14', 11], ['2026-12-20', 13], ['2026-12-21', 17]] as const) {
+      visits(day, 'live1', n)
+      for (let i = 0; i < n % 4; i++) sold(day, 100_000, { campaign: launch, link: shared })
+    }
+    live(at('2026-12-10', '19:00'), 'Pertama', shared)
+    live(at('2026-12-14', '19:00'), 'Kedua', shared)
+    live(at('2026-12-15', '19:00'), 'Dari bio', bio)
+    live(at('2026-12-16', '19:00'), 'Tanpa link', null)
+    const rows = new Map(lives(ctx(), { from: '2026-12-01', to: '2026-12-28' }).rows.map((r) => [r.title, r]))
+    const of = (title: string) => [rows.get(title)!.visits, rows.get(title)!.orders, rows.get(title)!.shared]
+    // The first live ends its count when the second takes the link over. The second one has its whole week.
+    assert.deepEqual(of('Pertama'), [12, 1 + 3, false])
+    assert.deepEqual(of('Kedua'), [24, 3 + 1, false])
+    // The link in bio is on the profile all the time, so what came through it is at most from the live.
+    assert.deepEqual(of('Dari bio'), [0, 0, true])
+    assert.deepEqual(of('Tanpa link'), [null, null, false])
+  })
+  it('knows no sales for days that were never read, and compares with none of them', () => {
+    executive('2026-12-01')
+    sold('2026-12-01', 100_000)
+    sold('2026-12-08', 300_000)
+    visits('2026-11-20', '', 50)
+    const of = (from: Day, to: Day, compare?: 'year') => report(ctx(), { from, to, compare }).totals.net_sales
+    const second = of('2026-12-08', '2026-12-14')
+    assert.deepEqual([second.value, second.before, second.fair], [300_000, 100_000, { now: 300_000, before: 100_000, days: 7, all: true }])
+    // Before the first day that was read nothing is known. That is not a week without sales, and no growth.
+    const first = of('2026-12-01', '2026-12-07')
+    assert.deepEqual([first.value, first.before, first.fair], [100_000, null, null])
+    assert.deepEqual([of('2026-12-08', '2026-12-14', 'year').before, of('2026-12-08', '2026-12-14', 'year').fair], [null, null])
+    // Half of these days are known. The other half is neither zero nor compared.
+    const half = of('2026-11-24', '2026-12-07')
+    assert.deepEqual([half.value, half.days, half.of, half.before, half.fair], [100_000, 7, 14, null, null])
+    const november = report(ctx(), { from: '2026-11-01', to: '2026-11-30' }).totals
+    for (const key of ['net_sales', 'orders', 'ad_spend', 'roas', 'order_rate'] as const) assert.deepEqual([november[key].value, november[key].days], [null, 0], key)
+    const months = ask(ctx(), { from: '2026-11-01', to: '2026-12-14', by: 'month', measures: ['orders'] })
+    assert.deepEqual(months.rows.map((r) => r.values.orders.value), [null, 2])
+  })
+  it('leaves out the days after one part of Executive stopped', () => {
+    executive('2026-12-01', { spend: at('2026-12-04', '10:00') })
+    for (const day of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'] as const) sold(day, 100_000)
+    spent('2026-12-02', 30_000)
+    const { totals } = report(ctx(), { from: '2026-12-01', to: '2026-12-05', compare: 'none' })
+    // With the sales of five days and the ads of three, everything would look brilliant.
+    assert.deepEqual([totals.net_sales.value, totals.ad_spend.value, totals.roas.value], [300_000, 30_000, 10])
+    assert.deepEqual([totals.net_sales.days, totals.net_sales.of], [3, 5])
+  })
+  it('divides paid orders by visits only over the days that both know', () => {
+    executive('2026-12-01')
+    for (let i = 0; i < 9; i++) sold(addDays('2026-12-01', i), 100_000)
+    sold('2026-12-10', 100_000)
+    visits('2026-12-10', '', 40)
+    visits('2026-12-11', '', 60)
+    const ask = { from: '2026-12-01', to: '2026-12-11', compare: 'none' as const }
+    const { totals, site } = report(ctx(), ask)
+    assert.deepEqual([totals.orders.value, totals.visits.value], [10, 100])
+    assert.deepEqual([totals.order_rate.value, totals.order_rate.days, totals.order_rate.of], [0.01, 2, 11])
+    assert.deepEqual([site.steps!.days, site.steps!.values.visits, site.steps!.values.orders], [{ from: '2026-12-10', to: '2026-12-11' }, 100, 1])
+    assert.equal(testFormula(ctx(), { ...ask, formula: 'orders / visits' }).value, 0.01)
+  })
+  it('adds up by campaign: also the ones in the archive, and what belongs to none', () => {
+    executive('2026-12-01')
+    const [now, old] = [campaign('Peluncuran', 'ZERO-0001'), campaign('Lama', 'ZERO-0002')]
+    sold('2026-12-01', 50_000)
+    sold('2026-12-02', 100_000, { campaign: now })
+    sold('2026-12-02', 200_000, { campaign: old })
+    spent('2026-12-02', 30_000, now)
+    spent('2026-12-02', 70_000, old)
+    spent('2026-12-03', 5_000)
+    db().run('UPDATE campaigns SET archived_at=? WHERE id=?', NOW, old)
+    const measures: MetricKey[] = ['net_sales', 'orders', 'ad_spend']
+    const { rows } = ask(ctx(), { ...span, by: 'campaign', measures })
+    assert.deepEqual(rows.map((r) => [r.label, !!r.archived, ...measures.map((k) => r.values[k].value)]).sort(), [['Without a campaign', false, 50_000, 1, 5_000], ['ZERO-0001 Peluncuran', false, 100_000, 1, 30_000], ['ZERO-0002 Lama', true, 200_000, 1, 70_000]])
+    const { totals } = report(ctx(), span)
+    for (const key of measures) assert.equal(rows.reduce((sum, r) => sum + r.values[key].value!, 0), totals[key].value, key)
+    // Each row can be opened with the filter, the archive and the rest without a campaign included.
+    const of = (id: string) => report(ctx(), { ...span, campaign: id }).totals.net_sales.value
+    assert.deepEqual([of(old), of('none')], [200_000, 50_000])
+    assert.deepEqual(report(ctx(), span).options.campaigns.map((c) => [c.code, c.archived]), [['ZERO-0001', false], ['ZERO-0002', true]])
+  })
+  it('calls no order through a link zero, and only an account without a link unknown', () => {
+    executive('2026-12-01')
+    link(campaign('Peluncuran', 'ZERO-0001'), 'abc12', ZERO.yt)
+    visits('2026-12-01', 'abc12', 155)
+    sold('2026-12-01', 100_000)
+    const of = (account: string) => { const { visits, orders, net_sales } = report(ctx(), { ...span, accounts: [account] }).totals; return [visits.value, orders.value, net_sales.value] }
+    assert.deepEqual(of(ZERO.yt), [155, 0, 0])
+    assert.deepEqual(of(ZERO.tt), [null, null, null])
   })
   it('passes on what the profit part knows and nothing else', () => {
     const { values } = moneyOfBrand(ctx(), { from: span.from, to: span.to })

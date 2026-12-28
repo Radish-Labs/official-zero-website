@@ -156,7 +156,9 @@ function Notes({ report, openSources }: { report: Report; openSources: () => voi
       ))}
       <div className="an-notes">
         {shown.map((n) => (
-          <p key={n.text}>{t(n.text, n.vars)}</p>
+          <p key={n.text}>
+            {t(n.text, n.vars)} {'typed' in n && n.typed && <button type="button" onClick={openSources}>{t('See which ones')}</button>}
+          </p>
         ))}
         {quiet.length > 1 && (
           <button type="button" onClick={() => setAll(!all)}>

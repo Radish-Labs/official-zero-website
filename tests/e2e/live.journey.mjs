@@ -45,10 +45,25 @@ export async function run({ browser, demo, as, phone, picture }) {
   const tools = await claude.tools()
   check(tools.includes('live_list') && !tools.some((tool) => /live.*(start|make|end|key)/.test(tool)), 'an app can prepare a live, but not start or end one or read its key', tools.filter((tool) => tool.startsWith('live')))
 
-  // 2. The approver makes it. Now there is an address and a key for OBS, and nothing is on air.
+  // 2. The approver reads the question, and an app changes the words behind it. The new ones have to be seen before they become public.
   await dimas.goto(`/zero/live/${id}`)
   await press(dimas, 'Make it at YouTube')
-  await dimas.getByRole('dialog', { name: 'Make the live at YouTube?' }).getByRole('button', { name: 'Make the live' }).click()
+  const making = dimas.getByRole('dialog', { name: 'Make the live at YouTube?' })
+  await making.getByText('There is no description yet.').waitFor()
+  await dimas.waitForTimeout(1600)
+  await claude.call('live_change', { id, version: planned.version, description: 'Tiga minuman, satu sirup.' })
+  await dimas.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await dimas.getByText('This live changed while you were looking at it.').waitFor()
+  await making.waitFor({ state: 'detached' })
+  check(!(await dimas.getByRole('button', { name: 'Make it at YouTube', exact: true }).filter({ visible: true }).count()), 'it cannot be made before somebody has looked at the change')
+  await picture(dimas, '0-changed-meanwhile')
+  await press(dimas, 'I have seen the changes')
+
+  // Now there is an address and a key for OBS, and nothing is on air.
+  await press(dimas, 'Make it at YouTube')
+  await making.getByText('Tiga minuman, satu sirup.').waitFor()
+  await picture(dimas, '1-make')
+  await making.getByRole('button', { name: 'Make the live' }).click()
   await until('YouTube has it', async () => (await read(id)).state === 'created')
   await dimas.getByText('Start the stream in OBS. Nobody sees it until you go live.').waitFor()
   await press(dimas, 'Look for the picture')

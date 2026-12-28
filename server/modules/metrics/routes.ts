@@ -3,7 +3,7 @@ import { Reply } from '../../core/http.ts'
 import { Problem } from '../../core/errors.ts'
 import { accept } from '../../core/tools.ts'
 import { s } from '../../../shared/schema.ts'
-import { COMPARE, type Compare } from '../../../shared/analytics.ts'
+import { COMPARE, POSTS_SHOWN, type Compare } from '../../../shared/analytics.ts'
 import type { ImportSettings } from '../../../shared/imports.ts'
 import type { Lang } from '../../../shared/time.ts'
 import * as service from './service.ts'
@@ -54,7 +54,7 @@ export function metricRoutes(app: App) {
   r.get(a, 'view', ({ ctx, query }) => service.report(ctx, askOf(query)))
   r.get(`${a}/series`, 'view', ({ ctx, query }) => service.series(ctx, askOf(query), query.get('metric') ?? 'views'))
   r.get(`${a}/content`, 'view', ({ ctx, query }) =>
-    content(ctx, { ...askOf(query), sort: query.get('sort') ?? 'views', order: query.get('order') === 'up' ? 'up' : 'down', q: query.get('q') ?? undefined, limit: Number(query.get('limit')) || undefined }),
+    content(ctx, { ...askOf(query), sort: query.get('sort') ?? 'views', order: query.get('order') === 'up' ? 'up' : 'down', q: query.get('q') ?? undefined, limit: Math.min(Number(query.get('limit')) || 100, POSTS_SHOWN) }),
   )
   // Several numbers side by side, for example by campaign.
   r.get(`${a}/table`, 'view', ({ ctx, query }) => {
@@ -84,7 +84,7 @@ export function metricRoutes(app: App) {
   r.post(`${a}/numbers`, 'create', async ({ ctx, body }) => {
     const input = await body()
     const { values, ...rest } = input ?? {}
-    const clean = accept(s.object({ accountId: s.text(40), postId: s.text(40), streamId: s.text(40), day: s.text(10), reachDays: s.int(1, 28) }), rest)
+    const clean = accept(s.object({ accountId: s.text(40), postId: s.text(40), day: s.text(10), reachDays: s.int(1, 28) }), rest)
     return addNumbers(ctx, { ...clean, values: numbersOf(values) })
   })
 

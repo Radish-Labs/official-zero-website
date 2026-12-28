@@ -5,11 +5,12 @@ import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { FormulaError, formulaNotes, namesIn, needsProfit, parseFormula, runFormula, type Node } from '../../../shared/formula.ts'
 import { METRICS, withRatios, type MetricKey, type Unit, type Values } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, SITE_KEYS, emptyCell, lengthOf, type Cell, type CustomMetric } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, SITE_KEYS, cutTo, emptyCell, lengthOf, type Cell, type CustomMetric, type Period } from '../../../shared/analytics.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { loadGrid, together, type Grid } from './grid.ts'
-import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandValues, type Scope } from './scope.ts'
+import { closedOn, loadGrid, once, pairSums, together, typedIn, type Grid } from './grid.ts'
+import { daysOf, pairFor, sourcesOf } from './known.ts'
+import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandNumbers, type Scope } from './scope.ts'
 
 /** A formula that cannot be read is told in words, never as a code. */
 export function readFormula(text: string): Node {
@@ -56,50 +57,79 @@ export function ownPart(names: MetricKey[], values: Values, website: Values | un
 
 const complete = (values: Values): Values => ({ ...withRatios(values), ...Object.fromEntries(MONEY_RATES.filter((k) => values[k] !== undefined).map((k) => [k, values[k]])) })
 
-type Loaded = { scope: Scope; now: Grid; old: Grid | null; brand: ReturnType<typeof brandCells> }
+/** The numbers of the accounts for some days, each period read once. */
+export type Grids = (days: Period) => Grid
+export function gridsOf(ctx: Ctx, scope: Scope): Grids {
+  const read = new Map<string, Grid>()
+  return (days) => once(read, `${days.from} ${days.to}`, () => loadGrid(ctx, days, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache))
+}
 
-/** The result of a formula for a period: every name is added up first, over the same accounts and days, and the formula runs once. */
-export function customCell(formula: string, { scope, now, old, brand }: Loaded): Cell {
+type Loaded = { scope: Scope; grid: Grids; brand: BrandNumbers }
+
+/**
+ * A formula for a period: every name is added up first, over the same accounts and days, and the formula runs once. When networks and our
+ * website are in one formula, it stops on the last day for which the networks have answered: otherwise the visits of 28 days would be
+ * divided by the views of 26. `parts` are the numbers as they were used.
+ */
+export function workOut(ctx: Ctx, formula: string, { scope, grid, brand }: Loaded): { cell: Cell; parts: Values } {
   const cell = emptyCell('ratio')
   let names: ReturnType<typeof valuesOf>
   try {
     names = valuesOf(formula)
   } catch {
-    return cell
+    return { cell, parts: {} }
   }
-  const size = lengthOf(scope.period)
-  const work = (grid: Grid | null, values: BrandValues | null) => {
-    if (!grid || !values) return { value: null, from: [] as string[], days: 0 }
-    const parts = names.platform.length ? together(grid, scope.accounts, names.platform) : { values: {}, from: [], days: 0 }
-    const all: Values = { ...parts.values }
-    const part = ownPart(names.brand, values.values, values.website)
-    for (const key of names.brand) all[key] = part[key] ?? null
-    return { value: names.platform.length && !parts.from.length ? null : names.run(all), from: parts.from, days: parts.days }
+  const { period, before, accounts } = scope
+  const { platform } = names
+  const own = names.brand.length ? sourcesOf(names.brand) : null
+  const size = lengthOf(period)
+  cell.of = platform.length ? accounts.length * size : size
+  const ours = (days: Period): Values => {
+    if (!own) return {}
+    const all = brand.over(days)
+    const part = ownPart(names.brand, all.values, all.website)
+    return Object.fromEntries(names.brand.map((k) => [k, part[k] ?? null]))
   }
-  const mine = work(now, brand.now)
-  const past = work(old, brand.before)
-  cell.value = mine.value
-  cell.before = past.value
-  cell.from = mine.from
-  cell.of = names.platform.length ? scope.accounts.length * size : size
-  cell.days = names.platform.length ? mine.days : mine.value === null ? 0 : size
-  cell.silent = names.platform.length ? scope.accounts.filter((a) => !mine.from.includes(a.id)).map((a) => a.id) : []
-  if (mine.value !== null && past.value !== null) cell.fair = { now: mine.value, before: past.value, days: size, all: mine.from.length === past.from.length }
-  return cell
+
+  let days = own ? daysOf(ctx, own, period) : period
+  if (days && own && platform.length) {
+    const last = closedOn(grid(period), accounts, platform)
+    days = cutTo(days, days.from, last ?? days.to)
+  }
+  const theirs = days && platform.length ? together(grid(days), accounts, platform) : { values: {} as Values, from: [] as string[], days: 0 }
+  const parts = days ? { ...ours(days), ...theirs.values } : {}
+  cell.from = theirs.from
+  cell.silent = platform.length ? accounts.filter((a) => !theirs.from.includes(a.id)).map((a) => a.id) : []
+  if (!days || (platform.length && !theirs.from.length)) return { cell, parts }
+  cell.value = names.run(parts)
+  const typed = platform.length ? typedIn(grid(days), theirs.from, platform) : []
+  if (typed.length) cell.typed = typed
+  cell.days = platform.length ? theirs.days : cell.value === null ? 0 : lengthOf(days)
+
+  const pair = before && (own ? pairFor(ctx, own, period, before, days) : { now: period, before, all: true })
+  if (!pair || cell.value === null) return { cell, parts }
+  cell.before = names.run({ ...ours(before), ...(platform.length ? together(grid(before), accounts, platform).values : {}) })
+  const sums = platform.length ? pairSums(grid(pair.now), grid(pair.before), accounts, platform) : { now: {}, before: {}, days: lengthOf(pair.now), all: pair.all }
+  const [a, b] = sums ? [names.run({ ...ours(pair.now), ...sums.now }), names.run({ ...ours(pair.before), ...sums.before })] : [null, null]
+  if (a !== null && b !== null) cell.fair = { now: a, before: b, days: sums!.days, all: pair.all && sums!.all }
+  return { cell, parts }
 }
 
-const notesOn = (node: Node, formula: string) => [...formulaNotes(node), ...(mixesChannels(valuesOf(formula).brand) ? [MIXED] : [])]
+const ownSales = (formula: string) => mixesChannels(valuesOf(formula).brand)
+const notesOn = (node: Node, formula: string) => [...formulaNotes(node), ...(ownSales(formula) ? [MIXED] : [])]
 const toCustom = (row: Row): CustomMetric => {
   let notes: string[] = []
   let profit = false
+  let website = false
   try {
     const node = parseFormula(row.formula)
     notes = notesOn(node, row.formula)
     profit = needsProfit(node)
+    website = ownSales(row.formula)
   } catch {
     notes = ['This formula cannot be read any more. Open it and write it again.']
   }
-  return { id: row.id, name: row.name, formula: row.formula, unit: row.unit, good: row.good, note: row.note, archived: !!row.archived_at, profit, notes, by: json<Stamp | null>(row.created_by, null)?.name ?? '', updatedAt: row.updated_at, version: row.version }
+  return { id: row.id, name: row.name, formula: row.formula, unit: row.unit, good: row.good, note: row.note, archived: !!row.archived_at, profit, website, notes, by: json<Stamp | null>(row.created_by, null)?.name ?? '', updatedAt: row.updated_at, version: row.version }
 }
 
 /** The formulas of this brand. One that shows margins is only listed for people who may see them. */
@@ -168,12 +198,10 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested 
   check(!needsProfit(node) || seesProfit(ctx), 'This formula uses profit numbers, and you cannot see those for this brand.', 403)
   const scope = readScope(ctx, input)
   const names = valuesOf(input.formula)
-  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
-  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
-  const brand = brandCells(ctx, scope)
-  const cell = customCell(input.formula, { scope, now, old, brand })
-  const used = names.platform.length ? together(now, scope.accounts, names.platform) : { values: {} as Values, from: [] as string[], days: 0 }
-  const all = complete({ ...ownPart(names.brand, brand.now.values, brand.now.website), ...used.values })
+  const grid = gridsOf(ctx, scope)
+  const { cell, parts } = workOut(ctx, input.formula, { scope, grid, brand: brandCells(ctx, scope) })
+  const all = complete(parts)
+  const now = grid(scope.period)
   const lacks = (id: string) => names.platform.filter((k) => {
     const line = now.lines.get(id)?.get(k)
     return METRICS[k].sum === 'never' ? !now.people.get(id)?.exact : !line || (line.sum === null && line.last === null)
@@ -183,8 +211,8 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested 
     before: cell.before,
     fair: cell.fair,
     parts: namesIn(node).map((key) => ({ key, value: all[key] ?? null })),
-    from: used.from,
-    silent: names.platform.length ? scope.accounts.filter((a) => !used.from.includes(a.id)).map((a) => ({ account: `${PLATFORMS[a.platform as Platform]?.name ?? a.platform} ${a.handle}`, lacks: lacks(a.id) })) : [],
+    from: cell.from,
+    silent: cell.silent.map((id) => scope.accounts.find((a) => a.id === id)!).map((a) => ({ account: `${PLATFORMS[a.platform as Platform]?.name ?? a.platform} ${a.handle}`, lacks: lacks(a.id) })),
     notes: notesOn(node, input.formula),
     profit: needsProfit(node),
   }

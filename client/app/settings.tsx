@@ -2,17 +2,20 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../ui/icons.tsx'
 import { Button, IconButton, Segmented, Select, Switch, TextField, CopyButton, DangerButton } from '../ui/controls.tsx'
 import { Dialog, Scrim, useLayer } from '../ui/overlay.tsx'
-import { Dot, Ready, ago, initials } from '../ui/data.tsx'
+import { Alert, Dot, Ready, ago, initials } from '../ui/data.tsx'
 import { Net } from '../ui/net.tsx'
 import { toast, toastError } from '../ui/toast.tsx'
 import { api, forgetAll, send, useAction, useApi } from './api.ts'
 import { BrandContext, useAt, useBrand, useCan, useMe } from './session.tsx'
 import { changeLang } from './lang.ts'
 import { lang, t } from './i18n.ts'
+import { today } from '../ui/dates.tsx'
 import { ROLE, setTheme, type ThemeChoice } from './shell.tsx'
 import type { Role } from '../../shared/access.ts'
 import { BRANDS } from '../../shared/brands.ts'
+import { dayLabel, dayOf, momentLabel } from '../../shared/time.ts'
 import { AgentSettings } from '../features/agents/settings.tsx'
+import type { Connection } from '../features/agents/connection.tsx'
 
 const TABS = ['look', 'language', 'team', 'agents', 'account'] as const
 export type SettingsTab = (typeof TABS)[number]
@@ -169,7 +172,7 @@ function Language() {
   )
 }
 
-type Member = { id: string; name: string; login: string; owner: boolean; role: Role; profit: boolean; joined: boolean; seen: number | null; invitedUntil: number | null }
+type Member = { id: string; name: string; login: string | null; owner: boolean; role: Role; profit: boolean; joined: boolean; seen: number | null; invitedUntil: number | null }
 const ABOUT: Record<Role, string> = {
   viewer: 'Looks at everything except profit',
   creator: 'Writes posts, pages and campaigns, and sends them for review',
@@ -231,10 +234,11 @@ function Team({ which }: { which: ReactNode }) {
   )
 }
 
-function LinkToShare({ link, name }: { link: string; name: string }) {
+type NewLink = { link: string; until: number }
+function LinkToShare({ link, until, name }: NewLink & { name: string }) {
   return (
     <div className="stack">
-      <p className="soft">{t('Send this link to {name}. It works once and stops after 7 days.', { name })}</p>
+      <p className="soft">{t('Send this link to {name}. It works once, until {when}.', { name, when: momentLabel(until, lang(), today()) })}</p>
       <div className="combo">
         <input readOnly value={link} className="mono" onFocus={(e) => e.target.select()} aria-label={t('Link')} />
         <CopyButton text={link} small kind="main" />
@@ -245,33 +249,37 @@ function LinkToShare({ link, name }: { link: string; name: string }) {
 
 function AddPerson({ close, done }: { close: () => void; done: () => void }) {
   const at = useAt()
-  const me = useMe()
   const brand = useBrand()
   const [name, setName] = useState('')
   const [login, setLogin] = useState('')
   const [role, setRole] = useState<Role>('creator')
   const [profit, setProfit] = useState(false)
-  const [link, setLink] = useState<string | null>(null)
-  const mayProfit = me.owner || !!me.brands.find((b) => b.id === brand.id)?.profit
+  const [added, setAdded] = useState<(NewLink & { name: string }) | null>(null)
+  // Somebody has this username already. The person that is added is that one, not whoever the form was filled in for.
+  const [taken, setTaken] = useState<{ name: string; since: number } | null>(null)
+  const mayProfit = useCan()('profit')
   const [save, busy] = useAction(async () => {
-    const result = await send('POST', at('/team'), { name, login, role, profit })
+    const result = await send('POST', at('/team'), { name, login, role, profit, known: taken?.name })
     done()
-    if (result.link) setLink(result.link)
-    else {
-      toast(t('{name} can now open {brand}', { name: name || login, brand: brand.name }))
-      close()
-    }
-  }, toastError)
-  if (link) return <Dialog title={t('{name} is added', { name })} close={close} footer={<Button kind="main" onClick={close}>{t('Done')}</Button>}><LinkToShare link={link} name={name} /></Dialog>
+    if (result.link) return setAdded(result)
+    toast(t('{name} can now open {brand}', { name: result.name, brand: brand.name }))
+    close()
+  }, (error) => (error.code === 'known' ? setTaken(error.vars as { name: string; since: number }) : toastError(error)))
+  if (added) return <Dialog title={t('{name} is added', { name: added.name })} close={close} footer={<Button kind="main" onClick={close}>{t('Done')}</Button>}><LinkToShare {...added} /></Dialog>
   return (
-    <Dialog title={t('Add somebody')} note={brand.name} close={close} footer={<><Button onClick={close}>{t('Cancel')}</Button><Button kind="main" busy={busy} disabled={!login.trim()} onClick={() => void save()}>{t('Make a link')}</Button></>}>
+    <Dialog title={t('Add somebody')} note={brand.name} close={close} footer={<><Button onClick={close}>{t('Cancel')}</Button><Button kind="main" busy={busy} disabled={!login.trim() || !!taken} onClick={() => void save()}>{t('Make a link')}</Button></>}>
       <TextField label={t('Name')} value={name} onChange={setName} data-autofocus maxLength={60} />
-      <TextField label={t('Email or username')} value={login} onChange={setLogin} hint={t('They sign in with this. No email is sent.')} maxLength={200} />
+      <TextField label={t('Email or username')} value={login} onChange={(next) => (setLogin(next), setTaken(null))} hint={t('They sign in with this. No email is sent.')} maxLength={200} />
+      {taken && (
+        <Alert tone="amber" title={t('This username belongs to {name}.', { name: taken.name })} action={<Button small busy={busy} onClick={() => void save()}>{t('Add {name}', { name: taken.name })}</Button>}>
+          {t('{name} has worked here since {day}. For somebody else, choose another username.', { name: taken.name, day: dayLabel(dayOf(taken.since), lang(), today()) })}
+        </Alert>
+      )}
       <Select label={t('May do')} value={role} onChange={(v) => setRole(v as Role)} options={roles()} hint={t(ABOUT[role])} />
       <div className="setting">
         <div>
           <strong>{t('Can see profit')}</strong>
-          <small>{mayProfit ? t('Margins, product cost and campaign profit') : t('You can only share profit when you can see it yourself.')}</small>
+          <small>{mayProfit ? t('Margins, product cost and campaign profit') : t('Only somebody who can see profit decides who else sees it.')}</small>
         </div>
         <Switch checked={profit} onChange={setProfit} label={t('Can see profit')} disabled={!mayProfit} />
       </div>
@@ -284,7 +292,8 @@ function EditPerson({ person, close, done }: { person: Member; close: () => void
   const brand = useBrand()
   const [role, setRole] = useState(person.role)
   const [profit, setProfit] = useState(person.profit)
-  const [link, setLink] = useState<string | null>(null)
+  const [link, setLink] = useState<NewLink | null>(null)
+  const mayProfit = useCan()('profit')
   const [save, busy] = useAction(async () => {
     await send('PATCH', at(`/team/${person.id}`), { role, profit })
     toast(t('Saved'))
@@ -297,7 +306,7 @@ function EditPerson({ person, close, done }: { person: Member; close: () => void
     done()
     close()
   }, toastError)
-  const [renew, renewing] = useAction(async () => setLink((await send('POST', at(`/team/${person.id}/link`))).link), toastError)
+  const [renew, renewing] = useAction(async () => setLink(await send('POST', at(`/team/${person.id}/link`))), toastError)
   return (
     <Dialog
       title={person.name}
@@ -316,12 +325,12 @@ function EditPerson({ person, close, done }: { person: Member; close: () => void
       <div className="setting">
         <div>
           <strong>{t('Can see profit')}</strong>
-          <small>{t('Margins, product cost and campaign profit')}</small>
+          <small>{mayProfit ? t('Margins, product cost and campaign profit') : t('Only somebody who can see profit decides who else sees it.')}</small>
         </div>
-        <Switch checked={profit} onChange={setProfit} label={t('Can see profit')} />
+        <Switch checked={profit} onChange={setProfit} label={t('Can see profit')} disabled={!mayProfit} />
       </div>
       {link ? (
-        <LinkToShare link={link} name={person.name} />
+        <LinkToShare {...link} name={person.name} />
       ) : (
         <div className="setting">
           <div>
@@ -333,6 +342,12 @@ function EditPerson({ person, close, done }: { person: Member; close: () => void
       )}
     </Dialog>
   )
+}
+
+/** The apps that work for this person right now. The owner also sees those of others, under Claude & ChatGPT. */
+function useMyApps() {
+  const agents = useApi<{ connections: Connection[] }>('/api/agents')
+  return { ...agents, data: agents.data?.connections.filter((c) => c.person.me && (c.state === 'on' || c.state === 'paused')) }
 }
 
 function Account() {
@@ -353,6 +368,11 @@ function Account() {
   const drop = async (ref: string) => {
     await send('DELETE', `/api/me/devices/${ref}`).catch(toastError)
     void devices.reload()
+  }
+  const apps = useMyApps()
+  const disconnect = async (app: Connection) => {
+    await send('DELETE', `/api/agents/${app.id}`).then(() => toast(t('{app} is disconnected', { app: app.name })), toastError)
+    void apps.reload()
   }
   return (
     <div className="stack loose">
@@ -389,7 +409,22 @@ function Account() {
           }
         </Ready>
       </div>
-      {changing && <NewPassword close={() => setChanging(false)} done={() => void devices.reload()} />}
+      {!!apps.data?.length && (
+        <div className="stack tight">
+          <h4>{t('Apps that work for you')}</h4>
+          {apps.data.map((app) => (
+            <div key={app.id} className="setting">
+              <Icon name="bot" size={19} />
+              <div>
+                <strong>{app.name}</strong>
+                <small>{app.usedAt ? t('Last used {when}', { when: ago(app.usedAt) }) : t('not used yet')}</small>
+              </div>
+              <DangerButton small icon="plug" confirm={t('Disconnect {app}?', { app: app.name })} onConfirm={() => void disconnect(app)}>{t('Disconnect')}</DangerButton>
+            </div>
+          ))}
+        </div>
+      )}
+      {changing && <NewPassword close={() => setChanging(false)} done={() => (void devices.reload(), void apps.reload())} />}
     </div>
   )
 }
@@ -399,15 +434,32 @@ function NewPassword({ close, done }: { close: () => void; done: () => void }) {
   const [current, setCurrent] = useState('')
   const [password, setPassword] = useState('')
   const [wrong, setWrong] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const apps = useMyApps().data ?? []
   const [save, busy] = useAction(
     async () => {
       await send('PATCH', '/api/me', { current, password })
-      toast(t('Your password is new. Other devices were signed out.'))
       done()
+      if (apps.length) return setSaved(true)
+      toast(t('Your password is new. Other devices were signed out.'))
       close()
     },
     (e) => setWrong(e.message),
   )
+  const [end, ending] = useAction(async () => {
+    await send('DELETE', '/api/agents')
+    toast(t('The apps are disconnected'))
+    done()
+    close()
+  }, toastError)
+  // The apps have keys of their own, so a new password does not stop them. Whoever changed it because it got around wants to know.
+  if (saved)
+    return (
+      <Dialog title={t('Your password is new')} close={close} footer={<><Button onClick={close}>{t('Keep them')}</Button><Button kind="main" busy={ending} onClick={() => void end()}>{t('Disconnect all')}</Button></>}>
+        <p className="soft">{t('Other devices were signed out. These apps still work for you: {apps}.', { apps: apps.map((app) => app.name).join(', ') })}</p>
+        <p className="soft">{t('Did somebody else know the old password? Then disconnect them and connect them again.')}</p>
+      </Dialog>
+    )
   return (
     <Dialog title={t('Change password')} close={close} footer={<><Button onClick={close}>{t('Cancel')}</Button><Button kind="main" busy={busy} disabled={!current || password.length < 10} onClick={() => void save()}>{t('Save')}</Button></>}>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), void save())}>

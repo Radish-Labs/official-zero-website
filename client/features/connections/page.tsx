@@ -4,7 +4,7 @@ import { Page, Tool } from '../../app/shell.tsx'
 import type { PlaceProps } from '../../app/app.tsx'
 import { api, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useQuery } from '../../app/router.tsx'
-import { useAt, useBrand, useCan, useMe } from '../../app/session.tsx'
+import { useAt, useBrand, useCan, useGo, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
 import { Button, Switch, cx } from '../../ui/controls.tsx'
 import { Confirm, MoreMenu, Why, usePhone, type MenuItem } from '../../ui/overlay.tsx'
@@ -168,8 +168,13 @@ function AccountRow({ account, connected, phone, open, done }: { account: Accoun
   const mode = modeWords(account)
   const publishes = account.mode !== 'planning'
   const [off, busy] = useAction(async () => {
-    await send('POST', at(`/accounts/${account.id}/auto-publish`), { on: false })
-    toast(t('Auto-publish is off for {handle}', { handle: account.handle }), { note: account.waiting ? t('What Buffer already has still goes out. Take it back in the calendar if it should not.') : undefined })
+    const { stopped, page } = await send<{ stopped: number; page: ConnectionsPage }>('POST', at(`/accounts/${account.id}/auto-publish`), { on: false })
+    const left = page.accounts.find((one) => one.id === account.id)?.waiting ?? 0
+    const note = [
+      stopped > 0 && tn(stopped, '{n} post that Buffer did not have yet stays here until somebody schedules it.', '{n} posts that Buffer did not have yet stay here until somebody schedules them.'),
+      left > 0 && t('What Buffer already has still goes out. Take it back in the calendar if it should not.'),
+    ]
+    toast(t('Auto-publish is off for {handle}', { handle: account.handle }), { note: note.filter(Boolean).join(' ') || undefined })
     done()
   }, toastError)
   const profile = account.url || String(account.channel.link ?? '')
@@ -229,13 +234,22 @@ function AccountRow({ account, connected, phone, open, done }: { account: Accoun
 
 function RemoveAccount({ account, close, done }: { account: AccountView; close: () => void; done: () => void }) {
   const at = useAt()
+  const go = useGo()
   const [remove, busy] = useAction(async () => {
     await send('PATCH', at(`/accounts/${account.id}`), { archived: true })
     toast(t('{handle} is removed', { handle: account.handle }))
     done()
     close()
   }, toastError)
-  return <Confirm danger title={t('Remove {handle}?', { handle: account.handle })} note={t('Nobody can plan for it any more. Its old posts and results stay, and nothing changes on {network} itself.', { network: PLATFORMS[account.platform].name })} yes={t('Remove account')} busy={busy} onYes={() => void remove()} close={close} />
+  return (
+    <Confirm danger title={t('Remove {handle}?', { handle: account.handle })} note={t('Nobody can plan for it any more. Its old posts and results stay, and nothing changes on {network} itself.', { network: PLATFORMS[account.platform].name })} yes={t('Remove account')} busy={busy} onYes={() => void remove()} close={close}>
+      {account.open > 0 && (
+        <Alert tone="amber" title={tn(account.open, '{n} post for it did not go out yet', '{n} posts for it did not go out yet')} action={<Button small to={go(`/calendar?account=${account.id}`)}>{t('Show them')}</Button>}>
+          {[account.approved > 0 && tn(account.approved, '{n} of them is approved.', '{n} of them are approved.'), t('They cannot go out after this. Choose another account for them first.')].filter(Boolean).join(' ')}
+        </Alert>
+      )}
+    </Confirm>
+  )
 }
 
 /* ---- Services ---- */

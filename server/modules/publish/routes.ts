@@ -19,6 +19,8 @@ export function publishRoutes(app: App) {
   r.post('/api/b/:brand/posts/:id/mark-posted', 'approve', async (call) =>
     posts.markPosted(call.ctx, call.params.id, accept(s.object({ version: s.int(1, 1e9), url: s.text(2000), at: { type: 'integer' } }, ['version']), await call.body())),
   )
+  r.post('/api/b/:brand/posts/:id/unmark', 'approve', async (call) => posts.unmarkPosted(call.ctx, call.params.id, accept(only, await call.body())))
+  r.post('/api/b/:brand/posts/:id/saw-words', 'approve', async (call) => posts.sawWords(call.ctx, call.params.id, accept(only, await call.body())))
   r.post('/api/b/:brand/posts/:id/let-go', 'approve', async (call) => posts.letGo(call.ctx, call.params.id, accept(only, await call.body())))
 
   const key = s.text(4200)

@@ -3,7 +3,7 @@
  * invented data, so they run side by side and never disturb each other.
  *
  *   npm run e2e                      everything
- *   npm run e2e -- review            only journeys with this word in their name
+ *   npm run e2e -- review            only journeys with this word in their name or file
  *   npm run e2e -- --pictures shots  also keeps pictures of the important moments
  *   npm run e2e -- --at-once 1       one after another, for a slow computer
  *   npm run e2e -- --at "2027-01-01 00:30"   as if it were this moment in Jakarta
@@ -11,9 +11,8 @@
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { buildWeb } from '../../scripts/build.mjs'
-import { moveTime } from '../other-time.mjs'
+import { pretend } from '../other-time.mjs'
 import { person, picture, playwright, root, startDemo } from './kit.mjs'
 
 process.chdir(root)
@@ -22,14 +21,7 @@ const option = (name) => { const at = args.indexOf('--' + name); return at < 0 ?
 const pictures = option('pictures')
 const atOnce = Number(option('at-once')) || Math.max(1, Math.min(4, availableParallelism() - 1))
 const at = option('at')
-if (at) {
-  const ahead = Date.parse(at.replace(' ', 'T') + ':00+07:00') - Date.now()
-  if (!Number.isFinite(ahead)) throw new Error('Write the time as "2027-01-01 00:30"')
-  // For this process, for the dashboards and apps that it starts, and in kit.mjs for the browser.
-  process.env.TIME_AHEAD = String(ahead)
-  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --import ${pathToFileURL(join(root, 'tests/other-time.mjs'))}`.trim()
-  moveTime(ahead)
-}
+if (at) pretend(at)
 const words = args
 
 const jobs = []
@@ -37,7 +29,7 @@ for (const file of readdirSync(join(root, 'tests/e2e')).filter((f) => f.endsWith
   const journey = await import(`./${file}`)
   for (const device of journey.devices ?? ['computer', 'phone']) {
     const name = `${journey.name} (${device})`
-    if (words.every((w) => name.toLowerCase().includes(w.toLowerCase()))) jobs.push({ name, device, journey, file })
+    if (words.every((w) => `${file} ${name}`.toLowerCase().includes(w.toLowerCase()))) jobs.push({ name, device, journey, file })
   }
 }
 if (!jobs.length) throw new Error('No journey has that name')

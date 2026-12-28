@@ -37,6 +37,27 @@ export async function run({ demo, as, phone, picture }) {
   ])
   check(refused.every((r) => r.status === 403), 'a creator changes no team, no account and no connection', refused)
 
+  // The owner sees them next to each other. What belongs to no brand has a column of its own, so every row adds up to its total.
+  const owner = await as('owner')
+  await owner.goto('/')
+  const table = owner.getByRole('table', { name: 'Side by side' })
+  const row = async (label) => (await table.getByRole('row', { name: new RegExp(`^${label}`) }).locator('td.num').allInnerTexts()).map((text) => Number(text.split('\n')[0].replace(/\D/g, '')))
+  await table.waitFor()
+  for (const label of ['Net sales', 'Ad spend', 'Other campaign costs']) {
+    const parts = await row(label)
+    const total = parts.pop()
+    check(parts.length === 4 && total > 0 && parts.reduce((a, b) => a + b) === total, `${label} adds up over the brands`, { parts, total })
+  }
+  const orders = await row('Paid orders')
+  const together = orders.pop()
+  check(together > 0 && together < orders.reduce((a, b) => a + b), 'an order with products of two brands counts once in the total', { orders, together })
+
+  // A campaign that loses money gets the same sentence on the overview as on the Profit page.
+  await owner.goto('/zero')
+  const advice = await owner.getByRole('region', { name: 'What lost money' }).getByText(/^Stop or change/).first().innerText()
+  await owner.goto('/zero/profit')
+  await owner.getByText(advice, { exact: true }).first().waitFor()
+
   // Sari works for two brands. An address of one brand never opens something of the other.
   const sari = await as('sari')
   sari.expect(/^404 /)

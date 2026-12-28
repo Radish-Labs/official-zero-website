@@ -4,11 +4,11 @@ import { MoreMenu, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { t } from '../../app/i18n.ts'
 import type { Account } from '../../../shared/types.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
+import { PLATFORMS, lengthOn, showsTitle, takesComment } from '../../../shared/platforms.ts'
 import { optionsOf } from '../../../shared/publish.ts'
 import { at as momentAt, clockOf } from '../../../shared/time.ts'
 import { blocks, type MediaItem } from '../../../shared/posts.ts'
-import { ONLY_VIDEOS, adapt, canTake, formatChoices, gather, isMissing, ownParts, shareAgain, startMoment, takesComment, titleFrom, type Checked, type Draft, type Fix, type FormatChoice, type Own, type Part, type Spot, type Target } from '../../../shared/compose.ts'
+import { ONLY_VIDEOS, adapt, canTake, formatChoices, gather, isMissing, ownParts, shareAgain, startMoment, titleFrom, type Checked, type Draft, type Fix, type FormatChoice, type Own, type Part, type Spot, type Target } from '../../../shared/compose.ts'
 import { Counters, Label, Remarks, ownWords } from './bits.tsx'
 import { Files } from './files.tsx'
 import { OptionsDialog, OptionsLine } from './options.tsx'
@@ -92,8 +92,7 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
   const share = (part?: Part) => setDraft((old) => shareAgain(old, target.id, part))
   const loud = blocks(issues).filter((issue) => asked || !isMissing(issue, version))
   const choices = formatChoices(target.platform, version.media)
-  const rule = PLATFORMS[target.platform]
-  const titled = !!rule.title
+  const titled = showsTitle(target.platform, version.media)
   const title = (text: string) => (ownTitle && !alone && (open || own.includes('title')) ? change({ title: text }) : setDraft((old) => ({ ...old, shared: { ...old.shared, title: text } })))
   const spots = (spot: Spot) => gather([checked], spot, !asked)
   const remarks = (spot: Spot) => <Remarks list={spots(spot)} checked={[checked]} all={1} onFix={onFix} />
@@ -174,7 +173,12 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
           )}
           {takesComment(target.platform, version.format) && (
             <OwnPart part="firstComment" own={own} share={share} label={t('First comment')}>
-              {(id) => <TextArea id={id} rows={2} value={version.firstComment} onChange={(firstComment) => change({ firstComment })} placeholder={t('For example more hashtags')} />}
+              {(id) => (
+                <>
+                  <TextArea id={id} rows={2} value={version.firstComment} onChange={(firstComment) => change({ firstComment })} placeholder={t('For example more hashtags')} />
+                  {remarks('firstComment')}
+                </>
+              )}
             </OwnPart>
           )}
           <OwnPart part="when" own={own} share={share} label={t('Time for {platform}', { platform: account.platformName })}>
@@ -243,10 +247,10 @@ function OwnPart({ part, own, share, label, children }: { part: Part; own: Part[
 }
 
 function TitleField({ version, suggestion, onChange }: { version: Checked['version']; suggestion: string; onChange: (title: string) => void }) {
-  const max = PLATFORMS[version.platform].title!
+  const max = PLATFORMS[version.platform].title
   return (
     <div className="stack tight">
-      <TextField label={t('Title that everybody sees')} count={version.title ? `${[...version.title.trim()].length}/${max}` : undefined} value={version.title} onChange={onChange} maxLength={200} data-spot="title" />
+      <TextField label={t('Title that everybody sees')} count={max && version.title ? `${lengthOn(version.platform, version.title.trim())}/${max}` : undefined} value={version.title} onChange={onChange} maxLength={200} data-spot="title" />
       {suggestion && (
         <button type="button" className="cmp-suggest" onClick={() => onChange(suggestion)}>
           <span className="clip">{t('Use “{text}”', { text: suggestion })}</span>

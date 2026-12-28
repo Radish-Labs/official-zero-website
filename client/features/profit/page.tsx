@@ -9,12 +9,13 @@ import { Alert, Delta, Dot, Empty, Kpis, Ready, Table, ago, type Kpi } from '../
 import { Button, cx } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { MoreMenu, usePhone } from '../../ui/overlay.tsx'
-import { PeriodPicker, periodLabel, today, type Period } from '../../ui/dates.tsx'
+import { PeriodPicker, periodLabel, periodOf, today } from '../../ui/dates.tsx'
 import { Bridge, type BridgeStep } from '../../charts/bars.tsx'
 import { Figure } from '../../charts/figure.tsx'
 import { ColumnChart } from '../../charts/plot.tsx'
 import type { CampaignResult, DayRow, Fresh, ProfitPage, Remark, Result, SourceResult } from '../../../shared/profit.ts'
-import { addDays, addMonths, daysBetween, isDay, monthStart, weekStart } from '../../../shared/time.ts'
+import { comparison } from '../../../shared/analytics.ts'
+import { addDays, addMonths, monthStart, weekStart } from '../../../shared/time.ts'
 import { MISSING, idr, idrShort, num, percent, times } from '../../../shared/money.ts'
 import { Calculator } from './calculator.tsx'
 import { CampaignSheet } from './campaign.tsx'
@@ -33,7 +34,7 @@ export default function Place(_: PlaceProps) {
   const can = useCan()
   const phone = usePhone()
   const [query, change] = useQuery()
-  const span = spanFrom(query)
+  const span = periodOf(query)
   const dates = `from=${span.from}&to=${span.to}`
   const page = useApi<ProfitPage>(at(`/profit?${dates}`), { keep: true })
   const [refresh, refreshing] = useRefresh()
@@ -52,7 +53,7 @@ export default function Place(_: PlaceProps) {
       actions={
         <>
           {!phone && picker}
-          {data?.sees && data.fresh.from && <Tool icon="target" label={t('Break-even')} onClick={() => open('calculator', null)} />}
+          {data?.sees && data.result && <Tool icon="target" label={t('Break-even')} onClick={() => open('calculator', null)} />}
           <span className="pf-more">
             <MoreMenu
             items={[
@@ -92,13 +93,8 @@ export default function Place(_: PlaceProps) {
   )
 }
 
-function spanFrom(query: URLSearchParams): Period {
-  const now = today()
-  const from = query.get('from')
-  const to = query.get('to')
-  if (isDay(from) && isDay(to) && from <= to && daysBetween(from, to) <= 400) return { from, to }
-  return { from: addDays(now, -27), to: now }
-}
+/** The page of a period of which at least one day is known. */
+export type KnownPage = ProfitPage & { result: Result }
 
 /** When Executive was read and since when everything is known. Always in sight, because old numbers look just like new ones. */
 export function FreshLine({ fresh }: { fresh: Fresh }) {
@@ -130,14 +126,20 @@ function Body({ page, open, refresh, refreshing }: { page: ProfitPage; open: Ope
       {t('Refresh now')}
     </Button>
   )
-  if (!fresh.from)
-    return fresh.state === 'off' ? (
-      <Empty icon="plug" title={t('Executive is not connected yet.')} note={t('Orders, product costs and spend come from Executive. As soon as whoever runs the server has added its address and key, this page fills by itself.')} />
-    ) : (
+  if (!known(page)) {
+    if (fresh.state === 'off' && !fresh.from) return <Empty icon="plug" title={t('Executive is not connected yet.')} note={t('Orders, product costs and spend come from Executive. As soon as whoever runs the server has added its address and key, this page fills by itself.')} />
+    if (page.remarks[0]?.key !== 'never')
+      return (
+        <Empty icon="cloud" title={t('The result of this period is not known.')} note={page.remarks.map((r) => say(r.text, r.vars)).join(' ')}>
+          {page.remarks.some((r) => r.key !== 'from') && again}
+        </Empty>
+      )
+    return (
       <Empty icon="cloud" title={fresh.state === 'failed' ? t('The first refresh did not work.') : t('Nothing was read from Executive yet.')} note={fresh.state === 'failed' ? t(fresh.note) : t('The first refresh takes about a minute.')}>
         {again}
       </Empty>
     )
+  }
   const remarks = page.remarks.filter((r) => r.key !== 'failed')
   return (
     <>
@@ -168,14 +170,16 @@ function Body({ page, open, refresh, refreshing }: { page: ProfitPage; open: Ope
   )
 }
 
+const known = (page: ProfitPage): page is KnownPage => page.result !== null
+
 /* ---- The answer ---- */
 
 /** Costs that are missing make a profit look better than it is. The other remarks can go either way. */
 const FLATTERS = (key: string) => key === 'cost' || key === 'pending' || key.startsWith('gap:wallet')
 
-function Answer({ page, open }: { page: ProfitPage; open: Open }) {
+function Answer({ page, open }: { page: KnownPage; open: Open }) {
   const brand = useBrand()
-  const { result: r, before, sees } = page
+  const { result: r, sees } = page
   const missing = page.remarks.filter((x) => x.level === 'missing')
   const net = <b>{idrShort(r.net_sales)}</b>
   const kept = r.contribution
@@ -189,48 +193,59 @@ function Answer({ page, open }: { page: ProfitPage; open: Open }) {
           : kept < 0
             ? rich('{brand} lost {loss} on {net} net sales.', { brand: brand.name, loss: <b className="t-red">{idrShort(-kept)}</b>, net })
             : rich(missing.length === 0 ? '{brand} kept {kept} from {net} net sales.' : missing.every((x) => FLATTERS(x.key)) ? '{brand} kept at most {kept} from {net} net sales.' : '{brand} kept about {kept} from {net} net sales.', { brand: brand.name, kept: <b>{idrShort(kept)}</b>, net })
-  const now = sees ? r.contribution : r.net_sales
-  const old = sees ? before?.contribution : before?.net_sales
-  const than =
-    now == null || old == null
-      ? before
-        ? ''
-        : t('The period before is not completely known, so there is nothing to compare with.')
-      : rich(now >= old ? '{amount} more than in the period before ({period}).' : '{amount} less than in the period before ({period}).', { amount: idrShort(Math.abs(now - old)), period: <span className="pf-keep">{periodLabel(page.beforeSpan!)}</span> })
   return (
     <section className="card pf-answer">
       <div>
         <p className="pf-lead">{lead}</p>
-        <p className="soft">{than}</p>
+        <p className="soft">{thanBefore(page)}</p>
       </div>
       <Kpis items={kpisOf(page, open)} />
-      {!sees && (
+      {!sees ? (
         <p className="soft pf-hint">
           <Icon name="lock" /> {t('You see sales, orders and spend. Product cost, margin and profit are only shown to people whom the owner has chosen.')}
         </p>
+      ) : (
+        !page.company && (
+          <p className="soft pf-hint">
+            <Icon name="info" /> {t('This is what {brand} keeps, not net profit. Salaries, rent and other costs that all brands share are paid afterwards.', { brand: brand.name })}
+          </p>
+        )
       )}
     </section>
   )
 }
 
-function kpisOf(page: ProfitPage, open: Open): Kpi[] {
-  const { result: r, before: b, sees } = page
+/** More or less than before, on the days that both periods know, with the days in the sentence. */
+function thanBefore({ span, fresh, compared: c, sees }: KnownPage): ReactNode {
+  if (!c) return comparison(span, 'before')!.from < fresh.from! ? t('The period before is not completely known, so there is nothing to compare with.') : t('Too few days of this period are over and known to compare them.')
+  const [now, old] = sees ? [c.now.contribution, c.before.contribution] : [c.now.net_sales, c.before.net_sales]
+  if (now == null || old == null) return ''
+  const words = { amount: idrShort(Math.abs(now - old)), day: dayWords(c.span.to), period: <span className="pf-keep">{periodLabel(c.beforeSpan)}</span> }
+  if (c.span.to === span.to) return rich(now >= old ? '{amount} more than in the period before ({period}).' : '{amount} less than in the period before ({period}).', words)
+  return rich(now >= old ? 'Until {day} it is {amount} more than in the same days before ({period}).' : 'Until {day} it is {amount} less than in the same days before ({period}).', words)
+}
+
+function kpisOf(page: KnownPage, open: Open): Kpi[] {
+  const { result: r, compared, sees } = page
+  // Like with like: the day that is still running is in the number, but not in its change.
+  const change = (key: 'net_sales' | 'ad_spend' | 'roas' | 'cost_per_order' | 'all_orders' | 'cac', good?: 'up' | 'down') => <Delta now={compared?.now[key]} before={compared?.before[key]} good={good} />
+  const margin = compared?.before.margin
   const need = r.break_even_roas
   const roas: Kpi = {
     label: 'ROAS',
     value: times(r.roas),
     why: t('Net sales of all channels for every rupiah of ad spend. Marketplaces do not say which sales came from ads, so for a whole brand this is an overview and not proof that the ads work.'),
-    foot: sees && need != null ? t('break-even at {need}', { need: times(need) }) : <Delta now={r.roas} before={b?.roas} good="up" />,
+    foot: sees && need != null ? t('break-even at {need}', { need: times(need) }) : change('roas', 'up'),
     tone: sees && need != null && r.roas != null && r.roas < need ? 'red' : undefined,
   }
-  const each: Kpi = { label: t('Cost per order'), value: idrShort(r.cost_per_order), why: t('Ad spend and other campaign costs divided by all orders of the brand, on every channel.'), foot: <Delta now={r.cost_per_order} before={b?.cost_per_order} good="down" /> }
+  const each: Kpi = { label: t('Cost per order'), value: idrShort(r.cost_per_order), why: t('Ad spend and other campaign costs divided by all orders of the brand, on every channel.'), foot: change('cost_per_order', 'down') }
   const orders: Kpi = {
     label: t('Orders'),
     value: num(r.all_orders ?? r.orders),
     why: r.all_orders === null ? t('Only orders of our own websites. One of the other channels does not report how many orders it had.') : t('Paid orders on every channel. Orders of our own websites open one by one; a marketplace only reports its total per day.'),
     foot: (
       <>
-        <Delta now={r.all_orders} before={b?.all_orders} good="up" /> {t('{n} on our website', { n: num(r.orders) })}
+        {change('all_orders', 'up')} {t('{n} on our website', { n: num(r.orders) })}
       </>
     ),
     onClick: () => open('orders'),
@@ -239,15 +254,15 @@ function kpisOf(page: ProfitPage, open: Open): Kpi[] {
     label: t('Per new customer'),
     value: r.cac == null ? MISSING : (r.guessed_customers ? '±' : '') + idrShort(r.cac),
     why: t('What campaigns cost, divided by the new customers they brought. New means that nobody ordered with this phone number before. Some people are only recognised by name, so this is an estimate.'),
-    foot: <Delta now={r.cac} before={b?.cac} good="down" />,
+    foot: change('cac', 'down'),
   }
-  if (!sees) return [{ label: t('Net sales'), value: idrShort(r.net_sales), foot: <Delta now={r.net_sales} before={b?.net_sales} good="up" />, onClick: () => open('products') }, { label: t('Ad spend'), value: idrShort(r.ad_spend), foot: <Delta now={r.ad_spend} before={b?.ad_spend} />, onClick: () => open('costs') }, roas, each, orders]
+  if (!sees) return [{ label: t('Net sales'), value: idrShort(r.net_sales), foot: change('net_sales', 'up'), onClick: () => open('products') }, { label: t('Ad spend'), value: idrShort(r.ad_spend), foot: change('ad_spend'), onClick: () => open('costs') }, roas, each, orders]
   return [
     {
       label: t('Margin'),
       value: percent(r.margin),
       why: t('How much of 100 rupiah net sales is left after product cost, packing, other costs per order and marketing.'),
-      foot: b?.margin != null ? t('{before} before', { before: percent(b.margin) }) : undefined,
+      foot: margin != null ? t('{before} before', { before: percent(margin) }) : undefined,
       tone: r.margin != null && r.margin < 0 ? 'red' : undefined,
     },
     roas,
@@ -461,7 +476,7 @@ const SOURCES: Record<string, [string, string]> = {
   refunds: ['Refunds without a website order', 'from marketplaces, chats or older orders'],
   spend: ['Costs without a campaign', 'mostly ads on marketplaces'],
 }
-function Sources({ page, open }: { page: ProfitPage; open: Open }) {
+function Sources({ page, open }: { page: KnownPage; open: Open }) {
   const { sees, sources, result } = page
   const names = (key: string): [string, string] => (SOURCES[key] ? [t(SOURCES[key][0]), t(SOURCES[key][1])] : [channelName(key), ''])
   const goTo: Record<string, string> = { campaigns: 'orders', website: 'orders-open', refunds: 'refunds', spend: 'costs-open' }

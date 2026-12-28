@@ -11,6 +11,8 @@ export type Span = { from: Day; to: Day }
 
 /** Our own websites. Every other channel only reports totals per day, so its sales cannot be traced to a campaign. */
 export const WEBSITE = 'website'
+/** In the place of a campaign: everything that belongs to none. */
+export const NO_CAMPAIGN = 'none'
 export const CHANNELS: Record<string, string> = {
   website: 'Website',
   shopee: 'Shopee',
@@ -70,16 +72,21 @@ export type Result = {
 /** Something to know about the numbers. `level` missing: the result is not complete because of it. */
 export type Remark = { key: string; level: 'missing' | 'note'; text: string; vars?: Record<string, string | number>; open?: 'products' | 'costs' | 'orders' | 'refunds' | 'connection' }
 
+/** red: it loses money, or it is below its goal. mint: it does well. amber: nobody can say it yet, or it is close. */
 export type Advice = { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string | number> }
+/** Fewer orders than this say nothing about a campaign. */
+export const FEW_ORDERS = 5
+/** With less spend than this, no orders is not a verdict yet. */
+export const LITTLE_SPEND = 250_000
 
 /**
- * The amounts and ratios inside a sentence, written the way people read them. Months and days are written with numbers, because the
- * server does not know the language of the reader; the page writes them with words.
+ * The amounts and ratios inside a sentence, written the way people read them. A month is written with numbers, because the server does
+ * not know the language of the reader. A day stays 2026-12-25, which t() writes for the reader.
  */
 export function wordVars(vars: Record<string, string | number> = {}): Record<string, string> {
   return Object.fromEntries(
     Object.entries(vars).map(([key, value]) => {
-      if (typeof value === 'string') return [key, key === 'month' || key === 'day' ? value.split('-').reverse().join('/') : value]
+      if (typeof value === 'string') return [key, key === 'month' ? value.split('-').reverse().join('/') : value]
       return [key, key === 'roas' || key === 'need' ? times(value) : key === 'n' || key === 'units' ? num(value) : idrShort(value)]
     }),
   )
@@ -120,7 +127,7 @@ export type CampaignResult = {
   name: string
   status: string
   result: Result
-  before: Result | null
+  compared: Pick<Compared, 'now' | 'before'> | null
   /** Products of other brands that people bought after a click on this campaign. They belong to the other brand's result. */
   others: { sold: number; orders: number }
   /** Given to this campaign in Executive, but not paid yet. */
@@ -143,11 +150,10 @@ export type CompanyMonth = {
   gross_profit: number | null
   ads: number | null
   other_marketing: number | null
-  /** Salaries, operations and fees together. */
-  shared: number | null
+  payroll: number | null
+  operations: number | null
+  fees: number | null
   net_profit: number | null
-  /** The parts of `shared`, only for the owner. */
-  parts?: { payroll: number | null; operations: number | null; fees: number | null }
 }
 
 export type Unassigned = {
@@ -164,23 +170,32 @@ export type Unassigned = {
 export type FreshState = 'ok' | 'part' | 'failed' | 'never' | 'off'
 export type Fresh = {
   state: FreshState
-  /** When everything or most of it was last read. */
+  /** Until this moment everything is known. The part that was read the longest ago decides, so one part that fails is never hidden. */
   at: number | null
   note: string
   running: boolean
-  /** The first day that was read completely. Earlier days are unknown. */
+  /** Sales and costs are known from this day … */
   from: Day | null
+  /** … until this one. The days outside are unknown and in no number. null: some part was never read. */
+  to: Day | null
+  /** The parts that hold the others back, because they were not read for longer, or never. */
+  late: string[]
 }
+
+/** Like with like: the days of this period that can be compared, and the same days of the period before. */
+export type Compared = { span: Span; now: Result; beforeSpan: Span; before: Result }
 
 export type ProfitPage = {
   span: Span
-  /** The period to compare with, or null when it was not read completely. */
-  beforeSpan: Span | null
+  /** The days of it for which sales and costs are known. Every number is about these days only. */
+  known: Span | null
   /** May this person see costs, margins and contribution? */
   sees: boolean
   fresh: Fresh
-  result: Result
-  before: Result | null
+  /** null when no day of the period is known. The remarks say why. */
+  result: Result | null
+  /** null when the period before is not completely known. */
+  compared: Compared | null
   complete: boolean
   remarks: Remark[]
   campaigns: CampaignResult[]
@@ -190,6 +205,7 @@ export type ProfitPage = {
   committed: { amount: number; count: number }
   /** Not part of the result: money that only moved into an ad wallet. */
   deposits: { amount: number; count: number }
+  /** Only for the owner. */
   company: CompanyMonth[] | null
   /** Where spend gets its campaign: a page of Executive. */
   executive: string | null

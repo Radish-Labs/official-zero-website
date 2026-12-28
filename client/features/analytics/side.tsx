@@ -1,19 +1,20 @@
 import { useState } from 'react'
 import { useApi } from '../../app/api.ts'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
-import { t } from '../../app/i18n.ts'
+import { t, tn } from '../../app/i18n.ts'
 import { Button, Segmented, cx } from '../../ui/controls.tsx'
-import { Empty, Ready, Table, ago, type Column } from '../../ui/data.tsx'
+import { Empty, Ready, Table, Typed, ago, type Column } from '../../ui/data.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { MoreMenu } from '../../ui/overlay.tsx'
 import { navigate } from '../../app/router.tsx'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
 import { type Cell, type LiveRow, type Report, type ReportAccount } from '../../../shared/analytics.ts'
 import { MISSING } from '../../../shared/money.ts'
+import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { dayOf } from '../../../shared/time.ts'
-import { Change, askText, colourOf, formatName, num, plainDay, platformName, say, signed, wordOf, type Filters } from './bits.tsx'
+import { Change, askText, campaignName, colourOf, formatName, num, plainDay, platformName, say, signed, wordOf, type Filters } from './bits.tsx'
 
-type Answer = { rows: { key: string; label: string; posts?: number; values: Record<string, { value: number | null; change?: number | null; about?: string }> }[] }
+type Answer = { rows: { key: string; label: string; posts?: number; archived?: true; values: Record<string, { value: number | null; change?: number | null; about?: string; typed?: string[] }> }[] }
 type View = 'accounts' | 'campaigns' | 'formats'
 
 const ACCOUNT_COLUMNS: MetricKey[] = ['views', 'reach', 'interactions', 'engagement', 'followers', 'growth']
@@ -47,6 +48,7 @@ function Accounts({ report, set, openSources }: { report: Report; set: (next: Pa
         <span>
           {c.how === 'best' && <span className="faint">≥ </span>}
           {signed(key, c.value, METRICS[key].unit)}
+          {c.typed && <Typed />}
         </span>
         {key !== 'growth' && key !== 'followers' && c.fair ? <Small cell={c} id={key} /> : null}
       </>
@@ -92,7 +94,7 @@ function Split({ view, filters, set }: { view: 'campaigns' | 'formats'; filters:
   const keys: MetricKey[] = view === 'campaigns' ? ['views', 'interactions', 'visits', 'orders', 'net_sales', 'ad_spend', 'cost_per_order', ...(can('profit') ? (['contribution'] as MetricKey[]) : [])] : ['views', 'reach', 'interactions', 'engagement', 'shares', 'saves']
   const table = useApi<Answer>(at(`/analytics/table${askText(filters, { by: view === 'campaigns' ? 'campaign' : 'format', measures: keys.join(',') })}`), { keep: true })
   const columns: Column<Answer['rows'][number]>[] = [
-    { key: 'name', label: view === 'campaigns' ? t('Campaign') : t('Format'), first: true, render: (r) => <strong>{view === 'formats' ? formatName(r.key) : r.label}</strong>, sort: (r) => r.label },
+    { key: 'name', label: view === 'campaigns' ? t('Campaign') : t('Format'), first: true, render: (r) => <span className="an-account"><strong>{view === 'formats' ? formatName(r.key) : campaignName(r.key, r.label)}</strong>{r.archived && <small>{t('Archived')}</small>}</span>, sort: (r) => r.label },
     { key: 'posts', label: t('Posts'), num: true, render: (r) => (r.posts == null ? MISSING : num(r.posts)), sort: (r) => r.posts },
     ...keys.map((key): Column<Answer['rows'][number]> => ({
       key,
@@ -100,9 +102,9 @@ function Split({ view, filters, set }: { view: 'campaigns' | 'formats'; filters:
       num: true,
       why: t(METRICS[key].about),
       sort: (r) => r.values[key]?.value,
-      render: (r) => (r.values[key]?.value == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : say(r.values[key].value, METRICS[key].unit)),
+      render: (r) => (r.values[key]?.value == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : <>{say(r.values[key].value, METRICS[key].unit)}{r.values[key].typed && <Typed />}</>),
     })),
-    ...(view === 'campaigns' ? [{ key: 'open', label: '', render: (r: Answer['rows'][number]) => <MoreMenu small bare label={t('More for {name}', { name: r.label })} items={[{ label: t('Only this campaign'), icon: 'filter', onClick: () => set({ campaign: r.key }) }, { label: t('Open campaign'), icon: 'campaigns', to: go(`/campaigns/${r.key}`) }]} />, width: 44, hidePhone: true }] : []),
+    ...(view === 'campaigns' ? [{ key: 'open', label: '', render: (r: Answer['rows'][number]) => r.key !== NO_CAMPAIGN && <MoreMenu small bare label={t('More for {name}', { name: r.label })} items={[{ label: t('Only this campaign'), icon: 'filter', onClick: () => set({ campaign: r.key }) }, { label: t('Open campaign'), icon: 'campaigns', to: go(`/campaigns/${r.key}`) }]} />, width: 44, hidePhone: true }] : []),
   ]
   return (
     <Ready of={table}>
@@ -126,8 +128,10 @@ export function Lives({ filters }: { filters: Filters }) {
   if (!rows?.length) return null
   // A column in which no live has a number only takes room.
   const known = (key: MetricKey) => rows.some((r) => r.values[key] != null)
-  const number = (row: LiveRow, key: MetricKey) => (row.values[key] == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : say(row.values[key], METRICS[key].unit))
+  const number = (row: LiveRow, key: MetricKey) => (row.values[key] == null ? <span className="faint" title={t('Not reported')}>{MISSING}</span> : <>{say(row.values[key], METRICS[key].unit)}{row.typed[key] && <Typed by={row.typed[key]} />}</>)
   const metric = (key: MetricKey): Column<LiveRow> => ({ key, label: t(METRICS[key].label), num: true, why: t(METRICS[key].about), sort: (r) => r.values[key], render: (r) => number(r, key) })
+  const byLink = [t('Through the link of this live: on its day and the six days after it, or until the next live with the same link.'), ...(rows.some((r) => r.shared) ? [t('≤ means that the link is also used elsewhere, so at most this many came from the live.')] : [])].join(' ')
+  const through = (row: LiveRow, n: number | null, say = num(n)) => (n == null ? MISSING : row.shared && n ? <span title={t('This link is also used elsewhere, so at most this many came from the live.')}>≤ {say}</span> : say)
   const columns: Column<LiveRow>[] = [
     {
       key: 'live',
@@ -144,13 +148,13 @@ export function Lives({ filters }: { filters: Filters }) {
         </span>
       ),
     },
-    { key: 'minutes', label: t('Minutes'), num: true, hidePhone: true, sort: (r) => r.minutes, render: (r) => (r.minutes == null ? MISSING : num(r.minutes)) },
+    { key: 'minutes', label: t('Minutes'), num: true, hidePhone: true, sort: (r) => r.minutes, render: (r) => (r.minutes == null ? MISSING : <>{num(r.minutes)}{r.typed.live_minutes && <Typed by={r.typed.live_minutes} />}</>) },
     { ...metric('live_viewers'), label: t('Viewers') },
     { ...metric('live_peak'), label: t('Most at once') },
     ...(known('comments') ? [{ ...metric('comments'), hidePhone: true }] : []),
     ...(known('follows') ? [{ ...metric('follows'), hidePhone: true }] : []),
-    { key: 'visits', label: t('Visits'), num: true, sort: (r) => r.visits, why: t('Through the link of this live.'), render: (r) => (r.visits == null ? MISSING : num(r.visits)) },
-    { key: 'orders', label: t('Paid orders'), num: true, sort: (r) => r.orders, why: t('Through the link of this live, confirmed by Executive.'), render: (r) => (r.orders == null ? MISSING : num(r.orders)) },
+    { key: 'visits', label: t('Visits'), num: true, sort: (r) => r.visits ?? r.handoffs, why: rows.some((r) => r.handoffs != null) ? `${byLink} ${t('For a link to a marketplace or WhatsApp these are the clicks.')}` : byLink, render: (r) => (r.handoffs == null ? through(r, r.visits) : through(r, r.handoffs, tn(r.handoffs, '1 click', '{n} clicks', { n: num(r.handoffs) }))) },
+    { key: 'orders', label: t('Paid orders'), num: true, sort: (r) => r.orders, why: `${byLink} ${t('Confirmed by Executive.')}`, render: (r) => through(r, r.orders) },
     ...(known('est_orders') ? [{ ...metric('est_orders'), label: t('Platform’s claim'), hidePhone: true }] : []),
   ]
   return (

@@ -71,15 +71,15 @@ export function WhatWorks({ filters, metric, onMetric }: { filters: Filters; met
 
 /** From the click to the paid order. Only our own website can be followed all the way. */
 export function SiteFunnel({ report, filters }: { report: Report; filters: Filters }) {
-  const value = (key: MetricKey) => report.totals[key]?.value ?? null
-  const steps = (['visits', 'carts', 'checkouts', 'orders'] as MetricKey[]).map((key) => ({ key, label: t(METRICS[key].label), value: value(key), why: wordOf(key).about }))
-  const handoffs = value('handoffs')
+  const { days, values } = report.site.steps
+  const steps = (['visits', 'carts', 'checkouts', 'orders'] as MetricKey[]).map((key) => ({ key, label: t(METRICS[key].label), value: values[key] ?? null, why: wordOf(key).about }))
+  const { handoffs } = values
   return (
     <section className="card" aria-label={t('From visit to paid order')}>
       <header className="card-head">
         <div className="grow">
           <h2>{t('From visit to paid order')}</h2>
-          {!filters.formats.length && <p>{filters.campaign || filters.accounts.length ? t('Only visits through the links of your choice') : t('Everybody who visited the website')}</p>}
+          {!filters.formats.length && <p>{report.chosen.links !== null ? t('Only visits through the links of your choice') : filters.campaign ? t('Only visits without a link of a campaign') : t('Everybody who visited the website')}</p>}
         </div>
       </header>
       {steps.every((s) => s.value == null) ? (
@@ -95,7 +95,7 @@ export function SiteFunnel({ report, filters }: { report: Report; filters: Filte
               <b className="mono">{num(handoffs)}</b>
             </p>
           )}
-          {!report.money.complete && value('orders') != null && <p className="faint an-small">{t('Orders are not complete for every day yet.')}</p>}
+          {days && (days.from > report.period.from || days.to < report.period.to) && <p className="faint an-small">{t('Only {period}. For the other days, visits or orders are not known.', { period: periodLabel(days) })}</p>}
         </>
       )}
     </section>

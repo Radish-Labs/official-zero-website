@@ -14,6 +14,9 @@ export async function run({ demo, as, phone, picture }) {
 
   const dimas = await as('dimas')
   const read = async (id) => (await dimas.api(`/api/b/zero/posts/${id}`)).body
+  /** Lets time pass until this moment, for the dashboard and for Buffer. */
+  let ahead = 0
+  const goTo = async (moment) => { const ms = moment - Date.now() - ahead; ahead += ms; await demo.later(ms) }
   const find = async (title) => (await dimas.api('/api/b/zero/posts?limit=200')).body.items.find((p) => p.title === title)
   const work = (what, ask) => until(what, async () => { await demo.tick(); return ask() }, { timeout: 30_000, every: 300 })
 
@@ -36,10 +39,10 @@ export async function run({ demo, as, phone, picture }) {
   check(after.length === 1 && after[0].id === before[0].id && after[0].status === 'sent', 'the second attempt sent the same post, not another one', after)
 
   // 2. Buffer takes a post, and its answer gets lost on the way. The screen does not claim anything before it has looked.
-  // Any approved post that nobody scheduled yet. Not one of today, because its hour may have passed, and not a story, which has no words
-  // to find it by.
-  const waiting = (await dimas.api('/api/b/zero/posts?board=approved&limit=200')).body.items
-  const post = waiting.find((p) => p.platform === 'instagram' && p.format === 'feed' && p.delivery === 'none' && p.scheduledAt > Date.now() + 86_400_000)
+  // The next approved post that nobody scheduled yet. Not one of today, because its hour may have passed, and not a story, which has no
+  // words to find it by.
+  const waiting = (await dimas.api('/api/b/zero/posts?board=approved&limit=200')).body.items.sort((a, b) => a.scheduledAt - b.scheduledAt)
+  const post = waiting.find((p) => p.platform === 'instagram' && p.format !== 'story' && p.delivery === 'none' && p.scheduledAt > Date.now() + 86_400_000)
   check(post, 'the demo has an approved post that waits to be scheduled', waiting.map((p) => [p.title, p.platform, p.delivery]))
   const words = post.excerpt.slice(0, 24)
   await dimas.goto(`/zero/review/${post.id}?from=calendar`)
@@ -79,11 +82,51 @@ export async function run({ demo, as, phone, picture }) {
   await schedule().click()
   await work('Buffer has the new text', async () => (await read(post.id)).delivery === 'scheduled')
   const waits = await read(post.id)
-  await demo.later(waits.scheduledAt - Date.now() + 5 * 60_000)
+  await goTo(waits.scheduledAt + 5 * 60_000)
   await work('it is live', async () => (await read(post.id)).delivery === 'live')
   const sent = await atBuffer('Botol 250 ml')
   check(sent.length === 1 && sent[0].status === 'sent' && !(await atBuffer(words)).length, 'the new text went out once, the old one never', sent)
   await dimas.goto('/zero/connections')
   await row(post.title).scrollIntoViewIfNeeded()
   await picture(dimas, '6-published')
+
+  // 4. Somebody rewrites a scheduled post inside Buffer, minutes before it goes out. It is live with words that nobody approved,
+  // so the first page says that, and the post shows them until somebody has seen it.
+  const third = await find('Kirim sebelum jam dua')
+  await dimas.goto(`/zero/review/${third.id}?from=calendar`)
+  await schedule().click()
+  await work('Buffer has the third post', async () => (await read(third.id)).delivery === 'scheduled')
+  const [there] = await atBuffer(third.excerpt.slice(0, 24))
+  await goTo(third.scheduledAt - 3 * 60_000)
+  await tell({ post: { id: there.id, text: 'DISKON 90% HARI INI SAJA' } })
+  await goTo(third.scheduledAt + 5 * 60_000)
+  await work('the third post is live', async () => (await read(third.id)).delivery === 'live')
+  await dimas.goto('/zero')
+  await dimas.getByText('“Kirim sebelum jam dua” is online with other words than the approved ones').click()
+  const card = dimas.locator('.rv-out')
+  // On a phone the card lies in the sheet below the preview, and the bar leads there.
+  if (phone) await dimas.locator('.rv-acts').getByRole('button', { name: 'Publishing' }).click()
+  await card.getByText('DISKON 90% HARI INI SAJA').waitFor()
+  await picture(dimas, '7-other-words')
+  await card.getByRole('button', { name: 'I have seen it' }).click()
+  await card.getByText('DISKON 90% HARI INI SAJA').waitFor({ state: 'detached' })
+  check((await read(third.id)).events.some((event) => event.note === 'DISKON 90% HARI INI SAJA'), 'the history keeps the words')
+
+  // 5. Shopee is posted by hand. Somebody marks the wrong post, corrects the link, and then takes the mark back.
+  const wulan = await as('wulan')
+  const byHand = (await wulan.api('/api/b/jenang-gemi/posts?limit=200')).body.items.find((p) => p.title === 'Cara seduh yang benar')
+  await wulan.goto(`/jenang-gemi/review/${byHand.id}?from=calendar`)
+  const panel = wulan.locator('.rv-out')
+  const sheet = () => wulan.getByRole('dialog').last()
+  if (phone) await wulan.getByRole('button', { name: 'Show the details' }).click()
+  await panel.getByRole('button', { name: 'Mark as posted' }).click()
+  await sheet().getByLabel('Link to the post').fill('https://shopee.co.id/salah')
+  await sheet().getByRole('button', { name: 'It is live' }).click()
+  await panel.getByRole('button', { name: 'Change the link or time' }).click()
+  await sheet().getByLabel('Link to the post').fill('https://shopee.co.id/benar')
+  await sheet().getByRole('button', { name: 'Save' }).click()
+  await panel.locator('a[href="https://shopee.co.id/benar"]').waitFor()
+  await picture(wulan, '8-marked')
+  await panel.getByRole('button', { name: 'It is not online' }).click()
+  await panel.getByRole('button', { name: 'Mark as posted' }).waitFor()
 }

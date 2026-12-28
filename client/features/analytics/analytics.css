@@ -68,7 +68,7 @@ html[data-device='phone'] .an-behind { width: auto; }
 .an-start p { max-width: 72ch; margin-top: 3px; color: var(--so-ink2); font-size: 13px; }
 .an-start > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; }
 .an-notes { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--so-ink3); font-size: 12px; line-height: 1.5; }
-.an-notes > button { padding: 0; border: 0; background: none; color: var(--so-ink2); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.an-notes button { padding: 0; border: 0; background: none; color: var(--so-ink2); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 .an-choice { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 22px 24px; }
 .an-choice fieldset { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; }
@@ -196,6 +196,7 @@ html[data-device='phone'] .an-form.is-three { grid-template-columns: minmax(0, 1
 .an-files { display: flex; flex-direction: column; }
 .an-files > li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--so-line); }
 .an-files > li:last-child { border-bottom: 0; }
+.an-files > li > svg { flex: none; width: 16px; height: 16px; color: var(--so-ink3); }
 .an-files strong { display: block; font-size: 13px; font-weight: 600; }
 .an-source > svg { flex: none; }
 html[data-device='phone'] .an-columns > li { flex-wrap: wrap; }

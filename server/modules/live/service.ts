@@ -1,5 +1,5 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
-import { can, requirePerson, stampOf, type Actor } from '../../core/actor.ts'
+import { can, isAgent, requirePerson, stampOf, type Actor } from '../../core/actor.ts'
 import { Problem, check, fail, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
@@ -467,7 +467,7 @@ export function setClock(ctx: Ctx, id: string, input: { on: boolean }): LiveFull
     } else {
       check(live.started_at, 'This live has not started yet.', 409)
       writeLive(ctx, live, { state: 'ended', ended_at: ctx.now, external: JSON.stringify({ ...external, step: null }) }, true)
-      storeResults(ctx, liveRow(ctx, id), 'person', { live_minutes: ctx.now - live.started_at }, { overwrite: true, how: { live_minutes: 'clock' } })
+      storeResults(ctx, liveRow(ctx, id), 'person', { live_minutes: ctx.now - live.started_at }, { live_minutes: 'clock' })
     }
     liveEvent(ctx, id, input.on ? 'clock-started' : 'clock-ended')
     audit(ctx, input.on ? 'live.clock-started' : 'live.clock-ended', { type: 'stream', id, name: live.title })
@@ -528,7 +528,8 @@ export function saveResults(ctx: Ctx, id: string, input: { values?: Partial<Reco
     }
     if (input.values) {
       for (const [key, value] of Object.entries(input.values)) check(RESULT_KEYS.includes(key as ResultKey) && (value === null || (Number.isInteger(value) && value! >= 0 && value! <= 1e12)), 'Write each result as a number.')
-      storeResults(ctx, liveRow(ctx, id), 'person', input.values, { overwrite: true })
+      const kept = storeResults(ctx, liveRow(ctx, id), isAgent(ctx.actor) ? 'assistant' : 'person', input.values)
+      check(!kept.length || kept.length < Object.keys(input.values).length || input.notes !== undefined, '{platform} or a person has already given these results, so they stay.', 409, { platform: LIVE_RULES[live.platform as LivePlatform].name }, 'reported')
     }
     if (input.notes !== undefined) writeLive(ctx, liveRow(ctx, id), { notes: cut(block(input.notes), 4000) }, false)
     writeLive(ctx, liveRow(ctx, id), {}, true)

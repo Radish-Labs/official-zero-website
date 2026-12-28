@@ -1,18 +1,20 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
-import { can, isAgent, stampOf, type Stamp } from '../../core/actor.ts'
+import { can, isAgent, mayDecide, stampOf, type Stamp } from '../../core/actor.ts'
 import { Problem, check, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId, newLinkCode } from '../../core/ids.ts'
+import { readPeriod } from '../../core/period.ts'
 import { listPosts } from '../posts/service.ts'
 import * as metrics from '../metrics/facade.ts'
 import * as profit from '../profit/facade.ts'
+import { approvedUses } from './leads.ts'
 import { TOPIC, destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
 import { BRANDS } from '../../../shared/brands.ts'
-import { ACCOUNT_PLACEMENTS, GOALS, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
+import { ACCOUNT_PLACEMENTS, GOALS, LONGEST, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
 import { cleanUtm, defaultLabel, isLinkCode, kindOf, ownAddress, placeName, shopAddress, utmFor, whatsAppAddress, type Checked } from '../../../shared/links.ts'
-import { METRICS, isMetric, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
+import { METRICS, isMetric, ratio, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { isPlatform } from '../../../shared/platforms.ts'
-import { addDays, dayOf, daysBetween, isDay, monthOf, type Day } from '../../../shared/time.ts'
+import { addDays, dayOf, isDay, monthOf, type Day } from '../../../shared/time.ts'
 
 const NOBODY: Stamp = { type: 'system', id: 'system', name: '' }
 const MANY = 60
@@ -32,19 +34,60 @@ function current(ctx: Ctx, id: string, version: number): Row {
   return row
 }
 
+/** What the public gets, or what a reviewer is asked about, also while it is on hold. */
+const DECIDED = {
+  page: "(v.revision=p.live_revision OR p.status IN ('review','approved'))",
+  post: "(q.status IN ('review','approved') OR q.hold_from IN ('review','approved'))",
+  stream: "r.state IN ('created','ready','live','ended')",
+}
+
 const LINK = `SELECT l.*, a.handle, c.code AS campaign_code,
   s.title AS asset_title, s.kind AS asset_kind, s.thumb AS asset_thumb,
   p.title AS page_title, p.kind AS page_kind, p.slug AS page_slug, ${TOPIC} AS page_topic, p.live_revision AS page_live, p.archived_at AS page_archived,
   (EXISTS (SELECT 1 FROM site_counts n WHERE n.brand_id=l.brand_id AND n.link_code=l.code)
-    OR EXISTS (SELECT 1 FROM posts q WHERE q.link_id=l.id)
-    OR EXISTS (SELECT 1 FROM streams r WHERE r.link_id=l.id)
-    OR EXISTS (SELECT 1 FROM ex_orders o WHERE o.link_id=l.id OR o.link_code=l.code OR o.first_link=l.code)) AS used
+    OR EXISTS (SELECT 1 FROM ex_orders o WHERE o.link_id=l.id OR o.link_code=l.code OR o.first_link=l.code)) AS opened,
+  (EXISTS (SELECT 1 FROM posts q WHERE q.link_id=l.id AND q.deleted_at IS NULL AND ${DECIDED.post})
+    OR EXISTS (SELECT 1 FROM streams r WHERE r.link_id=l.id AND ${DECIDED.stream})) AS approved,
+  (EXISTS (SELECT 1 FROM posts q WHERE q.link_id=l.id)
+    OR EXISTS (SELECT 1 FROM streams r WHERE r.link_id=l.id)) AS used
 FROM links l JOIN campaigns c ON c.id=l.campaign_id
 LEFT JOIN accounts a ON a.id=l.account_id LEFT JOIN assets s ON s.id=l.asset_id LEFT JOIN pages p ON p.id=l.page_id
 WHERE l.brand_id=?`
 
+/**
+ * Links that stand in words: behind a button of a page, or as /go/<code> in a text. Pages of another brand on the same website count
+ * once they are online. Before that they are nobody else's business.
+ */
+function mentioned(ctx: Pick<Ctx, 'db' | 'brand'>) {
+  const found = { used: new Set<string>(), approved: new Set<string>() }
+  const texts = ctx.db.all(
+    `SELECT v.content AS words, ${DECIDED.page} AS approved
+     FROM pages p JOIN page_revisions v ON v.page_id=p.id AND (v.revision=p.live_revision OR (p.brand_id=? AND v.revision=p.revision))
+     WHERE p.archived_at IS NULL AND (instr(v.content, '"li_') OR instr(v.content, '/go/'))
+     UNION ALL SELECT q.caption || ' ' || q.first_comment, ${DECIDED.post} FROM posts q WHERE q.brand_id=? AND q.deleted_at IS NULL AND (instr(q.caption, '/go/') OR instr(q.first_comment, '/go/'))
+     UNION ALL SELECT r.description, ${DECIDED.stream} FROM streams r WHERE r.brand_id=? AND instr(r.description, '/go/')`,
+    ctx.brand, ctx.brand, ctx.brand,
+  )
+  for (const text of texts)
+    for (const [, id, code] of text.words.matchAll(/"(li_\w+)"|\/go\/(\w{6})\b/g)) {
+      found.used.add(id ?? code)
+      if (text.approved) found.approved.add(id ?? code)
+    }
+  return found
+}
+
+function linkRows(ctx: Pick<Ctx, 'db' | 'brand'>, where: string, ...params: (string | number)[]): Row[] {
+  const rows = ctx.db.all(`${LINK} AND ${where}`, ctx.brand, ...params)
+  const words = mentioned(ctx)
+  for (const row of rows) {
+    const inside = (set: Set<string>) => set.has(row.id) || set.has(row.code)
+    row.approved ||= inside(words.approved)
+    row.used ||= row.opened || inside(words.used)
+  }
+  return rows
+}
 function linkRow(ctx: Pick<Ctx, 'db' | 'brand'>, id: string): Row {
-  const row = ctx.db.get(`${LINK} AND (l.id=? OR l.code=?)`, ctx.brand, id, id.toLowerCase())
+  const [row] = linkRows(ctx, '(l.id=? OR l.code=?)', id, id.toLowerCase())
   if (!row) throw missing('This link')
   return row
 }
@@ -70,6 +113,8 @@ function toLink(ctx: Pick<Ctx, 'app'>, row: Row): TrackLink {
     shortUrl: shortUrl(ctx.app, row),
     budget: row.budget,
     active: row.status === 'active',
+    opened: !!row.opened,
+    approved: !!row.approved,
     used: !!row.used,
     by: json(row.created_by, NOBODY),
     createdAt: row.created_at,
@@ -105,23 +150,13 @@ const toCard = (row: Row): CampaignCard => ({
 export type Span = { from: Day; to: Day }
 const today = (ctx: Pick<Ctx, 'now'>) => dayOf(ctx.now)
 
-function readSpan(ctx: Ctx, input: { from?: string; to?: string }, start: Day): Span {
-  const span = { from: input.from || start, to: input.to || today(ctx) }
-  check(isDay(span.from) && isDay(span.to), 'Choose a period.')
-  if (span.from > span.to) span.from = span.to
-  check(daysBetween(span.from, span.to) <= 1100, 'Choose a shorter period.')
-  return span
-}
-
 /** Margins and product costs only for people who may see them. The profit part checks this too; a second lock costs nothing. */
 function visible(ctx: Ctx, values: Values): Values {
   const may = can(ctx.actor, ctx.brand, 'profit') && (!isAgent(ctx.actor) || ctx.actor.scopes.includes('profit.read'))
   return may ? values : Object.fromEntries(Object.entries(values).filter(([key]) => isMetric(key) && !METRICS[key].profit))
 }
 
-const NEVER: Note = { text: 'Executive is not connected yet, so paid orders and costs are not known.' }
 const NO_SPEND: Note = { text: 'No ad spend is assigned to this campaign in Executive yet.' }
-const NO_SITE: Note = { text: 'The website has not reported any visits yet.' }
 
 /** What somebody assigned in Executive, by campaign id. Without any charge the ad spend of a campaign is unknown, and not zero. */
 function assignedKinds(ctx: Ctx): Map<string, Set<string>> {
@@ -138,40 +173,54 @@ export function known(values: Values, kinds: ReadonlySet<string> | undefined): V
   const out = { ...values }
   if (!out.ad_spend && !kinds?.has('ads') && !kinds?.has('tax')) out.ad_spend = out.roas = null
   if (!out.campaign_costs && !kinds?.has('campaign_cost')) out.campaign_costs = null
-  if (out.ad_spend == null && out.campaign_costs == null) out.cost_per_order = out.cac = null
+  if (out.ad_spend == null && out.campaign_costs == null) {
+    out.cost_per_order = out.cac = null
+    // Nothing was sold and nothing was assigned: there is no result yet, which is not the same as a result of zero.
+    if (out.contribution === 0 && !out.orders) out.contribution = null
+  }
   return out
 }
 
-/** Puts the counts of the website and the money of Executive together. Unknown stays null; only something that was counted can be 0. */
+/** Which visits are missing. Without this sentence, the visits of two weeks look like those of the whole period. */
+function visitNotes(ctx: Ctx, span: Span): Note[] {
+  const since = metrics.countedSince(ctx)
+  if (!since) return [{ text: 'The website has not reported any visits yet.' }]
+  return since > span.from ? [{ text: 'Visits are only known from {day} on.', vars: { day: since } }] : []
+}
+
+/**
+ * Puts the counts of the website and the money of Executive together. Both say themselves which days they know, so nothing is filled in
+ * here: a number that nobody reported stays away, and only something that was counted can be 0.
+ */
 function resultsFor(ctx: Ctx, span: Span) {
-  const money = profit.moneyByCampaign(ctx, span)
-  const byLink = profit.moneyByLink(ctx, span)
-  const site = metrics.siteValues(ctx, span)
-  const connected = profit.freshness(ctx).state !== 'never'
+  const read = (days: Span) => ({ site: metrics.siteValues(ctx, days).byLink, money: profit.moneyByCampaign(ctx, days), byLink: profit.moneyByLink(ctx, days) })
+  type Read = ReturnType<typeof read>
+  const all = read(span)
+  const days = metrics.wayDays(ctx, span)
+  const same = !days || (days.from === span.from && days.to === span.to) ? all : read(days)
   const kinds = assignedKinds(ctx)
-  const counted = Object.keys(site.brand).length > 0
-  const siteOf = (link: Row): Values => {
-    const found = site.byLink.get(link.code) ?? site.byLink.get(link.id)
-    if (!counted && !found) return {}
-    if (link.dest_kind === 'marketplace' || link.dest_kind === 'whatsapp') return { handoffs: found?.handoffs ?? 0 }
-    return { visits: found?.visits ?? 0, carts: found?.carts ?? 0, checkouts: found?.checkouts ?? 0, ...(found?.handoffs ? { handoffs: found.handoffs } : {}) }
+  const visits = visitNotes(ctx, span)
+  const linkIn = (from: Read, link: Row): Values => ({ ...from.site.get(link.id), ...from.byLink.get(link.id) })
+  const campaignIn = (from: Read, id: string, links: Row[]): Values => {
+    const values: Values = {}
+    for (const link of links) for (const [key, n] of Object.entries(from.site.get(link.id) ?? {}) as [MetricKey, number][]) values[key] = (values[key] ?? 0) + n
+    return { ...values, ...known(from.money.get(id)!.values, kinds.get(id)) }
   }
+  // Paid orders per visit only make sense over the days on which both are known.
+  const finish = (values: Values, on: Values): Values => visible(ctx, { ...withRatios(values), order_rate: ratio('order_rate', on) })
   return {
-    link: (link: Row): Values => {
-      const own = link.dest_kind === 'page' || link.dest_kind === 'url'
-      const paid = byLink.get(link.id) ?? (connected && own ? { orders: 0, net_sales: 0 } : {})
-      return visible(ctx, withRatios({ ...siteOf(link), ...paid }))
+    /** What is missing for every campaign alike. */
+    notes: [...profit.dayNotes(ctx, span), ...visits],
+    link: (link: Row): Values => finish(linkIn(all, link), linkIn(same, link)),
+    campaign: (id: string, links: Row[]): Required<Pick<CampaignCard, 'values' | 'complete' | 'notes' | 'advice'>> => {
+      const values = finish(campaignIn(all, id, links), campaignIn(same, id, links))
+      const money = all.money.get(id)!
+      const gaps = [...money.notes, ...(links.length ? visits : [])]
+      return { values, complete: !gaps.length, notes: money.known && values.ad_spend == null ? [...gaps, NO_SPEND] : gaps, advice: money.advice ?? null }
     },
-    campaign: (id: string, links: Row[]): { values: Values; complete: boolean; notes: Note[] } => {
-      const values: Values = {}
-      for (const link of links) for (const [key, n] of Object.entries(siteOf(link)) as [MetricKey, number][]) values[key] = (values[key] ?? 0) + n
-      const found = money.get(id)
-      const paid = known(found?.values ?? (connected ? { orders: 0, net_sales: 0 } : {}), kinds.get(id))
-      const notes: Note[] = [...(found?.notes ?? [])]
-      if (!connected) notes.push(NEVER)
-      else if (paid.ad_spend == null) notes.push(NO_SPEND)
-      if (!counted && links.length) notes.push(NO_SITE)
-      return { values: visible(ctx, withRatios({ ...values, ...paid })), complete: found ? found.complete : connected, notes }
+    way: (id: string, links: Row[]): CampaignPageData['way'] => {
+      const { visits = null, carts = null, checkouts = null, orders = null } = campaignIn(same, id, links)
+      return { days, values: { visits, carts, checkouts, orders } }
     },
   }
 }
@@ -195,7 +244,7 @@ export type CampaignFilter = { from?: string; to?: string; archived?: boolean; s
 /** Every campaign of the brand with its results in one period. Without a period: the last 90 days. */
 export function listCampaigns(ctx: Ctx, input: CampaignFilter = {}) {
   guard(ctx, 'view', 'read')
-  const span = readSpan(ctx, input, addDays(today(ctx), -89))
+  const span = readPeriod(input, ctx.now, LONGEST, 90)
   const q = (input.q ?? '').trim().toLowerCase()
   const rows = ctx.db
     .all(`${CARD} AND (c.archived_at IS NOT NULL) = ? ORDER BY c.status='ended', coalesce(c.starts_on, '9999') DESC, c.seq DESC`, ctx.brand, input.archived ? 1 : 0)
@@ -206,7 +255,7 @@ export function listCampaigns(ctx: Ctx, input: CampaignFilter = {}) {
   const spent = spentAll(ctx)
   const items: CampaignCard[] = rows.map((row) => ({ ...toCard(row), spent: spent.get(row.id) ?? null, ...results.campaign(row.id, links.get(row.id) ?? []) }))
   const archived = ctx.db.get<{ n: number }>('SELECT count(*) AS n FROM campaigns WHERE brand_id=? AND archived_at IS NOT NULL', ctx.brand)!.n
-  return { items, archived, span, fresh: profit.freshness(ctx) }
+  return { items, archived, span, notes: results.notes, fresh: profit.freshness(ctx) }
 }
 
 function landingOf(ctx: Ctx, row: Row): CampaignFull['landing'] {
@@ -224,9 +273,10 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
   const row = ctx.db.get(`${CARD} AND (c.id=? OR c.code=?)`, ctx.brand, id, id.toUpperCase())
   if (!row) throw missing('This campaign')
   const made = dayOf(row.created_at)
-  const start = [row.starts_on && row.starts_on < made ? row.starts_on : made, today(ctx)].sort()[0]
-  const span = readSpan(ctx, input, start)
-  const links = ctx.db.all(`${LINK} AND l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid`, ctx.brand, row.id)
+  const start = [row.starts_on && row.starts_on < made ? row.starts_on : made, input.to || today(ctx)].sort()[0]
+  const oldest = addDays(today(ctx), 1 - LONGEST)
+  const span = readPeriod({ from: input.from || (start < oldest ? oldest : start), to: input.to }, ctx.now, LONGEST)
+  const links = linkRows(ctx, 'l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid', row.id)
   const results = resultsFor(ctx, span)
   const posts = listPosts(ctx, { campaignId: row.id, limit: 60, order: 'time' }).items
   return {
@@ -244,6 +294,7 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
     posts,
     pages: pagesOf(ctx, row.id),
     ...results.campaign(row.id, links),
+    way: results.way(row.id, links),
     estimates: estimatesOf(ctx, row.id, posts.map((p) => p.id), span),
     costs: costsOf(ctx, row, span),
     activity: activityOf(ctx, row.id),
@@ -283,32 +334,34 @@ function estimatesOf(ctx: Ctx, campaignId: string, postIds: string[], span: Span
     readAt = Math.max(readAt ?? 0, point.read_at)
   }
   const posts: Values = {}
-  for (const values of metrics.postValues(ctx, postIds).values())
-    for (const key of ['views', 'interactions', 'clicks'] as const) if (values[key] != null) posts[key] = (posts[key] ?? 0) + values[key]!
-  return { ads: withRatios(ads), posts, sources: [...sources], readAt }
+  const typed = new Set<MetricKey>()
+  for (const result of metrics.postResults(ctx, postIds).values())
+    for (const key of ['views', 'interactions', 'clicks'] as const) {
+      if (result.values[key] == null) continue
+      posts[key] = (posts[key] ?? 0) + result.values[key]!
+      if (result.typed[key]) typed.add(key)
+    }
+  return { ads: withRatios(ads), posts, typed: [...typed], sources: [...sources], readAt }
 }
 
 /** Costs come from Executive and are assigned there. This only shows what is assigned, what waits and what is missing. */
 function costsOf(ctx: Ctx, row: Row, span: Span): CampaignPageData['costs'] {
-  const items: CampaignCost[] = ctx.db
+  const bills = profit.unpaidBills(ctx).filter((b) => b.code === row.code)
+  const charges: CampaignCost[] = ctx.db
     .all(
       `SELECT s.id, s.day, s.kind, s.channel, s.label, s.counted, s.why, s.state, a.amount FROM ex_allocations a JOIN ex_spend s ON s.id=a.spend_id
        WHERE a.brand_id=? AND a.campaign_code=? AND s.gone_at IS NULL AND s.state <> 'void' ORDER BY s.day DESC, s.id LIMIT 200`,
       ctx.brand, row.code,
     )
     .map((s) => ({ id: s.id, day: s.day, kind: s.kind, channel: s.channel, label: s.label, amount: s.amount, counted: !!s.counted && s.state === 'posted', pending: s.state === 'pending', why: s.why }))
+  const items = [...bills.map((b): CampaignCost => ({ id: b.id, day: b.due, kind: 'bill', channel: '', label: b.label, amount: b.amount, counted: false, pending: true, why: '' })), ...charges]
   const from = row.starts_on ?? dayOf(row.created_at)
   const to = [row.ends_on ?? today(ctx), today(ctx)].sort()[0]
-  const connected = profit.freshness(ctx).state !== 'never'
-  const loose = ctx.db.get<{ n: number | null }>(
-    `SELECT sum(max(0, s.amount - coalesce((SELECT sum(a.amount) FROM ex_allocations a WHERE a.spend_id=s.id), 0))) AS n FROM ex_spend s
-     WHERE s.brand_id=? AND s.kind='ads' AND s.counted=1 AND s.state='posted' AND s.gone_at IS NULL AND s.day BETWEEN ? AND ?`,
-    ctx.brand, from, to,
-  )!.n
   return {
     items,
     pending: items.filter((i) => i.pending).reduce((sum, i) => sum + i.amount, 0),
-    unassigned: connected ? (loose ?? 0) : null,
+    // Before the first day of a campaign there is no time in which anything could be missing.
+    unassigned: from > to ? 0 : profit.openCosts(ctx, { from, to }),
     gaps: ctx.db.all<{ month: string; source: string; note: string }>("SELECT month, source, note FROM ex_gaps WHERE brand_id IN ('', ?) AND month BETWEEN ? AND ? ORDER BY month DESC LIMIT 12", ctx.brand, monthOf([from, span.from].sort()[0]), monthOf(to)),
   }
 }
@@ -341,10 +394,11 @@ export function destinations(ctx: Ctx) {
 export function listLinks(ctx: Ctx, input: { campaignId?: string; accountId?: string; q?: string; off?: boolean } = {}) {
   guard(ctx, 'view', 'read')
   const q = (input.q ?? '').trim().toLowerCase()
-  const rows = ctx.db.all(
-    `${LINK} AND c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=? OR c.code=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
+  const rows = linkRows(
+    ctx,
+    `c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=? OR c.code=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
      ORDER BY c.status='ended', l.created_at DESC, l.rowid DESC LIMIT 200`,
-    ctx.brand, input.off ? 1 : 0, input.campaignId ?? '', input.campaignId ?? '', (input.campaignId ?? '').toUpperCase(), input.accountId ?? '', input.accountId ?? '', q, q,
+    input.off ? 1 : 0, input.campaignId ?? '', input.campaignId ?? '', (input.campaignId ?? '').toUpperCase(), input.accountId ?? '', input.accountId ?? '', q, q,
   )
   return { items: rows.map((row) => toLink(ctx, row)) }
 }
@@ -605,12 +659,18 @@ export function createLinks(ctx: Ctx, campaignId: string, input: { links: NewLin
     check(!campaign.archived_at, 'This campaign is archived. Bring it back first.', 409)
     return insertLinks(ctx, campaign, input.links, fixed)
   })
-  return { links: ids.map((id) => toLink(ctx, linkRow(ctx, id))) }
+  return { links: linkRows(ctx, 'l.id IN (SELECT value FROM json_each(?)) ORDER BY l.rowid', JSON.stringify(ids)).map((row) => toLink(ctx, row)) }
 }
 
 export type LinkChange = { version: number; label?: string; placement?: string; platform?: string; accountId?: string | null; assetId?: string | null; to?: Destination; utm?: NewLink['utm']; budget?: number | null; active?: boolean }
 
-/** Everything but the code and the campaign can change. The code is what orders are matched with, so it stays for good. */
+/** What decides where people end up. */
+const LEADS = ['dest_kind', 'dest_url', 'page_id', 'status']
+
+/**
+ * Everything but the code and the campaign can change. The code is what orders are matched with, so it stays for good. Where a link
+ * leads is part of what the public gets: once people use it, or something with it was approved, that is an approver's decision.
+ */
 export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
   guard(ctx, 'create', 'campaigns.write')
   const row = linkRow(ctx, id)
@@ -642,6 +702,12 @@ export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
   if (input.budget !== undefined) changes.budget = cleanAmount(input.budget)
   if (input.active !== undefined) changes.status = input.active ? 'active' : 'off'
   const changed = Object.keys(changes).filter((name) => changes[name] !== row[name])
+  const uses = changed.some((name) => LEADS.includes(name)) ? approvedUses(ctx, row) : 0
+  if (!mayDecide(ctx)) {
+    const moves = changed.some((name) => name !== 'status' && LEADS.includes(name))
+    check(!moves || !(row.opened || row.approved || uses), 'This link is already in use, so only an approver can change where it leads. You can make a new link instead.', 403, {}, 'approver-only')
+    check(!changed.includes('status') || !(row.approved || uses), 'This link is part of something that was approved or waits for approval. Only an approver can switch it off or on.', 403, {}, 'approver-only')
+  }
   if (changed.length)
     ctx.db.tx(() => {
       ctx.db.run(`UPDATE links SET ${changed.map((n) => n + '=?, ').join('')}updated_at=?, version=version+1 WHERE id=? AND brand_id=?`, ...changed.map((n) => changes[n]), ctx.now, row.id, ctx.brand)
@@ -655,16 +721,16 @@ export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
         after: Object.fromEntries(changed.map((name) => [name, changes[name]])),
       })
     })
-  return toLink(ctx, linkRow(ctx, row.id))
+  return { ...toLink(ctx, linkRow(ctx, row.id)), uses }
 }
 
-/** For a mistake that nobody has used yet. A link that somebody opened can only be switched off, so its results never lose their name. */
+/** For a mistake that nobody has used yet. Any other link can only be switched off, so its results keep their name and buttons their target. */
 export function removeLink(ctx: Ctx, id: string, input: { version: number }): void {
   guard(ctx, 'create', 'campaigns.write')
   check(!isAgent(ctx.actor), 'Only a person can delete a link. Switch it off instead.', 403, {}, 'person-only')
   const row = linkRow(ctx, id)
   if (row.version !== input.version) throw new Problem(409, 'Somebody changed this link in the meantime. Look at it again first.', {}, 'stale')
-  check(!row.used, 'This link was already used, so it stays with its results. Switch it off instead.', 409, {}, 'used')
+  check(!row.used && !approvedUses(ctx, row), 'This link was already used, so it stays with its results. Switch it off instead.', 409, {}, 'used')
   ctx.db.tx(() => {
     ctx.db.run('DELETE FROM links WHERE id=? AND brand_id=?', row.id, ctx.brand)
     touch(ctx, 'campaigns')

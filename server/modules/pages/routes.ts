@@ -39,6 +39,7 @@ export function pageRoutes(app: App) {
     return pages.createPage(call.ctx, { ...page, ...input })
   })
   r.get('/api/b/:brand/pages/:id', 'view', ({ ctx, params }) => pages.getPage(ctx, params.id))
+  r.get('/api/b/:brand/pages/:id/leads', 'view', ({ ctx, params }) => pages.leadsHere(ctx, params.id))
   r.get('/api/b/:brand/pages/:id/revisions/:n', 'view', ({ ctx, params }) => pages.getRevision(ctx, params.id, Number(params.n)))
   r.patch('/api/b/:brand/pages/:id', 'create', async (call) => {
     const { rest, page } = split(await call.body(2_000_000), ['version', 'campaignId'])

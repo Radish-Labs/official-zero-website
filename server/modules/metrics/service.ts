@@ -1,30 +1,34 @@
 import { guard, type Ctx } from '../../core/ctx.ts'
+import { nameOfStamp } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
-import { json } from '../../core/db.ts'
+import { json, type Row } from '../../core/db.ts'
 import { METRICS, isMetric, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { ACCOUNT_KEYS, COUNTING_CHANGES, DEFAULT_STRIP, STRIP_MAX, lengthOf, type Cell, type Note, type Period, type Report, type ReportAccount, type SeriesReport } from '../../../shared/analytics.ts'
 import { daysFrom, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
+import type { Stamp } from '../../../shared/types.ts'
 import { freshness } from '../profit/facade.ts'
-import { basics, cellOf, loadGrid, type Grid } from './grid.ts'
-import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type Scope } from './scope.ts'
-import { customCell, listCustom, mixesChannels, ownPart, valuesOf } from './custom.ts'
-import { countedSince } from './facade.ts'
+import { PARTS, addsUpPosts, basics, cellOf, loadGrid, type Grid } from './grid.ts'
+import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type BrandNumbers, type Scope } from './scope.ts'
+import { gridsOf, listCustom, mixesChannels, ownPart, valuesOf, workOut } from './custom.ts'
+import { wayDays } from './known.ts'
+import { countedSince } from './site.ts'
 
 export const PLATFORM_KEYS = [...ACCOUNT_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]
 export const nameOf = (platform: string) => PLATFORMS[platform as Platform]?.name ?? platform
 
 /** Every number for one part of the brand and one period. */
 export function totalsFor(ctx: Ctx, scope: Scope) {
-  const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
-  const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
+  const grid = gridsOf(ctx, scope)
+  const now = grid(scope.period)
+  const old = scope.before && grid(scope.before)
   const totals: Record<string, Cell> = {}
   const list = inPlay(scope)
   for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, list)
   const brand = brandCells(ctx, scope)
   Object.assign(totals, brand.cells)
   const custom = listCustom(ctx)
-  for (const metric of custom) if (!metric.archived) totals[metric.id] = customCell(metric.formula, { scope, now, old, brand })
+  for (const metric of custom) if (!metric.archived) totals[metric.id] = workOut(ctx, metric.formula, { scope, grid, brand }).cell
   return { totals, custom, now, old, brand }
 }
 
@@ -58,7 +62,7 @@ export function report(ctx: Ctx, ask: Ask): Report {
       }
     })
     .filter((a) => !a.archived || a.known > 0 || scope.accounts.some((c) => c.id === a.id && scope.filtered))
-  const fresh = freshness(ctx)
+  const money = brand.over(period)
   const any = ctx.db.get("SELECT 1 FROM metric_points WHERE brand_id=? AND subject IN ('account','post') LIMIT 1", ctx.brand)
   return {
     period,
@@ -71,14 +75,21 @@ export function report(ctx: Ctx, ask: Ask): Report {
     posts: [...counts.values()].reduce((s, n) => s + n, 0),
     basis: scope.choice ? 'posts' : 'accounts',
     chosen: { posts: scope.choice?.ids.size ?? null, links: linksOf(ctx, scope)?.length ?? null },
-    notes: notesFor(scope, totals, accounts),
+    notes: notesFor(ctx, scope, totals, accounts),
     strip: stripOf(ctx),
     readAt: Math.max(0, ...accounts.filter((a) => scope.accounts.some((c) => c.id === a.id)).map((a) => a.readAt ?? 0)) || null,
-    money: { ...fresh, complete: brand.now.complete, notes: brand.now.notes },
-    site: { counted: !!countedSince(ctx) },
+    money: { ...freshness(ctx), complete: money.complete, notes: money.notes },
+    site: { counted: !!countedSince(ctx), steps: stepsOf(ctx, scope, brand) },
     options: optionsOf(ctx),
-    empty: !accountsOf(ctx).some((a) => !a.archived_at) ? 'accounts' : !any && !countedSince(ctx) && !Object.values(brand.now.values).some((v) => v != null) ? 'numbers' : null,
+    empty: !accountsOf(ctx).some((a) => !a.archived_at) ? 'accounts' : !any && !countedSince(ctx) && !Object.values(money.values).some((v) => v != null) ? 'numbers' : null,
   }
+}
+
+/** From a visit to a paid order, see `wayDays`. */
+function stepsOf(ctx: Ctx, scope: Scope, brand: BrandNumbers): Report['site']['steps'] {
+  const days = wayDays(ctx, scope.period)
+  const { values } = days ? brand.over(days) : { values: {} as Values }
+  return { days, values: Object.fromEntries((['visits', 'carts', 'checkouts', 'orders', 'handoffs'] as const).map((k) => [k, values[k] ?? null])) }
 }
 
 /** Which days of the period each account has numbers for. */
@@ -92,17 +103,19 @@ export function coverageOf(ctx: Pick<Ctx, 'db' | 'brand'>, period: Period, accou
   const last = new Map<string, { newest: Day; readAt: number; sources: Set<string> }>()
   for (const row of ctx.db.all<{ account_id: string; source: string; newest: Day; read_at: number }>('SELECT account_id, source, max(day) AS newest, max(read_at) AS read_at FROM metric_coverage WHERE brand_id=? GROUP BY account_id, source', ctx.brand)) {
     const entry = last.get(row.account_id)
-    if (!entry) last.set(row.account_id, { newest: row.newest, readAt: row.read_at, sources: new Set([row.source]) })
+    // Typing a number is no reading: "Last read" stays the time at which the network or its file spoke.
+    const readAt = row.source.startsWith('typed:') ? 0 : row.read_at
+    if (!entry) last.set(row.account_id, { newest: row.newest, readAt, sources: new Set([row.source]) })
     else {
       if (row.newest > entry.newest) entry.newest = row.newest
-      entry.readAt = Math.max(entry.readAt, row.read_at)
+      entry.readAt = Math.max(entry.readAt, readAt)
       entry.sources.add(row.source)
     }
   }
   for (const row of ctx.db.all<{ account_id: string; day: Day }>('SELECT DISTINCT account_id, day FROM metric_coverage WHERE brand_id=? AND day>=? AND day<=?', ctx.brand, period.from, period.to)) add(row.account_id, row.day)
   for (const { id } of accounts) {
     const found = last.get(id)
-    out.set(id, { days: days.get(id)?.size ?? 0, newest: found?.newest ?? null, readAt: found?.readAt ?? null, sources: [...(found?.sources ?? [])] })
+    out.set(id, { days: days.get(id)?.size ?? 0, newest: found?.newest ?? null, readAt: found?.readAt || null, sources: [...(found?.sources ?? [])] })
   }
   return out
 }
@@ -117,8 +130,8 @@ function postCounts(ctx: Ctx, scope: Scope): Map<string, number> {
 }
 
 /** What a careful reader should know about these numbers. The most important one comes first. */
-function notesFor(scope: Scope, totals: Record<string, Cell>, accounts: ReportAccount[]): Note[] {
-  const notes: Note[] = []
+function notesFor(ctx: Ctx, scope: Scope, totals: Record<string, Cell>, accounts: ReportAccount[]): Note[] {
+  const notes: Note[] = typedNote(ctx, scope)
   const inUse = accounts.filter((a) => scope.accounts.some((c) => c.id === a.id))
   const talking = inUse.filter((a) => a.known > 0)
   const quiet = inUse.filter((a) => !a.known && !a.archived)
@@ -131,13 +144,37 @@ function notesFor(scope: Scope, totals: Record<string, Cell>, accounts: ReportAc
   for (const change of changesIn(scope)) notes.push({ text: change.text })
   return notes
 }
+/** What somebody typed for these days. Every number that uses it says so next to it; this says for which accounts, and who. */
+type Typed = { account_id: string; subject: string; subject_id: string; metric: string; day: Day; by: Stamp }
+function typedPoints(ctx: Pick<Ctx, 'db' | 'brand'>, scope: Scope): Typed[] {
+  return ctx.db
+    .all<Typed & { by: string }>(
+      `SELECT p.account_id, p.subject, p.subject_id, p.metric, p.day, json_extract(r.counts, '$.by') AS by FROM metric_points p JOIN sync_runs r ON r.id=p.run
+       WHERE r.source='typed' AND p.brand_id=? AND p.day>=? AND p.day<=? ORDER BY p.day`,
+      ctx.brand, scope.period.from, scope.period.to,
+    )
+    .filter((p) => (scope.choice ? p.subject === 'post' && scope.choice.ids.has(p.subject_id) : scope.accounts.some((a) => a.id === p.account_id)))
+    .filter((p) => p.subject !== 'account' || !addsUpPosts(ctx, p.account_id, p.metric))
+    .map((p) => ({ ...p, by: json<Stamp>(p.by, { type: 'system', id: '', name: '' }) }))
+}
+const namesOf = (points: Typed[]) => [...new Set(points.map((p) => nameOfStamp(p.by)))].join(', ')
+export function typedNote(ctx: Pick<Ctx, 'db' | 'brand'>, scope: Scope): Note[] {
+  const points = typedPoints(ctx, scope)
+  if (!points.length) return []
+  const accounts = scope.all.filter((a) => points.some((p) => p.account_id === a.id)).map((a) => `${nameOf(a.platform)} ${a.handle}`)
+  return [{ typed: true, text: '{accounts}: some of these numbers were typed in by {names}. No network reported them.', vars: { accounts: accounts.join(', '), names: namesOf(points) } }]
+}
+
 const changesIn = (scope: Scope) =>
   COUNTING_CHANGES.filter((c) => scope.accounts.some((a) => a.platform === c.platform) && c.day > (scope.before?.from ?? scope.period.from) && c.day <= scope.period.to)
 
 export function optionsOf(ctx: Pick<Ctx, 'db' | 'brand'>): Report['options'] {
   return {
     formats: ctx.db.all<{ format: string }>("SELECT DISTINCT format FROM posts WHERE brand_id=? AND delivery='live' AND deleted_at IS NULL ORDER BY format", ctx.brand).map((r) => r.format),
-    campaigns: ctx.db.all<{ id: string; code: string; name: string }>("SELECT id, code, name FROM campaigns WHERE brand_id=? AND archived_at IS NULL AND status<>'draft' ORDER BY coalesce(starts_on, '') DESC, seq DESC LIMIT 200", ctx.brand),
+    // A campaign in the archive keeps its numbers, so it can still be chosen. It stands at the end.
+    campaigns: ctx.db
+      .all<Row>("SELECT id, code, name, archived_at FROM campaigns WHERE brand_id=? AND status<>'draft' ORDER BY archived_at IS NOT NULL, coalesce(starts_on, '') DESC, seq DESC", ctx.brand)
+      .map((c) => ({ id: c.id, code: c.code, name: c.name, archived: !!c.archived_at })),
   }
 }
 
@@ -204,6 +241,12 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
     if (out.before && !out.before.values.some(Boolean)) out.before = null
   }
   out.marks = COUNTING_CHANGES.filter((c) => c.metrics.includes(key) && c.day >= period.from && c.day <= period.to && scope.accounts.some((a) => a.platform === c.platform)).map((c) => ({ day: c.day, platform: c.platform, text: c.text }))
+  const kinds = basics(key).flatMap((k) => (k === 'interactions' ? [k, ...PARTS] : k === 'growth' ? [k, 'follows', 'unfollows', 'followers'] : [k])) as string[]
+  const typed = typedPoints(ctx, scope).filter((p) => kinds.includes(p.metric) && now.lines.get(p.account_id)?.get(basics(key).at(-1)!)?.typed)
+  for (const a of scope.accounts) {
+    const mine = typed.filter((p) => p.account_id === a.id)
+    if (mine.length) out.marks.push({ day: mine[0].day, ...(mine.at(-1)!.day === mine[0].day ? {} : { to: mine.at(-1)!.day }), platform: a.platform as Platform, text: '{account}: typed in by {names}.', vars: { account: `${nameOf(a.platform)} ${a.handle}`, names: namesOf(mine) } })
+  }
   return out
 }
 
@@ -264,7 +307,7 @@ function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, for
   const brandAt = (i: number): Values => Object.fromEntries([...Object.entries(site), ...Object.entries(money)].map(([k, list]) => [k, list[i]]))
   if (formula) {
     const names = valuesOf(formula)
-    const website = mixesChannels(names.brand) && !scope.campaign && !scope.filtered && !scope.formats.length ? websiteDays(ctx, period, scope) : null
+    const website = mixesChannels(names.brand) && !scope.formats.length && !linksOf(ctx, scope) ? websiteDays(ctx, period, scope) : null
     const grid = names.platform.length ? loadGrid(ctx, period, scope.accounts, names.platform, scope.choice) : null
     const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k))) : []
     return days.map((_, i) => {

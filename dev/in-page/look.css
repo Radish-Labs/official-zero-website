@@ -1,0 +1,31 @@
+/* The start screen and the small button of the preview. Colours come from the dashboard. */
+#in-page { position: fixed; inset: 0; z-index: 500; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; padding: 32px 20px; overflow: auto; background: var(--so-frame); color: #ededed; text-align: center; }
+#in-page h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+#in-page > p { max-width: 42ch; margin: 0 0 12px; color: #a8a8a8; font-size: 14px; line-height: 1.5; }
+#in-page > u { display: block; width: 220px; height: 3px; overflow: hidden; border-radius: 9px; background: rgba(255, 255, 255, 0.12); }
+#in-page > u i { display: block; width: 0; height: 100%; border-radius: 9px; background: #c9a0ff; transition: width 0.3s; }
+#in-page.is-ready > u { display: none; }
+.ip-people { display: grid; gap: 4px; width: 100%; text-align: left; }
+#in-page .ip-people { width: min(420px, 100%); }
+.ip-people button { display: grid; grid-template-columns: 34px 1fr; gap: 0 12px; align-items: center; width: 100%; min-height: 48px; padding: 7px 12px; border: 1px solid transparent; border-radius: 16px; background: transparent; color: inherit; text-align: left; transition: background-color 0.25s; }
+#in-page .ip-people button { border-color: rgba(255, 255, 255, 0.1); background: #171717; min-height: 58px; }
+.ip-people button:hover { background: var(--so-card2); }
+#in-page .ip-people button:hover { background: #222; }
+.ip-people button.is-on { border-color: var(--so-line2); background: var(--so-card2); }
+.ip-people b { grid-row: 1 / 3; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--so-line2); border-radius: 50%; font-size: 13px; font-weight: 600; }
+.ip-people strong { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.ip-people small { color: var(--so-ink3); font-size: 12px; line-height: 1.35; }
+#in-page small { color: #8c8c8c; }
+.ip-open { position: fixed; right: 0; top: 50%; z-index: 300; display: grid; place-items: center; width: 30px; height: 46px; border: 1px solid var(--so-line2); border-right: 0; border-radius: 14px 0 0 14px; background: var(--so-card); color: var(--so-ink2); box-shadow: var(--so-sh2); }
+.ip-open:hover { color: var(--so-ink); }
+.ip-open svg { width: 16px; height: 16px; }
+.ip-panel { position: fixed; right: 38px; top: 50%; z-index: 301; width: min(330px, calc(100vw - 56px)); max-height: calc(100svh - 24px); padding: 18px; overflow: auto; border: 1px solid var(--so-line2); border-radius: 24px; background: var(--so-panel); box-shadow: var(--so-sh2); color: var(--so-ink); transform: translateY(-50%); }
+.ip-panel h2 { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+.ip-panel h3 { margin: 14px 0 6px; color: var(--so-ink2); font-size: 12.5px; font-weight: 600; }
+.ip-panel p { margin: 0; color: var(--so-ink3); font-size: 12.5px; line-height: 1.45; }
+.ip-act { display: block; width: 100%; min-height: 40px; margin-top: 12px; padding: 8px 14px; border: 1px solid var(--so-line2); border-radius: 18px; background: transparent; color: var(--so-ink); font-size: 13.5px; font-weight: 500; text-align: left; }
+.ip-act:hover { border-color: var(--so-ink3); background: var(--so-card); }
+.ip-act small { display: block; margin-top: 2px; color: var(--so-ink3); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
+.ip-row { display: flex; gap: 8px; }
+.ip-row .ip-act { margin: 0; text-align: center; }
+.ip-say { position: fixed; left: 50%; top: 18px; z-index: 400; width: max-content; max-width: min(440px, calc(100vw - 32px)); padding: 11px 18px; border: 1px solid var(--so-line2); border-radius: 22px; background: var(--so-card); box-shadow: var(--so-sh2); color: var(--so-ink); font-size: 13.5px; transform: translateX(-50%); }

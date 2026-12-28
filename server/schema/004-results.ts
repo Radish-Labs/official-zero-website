@@ -12,11 +12,13 @@ CREATE TABLE metric_points (
   kind TEXT NOT NULL CHECK (kind IN ('day','total')),
   day TEXT NOT NULL,
   value REAL NOT NULL,                             -- a number that nobody reported has no row at all
-  source TEXT NOT NULL,                            -- buffer, meta, youtube, tiktok, shopee, file, person, demo
+  source TEXT NOT NULL,                            -- buffer, meta, youtube, tiktok, demo; or by hand: file, person, assistant
+  run INTEGER,                                     -- the file or the typed set it came with (sync_runs), so both can be taken back; empty: a network reported it
   read_at INTEGER NOT NULL,
   PRIMARY KEY (subject, subject_id, metric, kind, day)
 ) STRICT;
 CREATE INDEX metric_points_brand ON metric_points (brand_id, subject, metric, day);
+CREATE INDEX metric_points_run ON metric_points (run) WHERE run IS NOT NULL;
 
 -- Which days a source really covered. A day without a row is unknown, not zero.
 CREATE TABLE metric_coverage (
@@ -47,7 +49,7 @@ CREATE TABLE custom_metrics (
 -- One row per visit to an outside service, so “last refresh” is a fact.
 CREATE TABLE sync_runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  source TEXT NOT NULL,                            -- executive, or the provider of a connection
+  source TEXT NOT NULL,                            -- executive, the provider of a connection, or file and typed for what came by hand
   scope TEXT NOT NULL DEFAULT '',                  -- the connection or account; empty for Executive
   brand_id TEXT,
   started_at INTEGER NOT NULL,
@@ -192,13 +194,16 @@ CREATE TABLE ex_gaps (
   seen_at INTEGER NOT NULL
 ) STRICT;
 
--- A person may give an order without a link to a campaign. This survives every sync.
+-- A person may give an order without a link to a campaign. This survives every sync. An order can hold products of two brands, and each
+-- team decides, reads and takes back for itself.
 CREATE TABLE order_credits (
-  order_id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL,
+  brand_id TEXT NOT NULL,
   campaign_id TEXT,                                -- null: looked at, and it belongs to no campaign
   note TEXT NOT NULL,
   by TEXT NOT NULL,
-  at INTEGER NOT NULL
+  at INTEGER NOT NULL,
+  PRIMARY KEY (order_id, brand_id)
 ) STRICT;
 `,
 }

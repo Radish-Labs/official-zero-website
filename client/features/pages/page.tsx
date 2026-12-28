@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PlaceProps } from '../../app/app.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
-import { refresh, send, useAction, useApi } from '../../app/api.ts'
+import { send, useAction, useApi } from '../../app/api.ts'
 import { navigate, useQuery } from '../../app/router.tsx'
 import { useAt, useBrand, useBrandId, useCan, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
@@ -10,11 +10,12 @@ import { Dot, Empty, Ready, Table, ago, type Column } from '../../ui/data.tsx'
 import { Dialog, MoreMenu } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Thumb } from '../../ui/media.tsx'
-import { toast, toastError } from '../../ui/toast.tsx'
+import { toastError } from '../../ui/toast.tsx'
 import { MISSING, num } from '../../../shared/money.ts'
 import { TEMPLATES } from '../../../shared/page-templates.ts'
 import { TOPICS, hasTopics, pagePath, slugify, type BlockType, type PageBoard, type PageCard, type PageFull, type PageKind } from '../../../shared/pages.ts'
 import { cut } from '../../../shared/text.ts'
+import { useAway } from './away.ts'
 import { BOARD, liveState } from './words.ts'
 import './pages.css'
 
@@ -152,14 +153,7 @@ function List({ rows, counted, open }: { rows: PageCard[]; counted: boolean; ope
     const made = await send<PageFull>('POST', at('/pages'), { kind: page.kind, from: page.id, title: cut(t('{title} (copy)', { title: page.title }), 120) })
     navigate(go(`/editor/${made.id}`))
   }, toastError)
-  const [away] = useAction(async (page: PageCard) => {
-    const again = () => (refresh(at('/pages')), refresh(at('/counts')))
-    await send('DELETE', at(`/pages/${page.id}?version=${page.version}`))
-    again()
-    toast(t('“{title}” is deleted.', { title: page.title || t('Untitled') }), {
-      action: { label: t('Undo'), run: () => void send('POST', at(`/pages/${page.id}/restore`)).then(again, toastError) },
-    })
-  }, toastError)
+  const away = useAway()
   const columns: Column<PageCard>[] = [
     {
       key: 'title',

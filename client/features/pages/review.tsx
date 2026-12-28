@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api } from '../../app/api.ts'
+import { api, useApi } from '../../app/api.ts'
 import { useAt, useBrand } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, Select, TextArea, cx } from '../../ui/controls.tsx'
-import { Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
+import { Alert, Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import { comparePages, diffWords, stops, type Change, type PageDoc, type PageFull, type PageMedia } from '../../../shared/pages.ts'
+import { comparePages, diffWords, stops, type Change, type PageDoc, type PageFull, type PageLead, type PageMedia } from '../../../shared/pages.ts'
 
 type Act = { page: PageFull; busy: boolean; close: () => void }
 
@@ -96,6 +96,17 @@ export function PublishDialog({ page, busy, close, publish }: Act & { publish: (
   )
 }
 
+/** What still sends people to this page, so that nobody takes it away without knowing. */
+export function LeadsHere({ id }: { id: string }) {
+  const leads = useApi<PageLead[]>(useAt()(`/pages/${id}/leads`)).data
+  if (!leads?.length) return null
+  return (
+    <Alert tone="amber" title={tn(leads.length, '{n} approved post or page leads here', '{n} approved posts and pages lead here')}>
+      {t('Change this too, or people end up nowhere: {names}', { names: leads.slice(0, 5).map((one) => one.title).join(' · ') })}
+    </Alert>
+  )
+}
+
 /** The reviewer's words, and the answer to them. */
 export function Note({ page, reply }: { page: PageFull; reply?: boolean }) {
   if (!page.note && !(reply && page.reply)) return null
@@ -157,6 +168,27 @@ export function CompareDialog({ page, now, from: first, to: second, versions, cl
         <Select value={String(to)} onChange={(v) => setTo(Number(v))} options={options} aria-label={t('Newer version')} />
       </div>
       {!changes ? <Worm /> : !changes.length ? <Empty icon="check" title={t('These versions are the same.')} small /> : <ChangeList changes={changes} media={media} />}
+    </Dialog>
+  )
+}
+
+/** What somebody else changed since this person read the page. A decision waits until they have looked at it. */
+export function ChangedDialog({ read, page, close, seen }: { read: PageFull; page: PageFull; close: () => void; seen: () => void }) {
+  return (
+    <Dialog
+      title={t('What changed just now')}
+      note={t('{name} saved a new version {when}.', { name: nameOf(page.updatedBy), when: ago(page.updatedAt) })}
+      size="wide"
+      close={close}
+      className="pg-diff"
+      footer={
+        <>
+          <Button onClick={close}>{t('Close')}</Button>
+          <Button kind="main" onClick={seen} data-autofocus>{t('I have seen it')}</Button>
+        </>
+      }
+    >
+      <ChangeList changes={comparePages(read.doc, page.doc)} media={{ ...read.media, ...page.media }} />
     </Dialog>
   )
 }

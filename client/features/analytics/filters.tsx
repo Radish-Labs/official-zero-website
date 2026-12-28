@@ -5,6 +5,7 @@ import { PeriodPicker } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Popover, Sheet, usePhone } from '../../ui/overlay.tsx'
 import type { Report } from '../../../shared/analytics.ts'
+import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { beforeLabel, colourOf, formatName, nameOf, type Filters } from './bits.tsx'
 
 type Props = { filters: Filters; set: (next: Partial<Filters>) => void; report: Report | undefined }
@@ -73,7 +74,7 @@ function CampaignSelect({ filters, set, report, label }: Props & { label?: boole
   const campaigns = report?.options.campaigns ?? []
   if (!campaigns.length) return null
   return (
-    <Select small={!label} label={label ? t('Campaign') : undefined} aria-label={t('Campaign')} value={filters.campaign} onChange={(campaign) => set({ campaign })} empty={t('All campaigns')} options={campaigns.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} className={cx('an-campaign', filters.campaign && 'an-on')} />
+    <Select small={!label} label={label ? t('Campaign') : undefined} aria-label={t('Campaign')} value={filters.campaign} onChange={(campaign) => set({ campaign })} empty={t('All campaigns')} options={[...campaigns.map((c) => ({ value: c.id, label: `${c.code} ${c.name}${c.archived ? ` (${t('Archived')})` : ''}` })), { value: NO_CAMPAIGN, label: t('Without a campaign') }]} className={cx('an-campaign', filters.campaign && 'an-on')} />
   )
 }
 
