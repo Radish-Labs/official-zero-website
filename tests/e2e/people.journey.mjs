@@ -123,7 +123,11 @@ export async function run({ demo, as, device, phone, browser, picture }) {
   // The last day.
   await team()
   await box().getByRole('button', { name: /Bayu/ }).click()
-  await box().getByRole('button', { name: 'Remove' }).click()
+  // The button asks once more. A double press asks too, and does not answer as well.
+  await box().getByRole('button', { name: 'Remove' }).dblclick()
+  await box().getByRole('button', { name: 'Remove Bayu?' }).waitFor()
+  await sari.waitForTimeout(500)
+  check((await bayu.evaluate(async () => (await fetch('/api/b/zero/posts')).status)) === 200, 'a double press removes nobody')
   await box().getByRole('button', { name: 'Remove Bayu?' }).click()
   await until('Bayu is out', () => bayu.evaluate(async () => [401, 404].includes((await fetch('/api/b/zero/posts')).status)))
   check(!errors.length, 'the pages of Bayu work without errors', errors)

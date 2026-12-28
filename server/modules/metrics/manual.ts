@@ -81,7 +81,7 @@ export function addNumbers(ctx: Ctx, input: ManualInput): ManualResult {
   const old = points.map(stored.placeOf).filter((row) => !!row)
   const run = ctx.db.tx(() => {
     audit(ctx, 'metrics.typed', { type, id, name: name || about }, `${day}: ${points.map((p) => `${p.metric} ${p.value}`).join(', ')}`.slice(0, 400))
-    return bringIn(ctx, 'typed', { scope, name, about: { from: day, to: day, ...(type === 'campaign' ? { campaigns: [id] } : {}) }, points, old, days: type === 'account' ? [day] : [] })
+    return bringIn(ctx, 'typed', { scope, name, about: { from: day, to: day, ...(type === 'campaign' ? { campaigns: [id] } : type === 'post' ? { post: id } : {}) }, points, old, days: type === 'account' ? [day] : [] })
   })
   return { run, saved: points.length, replaced: old.length, kept, platform, about }
 }

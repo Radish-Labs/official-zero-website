@@ -82,7 +82,7 @@ function Plot({ label, steps, series, format, short, height = 220, references, m
   const [low, high] = [axis[0], axis.at(-1)!]
   const y = (v: number) => TOP + (1 - (v - low) / (high - low)) * (height - TOP - BOTTOM)
   const area: Area = { x, y, left, right: left + inner, slot, height, floor: height - BOTTOM, width }
-  const shown = labelled(count, inner)
+  const shown = labelled(count, slot, Math.max(0, ...steps.map((s) => s.label.length)), !band)
 
   const near = (event: PointerEvent) => {
     const px = event.clientX - box.current!.getBoundingClientRect().left

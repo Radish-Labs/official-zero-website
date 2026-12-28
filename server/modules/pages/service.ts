@@ -327,7 +327,7 @@ export function createPage(ctx: Ctx, input: NewPage): PageFull {
     saveRevision(ctx, id, 1, digest, doc, reply)
     event(ctx, { id, revision: 1 }, 'created', submit ? '' : reply, from ? { from } : undefined)
     if (submit) event(ctx, { id, revision: 1 }, 'submitted', reply)
-    audit(ctx, submit ? 'page.submitted' : 'page.created', { type: 'page', id, name: doc.title }, reply)
+    audit(ctx, submit ? 'page.submitted' : 'page.created', { type: 'page', id, name: doc.title }, reply, { new: true })
     touch(ctx, 'pages')
   })
   return getPage(ctx, id)
