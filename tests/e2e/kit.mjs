@@ -108,12 +108,12 @@ export async function person(browser, demo, login, device, { theme = 'dark', lan
 }
 
 /** An outside app such as Claude or ChatGPT, connected for one person. `call` returns what the tool answered. */
-export async function app(demo, login, { brands, scopes } = {}) {
+export async function app(demo, login, { brands, scopes, name } = {}) {
   const keys = join(demo.home, `keys-${login}-${Math.random().toString(36).slice(2, 7)}.json`)
   const run = (...args) => new Promise((done, failed) =>
     execFile(process.execPath, [...quiet, 'dev/mcp-client.mjs', ...args, '--url', demo.url], { cwd: root, env: { ...process.env, MCP_KEYS: keys }, maxBuffer: 1 << 26, timeout: 20_000 }, (error, stdout, stderr) =>
       error ? failed(new Error((stderr || stdout || String(error)).trim())) : done(stdout.trim())))
-  await run('connect', '--as', login, ...(brands ? ['--brands', brands] : []), ...(scopes ? ['--scopes', scopes] : []))
+  await run('connect', '--as', login, ...(brands ? ['--brands', brands] : []), ...(scopes ? ['--scopes', scopes] : []), ...(name ? ['--name', name] : []))
   const parse = (text) => { try { return JSON.parse(text) } catch { return text } }
   return {
     // A picture or a longer text can follow behind the answer, which is the JSON in front.
@@ -197,6 +197,17 @@ export async function playwright() {
   const { execFileSync } = await import('node:child_process')
   try { return createRequire(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim() + '/')('playwright') } catch {}
   throw new Error('These tests need a browser. Run: npm install --no-save playwright && npx playwright install chromium')
+}
+
+/** A quick swipe of a finger from the middle of something: down on the glass, `by` pixels up or down within a blink, and off again. */
+export async function flick(page, target, by) {
+  const box = await target.boundingBox()
+  const finger = await page.context().newCDPSession(page)
+  const at = (part) => [{ x: box.x + box.width / 2, y: box.y + box.height / 2 + by * part }]
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+  for (const part of [0.04, 0.12, 0.25, 0.45, 0.7, 1]) await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(part) })
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await finger.detach()
 }
 
 /** Waits until nothing fades or slides any more. What moves for ever, such as a waiting sign, does not count. */

@@ -738,6 +738,13 @@ function Pull({ open, onOpen, head, children }: { open: boolean; onOpen: (open: 
   useEffect(() => {
     if (!open) body.current?.scrollTo(0, 0)
   }, [open])
+  useEffect(() => {
+    // A quick pull is ours. Otherwise the browser takes it for the start of a glide, and the next tap would only stop that.
+    const head = box.current!.firstElementChild as HTMLElement
+    const keep = (event: TouchEvent) => Math.abs(grip.current?.moved ?? 0) > 4 && event.cancelable && event.preventDefault()
+    head.addEventListener('touchmove', keep, { passive: false })
+    return () => head.removeEventListener('touchmove', keep)
+  }, [])
   const drag = (y: number | null) => {
     const el = box.current!
     el.classList.toggle('is-held', y !== null)

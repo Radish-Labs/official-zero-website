@@ -109,6 +109,16 @@ async function run(device) {
   at('Executive knows the campaign without anybody typing it there')
   await until('the campaign arrived in Executive', async () => JSON.stringify(await books('marketing_campaigns')).includes(campaign.code), { timeout: 20_000, every: 500 })
 
+  const sari = await person(browser, demo, 'sari', device)
+  open.push(sari.context())
+  /** Visits, carts and checkouts of one brand on its website today. For one campaign, or for everybody. */
+  const counted = async (name, code = '') => {
+    const { rows } = (await sari.api(`/api/b/${name}/analytics/table?from=${today}&to=${today}&measures=visits,carts,checkouts&by=${code ? 'campaign' : 'none'}`)).body
+    const { values } = rows.find((row) => !code || row.label.startsWith(code)) ?? { values: {} }
+    return ['visits', 'carts', 'checkouts'].map((key) => values[key]?.value ?? 0)
+  }
+  const seen = { zero: await counted('zero'), zfit: await counted('zfit') }
+
   at('Somebody opens the link, looks at a syrup, and comes back later without it')
   const before = await feed(`orders&from=${today}&to=${today}`)
   const first = await buyer(device, { 'full-name': 'Pembeli Satu', phone: device === 'phone' ? '081200000011' : '081200000012', email: 'satu@example.com', address: 'Jl. Contoh No. 1' })
@@ -132,6 +142,12 @@ async function run(device) {
   check(one.attribution?.link === mk && one.attribution.campaign === campaign.code, 'the first order kept the link of the first visit', one.attribution)
   check(!two.attribution?.link, 'the second one has none', two.attribution)
   check(one.lines.length === 2 && new Set(one.lines.map((l) => l.brand)).size === 2, 'the first order has a line of ZERO and one of ZFIT', one.lines)
+
+  at('Marketing counted everybody who came, also without a link')
+  // The first one had three tabs open, the second one had one. What the first one bought of ZFIT makes one of the tabs a visit of ZFIT too.
+  const grown = async (name, code) => (await counted(name, code)).map((n, i) => n - (code ? 0 : seen[name][i])).join()
+  for (const [name, code, wanted, what] of [['zero', '', '4,2,2', 'ZERO'], ['zfit', '', '1,1,1', 'ZFIT'], ['zero', campaign.code, '3,1,1', 'the campaign']])
+    await until(`${what} has ${wanted} visits, carts and checkouts more`, async () => (await grown(name, code)) === wanted, { timeout: 5000 }).catch(async (error) => { throw new Error(`${error.message}, found ${await grown(name, code)}`) })
 
   at('DOKU sends the same message again: nothing is counted twice')
   const repeated = await Promise.all([1, 2, 3].map(() => tellPaid(mixed)))
@@ -245,8 +261,6 @@ async function run(device) {
   check(wrong.length === 0, 'the pages of Executive have no errors', wrong)
 
   at('Marketing shows what the campaign really earned')
-  const sari = await person(browser, demo, 'sari', device)
-  open.push(sari.context())
   await sari.goto('/zero/profit')
   const refreshed = await sari.api('/api/b/zero/profit/refresh', 'POST', {})
   check(refreshed.status === 200 && refreshed.body.state === 'ok', 'Marketing read Executive again', refreshed)

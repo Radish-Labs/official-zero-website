@@ -73,6 +73,15 @@ goes to the home page. `url` is only ever an `https:` address (or `https://wa.me
 `event` is `visit`, `product`, `cart`, `checkout` (order form sent and an order number came back), or `handoff`. `link` is the remembered link code or `""`.
 `brand` is the brand of the product or page. Marketing keeps totals per day and never a visitor. The answer is always 204.
 
+What the websites send, both in the same way:
+
+- **Every visitor counts**, with or without a campaign link. A `visit`, a `product` and a `cart` count once per browser tab and brand. Another campaign link
+  in the same tab starts a new visit.
+- `page` of a `visit` is the page where it starts. `page` of everything after it is the landing page or article that was opened last in the same tab.
+- Somebody who comes for ZERO and then opens or buys something of ZFIT is a visit of both brands. So every brand with an order also has its visit.
+- A page from Marketing carries the address to report to. The other pages of a website are plain files. They ask their own website for `/mk/site.json`, once per
+  tab. The answer is `{ "ok": true, "collect": "<marketing>/api/site/<website>/collect" }`, or `{ "ok": false }` while the setting is missing. Then nothing is counted.
+
 Anybody can send these, so there is a limit to what counts on one day: 600 events from one address, 5,000 `handoff` (they come from the website's own server) and 200,000 for a
 website. The rest is left out, and Analytics says how many that were.
 
