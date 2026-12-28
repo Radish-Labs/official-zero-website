@@ -20,10 +20,18 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByRole('heading', { name: `${items.length} posts to review` }).waitFor()
   const post = items.find((p) => p.title === 'Kopi susu untuk yang lembur')
   check(post, 'the demo has the post for this journey')
-  const inCalendar = page.locator(`[data-day] [data-post="${post.id}"] .pl-open`).first()
-  await inCalendar.scrollIntoViewIfNeeded()
+  // In the evening the demo puts it on the next day, and a full day keeps the rest of its posts behind a button.
+  const day = page.locator(`[data-day="${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(post.scheduledAt)}"]`)
+  const inCalendar = async () => {
+    await day.locator('[data-post]').first().waitFor()
+    const here = page.locator(`[data-post="${post.id}"]`).first()
+    if (!(await here.count())) await day.locator('.pl-rest').click()
+    await here.scrollIntoViewIfNeeded()
+    return here
+  }
+  const first = await inCalendar()
   await picture(page, '1-calendar')
-  await inCalendar.click()
+  await first.locator('.pl-open').click()
 
   // Review: what people will see, where and when it goes, and the decision.
   await page.waitForURL(new RegExp(`/zero/review/${post.id}`))
@@ -64,8 +72,7 @@ export async function run({ demo, as, phone, picture }) {
   const stale = await page.api(`/api/b/zero/posts/${post.id}/approve`, 'POST', { version: old.version, revision: old.revision })
   check(stale.status === 409, 'an approval of the older version is refused', stale)
   await page.goto('/zero/calendar')
-  const changed = page.locator(`[data-day] [data-post="${post.id}"]`).first()
-  await changed.scrollIntoViewIfNeeded()
+  const changed = await inCalendar()
   await changed.getByText('Changed').waitFor()
   await picture(page, '4-changed')
   await changed.locator('.pl-open').click()
@@ -94,11 +101,11 @@ export async function run({ demo, as, phone, picture }) {
   await picture(page, '6-scheduled')
 
   // Its time comes. It is live when the network has it, and it went out exactly once.
-  await demo.later(6 * 3600_000)
+  await demo.later(approved.scheduledAt - Date.now() + 5 * 60_000)
   const live = await until('the post is live', async () => { await demo.tick(); const p = await read(post.id); return p.delivery === 'live' && p }, { timeout: 30_000, every: 400 })
   check(live.liveUrl, 'it has the address on the network', live)
   await page.goto('/zero/calendar')
-  await page.locator(`[data-day] [data-post="${post.id}"]`).first().scrollIntoViewIfNeeded()
+  await inCalendar()
   await picture(page, '7-live')
   await claude.leave()
 }
