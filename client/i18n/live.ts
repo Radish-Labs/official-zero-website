@@ -423,6 +423,14 @@ export const live: Record<string, string> = {
   'Said that the live took place': 'Mencatat bahwa live jadi dilakukan',
   'Wrote down the results': 'Mencatat hasil',
   'who can watch': 'siapa yang bisa menonton',
+  description: 'deskripsi',
+  host: 'host',
+  rundown: 'rundown',
+  length: 'durasi',
+  cover: 'cover',
+  checklist: 'checklist',
+  campaign: 'kampanye',
+  account: 'akun',
 
   // Planning
   'Choose where the live runs.': 'Pilih live-nya di mana.',

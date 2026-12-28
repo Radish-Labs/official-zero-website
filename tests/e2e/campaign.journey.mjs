@@ -93,6 +93,10 @@ export async function run({ demo, as, phone, picture }) {
   await sari.getByText(new RegExp(`^${rest} more paid orders \\(Rp[\\d.]+\\) belong to this campaign`)).waitFor()
   const waits = await sari.getByRole('listitem').filter({ hasText: 'Waiting in Executive, not paid yet' }).innerText()
   check(waits.includes(`Rp${String(selling.costs.pending).replace(/\B(?=(\d{3})+$)/g, '.')}`), 'the page says how much waits', waits)
+  // What Executive wrote about a missing part stands there in the language of the reader, like on the page Profit.
+  const reader = await as('sari', { lang: 'id' })
+  await reader.goto('/zero/campaigns/ca_zero_kopi')
+  await reader.getByText(/^Saldo Shopee, .+: Iklan Rp875\.000 dibayar dari saldo toko dan belum dibukukan di Akuntansi/).waitFor()
   // Without the profit right nobody sees a margin. That the ads cost more than they sell is no secret, and Putri can stop them.
   await page.goto('/zero')
   await page.getByText('The ads of “Segar tanpa gula” cost more than they sell').waitFor()

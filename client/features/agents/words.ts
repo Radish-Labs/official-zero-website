@@ -1,4 +1,6 @@
 import type { IconName } from '../../ui/icons.tsx'
+import type { Platform } from '../../../shared/platforms.ts'
+import { exactWords } from '../connections/words.ts'
 
 /** What happened, in words. The key is what the server writes into its log. */
 const DONE: Record<string, [IconName, string]> = {
@@ -119,4 +121,5 @@ export function sayDone(action: string, t: Say): { icon: IconName; text: string 
 }
 
 /** The line below: what a person wrote, or why something failed. The log also keeps keys and formulas as notes, and those say nothing to a reader. */
-export const noteOf = (action: string, note: string): { said?: string; why?: string } => (!note ? {} : action === 'post.not-published' ? { why: note } : /^(?:post|page|order)\./.test(action) ? { said: note } : {})
+export const noteOf = ({ action, note, delivery }: { action: string; note: string; delivery?: { code: string; platform: Platform } }): { said?: string; why?: string } =>
+  !note ? {} : delivery ? { why: exactWords(note, delivery.code, delivery.platform) } : /^(?:post|page|order)\./.test(action) ? { said: note } : {}

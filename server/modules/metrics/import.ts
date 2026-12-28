@@ -383,7 +383,7 @@ export function listImports(ctx: Ctx) {
 /** Takes back a file or typed numbers. What they replaced returns, unless something newer was read or typed since then. */
 export function undoImport(ctx: Ctx, id: number): { removed: number; restored: number } {
   guard(ctx, 'create', 'metrics.write')
-  const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source IN ('file','typed') AND brand_id=?", id, ctx.brand) ?? fail(404, '{what} is not here any more.', { what: 'This import' }, 'missing')
+  const run = ctx.db.get<Row>("SELECT * FROM sync_runs WHERE id=? AND source IN ('file','typed') AND brand_id=?", id, ctx.brand) ?? fail(404, 'This import is not here any more.', {}, 'missing')
   const spot = (r: Row) => [r.subject, r.subject_id, r.metric, r.kind, r.day].join(' ')
   let removed = 0
   let restored = 0

@@ -1,4 +1,4 @@
-import type { Format, Platform } from './platforms.ts'
+import { PLATFORMS, type Format, type Platform } from './platforms.ts'
 import type { Account, Stamp } from './types.ts'
 import { cut } from './text.ts'
 
@@ -46,6 +46,32 @@ export type DeliveryCode = '' | keyof typeof DELIVERY_WORDS
 
 /** The sentence for a code. Buffer’s own words stand beside it in `note`. */
 export const deliveryWords = (code: string): string => (DELIVERY_WORDS as Record<string, string>)[code] ?? ''
+
+/**
+ * What networks refuse most often, with a sentence of ours that says what to do. They send words and no code, so only words that can
+ * mean nothing else count. A video of the wrong size, for example, is not a video that is too long.
+ */
+const USUAL: { said: RegExp; text: string }[] = [
+  { said: /\bmusic\b|\bcopyrighted (?:audio|sound|song)/i, text: '{name} does not allow the music in this video. Upload it with other music and ask for approval again.' },
+  { said: /\bvideo (?:duration )?(?:is |was )?too long\b|\bexceed\w* the maximum (?:video )?duration\b/i, text: '{name} finds this video too long. Upload a shorter one and ask for approval again.' },
+  { said: /\bvideo (?:duration )?(?:is |was )?too short\b|\bbelow the minimum (?:video )?duration\b/i, text: '{name} finds this video too short. Upload a longer one and ask for approval again.' },
+  { said: /\b(?:token|session) (?:has |is |was |been )*(?:expired|invalid)|\bre-?(?:connect|authori[sz]e|authenticate) (?:the|your|this) /i, text: DELIVERY_WORDS.page },
+]
+
+/** What a note about a delivery says in the words of somebody else, and who that is. Null for a sentence of ours. */
+export const foreignWords = (note: string, code: string, platform: Platform): { name: string; words: string } | null =>
+  !note || Object.values<string>(DELIVERY_WORDS).includes(note) ? null : { name: code === 'network' ? PLATFORMS[platform].name : 'Buffer', words: note }
+
+/**
+ * Such a note as a sentence that can be translated. What we do not know stays as it is, with the name of whoever wrote it, so that a
+ * sentence in another language does not look like one of ours.
+ */
+export function deliverySentence(note: string, code: string, platform: Platform): { text: string; vars: Record<string, string> } {
+  const theirs = foreignWords(note, code, platform)
+  if (!theirs) return { text: note, vars: {} }
+  const usual = USUAL.find(({ said }) => said.test(note))
+  return usual ? { text: usual.text, vars: { name: theirs.name } } : { text: '{name} says: “{words}”', vars: theirs }
+}
 
 /** Codes for which somebody has to do something, although the post is not lost. */
 export const NEEDS_PERSON = ['key', 'rights', 'page', 'plan', 'full', 'paused', 'reminded', 'edited', 'not-now', 'no-link', 'unknown', 'off']
@@ -252,7 +278,7 @@ export type DeliveryView = {
   dueAt: number
   state: 'waiting' | 'sending' | 'unsure' | 'handed' | 'sent' | 'failed' | 'recalled'
   code: string
-  /** Buffer’s or the network’s own words. */
+  /** Buffer’s or the network’s own words, or a sentence of ours about the cause. */
   said: string
   liveAt: number | null
   liveUrl: string

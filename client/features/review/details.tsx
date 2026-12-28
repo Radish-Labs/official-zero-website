@@ -87,7 +87,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
         </p>
         {last && (
           <small>
-            {eventWords(last).title} · {nameOf(last.by)} · {ago(last.at)}
+            {eventWords(last, post.platform).title} · {nameOf(last.by)} · {ago(last.at)}
           </small>
         )}
       </header>
@@ -261,7 +261,7 @@ function History({ post, looking, onLook }: { post: PostFull; looking: Props['lo
   for (const event of post.events) if (['created', 'submitted', 'revised', 'restored'].includes(event.kind)) began.set(event.revision, event.id)
   const items = post.events.map((event) => {
     const own = began.get(event.revision) === event.id && post.revisions.some((one) => one.revision === event.revision)
-    const { icon, title, note } = eventWords(event)
+    const { icon, title, note } = eventWords(event, post.platform)
     // A new version that goes to review right away is two steps with the same words. Once is enough.
     const twice = event.kind === 'submitted' && post.events.some((other) => other.kind === 'revised' && other.at === event.at && other.note === event.note)
     return {

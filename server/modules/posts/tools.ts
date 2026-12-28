@@ -4,7 +4,7 @@ import { check } from '../../core/errors.ts'
 import { fromWib, say, wib } from '../../core/tools.ts'
 import { PLATFORMS, showsTitle, type Format } from '../../../shared/platforms.ts'
 import { blocks, BOARD, type BoardStatus, type Issue, type MediaItem, type PostCard, type PostFull } from '../../../shared/posts.ts'
-import { CATEGORIES, optionWords, type PublishOptions } from '../../../shared/publish.ts'
+import { CATEGORIES, foreignWords, optionWords, type PublishOptions } from '../../../shared/publish.ts'
 import { s } from '../../../shared/schema.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import * as posts from './service.ts'
@@ -90,6 +90,7 @@ function detail(ctx: Ctx, p: PostFull) {
         files: JSON.stringify(before.media.map((m) => [m.assetId, m.alt])) !== JSON.stringify(p.media.map((m) => [m.assetId, m.alt])) ? before.media.map(file) : undefined,
       }
     : undefined
+  const theirs = foreignWords(p.deliveryNote, p.deliveryCode, p.platform)
   return {
     ...state(ctx, p),
     status_means: MEANS[p.board],
@@ -107,7 +108,7 @@ function detail(ctx: Ctx, p: PostFull) {
     suggested_time: p.proposal ? { time: wib(p.proposal.at), by: who(p.proposal.by), note: p.proposal.note } : undefined,
     live_since: wib(p.liveAt) ?? undefined,
     live_link: p.liveUrl || undefined,
-    trouble: p.deliveryNote || undefined,
+    trouble: theirs ? `${theirs.name} says: “${theirs.words}”` : p.deliveryNote || undefined,
     approved: p.approved ? { by: who(p.approved.by), at: wib(p.approved.at) } : null,
     campaign: p.campaign ? { code: p.campaign.code, name: p.campaign.name } : null,
     written_by: who(p.createdBy),

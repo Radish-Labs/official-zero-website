@@ -27,5 +27,5 @@ export function check(ok: unknown, message: string, status = 400, vars?: Record<
   if (!ok) throw new Problem(status, message, vars, code)
 }
 
-/** Things outside the person's brands do not exist for them. */
-export const missing = (what = 'This') => new Problem(404, '{what} is not here any more.', { what }, 'missing')
+/** Things outside the person's brands do not exist for them. The message is a whole sentence, because an English word in a translated one stays English. */
+export const missing = (what: string) => new Problem(404, `${what} is not here any more.`, {}, 'missing')

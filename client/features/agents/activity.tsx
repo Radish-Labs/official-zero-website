@@ -8,10 +8,11 @@ import { Empty, Ready } from '../../ui/data.tsx'
 import { today } from '../../ui/dates.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { toastError } from '../../ui/toast.tsx'
+import type { Platform } from '../../../shared/platforms.ts'
 import { addDays, clockOf, dayLabel, dayOf } from '../../../shared/time.ts'
 import { noteOf, sayDone } from './words.ts'
 
-type Line = { id: number; at: number; by: { type: 'user' | 'agent' | 'system'; name: string; person: string | null }; action: string; target: { type: string; id: string; name: string }; note: string }
+type Line = { id: number; at: number; by: { type: 'user' | 'agent' | 'system'; name: string; person: string | null }; action: string; target: { type: string; id: string; name: string }; note: string; delivery?: { code: string; platform: Platform } }
 type Page = { items: Line[]; more: boolean; all: boolean; people: { id: string; name: string }[] }
 
 /** What people and apps did in this brand. */
@@ -77,7 +78,7 @@ const PLACE: Record<string, string | undefined> = { post: '/review/', campaign: 
 function Entry({ line }: { line: Line }) {
   const go = useGo()
   const { icon, text } = sayDone(line.action, t)
-  const { said, why } = noteOf(line.action, line.note)
+  const { said, why } = noteOf(line)
   const { by, target } = line
   const who = by.type === 'agent' ? (by.person ? t('{agent} for {person}', { agent: by.name, person: by.person }) : by.name) : by.type === 'system' ? t('By itself') : by.name
   const place = target.id && !/\.(?:deleted|removed)$/.test(line.action) ? PLACE[target.type] : undefined
@@ -89,7 +90,7 @@ function Entry({ line }: { line: Line }) {
         <strong>{text}</strong>
         {target.name && (to ? <Link to={to}>{target.name}</Link> : <span>{target.name}</span>)}
         {said && <q>{said}</q>}
-        {why && <em>{t(why)}</em>}
+        {why && <em>{why}</em>}
         <small>{who}</small>
       </div>
       <time>{clockOf(line.at)}</time>

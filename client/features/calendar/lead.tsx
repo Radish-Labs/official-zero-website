@@ -10,6 +10,7 @@ import { toast, toastError } from '../../ui/toast.tsx'
 import { nameOf } from '../../ui/data.tsx'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { DAY } from '../../../shared/time.ts'
+import { noteWords } from '../connections/words.ts'
 import type { Unscheduled } from '../review/order.ts'
 import { ScheduleAll } from '../review/schedule.tsx'
 import { isLate, momentOf } from './plan.ts'
@@ -191,7 +192,7 @@ export function Todo({ posts, open, tools }: { posts: PostCard[]; open: Unschedu
   const asked = posts.filter((post) => post.proposal && post.delivery !== 'live')
   return (
     <>
-      <Waiting title={t('Not sent')} tone="red" posts={failed} tools={tools} line={(post) => t(post.remark || 'Open it to see why, and try again.')} />
+      <Waiting title={t('Not sent')} tone="red" posts={failed} tools={tools} line={(post) => (post.remark ? noteWords(post.remark, post.deliveryCode, post.platform) : t('Open it to see why, and try again.'))} />
       <Waiting title={t('Approved, but the time has passed')} tone="amber" posts={late} tools={tools} line={(post) => where(post)} />
       <Waiting title={t('Approved, not scheduled yet')} tone="amber" posts={open.ready} tools={tools} line={(post) => where(post)}>
         <ScheduleAll posts={open.ready} />

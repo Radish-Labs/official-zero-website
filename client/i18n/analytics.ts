@@ -251,6 +251,8 @@ export const analytics: Record<string, string> = {
   '{n} number saved': '{n} angka tersimpan',
   '{n} numbers saved': '{n} angka tersimpan',
   'The import is undone': 'Impor dibatalkan',
+  'This import is not here any more.': 'Impor ini sudah tidak ada.',
+  'This number is not here any more.': 'Angka ini sudah tidak ada.',
   'The typed numbers are undone': 'Angka yang diketik dibatalkan',
   'Meta Business Suite on a computer: Insights, then Export.': 'Meta Business Suite di komputer: Insight, lalu Ekspor.',
   'TikTok Studio on a computer: Analytics, then Download data.': 'TikTok Studio di komputer: Analitik, lalu Unduh data.',

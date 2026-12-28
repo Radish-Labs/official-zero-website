@@ -1,14 +1,14 @@
 import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
 import type { Attention } from '../../../shared/types.ts'
-import { deliveryWords } from '../../../shared/publish.ts'
+import { deliverySentence, deliveryWords } from '../../../shared/publish.ts'
 import { DAY, HOUR, MINUTE } from '../../../shared/time.ts'
 import { connectionRows, expiryOf } from './connections.ts'
 
 const calendar = '/calendar?status='
 /** One post is named. More of them become one line, so a bad morning does not fill the whole list. */
 const one = (ctx: Ctx, where: string, order = 'coalesce(scheduled_at, updated_at)') =>
-  ctx.db.all(`SELECT id, title, scheduled_at, delivery_code, delivery_note, updated_at FROM posts WHERE brand_id=? AND deleted_at IS NULL AND ${where} ORDER BY ${order} LIMIT 200`, ctx.brand)
+  ctx.db.all(`SELECT id, title, scheduled_at, delivery_code, delivery_note, updated_at, (SELECT platform FROM accounts WHERE id=posts.account_id) AS platform FROM posts WHERE brand_id=? AND deleted_at IS NULL AND ${where} ORDER BY ${order} LIMIT 200`, ctx.brand)
 
 /** What needs a person because of publishing. */
 export function attention(ctx: Ctx): Attention[] {
@@ -25,7 +25,8 @@ export function attention(ctx: Ctx): Attention[] {
   }
 
   const failed = one(ctx, "delivery='failed' AND status='approved'", 'updated_at DESC')
-  posts(failed, 'failed', 'red', '“{title}” was not published', '{n} posts were not published', calendar + 'failed', failed.length === 1 ? { note: failed[0].delivery_note } : {})
+  const why = failed.length === 1 ? deliverySentence(failed[0].delivery_note, failed[0].delivery_code, failed[0].platform) : null
+  posts(failed, 'failed', 'red', '“{title}” was not published', '{n} posts were not published', calendar + 'failed', why ? { note: why.text, vars: { ...why.vars, title: failed[0].title } } : {})
 
   // A post that nobody scheduled is not a failure, but it is late. After two weeks nobody is waiting for it any more.
   const missed = one(ctx, `status='approved' AND delivery='none' AND scheduled_at < ${Math.floor(now)} AND scheduled_at > ${Math.floor(now - 14 * DAY)}`)

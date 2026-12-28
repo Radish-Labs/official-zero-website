@@ -1,6 +1,7 @@
 import { can } from '../../core/actor.ts'
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { check } from '../../core/errors.ts'
+import type { Platform } from '../../../shared/platforms.ts'
 
 export type ActivityLine = {
   id: number
@@ -9,6 +10,8 @@ export type ActivityLine = {
   action: string
   target: { type: string; id: string; name: string }
   note: string
+  /** Only for a post that did not go out. With it the page can say whose words the note holds. */
+  delivery?: { code: string; platform: Platform }
 }
 export type ActivityFilter = { who?: string; person?: string; kind?: string; before?: string }
 
@@ -23,8 +26,9 @@ export function activity(ctx: Ctx, input: ActivityFilter = {}): { items: Activit
   // The place of a line is its time and then its number, so that a page starts exactly where the last one ended.
   const [at = Number.MAX_SAFE_INTEGER, id = 0] = /^\d+\.\d+$/.test(input.before ?? '') ? input.before!.split('.').map(Number) : []
   const rows = ctx.db.all(
-    `SELECT a.id, a.at, a.actor_type, a.actor_name, a.action, a.target_type, a.target_id, a.target_name, a.note, u.name AS person
+    `SELECT a.id, a.at, a.actor_type, a.actor_name, a.action, a.target_type, a.target_id, a.target_name, a.note, u.name AS person, json_extract(a.detail, '$.code') AS code, c.platform
      FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+     LEFT JOIN posts p ON a.action = 'post.not-published' AND p.id = a.target_id LEFT JOIN accounts c ON c.id = p.account_id
      WHERE a.brand_id = ? AND (a.at, a.id) < (?, ?) AND (? = '' OR a.actor_type = ?) AND (? = '' OR a.user_id = ?) AND (? = '' OR a.target_type = ?)
      ORDER BY a.at DESC, a.id DESC LIMIT 41`,
     ctx.brand,
@@ -41,6 +45,7 @@ export function activity(ctx: Ctx, input: ActivityFilter = {}): { items: Activit
       action: r.action,
       target: { type: r.target_type, id: r.target_id, name: r.target_name },
       note: r.note,
+      ...(r.platform && { delivery: { code: r.code, platform: r.platform } }),
     })),
     more: rows.length > 40,
     all,

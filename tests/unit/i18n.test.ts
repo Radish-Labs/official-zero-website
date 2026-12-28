@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 // @ts-expect-error a plain script without types
 import { words } from '../../scripts/words.mjs'
+import { missing as gone } from '../../server/core/errors.ts'
 
 const { found, missing, broken } = await words()
 
@@ -37,4 +38,11 @@ test('the server sends a day as 2026-12-25, and everybody reads it in their own 
   assert.equal(t('{name} should have ended on {day}', vars), 'Klepon should have ended on 25 Dec 2020')
   page.lang = 'id'
   assert.equal(t('{name} should have ended on {day}', vars), 'Klepon seharusnya selesai pada 25 Des 2020')
+})
+
+test('what is gone is one whole sentence, so no English word stands in the middle of an Indonesian one', async () => {
+  Object.assign(globalThis, { document: { documentElement: { lang: 'id' } } })
+  const { t } = await import('../../client/app/i18n.ts')
+  const { message, vars } = gone('This campaign')
+  assert.equal(t(message, vars), 'Kampanye ini sudah tidak ada.')
 })

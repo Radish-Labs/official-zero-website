@@ -9,6 +9,7 @@ import { loadConfig } from '../../server/core/config.ts'
 import type { Ctx } from '../../server/core/ctx.ts'
 import { Problem } from '../../server/core/errors.ts'
 import { changeAccount } from '../../server/modules/accounts/service.ts'
+import { activity } from '../../server/modules/agents/activity.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import * as publish from '../../server/modules/publish/service.ts'
 import * as connections from '../../server/modules/publish/connections.ts'
@@ -18,6 +19,7 @@ import { actorFor, openSeed } from '../../dev/seed/kit.ts'
 import { KEYS, start, type Fake } from '../../dev/fakes/buffer.ts'
 import type { BrandId } from '../../shared/brands.ts'
 import { blocks, issuesOf } from '../../shared/posts.ts'
+import { DELIVERY_WORDS, deliverySentence } from '../../shared/publish.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 
 /**
@@ -752,6 +754,7 @@ describe('when Buffer says no', () => {
     assert.equal(w.asked('createPost'), 1)
     const red = attention(w.ctx('approver')).find((a) => a.key === `publish:failed:${id}`)
     assert.equal(red?.level, 'red')
+    assert.deepEqual([red?.note, red?.vars], ['{name} says: “{words}”', { title: w.post(id).title, name: 'Buffer', words: 'Image ratio is not supported.' }], 'nobody takes these words for ours')
     await publish.retryPost(w.ctx('approver'), id, version(w, id))
     assert.equal(w.post(id).delivery, 'scheduled')
   })
@@ -764,6 +767,9 @@ describe('when Buffer says no', () => {
     await w.live(2 * HOUR + 5 * MINUTE, 30_000)
     assert.equal(w.post(id).delivery, 'failed')
     assert.equal(w.post(id).delivery_note, 'The account is restricted.')
+    assert.equal(attention(w.ctx('approver')).find((a) => a.key === `publish:failed:${id}`)?.vars?.name, 'Instagram')
+    const line = activity(w.ctx('manager')).items.find((one) => one.action === 'post.not-published')
+    assert.deepEqual([line?.note, line?.delivery], ['The account is restricted.', { code: 'network', platform: 'instagram' }], 'the activity knows it too')
     const page = () => connections.page(w.ctx('manager')).deliveries.find((d) => d.postId === id)!
     const wrong = page()
     assert.equal(wrong.by.name, 'Dimas')
@@ -1288,6 +1294,27 @@ test('work that is due soon does not wait for a timer that was set for later', a
   assert.deepEqual(ran, ['soon', 'twice', 'twice'])
   jobs.started = false
   clearTimeout(jobs.timer!)
+})
+
+test('a refusal says whose words it holds, and the usual ones say what to do', () => {
+  const sentence = (note: string, code = 'network') => {
+    const { text, vars } = deliverySentence(note, code, 'tiktok')
+    return text.replace(/\{(\w+)\}/g, (_, key) => vars[key])
+  }
+  // Our own sentences stay as they are, so they can be translated.
+  assert.equal(sentence(DELIVERY_WORDS.missed, 'missed'), DELIVERY_WORDS.missed)
+  assert.equal(sentence(''), '')
+  assert.equal(sentence('The account is restricted.'), 'TikTok says: “The account is restricted.”')
+  assert.equal(sentence('Image ratio is not supported.', 'post'), 'Buffer says: “Image ratio is not supported.”')
+  const music = 'TikTok does not allow the music in this video. Upload it with other music and ask for approval again.'
+  assert.equal(sentence('The music in this video is not available for business accounts.'), music)
+  assert.equal(sentence('This video contains copyrighted audio.'), music)
+  for (const long of ['Video is too long.', 'The video duration exceeds the maximum duration.', 'This video exceeds the maximum video duration of 60 seconds']) assert.match(sentence(long), /^TikTok finds this video too long\./, long)
+  assert.match(sentence('The video is too short'), /^TikTok finds this video too short\./)
+  for (const lost of ['Error validating access token: Session has expired on Friday', 'The session has been invalidated', 'Please reconnect your account']) assert.equal(sentence(lost), DELIVERY_WORDS.page, lost)
+  // Words that sound alike and mean something else are not explained wrongly.
+  for (const other of ['The caption is too long.', 'The video file is too large.', 'The video must be at least 540 pixels wide.', 'You reached the maximum number of videos for today.', 'The video title is too long.'])
+    assert.equal(sentence(other), `TikTok says: “${other}”`)
 })
 
 test('every sentence of this part exists in Indonesian too, with the same blanks', async () => {
