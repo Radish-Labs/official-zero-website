@@ -6,9 +6,10 @@ import { ACCOUNT_KEYS, POST_KEYS } from '../../../shared/analytics.ts'
 import { dateOrder, dayIn, decimalMark, decodeText, isBlank, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../../shared/csv.ts'
 import type { ImportPreview, ImportResult, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
 import { addDays, clockOf, dayOf, daysFrom, isDay, type Day } from '../../../shared/time.ts'
+import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { savePoints, saveCoverage, type Point } from './facade.ts'
 import { reports } from './grid.ts'
-import { finder } from './match.ts'
+import { assign, type Known } from './match.ts'
 import { accountsOf, type AccountRow } from './scope.ts'
 import { isZip, readXlsx } from './xlsx.ts'
 import { word } from './words.ts'
@@ -89,8 +90,9 @@ function tableOf(bytes: Buffer, sheet: string): { sheets: string[]; sheet: strin
     const name = book.sheets.includes(sheet) ? sheet : bestSheet(book)
     return { sheets: book.sheets, sheet: name, rows: unstack(book.read(name)) }
   }
-  check(bytes.readUInt32BE(0) !== 0xd0cf11e0, 'This is an old Excel file. Save it as .xlsx or as CSV first.')
-  check(!bytes.subarray(0, 4).equals(Buffer.from('%PDF')), 'This is a PDF. Export the numbers as CSV or Excel.')
+  const starts = (...marks: number[]) => marks.every((m, i) => bytes[i] === m)
+  check(!starts(0xd0, 0xcf, 0x11, 0xe0), 'This is an old Excel file. Save it as .xlsx or as CSV first.')
+  check(!starts(0x25, 0x50, 0x44, 0x46), 'This is a PDF. Export the numbers as CSV or Excel.')
   return { sheets: [], sheet: '', rows: unstack(readCsv(decodeText(bytes))) }
 }
 
@@ -117,18 +119,11 @@ function headerOf(rows: string[][], platform: string): number {
   return Math.max(0, rows.findIndex((r) => r.filter(Boolean).length === width))
 }
 
-/** The live posts of an account, ready to be found by what a row says about them. */
-function postFinder(ctx: Ctx, account: AccountRow, settings: ImportSettings) {
-  const find = finder(
-    ctx.db
-      .all<Row>("SELECT id, title, caption, live_at, live_url, external_id FROM posts WHERE brand_id=? AND account_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL", ctx.brand, account.id)
-      .map((p) => ({ id: p.id as string, url: p.live_url as string, externalId: (p.external_id ?? '') as string, bornAt: p.live_at as number, title: p.title as string, caption: p.caption as string })),
-  )
-  return (cells: { link: string; id: string; title: string; posted: string }) => {
-    const when = cells.posted ? readDate(cells.posted, settings.order, dayOf(ctx.now)) : null
-    return find({ url: cells.link, id: cells.id, text: cells.title, at: when?.clock ? momentIn(settings.zone, when.day, when.clock, when.zone) : null })
-  }
-}
+/** The live posts of an account, as far as a row can talk about them. */
+const livePosts = (ctx: Ctx, account: AccountRow): Known[] =>
+  ctx.db
+    .all<Row>("SELECT id, title, caption, live_at, live_url, external_id FROM posts WHERE brand_id=? AND account_id=? AND delivery='live' AND live_at IS NOT NULL AND deleted_at IS NULL", ctx.brand, account.id)
+    .map((p) => ({ id: p.id as string, url: (p.live_url ?? '') as string, externalId: (p.external_id ?? '') as string, bornAt: p.live_at as number, title: p.title as string, caption: p.caption as string }))
 
 /* ---- Reading, looking and saving ---- */
 
@@ -191,10 +186,20 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
     decimal: wish.decimal ?? decimalMark(body.flatMap((r) => metrics.map((i) => r[i] ?? ''))),
     asOf: wish.asOf && isDay(wish.asOf) && wish.asOf <= today ? wish.asOf : today,
   }
-  const about = (row: string[]) => ({ link: cell(row, 'link'), id: cell(row, 'id'), title: cell(row, 'title'), posted: cell(row, 'posted') })
+  /** The day of a row about a post. Files with everything until now have no day, or say "Lifetime". */
+  const readOn = (row: string[]): Day => {
+    const own = cell(row, 'day')
+    const read = isBlank(own) || /^(lifetime|selamanya|sepanjang waktu)$/i.test(own) ? null : readDate(own, settings.order, today)
+    return read && read.day <= today ? read.day : settings.asOf
+  }
+  const postsOf = (a: AccountRow, rows: string[][]) =>
+    assign(livePosts(ctx, a), rows.map((row) => {
+      const when = cell(row, 'posted') ? readDate(cell(row, 'posted'), settings.order, today) : null
+      return { url: cell(row, 'link'), id: cell(row, 'id'), text: cell(row, 'title'), at: when?.clock ? momentIn(settings.zone, when.day, when.clock, when.zone) : null, spot: readOn(row) }
+    }))
   if (!account && kind === 'posts') {
     // The account on which most of these posts went live.
-    const found = accounts.map((a) => ({ a, find: postFinder(ctx, a, settings) })).map(({ a, find }) => ({ a, n: body.slice(0, 40).filter((r) => find(about(r))).length }))
+    const found = accounts.map((a) => ({ a, n: postsOf(a, body.slice(0, 40)).filter((f) => f.post).length }))
     const most = Math.max(...found.map((f) => f.n))
     const winners = found.filter((f) => f.n === most)
     if (most > 0 && winners.length === 1) settings.accountId = (account = winners[0].a).id
@@ -210,7 +215,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
   }
   if (!metrics.length || (kind === 'days' ? column('day') < 0 : ['link', 'id', 'title', 'posted'].every((r) => column(r as Role) < 0))) unsure.push('columns')
 
-  const finder = account && kind === 'posts' ? postFinder(ctx, account, settings) : null
+  const theirs = account && kind === 'posts' ? postsOf(account, body) : []
   const points = new Map<string, Point>()
   const days = new Set<Day>()
   const seen = new Set<string>()
@@ -232,12 +237,10 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
       else if (out.day < '2015-01-01') out.problem = problem('This day is too long ago.')
       subjectId = settings.accountId
     } else {
-      const own = cell(row, 'day')
-      const read = isBlank(own) || /^(lifetime|selamanya|sepanjang waktu)$/i.test(own) ? null : readDate(own, settings.order, today)
-      out.day = read && read.day <= today ? read.day : settings.asOf
-      const post = finder?.(about(row))
+      out.day = readOn(row)
+      const { post, unsure: several } = theirs[i] ?? { post: null, unsure: false }
       if (post) (subjectId = post.id), (out.postId = post.id), (out.label = post.title)
-      else if (account) out.problem = problem('This post is not in the dashboard.')
+      else if (account) out.problem = problem(several ? 'Several rows could be the same post. Add a column with the link of each post.' : 'This post is not in the dashboard.')
     }
     let values = 0
     for (const index of metrics) {
@@ -283,8 +286,8 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
   })
   counts.values = points.size
   const all = [...points.values()].map((p) => p.day).sort()
-  const silent = account ? metrics.map((i) => roles[i] as MetricKey).filter((m) => !reports(account!.platform, m)) : []
-  if (silent.length) problem('This network does not usually report {names}. Check that you chose the right account.', { names: silent.map((m) => METRICS[m].label).join(', ') })
+  const looks = guessPlatform(name, table.rows, accounts)
+  if (account && looks && looks !== account.platform) problem('This file looks like one from {platform}. Check that you chose the right account.', { platform: PLATFORMS[looks as Platform]?.name ?? looks })
   return {
     file: { name, sheets: table.sheets, rows: body.length },
     settings,

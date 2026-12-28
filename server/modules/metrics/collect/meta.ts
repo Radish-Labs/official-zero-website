@@ -1,8 +1,8 @@
 import { addDays, dayOf, daysFrom, DAY, type Day } from '../../../../shared/time.ts'
 import { dayIn, momentIn } from '../../../../shared/csv.ts'
 import type { MetricKey } from '../../../../shared/metrics.ts'
-import { finder } from '../match.ts'
-import { Basket, Trouble, base, call, count, playsOf, query, waitOf, type Collector, type Found, type LivePost, type Visit } from './net.ts'
+import { assign, type Clue } from '../match.ts'
+import { Basket, Trouble, base, call, count, playsOf, query, waitOf, type Collector, type Found, type Visit } from './net.ts'
 
 /** Instagram and Facebook Pages, through Meta's Graph API. Days are the days in California, as Meta counts them. */
 const VERSION = 'v27.0'
@@ -59,22 +59,18 @@ const single = (items: Item[], name: string) => {
 
 /** Which post of the network is which post of ours. Asks for lists of 50 until the posts are older than ours. */
 async function listed(visit: Visit, path: string, fields: string, read: (row: any) => { id: string; url: string; at: number; text: string; kind: string }) {
-  const find = finder(visit.posts)
-  const out: { post: LivePost; id: string; kind: string }[] = []
+  const all: { id: string; url: string; at: number; text: string; kind: string }[] = []
   const oldest = Math.min(...visit.posts.map((p) => p.bornAt)) - DAY
   let after: string | undefined
   for (let i = 0; i < 12 && visit.posts.length && visit.app.now() < visit.until; i++) {
     const body = await graph(visit, path, { fields, limit: 50, after })
     if (body === NOTHING) break
     const rows = (body.data ?? []).map(read)
-    for (const row of rows) {
-      const post = find({ url: row.url, id: row.id, at: row.at, text: row.text })
-      if (post && !out.some((o) => o.post.id === post.id)) out.push({ post, id: row.id, kind: row.kind })
-    }
+    all.push(...rows)
     after = body.paging?.next ? body.paging?.cursors?.after : undefined
     if (!after || !rows.length || rows.at(-1)!.at < oldest) break
   }
-  return out
+  return assign(visit.posts, all.map(({ url, id, at, text }): Clue => ({ url, id, at, text }))).flatMap(({ post }, i) => (post ? [{ post, id: all[i].id, kind: all[i].kind }] : []))
 }
 
 const seriesOf = (basket: Basket, items: Item[], names: Record<string, MetricKey>, from: Day, to: Day, levels: MetricKey[] = []) => {

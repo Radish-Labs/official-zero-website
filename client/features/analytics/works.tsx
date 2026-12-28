@@ -31,7 +31,7 @@ export function WhatWorks({ filters, metric, onMetric }: { filters: Filters; met
               {t('Every post is compared with the usual post of its own account, one week after it went live. 1,5× means half as much again as usual. The bar shows the middle post of each group. A small difference can be chance, so try it again before you change your plan.')}
             </Why>
           </h2>
-          {works.data && <p>{t('{posts} from {period}, one week after going live', { posts: postsWord(works.data.posts), period: periodLabel(works.data.period) })}</p>}
+          {works.data && <p>{t(works.data.sameAge ? '{posts} from {period}, one week after going live' : '{posts} from {period}, with everything they collected until now', { posts: postsWord(works.data.posts), period: periodLabel(works.data.period) })}</p>}
         </div>
         <Select small aria-label={t('Measured by')} value={key} onChange={onMetric} options={KEYS.map((k) => ({ value: k, label: t(METRICS[k].label) }))} />
       </header>

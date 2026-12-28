@@ -1,6 +1,6 @@
 import { DAY, addDays, dayOf, daysFrom, type Day } from '../../../../shared/time.ts'
 import { dayIn } from '../../../../shared/csv.ts'
-import { finder } from '../match.ts'
+import { assign } from '../match.ts'
 import { Basket, Trouble, base, call, count, playsOf, query, waitOf, type Collector, type Found, type Visit } from './net.ts'
 
 /** TikTok's Accounts API. Mistakes arrive as a normal answer with a code. Days are UTC days. */
@@ -29,7 +29,8 @@ export const tiktokAccounts: Collector = {
   source: 'tiktok',
   again: 4,
   history: 59,
-  stretch: 59,
+  // Today and the 59 days before it: everything that TikTok remembers fits into one visit.
+  stretch: 60,
   accounts: true,
   each: false,
   async read(visit): Promise<Found> {
@@ -47,11 +48,10 @@ export const tiktokAccounts: Collector = {
       if (any) days.add(day)
     }
 
-    const find = finder(visit.posts)
     const oldest = visit.posts.length ? Math.min(...visit.posts.map((p) => p.bornAt)) - DAY : Infinity
     let fields = [...BASIC, ...WATCH]
     let cursor: number | undefined
-    let read = 0
+    const all: any[] = []
     for (let i = 0; i < 20 && visit.posts.length && visit.app.now() < visit.until; i++) {
       let page: any
       try {
@@ -64,21 +64,23 @@ export const tiktokAccounts: Collector = {
         page = await tiktok(visit, '/business/video/list/', { fields: JSON.stringify(fields), max_count: 20, cursor })
       }
       const videos: any[] = page.videos ?? []
-      for (const v of videos) {
-        const post = find({ url: v.share_url, id: String(v.item_id ?? ''), at: Number(v.create_time) * 1000 || null, text: v.caption })
-        if (!post) continue
-        for (const [name, metric] of [['video_views', 'views'], ['likes', 'likes'], ['comments', 'comments'], ['shares', 'shares'], ['favorites', 'saves'], ['reach', 'reach']] as const) basket.post(post.id, metric, today, v[name])
-        const [total, average, rate] = [count(v.total_time_watched), count(v.average_time_watched), count(v.full_video_watched_rate)]
-        const plays = playsOf(total, average)
-        basket.post(post.id, 'watch_ms', today, total, 1000)
-        basket.post(post.id, 'plays', today, plays)
-        // Nobody has confirmed the scale of this rate, so anything above 1 is left out.
-        if (plays !== null && rate !== null && rate >= 0 && rate <= 1) basket.post(post.id, 'completions', today, Math.round(plays * rate))
-        read++
-      }
+      all.push(...videos)
       cursor = page.cursor
       if (!page.has_more || !videos.length || Number(videos.at(-1)?.create_time) * 1000 < oldest) break
     }
+    let read = 0
+    assign(visit.posts, all.map((v) => ({ url: v.share_url, id: String(v.item_id ?? ''), at: Number(v.create_time) * 1000 || null, text: v.caption }))).forEach(({ post }, i) => {
+      if (!post) return
+      const v = all[i]
+      for (const [name, metric] of [['video_views', 'views'], ['likes', 'likes'], ['comments', 'comments'], ['shares', 'shares'], ['favorites', 'saves'], ['reach', 'reach']] as const) basket.post(post.id, metric, today, v[name])
+      const [total, average, rate] = [count(v.total_time_watched), count(v.average_time_watched), count(v.full_video_watched_rate)]
+      const plays = playsOf(total, average)
+      basket.post(post.id, 'watch_ms', today, total, 1000)
+      basket.post(post.id, 'plays', today, plays)
+      // Nobody has confirmed the scale of this rate, so anything above 1 is left out.
+      if (plays !== null && rate !== null && rate >= 0 && rate <= 1) basket.post(post.id, 'completions', today, Math.round(plays * rate))
+      read++
+    })
     const final = addDays(dayIn('UTC', visit.now), -2)
     return { points: basket.points, days: daysFrom(visit.from, visit.to).filter((d) => days.has(d)).map((day) => ({ day, part: day > final })), notes, posts: { read, due: visit.posts.length } }
   },

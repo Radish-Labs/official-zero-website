@@ -166,6 +166,8 @@ export type Works = {
   metric: string
   period: Period
   posts: number
+  /** False when some accounts only know totals of today, for example after an import. Older posts then had more time. */
+  sameAge: boolean
   need: { group: number; total: number }
   sets: { id: 'format' | 'hour' | 'weekday' | 'length'; title: string; groups: WorksGroup[]; best: string | null }[]
 }

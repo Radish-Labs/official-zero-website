@@ -1,6 +1,6 @@
 import type { MetricKey } from '../../../../shared/metrics.ts'
-import { DAY, HOUR, dayOf } from '../../../../shared/time.ts'
-import { finder } from '../match.ts'
+import { DAY, HOUR, dayOf, type Day } from '../../../../shared/time.ts'
+import { assign } from '../match.ts'
 import { reports } from '../grid.ts'
 import { Basket, Trouble, base, call, count, playsOf, waitOf, type Collector, type Visit } from './net.ts'
 
@@ -82,31 +82,30 @@ export const buffer: Collector = {
     const organizationId = channels.find((c) => c.id === visit.channel)?.organizationId ?? visit.info.organizations?.[0]?.id
     if (!organizationId) throw new Trouble('gone', 'channel without an organization')
     const basket = new Basket(visit)
-    const find = finder(visit.posts)
     const oldest = visit.now - 90 * DAY
-    const days = new Set<string>()
-    let read = 0
-    let old = 0
+    const born = (node: Node) => (node.dueAt ? Date.parse(node.dueAt) : NaN)
+    const all: Node[] = []
     let after: string | null = null
     for (let i = 0; i < PAGES && visit.app.now() < visit.until; i++) {
       const { nodes, next } = await page(visit, organizationId, after)
-      let beyond = nodes.length > 0
-      for (const node of nodes) {
-        const at = node.dueAt ? Date.parse(node.dueAt) : NaN
-        if (!Number.isFinite(at) || at >= oldest) beyond = false
-        const post = find({ id: node.id, at: Number.isFinite(at) ? at : null, text: node.text })
-        if (!post || !Array.isArray(node.metrics)) continue
-        const seen = node.metricsUpdatedAt ? Date.parse(node.metricsUpdatedAt) : visit.now
-        // A value belongs to the day on which Buffer read it, not to the day on which we asked Buffer.
-        const day = dayOf(Number.isFinite(seen) ? Math.min(seen, visit.now) : visit.now)
-        if (visit.now - seen > 36 * HOUR) old++
-        const values = Object.entries(readMetrics(visit.account.platform, node.metrics))
-        for (const [metric, value] of values) basket.post(post.id, metric, day, value)
-        if (values.length) read++, days.add(day)
-      }
+      all.push(...nodes)
       after = next
-      if (!next || beyond) break
+      if (!next || (nodes.length && nodes.every((n) => born(n) < oldest))) break
     }
+    const days = new Set<Day>()
+    let read = 0
+    let old = 0
+    assign(visit.posts, all.map((n) => ({ id: n.id, at: born(n) || null, text: n.text }))).forEach(({ post }, i) => {
+      const node = all[i]
+      if (!post || !Array.isArray(node.metrics)) return
+      const seen = node.metricsUpdatedAt ? Date.parse(node.metricsUpdatedAt) : visit.now
+      // A value belongs to the day on which Buffer read it, not to the day on which we asked Buffer.
+      const day = dayOf(Number.isFinite(seen) ? Math.min(seen, visit.now) : visit.now)
+      if (visit.now - seen > 36 * HOUR) old++
+      const values = Object.entries(readMetrics(visit.account.platform, node.metrics))
+      for (const [metric, value] of values) basket.post(post.id, metric, day, value)
+      if (values.length) read++, days.add(day)
+    })
     return {
       points: basket.points,
       days: [...days].sort().map((day) => ({ day, part: day >= dayOf(visit.now) })),
