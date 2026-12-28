@@ -71,7 +71,7 @@ const AREAS: Record<string, string[]> = {
   assets: ['assets'],
   campaigns: ['campaigns', 'links'],
   pages: ['pages'],
-  live: ['live'],
+  live: ['live', 'streams'],
   metrics: ['analytics', 'metrics'],
   profit: ['profit', 'campaigns'],
   team: ['team'],

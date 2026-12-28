@@ -185,7 +185,7 @@ export function useCalendar() {
       act(post, goal)
     },
     scroller: () => scroller.current(),
-    lifted: () => (setTip(null), setMenu(null)),
+    lifted: () => (out(), setTip(null), setMenu(null)),
   })
   useEffect(() => {
     if (!carry.held) glide.glide()
@@ -232,7 +232,7 @@ export function useCalendar() {
   const [tip, setTip] = useState<{ post: PostCard; box: DOMRect } | null>(null)
   const rest = useRef(0)
   const over = (event: React.PointerEvent) => {
-    if (event.pointerType !== 'mouse' || carry.held) return
+    if (event.pointerType !== 'mouse' || event.buttons || carry.held) return
     const el = (event.target as Element).closest<HTMLElement>('.pl-post.is-cell')
     if (el && tip?.post.id === el.dataset.post) return
     clearTimeout(rest.current)

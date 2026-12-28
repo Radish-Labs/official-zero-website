@@ -81,11 +81,18 @@
 .pl-post.is-tall .pl-text { gap: 3px; padding: 0 3px; font-size: 11.5px; line-height: 1.35; }
 .pl-post.is-tall .pl-when { font-size: 12px; }
 .pl-post.is-tall .pl-when > svg { width: 13px; height: 13px; }
-.pl-post.is-tall .pl-title { display: -webkit-box; color: var(--so-ink); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pl-post.is-tall .pl-title { display: -webkit-box; overflow-wrap: anywhere; color: var(--so-ink); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .pl-post.is-tall .pl-foot { flex-wrap: wrap; gap: 3px 7px; font-size: 11px; }
 .pl-post.is-tall .pl-handle { display: none; }
 .pl-post.is-tall .pl-ask { padding: 0 3px; font-size: 11px; }
 @container day (min-width: 168px) { .pl-post.is-tall .pl-handle { display: block; } }
+@container day (max-width: 93px) {
+  .pl-post.is-tall .pl-open { padding: 2px 1px 6px; }
+  .pl-post.is-tall .pl-text { padding: 0; }
+  .pl-post.is-tall .pl-title { font-size: 11px; }
+  .pl-post.is-tall .pl-foot { font-size: 10.5px; }
+  .pl-post.is-tall .pl-state { gap: 4px; }
+}
 
 /* In lists, in the panel of a day and on phones */
 .pl-post.is-row .pl-open { grid-template-columns: 54px minmax(0, 1fr); gap: 0 12px; padding: 7px 44px 7px 7px; }
@@ -259,6 +266,7 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 
 .pl-weeks.is-one .pl-week { min-height: calc(100% - 30px); }
 .pl-weeks.is-one .pl-day { gap: 4px; padding: 5px 5px 24px; border-bottom: 0; }
+@container board (max-width: 720px) { .pl-weeks.is-one .pl-day { padding-inline: 3px; } }
 
 @container board (min-width: 1180px) {
   .pl-post.is-cell .pl-open { grid-template-columns: 48px minmax(0, 1fr); }
@@ -278,12 +286,14 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
   .pl-date em { font-size: 11px; }
   .pl-day.is-today .pl-date i { display: none; }
   .pl-stream { gap: 5px; margin-inline: 1px; padding: 0 6px; }
-  .pl-stream:not(.is-row) > .clip { display: none; }
+  .pl-stream > .clip { display: none; }
 }
 @container day (max-width: 93px) {
   .pl-date em, .pl-post.is-cell .pl-ask svg { display: none; }
   .pl-rest { padding: 0 4px; }
 }
+.pl-stream.is-tall { flex-wrap: wrap; gap: 4px 6px; height: auto; margin-inline: 0; padding: 6px 8px 7px; line-height: 1.3; }
+.pl-stream.is-tall > .lines2 { flex-basis: 100%; }
 .pl-stream.is-row { height: 44px; margin: 0 0 4px; padding: 0 12px; border-radius: 14px; font-size: 13.5px; }
 .pl-stream.is-row > .clip { flex: 1; }
 .pl-stream.is-row b { margin-right: 4px; font-size: 12.5px; }
