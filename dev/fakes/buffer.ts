@@ -91,8 +91,8 @@ const FIRST = () => ({
   faults: [] as Fault[],
   /** Requests by name, for tests that hold the budget. */
   asked: [] as { op: string; at: number; account: string }[],
-  /** Texts that the network refuses at publishing time. */
-  refusals: [] as { contains: string; message: string }[],
+  /** What the network refuses at publishing time: posts with these words, and with `file` only as long as that file is in them. */
+  refusals: [] as { contains: string; file?: string; message: string }[],
   room: 50,
   limits: { quarter: 450, day: 1800, month: 9000 },
   assetMs: 3000,
@@ -122,7 +122,7 @@ export async function start(port: number, options: { now?: () => number; home?: 
       const channel = state.channels.find((c) => c.id === p.channelId)!
       if (p.status === 'scheduled' && p.dueAt !== null && p.dueAt <= t && !channel.isQueuePaused) p.status = 'sending'
       if (p.status !== 'sending' || t < Math.max(p.dueAt ?? 0, p.createdAt) + state.sendMs) continue
-      const no = channel.isDisconnected ? 'The connection to this account was lost.' : state.refusals.find((r) => p.text.includes(r.contains))?.message
+      const no = channel.isDisconnected ? 'The connection to this account was lost.' : state.refusals.find((r) => p.text.includes(r.contains) && (!r.file || p.assets.some((id) => state.assets[id]?.name.startsWith(r.file!))))?.message
       if (no) Object.assign(p, { status: 'error', error: { message: no, rawError: null, supportUrl: null } })
       else if (p.schedulingType === 'notification') Object.assign(p, { status: 'sent', sentAt: t, notificationStatus: 'notified' })
       else Object.assign(p, { status: 'sent', sentAt: Math.max(p.dueAt ?? 0, p.createdAt) + state.sendMs, linkAt: t + state.linkMs, link: `https://example.com/${channel.service}/${channel.name.replace(/\W+/g, '')}/${p.id.slice(0, 8)}` })

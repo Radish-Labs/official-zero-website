@@ -268,6 +268,7 @@ export const campaigns: Record<string, string> = {
   'SVG for print': 'SVG untuk cetak',
   'PNG picture': 'Gambar PNG',
   'The short address behind this code. You can still change where it leads after printing.': 'Alamat pendek di balik kode ini. Tujuannya masih bisa diubah setelah dicetak.',
+  'This address exists only in the demo.': 'Alamat ini hanya ada di demo.',
 
   // One campaign
   More: 'Lainnya',
@@ -302,7 +303,6 @@ export const campaigns: Record<string, string> = {
   'budget {amount}': 'anggaran {amount}',
   'target {value}': 'target {value}',
   'What is left of net sales after product cost, packing, fees, ad spend and other campaign costs.': 'Sisa penjualan bersih setelah biaya produk, kemasan, biaya admin, iklan, dan biaya kampanye lainnya.',
-  'What we receive for the products after discounts, vouchers, marketplace fees and refunds. Shipping is not included.': 'Yang kita terima untuk produk setelah diskon, voucher, biaya marketplace, dan refund. Ongkir tidak termasuk.',
   'On our website': 'Di website kita',
   'Everybody who came through a link of this campaign': 'Semua yang datang lewat link kampanye ini',
   Confirmed: 'Pasti',
@@ -335,7 +335,8 @@ export const campaigns: Record<string, string> = {
   'Interactions with the posts until now': 'Interaksi di posting sampai sekarang',
   'They claim more orders than we really got from these links.': 'Klaim mereka lebih banyak daripada pesanan yang benar-benar masuk dari link ini.',
   'Read {time}': 'Dibaca {time}',
-  'Nothing yet. Numbers appear here once a post is live or somebody imports the results of an ad account.': 'Belum ada. Angka muncul setelah ada posting yang tayang atau hasil akun iklan diimpor.',
+  'Nothing yet. Views of its posts show here once a live post has numbers. Results of its ads come from a file of the ads manager, or are typed in.': 'Belum ada. Tayangan postingnya muncul di sini setelah posting yang tayang punya angka. Hasil iklannya datang dari file pengelola iklan, atau diketik.',
+  'Add results of ads': 'Tambah hasil iklan',
   'Sold for other brands': 'Terjual untuk brand lain',
   'These products are not in the numbers above. They count for their own brand, and for none of its campaigns.': 'Produk ini tidak masuk angka di atas. Produk ini dihitung untuk brand-nya sendiri, tetapi tidak untuk kampanye brand itu.',
   Posts: 'Posting',

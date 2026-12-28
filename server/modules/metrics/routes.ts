@@ -3,6 +3,7 @@ import { Reply } from '../../core/http.ts'
 import { Problem } from '../../core/errors.ts'
 import { accept } from '../../core/tools.ts'
 import { s } from '../../../shared/schema.ts'
+import { AD_NETWORKS } from '../../../shared/ads.ts'
 import { COMPARE, POSTS_SHOWN, type Compare } from '../../../shared/analytics.ts'
 import type { ImportSettings } from '../../../shared/imports.ts'
 import type { Lang } from '../../../shared/time.ts'
@@ -11,7 +12,8 @@ import { addCustom, changeCustom, listCustom, testFormula } from './custom.ts'
 import { content, lives, postReport, works } from './content.ts'
 import { GROUP_BY, ask, definitions, type GroupBy } from './question.ts'
 import { EXPORTS, exportCsv, type ExportWhat } from './export.ts'
-import { LARGEST, listImports, previewImport, saveImport, template, undoImport } from './import.ts'
+import { listImports, previewImport, saveImport, template, undoImport } from './import.ts'
+import { LARGEST } from './table.ts'
 import { addNumbers } from './manual.ts'
 import { readNow, sources } from './collect/run.ts'
 import type { Ask } from './scope.ts'
@@ -39,8 +41,8 @@ function wish(query: URLSearchParams): Partial<ImportSettings> {
     const value = JSON.parse(query.get('settings') || '{}')
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('settings')
     return accept(
-      s.object({ accountId: s.text(40), kind: s.pick(['days', 'posts']), sheet: s.text(100), header: s.int(0, 20_000), order: s.pick(['dmy', 'mdy', 'ymd']), zone: s.pick(['Asia/Jakarta', 'UTC', 'America/Los_Angeles']), decimal: s.pick(['.', ',', '']), asOf: s.text(10) }, []),
-      Object.fromEntries(Object.entries(value).filter(([k]) => !['roles', 'units'].includes(k))),
+      s.object({ accountId: s.text(40), kind: s.pick(['days', 'posts', 'ads']), network: s.pick(['', ...AD_NETWORKS]), campaignId: s.text(40), sheet: s.text(100), header: s.int(0, 20_000), order: s.pick(['dmy', 'mdy', 'ymd']), zone: s.pick(['Asia/Jakarta', 'UTC', 'America/Los_Angeles']), decimal: s.pick(['.', ',', '']), asOf: s.text(10) }, []),
+      Object.fromEntries(Object.entries(value).filter(([k]) => !['roles', 'units', 'chosen'].includes(k))),
     ) && (value as Partial<ImportSettings>)
   } catch (error) {
     if (error instanceof Problem) throw error
@@ -84,7 +86,7 @@ export function metricRoutes(app: App) {
   r.post(`${a}/numbers`, 'create', async ({ ctx, body }) => {
     const input = await body()
     const { values, ...rest } = input ?? {}
-    const clean = accept(s.object({ accountId: s.text(40), postId: s.text(40), day: s.text(10), reachDays: s.int(1, 28) }), rest)
+    const clean = accept(s.object({ accountId: s.text(40), postId: s.text(40), campaignId: s.text(40), network: s.pick(AD_NETWORKS), day: s.text(10), reachDays: s.int(1, 28) }), rest)
     return addNumbers(ctx, { ...clean, values: numbersOf(values) })
   })
 

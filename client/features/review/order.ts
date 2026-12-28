@@ -1,4 +1,4 @@
-import type { PostCard, PostFull } from '../../../shared/posts.ts'
+import { DECISIONS, type PostCard, type PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { MINUTE } from '../../../shared/time.ts'
 
@@ -26,7 +26,6 @@ export function nextToReview(items: PostCard[], id: string): PostCard | undefine
   return [...items.slice(at + 1), ...items.slice(0, Math.max(0, at))].find((post) => post.board === 'review' && post.id !== id)
 }
 
-const DECISIONS = ['approved', 'sent_back', 'held', 'released']
 /** What Buffer reports. It does not change what people decided. */
 const REPORTS = ['queued', 'scheduled', 'reminded', 'live', 'failed', 'taken_back', 'rewritten', 'corrected', 'unmarked']
 /** Your own last decision, while the server still lets you take it back. */

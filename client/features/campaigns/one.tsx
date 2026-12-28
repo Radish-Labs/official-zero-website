@@ -13,10 +13,12 @@ import { Thumb } from '../../ui/media.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { STATUS } from '../../ui/status.ts'
 import { Funnel } from '../../charts/bars.tsx'
+import { ImportDialog, TypeDialog } from '../analytics/numbers.tsx'
 import { Composer } from '../composer/composer.tsx'
 import { say as sayMoney } from '../profit/words.tsx'
 import { idr, idrShort, num, times } from '../../../shared/money.ts'
 import { dayLabel, dayOf } from '../../../shared/time.ts'
+import { ADS } from '../../../shared/ads.ts'
 import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
 import { LONGEST, phaseOf, type CampaignEvent, type CampaignPageData, type CampaignStatus } from '../../../shared/campaigns.ts'
 import { marketplaceOf } from '../../../shared/links.ts'
@@ -25,7 +27,7 @@ import { AddLinks, EditCampaign } from './builder.tsx'
 import { LinkTables, copyAll, isHandoff } from './links.tsx'
 import { Missing, State, Value, countdown, dates, goalName, reason, say, useWrite } from './words.tsx'
 
-type Open = 'links' | 'edit' | 'post' | 'end' | 'about' | null
+type Open = 'links' | 'edit' | 'post' | 'ads' | 'type' | 'end' | 'about' | null
 
 export function One({ id }: { id: string }) {
   const at = useAt()
@@ -116,7 +118,7 @@ export function One({ id }: { id: string }) {
               <Way data={data} />
               <div className="stack">
                 <Handoffs data={data} />
-                <Estimates data={data} />
+                <Estimates data={data} add={write ? () => setOpen('ads') : undefined} />
               </div>
             </div>
             <section className="stack tight" aria-label={t('Links')}>
@@ -149,6 +151,8 @@ export function One({ id }: { id: string }) {
       {c && open === 'links' && <AddLinks campaign={c} close={close} done={done} />}
       {c && open === 'edit' && <EditCampaign campaign={c} close={close} done={done} />}
       {c && open === 'post' && <Composer campaignId={c.id} close={close} onSaved={done} />}
+      {c && open === 'ads' && <ImportDialog accounts={[]} campaign={c} onType={() => setOpen('type')} close={close} />}
+      {c && open === 'type' && <TypeDialog campaign={c} close={close} />}
       {open === 'about' && <About close={close} />}
       {c && open === 'end' && <Confirm busy={moving} title={t('End “{name}”?', { name: c.name })} note={t('Its links keep working and its results stay. Ads on the platforms do not stop by themselves, so stop them there too.')} yes={t('End campaign')} onYes={() => void status('ended')} close={close} />}
     </Page>
@@ -282,17 +286,17 @@ function Handoffs({ data }: { data: CampaignPageData }) {
   )
 }
 
-function Estimates({ data }: { data: CampaignPageData }) {
-  const { ads, posts, typed, readAt } = data.estimates
-  const line = (key: MetricKey, label: string, value: number | null | undefined, format = num): { key: string; label: string; text: string } | null => (value == null ? null : { key, label, text: format(value) })
+function Estimates({ data, add }: { data: CampaignPageData; add?: () => void }) {
+  const { ads, posts, typed, typedAds, networks, days, readAt } = data.estimates
+  const line = (key: MetricKey, label: string, value: number | null | undefined, by: MetricKey[], format = num) => (value == null ? null : { key, label, text: format(value), typed: by.includes(key) })
   const lines = [
-    line('est_orders', t('Orders they claim'), ads.est_orders),
-    line('est_sales', t('Sales they claim'), ads.est_sales, idrShort),
-    line('impressions', t('Ad impressions'), ads.impressions),
-    line('clicks', t('Ad clicks'), ads.clicks),
+    line('est_orders', t('Orders they claim'), ads.est_orders, typedAds),
+    line('est_sales', t('Sales they claim'), ads.est_sales, typedAds, idrShort),
+    line('impressions', t('Ad impressions'), ads.impressions, typedAds),
+    line('clicks', t('Ad clicks'), ads.clicks, typedAds),
     // A post collects its numbers for as long as it is online, so these two are not about the chosen period.
-    line('views', t('Views of the posts until now'), posts.views),
-    line('interactions', t('Interactions with the posts until now'), posts.interactions),
+    line('views', t('Views of the posts until now'), posts.views, typed),
+    line('interactions', t('Interactions with the posts until now'), posts.interactions, typed),
   ].filter((one) => one !== null)
   return (
     <section className="card cp-claims">
@@ -309,18 +313,19 @@ function Estimates({ data }: { data: CampaignPageData }) {
             {lines.map((one) => (
               <li key={one.key}>
                 <span>{one.label}</span>
-                <b className="mono">{one.text}{(one.key === 'views' || one.key === 'interactions') && typed.includes(one.key) && <Typed />}</b>
+                <b className="mono">{one.text}{one.typed && <Typed />}</b>
               </li>
             ))}
           </ul>
           <p className="faint cp-small">
             {ads.est_orders != null && data.values.orders != null && ads.est_orders > data.values.orders ? `${t('They claim more orders than we really got from these links.')} ` : ''}
-            {readAt ? t('Read {time}', { time: ago(readAt) }) : ''}
+            {[networks.map((n) => ADS[n].name).join(', '), days && periodLabel(days), readAt && t('Read {time}', { time: ago(readAt) })].filter(Boolean).join(' · ')}
           </p>
         </>
       ) : (
-        <p className="soft cp-small">{t('Nothing yet. Numbers appear here once a post is live or somebody imports the results of an ad account.')}</p>
+        <p className="soft cp-small">{t('Nothing yet. Views of its posts show here once a live post has numbers. Results of its ads come from a file of the ads manager, or are typed in.')}</p>
       )}
+      {add && <Button kind="plain" small icon="plus" className="cp-start" onClick={add}>{t('Add results of ads')}</Button>}
     </section>
   )
 }
@@ -447,7 +452,7 @@ function Activity({ events }: { events: CampaignEvent[] }) {
   )
 }
 const iconOf = (action: string): IconName =>
-  (({ 'campaign.created': 'plus', 'campaign.changed': 'edit', 'campaign.started': 'play', 'campaign.resumed': 'play', 'campaign.paused': 'pause', 'campaign.ended': 'check', 'campaign.archived': 'package', 'campaign.restored': 'undo', 'link.created': 'link', 'link.changed': 'edit', 'link.off': 'pause', 'link.on': 'play', 'link.deleted': 'trash' }) as Record<string, IconName>)[action] ?? 'history'
+  (({ 'campaign.created': 'plus', 'campaign.changed': 'edit', 'campaign.started': 'play', 'campaign.resumed': 'play', 'campaign.paused': 'pause', 'campaign.ended': 'check', 'campaign.archived': 'package', 'campaign.restored': 'undo', 'link.created': 'link', 'link.changed': 'edit', 'link.off': 'pause', 'link.on': 'play', 'link.deleted': 'trash', 'metrics.imported': 'upload', 'metrics.import_undone': 'undo', 'metrics.typed': 'edit', 'metrics.typed_undone': 'undo' }) as Record<string, IconName>)[action] ?? 'history'
 function titleOf(e: CampaignEvent): string {
   const links = (e.detail?.links as { label: string }[] | undefined) ?? []
   const name = e.name
@@ -466,11 +471,17 @@ function titleOf(e: CampaignEvent): string {
       'link.off': t('Link switched off: {name}', { name }),
       'link.on': t('Link switched on: {name}', { name }),
       'link.deleted': t('Link deleted: {name}', { name }),
+      'metrics.imported': t('Imported numbers'),
+      'metrics.import_undone': t('Took back an import'),
+      'metrics.typed': t('Typed in numbers'),
+      'metrics.typed_undone': t('Took back typed numbers'),
     }) as Record<string, string>
   )[e.action] ?? t('Something changed')
 }
 /** 'Budget: Rp3.500.000 → Rp4.000.000'. Only what people can read. */
 function bodyOf(e: CampaignEvent): string | undefined {
+  // The log keeps the day of typed numbers, and behind it their keys, which say nothing to a reader.
+  if (e.action === 'metrics.typed') return dayLabel(e.note.slice(0, 10), lang(), today())
   if (e.action !== 'campaign.changed' && e.action !== 'link.changed') return e.note || undefined
   const before = (e.detail?.before ?? {}) as Record<string, unknown>
   const after = (e.detail?.after ?? {}) as Record<string, unknown>

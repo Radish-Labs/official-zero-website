@@ -12,9 +12,12 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 export const PASSWORD = 'demo-marketing'
 const quiet = ['--disable-warning=ExperimentalWarning', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON']
 
-/** The first of twenty neighbouring ports that are all free: the demo puts its stand-ins on the ports behind its own. */
-async function freePorts() {
-  for (let port = 5100 + (process.pid % 200) * 20; port < 60_000; port += 20) {
+/** Browsers and fetch never open these two, so a demo there would look as if it did not start. */
+const REFUSED = [6000, 10_080]
+/** The first of twenty neighbouring ports that are all free, after those of the last demo. A demo puts its stand-ins on the ports behind its own. */
+async function freePorts(last) {
+  for (let port = Math.max(5100 + (process.pid % 200) * 20, last + 20); port < 60_000; port += 20) {
+    if (REFUSED.includes(port)) continue
     const taken = await Promise.all(Array.from({ length: 20 }, (_, i) => new Promise((done) => {
       const probe = createServer().once('error', () => done(true)).listen(port + i, () => probe.close(() => done(false)))
     })))
@@ -23,11 +26,7 @@ async function freePorts() {
   throw new Error('No free ports')
 }
 let next = Promise.resolve(0)
-const takePort = () => (next = next.then(async (last) => {
-  let port = await freePorts()
-  if (port <= last) port = last + 20
-  return port
-}))
+const takePort = () => (next = next.then(freePorts))
 
 /** A dashboard with fresh demo data, only for one journey. */
 export async function startDemo(web, tries = 3) {
@@ -40,9 +39,10 @@ export async function startDemo(web, tries = 3) {
   child.stderr.on('data', (d) => (log += d))
   for (let i = 0; ; i++) {
     if (child.exitCode !== null || i > 720) {
+      child.kill()
       rmSync(home, { recursive: true, force: true })
       // Another program took one of the ports in the moment between looking and starting.
-      if (tries > 1 && log.includes('EADDRINUSE')) return startDemo(web, tries - 1)
+      if (tries > 1 && /EADDRINUSE|is taken/.test(log)) return startDemo(web, tries - 1)
       throw new Error('The demo did not start:\n' + log)
     }
     // It says so itself. The port alone could be answered by the demo of another run that started in the same moment.

@@ -3,6 +3,7 @@ import { nameOfStamp } from '../../core/actor.ts'
 import { wib } from '../../core/tools.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
+import { AD_NETWORKS } from '../../../shared/ads.ts'
 import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
 import { decimal } from '../../../shared/money.ts'
 import { fill } from '../../../shared/text.ts'
@@ -186,7 +187,7 @@ export function metricTools(app: App) {
     {
       name: 'metrics_add',
       title: 'Add numbers by hand',
-      description: 'Saves numbers that a person gives you, for example from a screenshot of TikTok Studio. Say exactly one of account_id or post_id; the results of a live go through live_results_add. Only save numbers that the person gave or showed you in this chat, never an estimate of your own. Leave out what is not shown; do not write 0 for it. This only fills gaps: a number that the network reported, or that a person typed, stays, and the answer lists those under not_saved. Everything that you save is shown as typed by you, and people can take it back under Analytics, Where the numbers come from.',
+      description: 'Saves numbers that a person gives you, for example from a screenshot of TikTok Studio. Say exactly one of account_id, post_id or campaign_id. With campaign_id go the results of ads for one day: impressions, clicks, est_orders and est_sales as the ads manager shows them, and ads_on. They stay estimates and never become orders; ad spend is not saved here, it comes from Executive. The results of a live go through live_results_add. Only save numbers that the person gave or showed you in this chat, never an estimate of your own. Leave out what is not shown; do not write 0 for it. This only fills gaps: a number that the network reported, or that a person typed, stays, and the answer lists those under not_saved. Everything that you save is shown as typed by you, and people can take it back under Analytics, Where the numbers come from.',
       scope: 'metrics.write',
       need: 'create',
       brand: 'one',
@@ -194,6 +195,8 @@ export function metricTools(app: App) {
         {
           account_id: s.text(40, 'For numbers of a whole account on one day.'),
           post_id: s.text(40, 'For everything a post collected until that day.'),
+          campaign_id: s.text(40, 'Id or code of a campaign, for example ZERO-0002. For what its ads brought on one day.'),
+          ads_on: s.pick(AD_NETWORKS, 'Where the ads of campaign_id ran. meta is Facebook and Instagram together. Ask the person when it is not clear.'),
           day: s.text(10, 'The day the numbers belong to, YYYY-MM-DD. Today when left out.'),
           reach_days: s.int(1, 28, 'For reach of an account: 7 or 28 when the network shows the people of 7 or 28 days together.'),
           numbers: s.list(s.object({ metric: s.text(30, 'A metric key, for example views.'), value: s.number(-1e12, 1e12, 'Times in milliseconds, shares as a fraction (0.45 is 45%), money in whole rupiah.') }, ['metric', 'value']), 30),
@@ -202,7 +205,7 @@ export function metricTools(app: App) {
       ),
       readOnly: false,
       run: (ctx, args) => {
-        const done = addNumbers(ctx, { accountId: args.account_id, postId: args.post_id, day: args.day, reachDays: args.reach_days, values: numbersOf(Object.fromEntries(args.numbers.map((n: { metric: string; value: number }) => [n.metric, n.value]))) })
+        const done = addNumbers(ctx, { accountId: args.account_id, postId: args.post_id, campaignId: args.campaign_id, network: args.ads_on, day: args.day, reachDays: args.reach_days, values: numbersOf(Object.fromEntries(args.numbers.map((n: { metric: string; value: number }) => [n.metric, n.value]))) })
         return { saved: done.saved, replaced: done.replaced, about: done.about, ...(done.kept.length ? { not_saved: done.kept, why: `${done.platform} or a person already gave these numbers, so they stay.` } : {}) }
       },
     },

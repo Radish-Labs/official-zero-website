@@ -13,7 +13,7 @@ import { DAY, clockOf, dayLabel, dayOf, monthName, weekdayName, type Day } from 
 export function statusWords(board: BoardStatus, place?: 'list' | 'cell'): string {
   if (lang() === 'id') {
     if (board === 'live') return 'Tayang'
-    const short = { review: 'Tinjau', sent_back: 'Revisi', failed: 'Gagal' }[board as string]
+    const short = { review: 'Tinjau', sent_back: 'Revisi', failed: 'Tak tayang' }[board as string]
     if (short && place === 'cell') return short
   }
   return board === 'draft' && place === 'list' ? t('Drafts') : t(STATUS[board].label)

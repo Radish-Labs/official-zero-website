@@ -18,7 +18,7 @@ import { factsFor, mediaFor } from '../../server/modules/pages/content.ts'
 import { report } from '../../server/modules/metrics/service.ts'
 import { COUNTED, Tally } from '../../server/modules/site/collect.ts'
 import {
-  BLOCKS, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, youtubeId,
+  BLOCKS, articleHead, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, youtubeId,
   type Block, type PageDoc, type PageFacts, type PageFull, type PageKind, type RenderEnv,
 } from '../../shared/pages.ts'
 import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
@@ -205,6 +205,26 @@ describe('the HTML for the websites', () => {
     const preview = renderPage({ blocks: blocks.filter((b) => !['products', 'video'].includes(b.type)) }, env('landing', { preview: true }))
     assert.equal(strip(preview), live)
     for (const block of blocks) assert.ok(renderPage({ blocks: [block] }, env('landing', { preview: true })).includes(`data-block="${block.id}"`), block.type)
+  })
+  test('whoever decides sees what goes online, and only the writer sees pale examples in empty parts', () => {
+    const [done, open] = [{ title: 'Satu', text: 'Isi.' }, { title: '', text: '' }]
+    const blocks = [
+      ...BLOCKS.map((rule) => newBlock(rule.type)),
+      newBlock('steps', { title: 'Cara', items: [done, done, open] }),
+      newBlock('faq', { title: 'Tanya', items: [done, open] }),
+      newBlock('quote', { text: 'Enak', name: '' }),
+      newBlock('button', { buttons: [newButton('page', 'pg_deleted', 'Baca')] }),
+      newBlock('compare', { title: 'Beda', columns: ['A', ''], rows: [{ label: 'Gula', cells: ['0 g', ''] }, { label: '', cells: ['', ''] }] }),
+    ]
+    const strip = (html: string) => html.replace(/ data-block="[a-z0-9]+"/g, '')
+    for (const block of blocks) {
+      const [live, read, written] = [{}, { preview: true }, { preview: true, examples: true }].map((more) => strip(renderPage({ blocks: [block] }, env('landing', more))))
+      assert.equal(read, live, block.type)
+      assert.notEqual(written, live, `${block.type} shows its writer what is still open`)
+    }
+    const nameless = { ...emptyDoc('article'), blocks: [newBlock('text', { text: 'Isi.' })] }
+    assert.doesNotMatch(articleHead(nameless, env('article', { preview: true }), ''), /data-hint|<p><\/p>/)
+    assert.match(articleHead(nameless, env('article', { preview: true, examples: true }), ''), /data-hint/)
   })
 })
 
@@ -526,7 +546,7 @@ describe('approving', () => {
   })
   test('a page comes back with a note, and its next version is marked as changed', () => {
     let page = pages.createPage(kit.ctx('zero'), { ...landing('zero', 'Dikembalikan'), submit: true } as any)
-    refuses(() => pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note: ' ' }), 400)
+    for (const note of [' ', 'Teks:', 'Teks:\nGambar: ']) refuses(() => pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note }), 400)
     page = pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note: 'Judulnya terlalu panjang.' })
     assert.equal(page.status, 'sent_back')
     assert.equal(page.note?.text, 'Judulnya terlalu panjang.')
@@ -894,6 +914,18 @@ describe('the editor and the demo', () => {
     assert.equal((await call(media.src.replace(/k=.*/, 'k=wrong'))).status, 404)
     assert.equal((await call(`/api/pages/frame/${page.id}`)).status, 401)
     assert.ok(frameHtml('zfit', 'article', 'id', 'n', '', '').includes('data-mk-brand="zfit"'))
+  })
+  test('a page opens in a tab of its own as visitors see it, or as its newest draft, and never with examples', () => {
+    const steps = newBlock('steps', { title: 'Cara', items: [{ title: 'Tuang', text: '' }, { title: '', text: '' }] })
+    let page = online('zero', 'Di tab sendiri', { blocks: [...landing('zero', 'Di tab sendiri').blocks, steps] })
+    page = pages.savePage(kit.ctx('zero'), page.id, { ...v(page), ...retext(page, 'Isi kedua halaman ini.') })
+    const found = kit.app.router.match('GET', `/api/pages/frame/${page.id}`)
+    assert.ok(found && found !== 'method')
+    const open = (query: string) => (found.route.handler({ app: kit.app, actor: kit.ctx('zero').actor, params: { id: page.id }, query: new URLSearchParams(query) } as any) as any).body as string
+    const [shown, draft, inside] = [open('look=online'), open('look=newest'), open('')]
+    assert.ok(shown.includes('Isi pertama halaman ini.') && draft.includes('Isi kedua halaman ini.'))
+    assert.deepEqual([shown, draft, inside].map((html) => /<html[^>]* data-quiet>/.test(html)), [true, true, false], 'there is nothing to press outside of the editor')
+    for (const html of [shown, draft, inside]) assert.doesNotMatch(html.replace(/<(style|script)[^]*?<\/\1>/g, ''), /data-hint/, 'the editor adds the examples itself')
   })
   test('the demo has every state for the brands', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'zfm-pages-demo-'))

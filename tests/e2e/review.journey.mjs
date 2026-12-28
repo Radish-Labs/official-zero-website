@@ -32,9 +32,26 @@ export async function run({ demo, as, phone, picture }) {
   const putri = await as('putri')
   await putri.goto('/zero/calendar')
   await putri.getByRole('heading', { name: '2 posts were sent back' }).waitFor()
+  // The number on her calendar is what waits for her: the two that came back, and one that a network refused.
+  await putri.locator(phone ? '.so-dock b' : '.so-count').getByText('3', { exact: true }).waitFor()
   await putri.getByRole('button', { name: 'See what to change' }).first().click()
   await putri.waitForURL(/\/zero\/review\/po_/)
-  check((await read(putri.url().split('/review/')[1].split('?')[0])).status === 'sent_back', 'the first one is on the screen', putri.url())
+  const hers = await read(putri.url().split('/review/')[1].split('?')[0])
+  check(hers.status === 'sent_back', 'the first one is on the screen', putri.url())
+  // She reads the note at once, also on a phone, where everything about a post is below the edge of the screen. The first thing to
+  // press is Edit, and nobody hands in the same post again by accident.
+  const bar = putri.locator('.rv-acts')
+  await (phone ? bar : putri.locator('.rv-side')).getByText(hers.note.text).first().waitFor()
+  await bar.locator('.btn.is-main').filter({ hasText: 'Edit' }).waitFor()
+  await picture(putri, '0-sent-back')
+  await bar.getByRole('button', { name: 'Send for review' }).click()
+  await bar.getByText('Nothing has changed since it came back. Send it anyway?').waitFor()
+  check((await read(hers.id)).status === 'sent_back', 'this only asks')
+  await bar.getByRole('button', { name: 'Yes, send it' }).click()
+  await until('it waits for a review again', async () => (await read(hers.id)).status === 'review')
+  // Whoever decides sees that it is the same post, before reading it again.
+  await page.goto(`/zero/review/${hers.id}`)
+  await page.locator(phone ? '.rv-pull-head' : '.rv-side').getByText('Not changed', { exact: true }).waitFor()
 
   // The calendar says how much waits, and the post is on its day.
   await page.goto('/zero/calendar')
@@ -173,6 +190,22 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByText('Buffer has it').first().waitFor({ state: 'attached' })
   await picture(page, '6-scheduled')
 
+  // The same launch goes to three accounts. Whoever decides about one and opens the next finds the new state there at once.
+  if (!phone) {
+    const launch = (await page.api('/api/b/zero/posts?board=review&limit=100')).body.items.filter((p) => p.title === 'Peluncuran ZERO Mini')
+    const [one, other] = ['instagram', 'tiktok'].map((network) => launch.find((p) => p.platform === network))
+    const also = (name) => page.locator('.rv-also button').filter({ has: page.getByLabel(name) })
+    await page.goto(`/zero/review/${one.id}?board=review&from=calendar`)
+    await also('TikTok').click()
+    await page.waitForURL(new RegExp(`/zero/review/${other.id}`))
+    await also('Instagram').getByText('To review').waitFor()
+    await also('Instagram').click()
+    await page.waitForURL(new RegExp(`/zero/review/${one.id}`))
+    await decide('Approve').click()
+    await page.waitForURL(new RegExp(`/zero/review/${other.id}`))
+    await also('Instagram').getByText('Approved').waitFor({ timeout: 2500 })
+  }
+
   // The others are decided too. Approved is not published, so the end of the review and the calendar say what is still to do.
   const others = (await page.api('/api/b/zero/posts?board=review&limit=100')).body.items
   const last = others.find((p) => p.platform === 'instagram' && p.scheduledAt > Date.now() + 86_400_000)
@@ -185,15 +218,35 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByText('Everything is reviewed').waitFor()
   await page.getByText('Approved posts go out only when somebody schedules them.').waitFor()
   await picture(page, '7-finished')
+  // The question names what it is about to schedule.
+  const question = page.getByRole('dialog', { name: /^Schedule \d+ posts?\?$/ })
   await page.getByRole('button', { name: 'Schedule 1 post' }).click()
+  await question.locator('li').filter({ hasText: last.title }).waitFor()
+  await question.getByRole('button', { name: 'Schedule', exact: true }).click()
   await until('the last one is at Buffer', async () => { await demo.tick(); return (await read(last.id)).delivery === 'scheduled' }, { timeout: 30_000, every: 400 })
   await page.getByRole('button', { name: 'Back to the calendar' }).click()
-  await page.getByText(/^“.+” is approved for .+, but nobody scheduled it yet\.$/).first().waitFor()
-  await page.locator('.pl-head').getByRole('button', { name: /^Schedule \d+ posts$/ }).waitFor()
-  if (phone) await page.getByRole('button', { name: /\d not scheduled yet/ }).click()
-  await page.getByRole('heading', { name: /^Approved, not scheduled yet/ }).waitFor()
+  // The next post is named, and whether it only waits for its hour or for somebody to schedule it. Which one it is depends on the hour.
+  const coming = (await page.api('/api/b/zero/posts?limit=200')).body.items.filter((p) => ['approved', 'scheduled'].includes(p.board) && p.scheduledAt > Date.now()).sort((a, b) => a.scheduledAt - b.scheduledAt || a.id.localeCompare(b.id))
+  await page.locator('.pl-head p').filter({ hasText: coming[0].title }).getByText(coming[0].board === 'approved' ? /^“.+” is approved for .+, but nobody scheduled it yet\.$/ : /^Next is “.+”, .+\.$/).waitFor()
+  // One thing has one number: on the button, in the line above the calendar or at the list, and in the question that names them all.
+  const amount = async (place) => Number((await place.innerText()).match(/\d+/)[0])
+  const button = { name: /^Schedule \d+ posts$/ }
+  const numbers = [await amount(page.locator('.pl-head').getByRole('button', button))]
+  if (phone) {
+    const line = page.getByRole('button', { name: /\d ready to schedule/ })
+    numbers.push(Number((await line.innerText()).match(/(\d+) ready to schedule/)[1]))
+    await line.click()
+  }
+  const ready = page.locator('.pl-wait').filter({ has: page.getByRole('heading', { name: /^Ready to schedule/ }) })
+  await ready.waitFor()
   await picture(page, '8-not-scheduled')
-  await page.getByRole('button', { name: /^Schedule \d+ posts$/ }).last().click()
+  numbers.push(await amount(ready.getByRole('heading')), await amount(ready.getByRole('button', button)))
+  await ready.getByRole('button', button).click()
+  await question.waitFor()
+  await picture(page, '8b-what-will-be-scheduled')
+  numbers.push(await question.locator('li').count())
+  check(numbers[0] > 1 && numbers.every((n) => n === numbers[0]), 'the same number everywhere', numbers)
+  await question.getByRole('button', { name: 'Schedule', exact: true }).click()
   const open = async () => (await page.api('/api/b/zero/posts?board=approved&limit=100')).body.items.filter((p) => p.scheduledAt > Date.now() + 60_000 && p.delivery === 'none')
   await until('every approved post with a time is in line', async () => { await demo.tick(); return !(await open()).length }, { timeout: 30_000, every: 400 })
 

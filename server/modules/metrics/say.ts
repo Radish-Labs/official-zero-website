@@ -23,5 +23,6 @@ export function sayCell(key: string, cell: Pick<Cell, 'value' | 'before' | 'fair
     // Without this, somebody would work out another change from value and before.
     ...(fair && !fair.all ? { change_compares: `${say(key, fair.now, unit)} with ${say(key, fair.before, unit)}, only over days that both periods know` } : {}),
     ...(cell.of ? { days_with_numbers: `${cell.days} of ${cell.of}` } : {}),
+    ...(cell.lives ? { lives_with_this_number: `${cell.lives.known} of ${cell.lives.all}` } : {}),
   }
 }

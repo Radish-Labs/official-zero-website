@@ -119,13 +119,14 @@ export const StatusChips = ({ counts, value, onChange }: { counts: Counts | null
 export function Alert({ posts, open, now, onOpen }: { posts: PostCard[]; open: Unscheduled; now: number; onOpen: () => void }) {
   const failed = posts.filter((post) => post.board === 'failed').length
   const late = posts.filter((post) => post.board === 'approved' && isLate(post, now)).length
-  const soon = (list: PostCard[]) => list.filter((post) => post.scheduledAt! < now + 2 * DAY).length
+  // What is far away can wait. As soon as one of them is close, all of them are named, with the same number as in the list.
+  const due = (list: PostCard[]) => (list.some((post) => post.scheduledAt! < now + 2 * DAY) ? list.length : 0)
   const asked = posts.filter((post) => post.proposal && post.delivery !== 'live').length
   const words = [
     failed && tn(failed, '{n} was not sent', '{n} were not sent'),
     late && tn(late, '{n} approved post is late', '{n} approved posts are late'),
-    soon(open.ready) && t('{n} not scheduled yet', { n: soon(open.ready) }),
-    soon(open.hand) && t('{n} to post by hand', { n: soon(open.hand) }),
+    due(open.ready) && t('{n} ready to schedule', { n: due(open.ready) }),
+    due(open.hand) && t('{n} to post by hand', { n: due(open.hand) }),
     asked && tn(asked, '{n} suggested time', '{n} suggested times'),
   ].filter(Boolean)
   if (!words.length) return null
@@ -199,7 +200,7 @@ export function Todo({ posts, open, tools }: { posts: PostCard[]; open: Unschedu
     <>
       <Waiting title={t('Not sent')} tone="red" posts={failed} tools={tools} line={(post) => (post.remark ? noteWords(post.remark, post.deliveryCode, post.platform) : t('Open it to see why, and try again.'))} />
       <Waiting title={t('Approved, but the time has passed')} tone="amber" posts={late} tools={tools} line={(post) => where(post)} />
-      <Waiting title={t('Approved, not scheduled yet')} tone="amber" posts={open.ready} tools={tools} line={(post) => where(post)}>
+      <Waiting title={t('Ready to schedule')} tone="amber" posts={open.ready} tools={tools} line={(post) => where(post)}>
         <ScheduleAll posts={open.ready} />
       </Waiting>
       <Waiting title={t('To post by hand')} posts={open.hand} tools={tools} line={(post) => where(post)} />

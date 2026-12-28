@@ -77,7 +77,8 @@ export async function words() {
       for (const call of calls(source, 'tn')) for (const x of args(call).slice(1, 3).flatMap(texts)) add(x, file)
     } else {
       for (const call of [...calls(source, 'fail'), ...calls(source, 'check'), ...calls(source, 'Problem')]) for (const x of args(call).slice(1, 2).flatMap(texts)) add(x, file)
-      for (const call of calls(source, 'issue')) for (const x of literals(args(call)[0])) add(x, file)
+      // What is wrong with a post, or with a file that somebody brings.
+      for (const call of [...calls(source, 'issue'), ...calls(source, 'problem')]) for (const x of literals(args(call)[0])) add(x, file)
       for (const call of calls(source, 'missing')) for (const x of literals(args(call)[0])) add(`${x} is not here any more.`, file)
       // Things that the page translates when it shows them: labels, notes and sentences inside objects.
       for (const m of source.matchAll(/(?<![\w.$])(?:label|about|title|note|why|text|message|action|hint)\??:\s*/g)) {

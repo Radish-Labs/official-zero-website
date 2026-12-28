@@ -152,6 +152,7 @@ html[data-device='computer'] .rv-strip { padding-inline: 20px; -webkit-mask-imag
 .rv-acts .btn.is-main { flex: 1; }
 .rv-acts .btn .kbd { min-width: 18px; height: 18px; border-color: currentColor; color: inherit; opacity: 0.65; }
 .rv-why { color: var(--so-ink2); font-size: 12.5px; line-height: 1.4; }
+.rv-why b { color: var(--so-ink); font-weight: 600; }
 .rv-note { position: absolute; right: 16px; bottom: calc(100% + 10px); z-index: 30; display: flex; flex-direction: column; gap: 12px; width: calc(var(--side-w) - 8px); padding: 18px; border: 1px solid var(--so-line2); border-radius: 24px; background: var(--so-panel); box-shadow: var(--so-sh2); animation: so-rise 0.35s var(--so-ease) both; }
 .rv-note h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
 .rv-note .area { min-height: 92px; max-height: 32vh; }
@@ -168,6 +169,15 @@ html[data-device='computer'] .rv-strip { padding-inline: 20px; -webkit-mask-imag
 .rv-keys > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px; }
 .rv-keys dt { display: flex; gap: 5px; }
 .rv-keys .kbd { min-width: 26px; height: 26px; padding: 0 8px; border-radius: 8px; color: var(--so-ink); font-size: 12px; }
+
+/* What is about to be scheduled. A long list scrolls by itself, so that the button stays in view, and it stops in the middle of a post
+   (each takes 58 px), so that everybody sees that there are more. */
+.rv-due { display: flex; flex-direction: column; gap: 10px; max-height: calc(round(down, 100dvh - 350px, 58px) + 28px); overflow: hidden auto; overscroll-behavior: contain; }
+.rv-due li { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 12px; }
+.rv-due .thumb { width: 40px; height: 48px; border-radius: 9px; }
+.rv-due .thumb-mark { display: none; }
+.rv-due strong { display: block; font-weight: 600; }
+.rv-due small { display: flex; align-items: center; gap: 6px; color: var(--so-ink2); font-size: 12.5px; }
 
 /* Everything is reviewed */
 .rv-finished { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(640px, 100%); text-align: center; animation: so-rise 0.6s var(--so-ease) both; }
@@ -200,6 +210,8 @@ html[data-device='phone'] .rv-bar { flex: none; border-top: 1px solid var(--so-l
 html[data-device='phone'] .rv-acts { padding: 10px 12px; }
 html[data-device='phone'] .rv-acts .btn { flex: 1; padding-inline: 12px; }
 html[data-device='phone'] .rv-acts .btn.is-main { flex: 1.35; }
+/* What somebody wrote stands here in full. A long note scrolls, so that the preview keeps its room. */
+html[data-device='phone'] .rv-why { max-height: 114px; overflow: hidden auto; overscroll-behavior: contain; font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
 html[data-device='phone'] .rv-hold { width: 52px; height: 52px; }
 html[data-device='phone'] .rv-hold svg { width: 20px; height: 20px; }
 html[data-device='phone'] .rv ~ .toasts { bottom: calc(172px + var(--safe-b)); }
@@ -232,4 +244,5 @@ html[data-device='phone'] .rv-finished .btn { flex: 1 1 100%; }
   .rv-pull-head > strong { display: none; }
   html[data-device='phone'] .rv-acts { flex-direction: row; align-items: center; padding: 6px 12px; }
   html[data-device='phone'] .rv-acts > div { flex: 1; }
+  html[data-device='phone'] .rv-why { max-height: 62px; }
 }

@@ -2,26 +2,32 @@ import { useEffect, useRef, useState } from 'react'
 import { api, refresh, send, useAction, useApi, type ApiError } from '../../app/api.ts'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
-import { Button, Segmented, Select, TextField, cx, type Option } from '../../ui/controls.tsx'
+import { Button, MoneyField, Segmented, Select, TextField, cx, type Option } from '../../ui/controls.tsx'
 import { Alert, Bone, Empty, Ready, TableWrap, ago, nameOf as whoIs } from '../../ui/data.tsx'
 import { DayField, today } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { DropZone } from '../../ui/media.tsx'
 import { Dialog, Sheet } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
+import { ADS, AD_KEYS, AD_NETWORKS, type AdNetwork } from '../../../shared/ads.ts'
 import { ACCOUNT_KEYS, GROUPS, POST_KEYS, type Report, type ReportAccount } from '../../../shared/analytics.ts'
-import type { ImportPreview, ImportResult, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
+import type { AdCampaign, AdGroup, ImportPreview, ImportResult, ImportSettings, Role, TimeUnit } from '../../../shared/imports.ts'
 import { METRICS, REPORTED, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import type { Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { readNumber } from '../../../shared/csv.ts'
 import { addDays, type Day } from '../../../shared/time.ts'
 import { nameOf, num, plainDay, platformName, saveFrom, say } from './bits.tsx'
+import './analytics.css'
 
-const accountOptions = (accounts: { id: string; platform: string; handle: string; archived?: boolean }[]): Option[] => accounts.filter((a) => !a.archived).map((a) => ({ value: a.id, label: nameOf(a) }))
+type Account = { id: string; platform: string; handle: string; archived?: boolean }
+type Campaign = { id: string; code: string; name: string }
+const accountOptions = (accounts: Account[]): Option[] => accounts.filter((a) => !a.archived).map((a) => ({ value: a.id, label: nameOf(a) }))
+const codeAndName = (c: Campaign) => `${c.code} ${c.name}`
+const networkOptions = AD_NETWORKS.map((value) => ({ value, label: ADS[value].name }))
 const useAfter = () => {
   const at = useAt()
-  return () => refresh(at('/analytics'))
+  return () => (refresh(at('/analytics')), refresh(at('/campaigns')))
 }
 /** Takes back a file or the numbers that somebody typed at once. What they replaced returns. */
 export function useUndo() {
@@ -41,12 +47,17 @@ const PLACES: { platforms: Platform[]; text: string }[] = [
   { platforms: ['youtube'], text: 'YouTube Studio on a computer: Analytics, Advanced mode, then the download arrow.' },
 ]
 
-export function ImportDialog({ report, account, close }: { report: Report; account?: string; close: () => void }) {
+const AD_ICONS: Record<AdNetwork, Platform[]> = { meta: ['instagram', 'facebook'], tiktok: ['tiktok'], google: [], shopee: ['shopee'] }
+
+/** `account` or `campaign` is what the numbers belong to when somebody comes from there. The file itself says whether it is about ads. */
+export function ImportDialog({ accounts, campaigns = [], account, campaign, ads = !!campaign, onType, close }: { accounts: Account[]; campaigns?: Campaign[]; account?: string; campaign?: Campaign; ads?: boolean; onType: () => void; close: () => void }) {
   const at = useAt()
   const after = useAfter()
   const undo = useUndo()
   const [file, setFile] = useState<File | null>(null)
-  const [wish, setWish] = useState<Partial<ImportSettings>>(account ? { accountId: account } : {})
+  const start: Partial<ImportSettings> = campaign ? { kind: 'ads', campaignId: campaign.id } : account ? { accountId: account } : {}
+  const [about, setAbout] = useState<'accounts' | 'ads'>(ads ? 'ads' : 'accounts')
+  const [wish, setWish] = useState(start)
   const [look, setLook] = useState<ImportPreview | null>(null)
   const [wrong, setWrong] = useState<ApiError | null>(null)
   const [reading, setReading] = useState(false)
@@ -70,15 +81,16 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
     })
     close()
   }, toastError)
-  const choose = (files: File[]) => (setFile(files[0]), setLook(null), setWrong(null), setWish(account ? { accountId: account } : {}))
+  const choose = (files: File[]) => (setFile(files[0]), setLook(null), setWrong(null), setWish(start))
   const fresh = look ? look.counts.values - look.counts.same : 0
-  const ready = !!look?.settings.accountId && fresh > 0 && !wrong
+  const ready = !!(look?.settings.kind === 'ads' ? look.settings.network : look?.settings.accountId) && fresh > 0 && !wrong
+  const code = (campaign ?? campaigns[0])?.code
   return (
     <Dialog
       size={look ? 'huge' : 'wide'}
       className="an-tall"
-      title={t('Import numbers')}
-      note={look ? undefined : t('From a file that you exported from a network, as CSV or Excel')}
+      title={campaign ? t('Results of ads') : t('Import numbers')}
+      note={campaign ? codeAndName(campaign) : look ? undefined : t('From a file that you exported from a network, as CSV or Excel')}
       close={close}
       footer={
         look ? (
@@ -92,7 +104,7 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
       {look ? (
         <div className={cx('stack loose', reading && 'is-old')}>
           {wrong && <Alert tone="red" title={wrong.message} />}
-          <Mapping look={look} report={report} change={(next) => setWish({ ...look.settings, ...next })} />
+          <Mapping look={look} accounts={accounts} only={!!campaign} change={(next) => setWish({ ...look.settings, ...next })} />
         </div>
       ) : (
         <div className="stack loose">
@@ -101,24 +113,42 @@ export function ImportDialog({ report, account, close }: { report: Report; accou
             <Icon name="upload" />
             <strong>{file && reading ? t('Reading {name}…', { name: file.name }) : t('Drop a file here')}</strong>
           </DropZone>
+          {!campaign && <Segmented value={about} onChange={setAbout} label={t('What the file is about')} options={[{ value: 'accounts', label: t('Accounts and posts') }, { value: 'ads', label: t('Ads') }]} />}
           <ul className="an-places">
-            {PLACES.filter((p) => report.accounts.some((a) => p.platforms.includes(a.platform))).map((p) => (
-              <li key={p.text}>
-                <span className="row">{p.platforms.map((x) => <PlatformIcon key={x} platform={x} />)}</span>
-                {t(p.text)}
-              </li>
-            ))}
+            {about === 'accounts'
+              ? PLACES.filter((p) => accounts.some((a) => p.platforms.includes(a.platform as Platform))).map((p) => <From key={p.text} icons={p.platforms} text={t(p.text)} />)
+              : AD_NETWORKS.map((network) => <From key={network} icons={AD_ICONS[network]} text={t(ADS[network].hint)} />)}
           </ul>
-          <Template report={report} account={account} />
+          {about === 'accounts' ? (
+            <Template accounts={accounts} account={account} />
+          ) : (
+            <>
+              {code && <p className="soft an-tip">{t('Put the code of our campaign in its name there, for example {code}. Then its rows find it by themselves.', { code })}</p>}
+              <div className="an-template">
+                <div>
+                  <strong>{t('No export at hand?')}</strong>
+                  <small>{t('Type what the ads manager shows for one day.')}</small>
+                </div>
+                <Button small icon="edit" onClick={onType}>{t('Type numbers')}</Button>
+              </div>
+            </>
+          )}
         </div>
       )}
     </Dialog>
   )
 }
 
-function Template({ report, account }: { report: Report; account?: string }) {
+const From = ({ icons, text }: { icons: Platform[]; text: string }) => (
+  <li>
+    <span className="row">{icons.length ? icons.map((x) => <PlatformIcon key={x} platform={x} />) : <Icon name="search" />}</span>
+    {text}
+  </li>
+)
+
+function Template({ accounts, account }: { accounts: Account[]; account?: string }) {
   const at = useAt()
-  const options = accountOptions(report.accounts)
+  const options = accountOptions(accounts)
   const [id, setId] = useState(account ?? options[0]?.value ?? '')
   const [kind, setKind] = useState<'days' | 'posts'>('days')
   return (
@@ -136,16 +166,25 @@ function Template({ report, account }: { report: Report; account?: string }) {
 
 const UNITS: { value: TimeUnit; label: string }[] = [{ value: 's', label: 'Seconds' }, { value: 'min', label: 'Minutes' }, { value: 'h', label: 'Hours' }, { value: 'ms', label: 'Milliseconds' }]
 
-function Mapping({ look, report, change }: { look: ImportPreview; report: Report; change: (next: Partial<ImportSettings>) => void }) {
+/** What the columns of a file about ads can say besides numbers. */
+const AD_ROLES: { value: Role; label: string }[] = [{ value: 'day', label: 'Day' }, { value: 'start', label: 'First day' }, { value: 'end', label: 'Last day' }, { value: 'campaign', label: 'Name of the campaign' }, { value: 'adset', label: 'Name of the ad set' }, { value: 'ad', label: 'Name of the ad' }, { value: 'currency', label: 'Currency' }]
+
+/** `only`: somebody came for the ads of a campaign, so the file is about nothing else. */
+function Mapping({ look, accounts, only, change }: { look: ImportPreview; accounts: Account[]; only: boolean; change: (next: Partial<ImportSettings>) => void }) {
   const s = look.settings
+  const ads = s.kind === 'ads'
   const [more, setMore] = useState(look.unsure.includes('order'))
   const [touched, setTouched] = useState<number[]>([])
   const [every, setEvery] = useState(false)
-  const allowed = s.kind === 'days' ? ACCOUNT_KEYS : POST_KEYS
+  const allowed: MetricKey[] = ads ? AD_KEYS : s.kind === 'days' ? [...ACCOUNT_KEYS, 'ctr'] : POST_KEYS
   const roles: Option[] = [
     { value: 'skip', label: t('Leave out') },
-    ...(s.kind === 'days' ? [{ value: 'day', label: t('Day') }] : [{ value: 'link', label: t('Link of the post') }, { value: 'id', label: t('Number of the post') }, { value: 'title', label: t('Text of the post') }, { value: 'posted', label: t('Went live on') }, { value: 'day', label: t('Counted on') }]),
-    { value: 'account', label: t('Account name') },
+    ...(ads
+      ? AD_ROLES.map((role) => ({ value: role.value, label: t(role.label) }))
+      : [
+          ...(s.kind === 'days' ? [{ value: 'day', label: t('Day') }] : [{ value: 'link', label: t('Link of the post') }, { value: 'id', label: t('Number of the post') }, { value: 'title', label: t('Text of the post') }, { value: 'posted', label: t('Went live on') }, { value: 'day', label: t('Counted on') }]),
+          { value: 'account', label: t('Account name') },
+        ]),
     ...GROUPS.flatMap((g) => g.keys.filter((k) => allowed.includes(k)).map((k) => ({ value: k as string, label: t(METRICS[k].label), group: t(g.label) }))),
   ]
   const c = look.counts
@@ -163,10 +202,16 @@ function Mapping({ look, report, change }: { look: ImportPreview; report: Report
         </div>
       </div>
       <div className="an-form is-three">
-        <Select label={t('Account')} value={s.accountId} onChange={(accountId) => change({ accountId })} empty={s.accountId ? undefined : t('Choose an account')} options={accountOptions(report.accounts)} wrong={s.accountId ? null : t('Whose numbers are these?')} />
-        <Select label={t('Each row is')} value={s.kind} onChange={(kind) => change({ kind: kind as 'days', roles: undefined })} options={[{ value: 'days', label: t('One day of the account') }, { value: 'posts', label: t('One post') }]} />
+        {ads ? (
+          <Select label={t('Where the ads ran')} value={s.network} onChange={(network) => change({ network: network as AdNetwork })} empty={s.network ? undefined : t('Choose a network')} options={networkOptions} wrong={s.network ? null : t('Whose ads are these?')} />
+        ) : (
+          <Select label={t('Account')} value={s.accountId} onChange={(accountId) => change({ accountId })} empty={s.accountId ? undefined : t('Choose an account')} options={accountOptions(accounts)} wrong={s.accountId ? null : t('Whose numbers are these?')} />
+        )}
+        {!only && <Select label={t('Each row is')} value={s.kind} onChange={(kind) => change({ kind: kind as 'days', roles: undefined, header: undefined })} options={[...(accounts.length ? [{ value: 'days', label: t('One day of the account') }, { value: 'posts', label: t('One post') }] : []), { value: 'ads', label: t('One day of an ad') }]} />}
         {look.file.sheets.length > 1 && <Select label={t('Sheet')} value={s.sheet} onChange={(sheet) => change({ sheet, roles: undefined, header: undefined })} options={look.file.sheets.map((x) => ({ value: x, label: x }))} />}
       </div>
+      {look.unsure.includes('span') && <Alert tone="amber" title={t('This report needs one row for each day')}>{s.network ? t(ADS[s.network].hint) : undefined}</Alert>}
+      {look.ads && !!look.ads.groups.length && <OurCampaigns {...look.ads} choose={(key, id) => change({ chosen: { ...s.chosen, [key]: id } })} />}
       <div className="stack tight">
         <span className="an-label">{t('Columns')}</span>
         <ul className="an-columns">
@@ -182,35 +227,37 @@ function Mapping({ look, report, change }: { look: ImportPreview; report: Report
           ))}
         </ul>
         {short && <div className="row"><Button small kind="plain" icon="down" onClick={() => setEvery(true)}>{t('{n} more columns are empty or left out', { n: extra.length })}</Button></div>}
-        {look.unsure.includes('columns') && <Alert tone="amber" title={s.kind === 'days' ? t('Say which column has the day and which ones have numbers.') : t('Say which column has the link or the text of the post, and which ones have numbers.')} />}
+        {look.unsure.includes('columns') && <Alert tone="amber" title={s.kind !== 'posts' ? t('Say which column has the day and which ones have numbers.') : t('Say which column has the link or the text of the post, and which ones have numbers.')} />}
       </div>
       <div className="row"><Button small kind="plain" icon={more ? 'up' : 'down'} onClick={() => setMore(!more)}>{t('Dates and numbers in this file')}</Button></div>
       {more && (
         <div className="an-form is-three">
           <Select label={t('Dates look like')} value={s.order} onChange={(order) => change({ order: order as ImportSettings['order'] })} hint={look.unsure.includes('order') ? t('Please check. The file does not make this clear.') : undefined} options={[{ value: 'dmy', label: t('Day first: 31/12/2026') }, { value: 'mdy', label: t('Month first: 12/31/2026') }, { value: 'ymd', label: t('Year first: 2026-12-31') }]} />
-          <Select label={t('Clock of the file')} value={s.zone} onChange={(zone) => change({ zone: zone as ImportSettings['zone'] })} options={[{ value: 'Asia/Jakarta', label: t('Jakarta') }, { value: 'America/Los_Angeles', label: t('California (Meta, YouTube)') }, { value: 'UTC', label: t('World time (TikTok)') }]} />
+          {!ads && <Select label={t('Clock of the file')} value={s.zone} onChange={(zone) => change({ zone: zone as ImportSettings['zone'] })} options={[{ value: 'Asia/Jakarta', label: t('Jakarta') }, { value: 'America/Los_Angeles', label: t('California (Meta, YouTube)') }, { value: 'UTC', label: t('World time (TikTok)') }]} />}
           <Select label={t('Decimals')} value={s.decimal} onChange={(decimal) => change({ decimal: decimal as ImportSettings['decimal'] })} options={[{ value: '', label: t('Work it out') }, { value: ',', label: '1.234,5' }, { value: '.', label: '1,234.5' }]} />
           {s.kind === 'posts' && <DayField label={t('Counted on')} value={s.asOf} max={today()} onChange={(day) => day && change({ asOf: day })} hint={t('The day on which you made the file.')} />}
         </div>
       )}
       {!!used.length && !!look.rows.length && (
         <div className="stack tight">
-          <span className="an-label">{t('First rows')}</span>
+          <span className="an-label">{ads ? t('Added up by day and campaign') : t('First rows')}</span>
           <TableWrap>
             <table className="table an-look">
               <thead>
                 <tr>
-                  <th>{s.kind === 'days' ? t('Day') : t('Post')}</th>
+                  <th>{s.kind === 'posts' ? t('Post') : t('Day')}</th>
+                  {ads && <th>{t('Campaign')}</th>}
                   {used.map((x) => <th key={x.index} className="num">{t(METRICS[x.role as MetricKey].label)}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {look.rows.slice(0, 5).map((row) => (
-                  <tr key={row.line} className={row.problem ? 'is-off' : undefined}>
+                  <tr key={row.line + row.label} className={row.problem ? 'is-off' : undefined}>
                     <td>
-                      <span className="clip">{s.kind === 'days' && row.day ? plainDay(row.day, true) : row.label || MISSING_ROW}</span>
+                      <span className="clip">{s.kind !== 'posts' && row.day ? plainDay(row.day, true) : row.label || MISSING_ROW}</span>
                       {row.problem && <small className="t-amber">{t(row.problem)}</small>}
                     </td>
+                    {ads && <td><span className="clip">{row.label}</span></td>}
                     {used.map((x) => <td key={x.index} className="num">{say(row.values[x.role as MetricKey], METRICS[x.role as MetricKey].unit)}</td>)}
                   </tr>
                 ))}
@@ -228,11 +275,37 @@ function Mapping({ look, report, change }: { look: ImportPreview; report: Report
             {t(p.text, p.vars)} {p.n > 1 && <span className="faint">{t('{n} times', { n: num(p.n) })}</span>}
           </p>
         ))}
+        {ads && <p className="faint">{t('Reach is left out, because people cannot be added up. What the ads cost comes from Executive.')}</p>}
       </div>
     </>
   )
 }
 const MISSING_ROW = '–'
+
+/** The campaigns as the ad account calls them, each with ours next to it. What no code and no name answered stands first. */
+function OurCampaigns({ groups, campaigns, choose }: { groups: AdGroup[]; campaigns: AdCampaign[]; choose: (key: string, id: string) => void }) {
+  const [all, setAll] = useState(false)
+  const options = campaigns.map((c): Option => ({ value: c.id, label: codeAndName(c), group: c.archived ? t('Archived') : undefined }))
+  const shown = all || groups.length <= 6 ? groups : groups.slice(0, 5)
+  const how = { code: t('found by its code'), name: t('found by its name'), person: '', '': t('not found by code or name') }
+  return (
+    <div className="stack tight">
+      <span className="an-label">{t('Our campaign for each one in the file')}</span>
+      <ul className="an-columns is-campaigns">
+        {shown.map((g) => (
+          <li key={g.key} className={g.by && !g.campaignId ? 'is-out' : undefined}>
+            <div>
+              <strong className="clip" title={g.name}>{g.name || t('The whole file')}</strong>
+              <small className={g.by ? undefined : 't-amber'}>{[tn(g.rows, '{n} row', '{n} rows', { n: num(g.rows) }), how[g.by]].filter(Boolean).join(', ')}</small>
+            </div>
+            <Select small aria-label={t('Our campaign for {name}', { name: g.name || t('The whole file') })} value={g.campaignId} onChange={(id) => choose(g.key, id)} empty={t('Leave out')} options={options} />
+          </li>
+        ))}
+      </ul>
+      {shown.length < groups.length && <div className="row"><Button small kind="plain" icon="down" onClick={() => setAll(true)}>{t('Show all {n}', { n: num(groups.length) })}</Button></div>}
+    </div>
+  )
+}
 
 /* ---- Numbers typed by hand ---- */
 
@@ -240,28 +313,31 @@ const TYPED_ACCOUNT: MetricKey[] = ['followers', 'views', 'reach', 'interactions
 const TYPED_POST: MetricKey[] = ['views', 'reach', 'likes', 'comments', 'shares', 'saves', 'clicks', 'watch_ms', 'plays', 'retention']
 
 /** For everything that a network only shows in its app. Empty fields stay unknown; they are never saved as zero. */
-export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[]; post?: { id: string; title: string; platform: string; born: Day }; close: () => void }) {
+export function TypeDialog({ accounts = [], campaigns = [], post, campaign, close }: { accounts?: Account[]; campaigns?: Campaign[]; post?: { id: string; title: string; platform: string; born: Day }; campaign?: Campaign; close: () => void }) {
   const at = useAt()
   const after = useAfter()
   const undo = useUndo()
-  const usable = accounts.filter((a) => !a.archived)
-  const [id, setId] = useState(usable[0]?.id ?? '')
+  const usable = accountOptions(accounts)
+  const [id, setId] = useState(campaign?.id ?? usable[0]?.value ?? campaigns[0]?.id ?? '')
+  const ads = !post && [campaign, ...campaigns].some((c) => c?.id === id)
+  const [network, setNetwork] = useState<AdNetwork | ''>('')
   const [day, setDay] = useState<Day>(post ? today() : addDays(today(), -1))
   const [texts, setTexts] = useState<Record<string, string>>({})
-  const platform = post?.platform ?? usable.find((a) => a.id === id)?.platform ?? ''
+  const platform = post?.platform ?? accounts.find((a) => a.id === id)?.platform ?? ''
   const known = REPORTED[platform] ?? []
-  const keys = (post ? TYPED_POST : TYPED_ACCOUNT).filter((k) => known.includes(k) || (post && k === 'reach') || (platform === 'youtube' && k === 'retention'))
+  const keys = ads ? AD_KEYS : (post ? TYPED_POST : TYPED_ACCOUNT).filter((k) => known.includes(k) || (post && k === 'reach') || (platform === 'youtube' && k === 'retention'))
   const read = (key: MetricKey): number | null | undefined => {
     const text = (texts[key] ?? '').trim()
     if (!text) return undefined
     const n = METRICS[key].unit === 'number' ? readNumber(text) : readNumber(text.replace('%', ''), ',')
     if (n === null || n < 0) return null
+    if (key === 'est_orders') return Math.round(n * 100) / 100
     return key === 'watch_ms' ? Math.round(n * 3600_000) : METRICS[key].unit === 'percent' ? n / 100 : Math.round(n)
   }
   const values = Object.fromEntries(keys.map((k) => [k, read(k)]).filter(([, v]) => v !== undefined))
   const bad = Object.values(values).some((v) => v === null)
   const [save, busy] = useAction(async () => {
-    const result = await send<{ run: number; saved: number; kept: MetricKey[]; platform: string }>('POST', at('/analytics/numbers'), { ...(post ? { postId: post.id } : { accountId: id }), day, values })
+    const result = await send<{ run: number; saved: number; kept: MetricKey[]; platform: string }>('POST', at('/analytics/numbers'), { ...(post ? { postId: post.id } : ads ? { campaignId: id, network } : { accountId: id }), day, values })
     after()
     toast(tn(result.saved, '{n} number saved', '{n} numbers saved'), {
       note: result.kept.length ? t('{platform} reported these itself, so they stay: {names}', { platform: result.platform, names: result.kept.map((k) => t(METRICS[k].label)).join(', ') }) : undefined,
@@ -273,20 +349,30 @@ export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[
     <Dialog
       className="an-tall"
       title={t('Type numbers')}
-      note={post ? post.title : t('Read them from the app of the network. Leave a field empty when you do not know it.')}
+      note={post ? post.title : campaign ? codeAndName(campaign) : t('Read them from the app of the network. Leave a field empty when you do not know it.')}
       close={close}
       footer={
         <>
           <Button kind="plain" onClick={close}>{t('Cancel')}</Button>
-          <Button kind="main" busy={busy} disabled={bad || !Object.keys(values).length || (!post && !id)} onClick={() => void save()}>{t('Save')}</Button>
+          <Button kind="main" busy={busy} disabled={bad || !Object.keys(values).length || (!post && !id) || (ads && !network)} onClick={() => void save()}>{t('Save')}</Button>
         </>
       }
     >
       <div className="stack">
-        {!post && <Select label={t('Account')} value={id} onChange={setId} options={accountOptions(usable)} />}
+        {!post && !campaign && (
+          <Select
+            label={campaigns.length ? t('Whose numbers') : t('Account')}
+            value={id}
+            onChange={setId}
+            options={campaigns.length ? [...usable.map((o) => ({ ...o, group: t('Accounts') })), ...campaigns.map((c) => ({ value: c.id, label: codeAndName(c), group: t('Ads of a campaign') }))] : usable}
+          />
+        )}
         <div className="an-form">
+          {ads && <Select label={t('Where the ads ran')} value={network} onChange={(next) => setNetwork(next as AdNetwork)} empty={network ? undefined : t('Choose a network')} options={networkOptions} />}
           <DayField label={post ? t('Total until') : t('Day')} value={day} min={post?.born} max={today()} onChange={(next) => next && setDay(next)} />
-          {keys.map((k) => (
+          {keys.map((k) => METRICS[k].unit === 'idr' ? (
+            <MoneyField key={k} label={t(METRICS[k].label)} value={values[k] ?? null} onChange={(amount) => setTexts({ ...texts, [k]: amount === null ? '' : String(amount) })} />
+          ) : (
             <TextField key={k} label={k === 'watch_ms' ? t('Watch time in hours') : METRICS[k].unit === 'percent' ? t('{name} in %', { name: t(METRICS[k].label) }) : t(METRICS[k].label)} mono inputMode="decimal" value={texts[k] ?? ''} onChange={(text) => setTexts({ ...texts, [k]: text })} wrong={values[k] === null ? t('This is not a number.') : null} />
           ))}
         </div>
@@ -298,9 +384,10 @@ export function TypeDialog({ accounts, post, close }: { accounts: ReportAccount[
 /* ---- Where the numbers come from ---- */
 
 type Source = { accountId: string; platform: Platform; handle: string; via: 'network' | 'buffer' | ''; state: 'off' | 'waiting' | 'running' | 'ok' | 'part' | 'failed'; note: string; vars: { platform: string }; at: number | null; nextAt: number | null; posts: boolean; account: boolean }
-type Import = { id: number; typed: boolean; name: string; at: number; platform: string | null; handle: string | null; left: number; values?: number; replaced?: number; from?: Day; to?: Day; by?: Stamp; undone?: number }
+type Import = { id: number; typed: boolean; name: string; at: number; platform: string | null; handle: string | null; ads: AdNetwork | null; left: number; values?: number; replaced?: number; from?: Day; to?: Day; by?: Stamp; undone?: number }
 
-export function SourcesSheet({ report, close, onImport, onType }: { report: Report; close: () => void; onImport: (account?: string) => void; onType: () => void }) {
+/** `onImport` gets the account that the file is about, or 'ads'. */
+export function SourcesSheet({ report, close, onImport, onType }: { report: Report; close: () => void; onImport: (target?: string) => void; onType: () => void }) {
   const at = useAt()
   const go = useGo()
   const can = useCan()
@@ -350,6 +437,14 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
             </div>
           )}
         </Ready>
+        <div className="setting an-ads">
+          <Icon name="campaigns" size={18} />
+          <div>
+            <strong>{t('Results of ads')}</strong>
+            <small>{t('From a file of the ads manager, or typed. They stay with the campaign.')}</small>
+          </div>
+          {can('create') && <Button small onClick={() => onImport('ads')}>{t('Import')}</Button>}
+        </div>
         <div className="stack tight">
           <span className="an-label">{t('Files and typed numbers')}</span>
           {files.data?.length ? (
@@ -360,7 +455,7 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
                   <div className="grow">
                     <strong className="clip">{one.typed ? `${one.name || t('The whole account')}, ${plainDay(one.to!)}` : one.name}</strong>
                     <small>
-                      {one.platform && one.handle ? `${platformName(one.platform)} ${one.handle} · ` : ''}
+                      {one.ads ? `${ADS[one.ads].name} · ` : one.platform && one.handle ? `${platformName(one.platform)} ${one.handle} · ` : ''}
                       {one.undone ? t('undone') : tn(one.values ?? one.left, '{n} number', '{n} numbers', { n: num(one.values ?? one.left) })}
                       {one.by ? ` · ${one.typed ? t('typed in by {name}', { name: whoIs(one.by) }) : whoIs(one.by)}` : ''} · {ago(one.at)}
                     </small>

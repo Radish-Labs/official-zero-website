@@ -1,6 +1,7 @@
 import { t } from '../../app/i18n.ts'
 import { dayLabel, dayOf } from '../../../shared/time.ts'
 import { lang } from '../../app/i18n.ts'
+import { useSession } from '../../app/session.tsx'
 import { today } from '../../ui/dates.tsx'
 import { STATUS, type Mark } from '../../ui/status.ts'
 import type { PageBoard, PageCard } from '../../../shared/pages.ts'
@@ -31,3 +32,9 @@ export function liveState(page: Seen): (Mark & { label: string; note: string }) 
 export const BOARD: Record<PageBoard, Mark & { label: string }> = { ...STATUS, live: { ...STATUS.live, label: 'Published' } }
 
 export const shortDay = (ms: number) => dayLabel(dayOf(ms), lang(), today())
+
+/** Where a page can be seen. The real website does not have the invented pages of the demo, so there our own drawing of the page opens. */
+export function useSeePage() {
+  const demo = useSession().mode === 'demo'
+  return (id: string, address: string, look: 'online' | 'newest' = 'online') => (demo ? `/api/pages/frame/${id}?look=${look}` : address)
+}

@@ -185,6 +185,7 @@ test('every tool takes a campaign by its id and by its code, and never answers w
     campaigns_change: (campaign) => ({ campaign, version: kopi, brief: 'x' }),
     campaigns_archive: (campaign) => ({ campaign, version: kopi }),
     links_create: (campaign) => ({ campaign, links: [{ placement: 'bio', accountId: 'ac_zero_ig' }] }),
+    metrics_add: (campaign_id) => ({ campaign_id, ads_on: 'tiktok', day: '2026-12-27', numbers: [{ metric: 'impressions', value: 500 }] }),
   }
   const takes = kit.app.tools.list.filter((tool) => Object.keys(tool.input.properties ?? {}).some((name) => /^campaign(Id|_id)?$/.test(name)))
   assert.deepEqual(takes.map((tool) => tool.name).sort(), Object.keys(asked).sort(), 'a new tool that takes a campaign belongs in this list')
@@ -202,6 +203,7 @@ test('every tool takes a campaign by its id and by its code, and never answers w
   assert.deepEqual(['posts', 'pages', 'streams'].map((table, i) => db().get(`SELECT campaign_id FROM ${table} WHERE id=?`, [post, page, planned][i])!.campaign_id), [id, id, id])
   assert.equal((await run('orders_assign_campaign', asked.orders_assign_campaign(code))).campaign.code, code)
   await run('orders_assign_campaign', { order_id: order, undo: true })
+  assert.deepEqual(await run('metrics_add', asked.metrics_add(code.toLowerCase())), { saved: 1, replaced: 0, about: `${code} Kopi susu tanpa gula, TikTok Ads` })
 })
 
 test('an own formula is tried first, and saved only when somebody says so', async () => {

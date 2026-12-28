@@ -24,6 +24,8 @@ type Props = {
   picked: Pick | null
   onPick: (block: string) => void
   onKey: (key: string, shift: boolean) => void
+  /** For whoever writes: pale examples where something is still empty. Without them it is exactly what goes online. */
+  examples?: boolean
   /** For reading only: blocks have no frames. */
   quiet?: boolean
   bare?: boolean
@@ -33,7 +35,7 @@ type Props = {
  * The page as visitors will see it. It is drawn in a closed frame that cannot reach the dashboard; this side sends the finished HTML
  * and hears which block somebody pressed.
  */
-export function Preview({ id, brand, kind, doc, media, choices, device, picked, onPick, onKey, quiet, bare }: Props) {
+export function Preview({ id, brand, kind, doc, media, choices, device, picked, onPick, onKey, examples, quiet, bare }: Props) {
   const frame = useRef<HTMLIFrameElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -49,8 +51,9 @@ export function Preview({ id, brand, kind, doc, media, choices, device, picked, 
         return found ? { code: found.code, kind: found.kind, url: found.url } : choices ? null : { code: '-', kind: 'url', url: '' }
       },
       preview: true,
+      examples,
     }),
-    [brand, kind, media, choices],
+    [brand, kind, media, choices, examples],
   )
   const html = useMemo(() => renderPage(doc, env), [doc, env])
   const topic = hasTopics(brand) ? (TOPICS.find((x) => x.id === doc.topic)?.name ?? '') : doc.topic

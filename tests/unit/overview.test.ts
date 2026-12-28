@@ -93,6 +93,25 @@ test('without the profit permission only the goal that the team set decides', ()
   assert.doesNotMatch(JSON.stringify([overview(creator), together(kit.app, creator.actor)]), /"(contribution|margin|product_cost|packing|variable_costs)"/, 'no margin leaves the server')
 })
 
+test('a campaign that keeps money is never called below its goal to somebody who may not see the profit', () => {
+  books.executive(ago(39))
+  const both = [running('Harbolnas', { targetRoas: 4 }), running('Harbolnas lalu', { targetRoas: 4 })]
+  for (const c of both) {
+    sellTen(c.id)
+    books.spent(ago(5), 287_000, c.id)
+  }
+  const over = both[1]
+  setStatus(kit.ctx('zero', 'approver'), over.id, { version: over.version, status: 'ended' })
+  const creator = kit.ctx('zero', 'creator')
+  // ROAS 3,48 is below the goal of 4, and 213.000 are left all the same.
+  assert.deepEqual(both.map((c) => [judged(c.id).list, judged(c.id).values?.contribution]), [['worked', 213_000], ['worked', 213_000]])
+  assert.deepEqual(both.map((c) => judged(c.id, creator).list), ['', ''])
+  const { items } = listCampaigns(creator, {})
+  assert.deepEqual(both.map((c) => items.find((one) => one.id === c.id)!.advice), [null, null], 'the list of campaigns says nothing either')
+  assert.deepEqual(profitPage(creator, {}).campaigns.filter((c) => both.some((one) => one.id === c.id)).map((c) => c.advice), [null, null])
+  assert.doesNotMatch(JSON.stringify([overview(creator), items, profitPage(creator, {})]), /213000|"(contribution|margin|product_cost|variable_costs)"/, 'and nothing tells how much it keeps')
+})
+
 test('the overview says about every campaign what Profit says, for the same days', () => {
   books.executive(ago(39))
   // The creator and the ads together make the difference: with a wrong break-even this one would have room for more budget.
@@ -196,6 +215,28 @@ test('all brands together count an order once, and hold what belongs to no brand
   // Somebody who sees two brands gets these two, with the order that has both of them counted once.
   const two = together(kit.app, actorFor('zero', 'manager'))
   assert.deepEqual([two.all.orders, two.all.net_sales, two.all.campaign_costs, two.nobody], [2, 180_000, 0, null])
+})
+
+test('the row Contribution adds up, also when a product without a brand has no cost yet', () => {
+  books.executive(ago(39))
+  books.sold(ago(3), { zero: 100_000, zfit: 50_000 })
+  books.sold(ago(3), 70_000, { brand: 'jenang-gemi' })
+  books.sold(ago(2), { '': 246_000 }, { costKnown: false })
+  books.spent(ago(2), 600_000, null, '', { kind: 'campaign_cost' })
+  const all = together(kit.app, actorFor('zero', 'owner'))
+  // Its product cost stays unknown, and what is certain about it is in the row.
+  assert.equal(all.nobody!.product_cost, null)
+  assert.ok(all.nobody!.contribution! < 0)
+  assert.equal(all.brands.reduce((sum, b) => sum + b.numbers.contribution!.value!, all.nobody!.contribution!), all.all.contribution)
+  // A brand that does not know its own result has none, and then nobody can add the four up.
+  books.clear()
+  books.executive(ago(39))
+  books.sold(ago(3), 100_000)
+  books.sold(ago(3), 70_000, { brand: 'jenang-gemi', costKnown: false })
+  books.sold(ago(3), 50_000, { brand: 'zfit' })
+  const part = together(kit.app, actorFor('zero', 'owner'))
+  assert.equal(part.brands.find((b) => b.id === 'jenang-gemi')!.numbers.contribution!.value, null)
+  assert.deepEqual([part.all.contribution, part.all.margin, part.all.net_sales], [null, null, 220_000])
 })
 
 test('ads that cost more than they sell are a loss for everybody, without an amount', () => {

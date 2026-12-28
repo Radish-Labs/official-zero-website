@@ -164,7 +164,7 @@ export const publish: Record<string, string> = {
   Deliveries: 'Pengiriman',
   'Needs you': 'Perlu tindakan Anda',
   'Coming up': 'Akan datang',
-  Published: 'Sudah tayang',
+  Published: 'Sudah diterbitkan',
   'Show {n} more': 'Tampilkan {n} lagi',
   'Nothing was sent yet.': 'Belum ada yang dikirim.',
   'Approve a post and schedule it. You can follow here what happens to it.': 'Setujui sebuah posting, lalu jadwalkan. Di sini Anda bisa mengikuti apa yang terjadi.',
@@ -216,7 +216,7 @@ export const publish: Record<string, string> = {
   'It is live': 'Sudah tayang',
   'It is on its way to Buffer': 'Sedang dikirim ke Buffer',
   'Is it online?': 'Apakah sudah tayang?',
-  'Look at the account first. “{title}” then counts as published.': 'Lihat akunnya dulu. Setelah itu “{title}” dihitung sudah tayang.',
+  'Look at the account first. “{title}” then counts as published.': 'Lihat akunnya dulu. Setelah itu “{title}” dihitung sudah diterbitkan.',
   'Link to the post': 'Link ke posting',
   'Not required. With it, everybody can open the post from here.': 'Tidak wajib. Dengan link ini, semua orang bisa membuka postingnya dari sini.',
 

@@ -3,14 +3,15 @@ import { t } from '../../app/i18n.ts'
 import { Button, TextField } from '../../ui/controls.tsx'
 import { Dot } from '../../ui/data.tsx'
 import { MomentField, useNow } from '../../ui/dates.tsx'
-import { Confirm, Dialog } from '../../ui/overlay.tsx'
+import { Confirm, Dialog, MoreMenu } from '../../ui/overlay.tsx'
 import type { PostFull } from '../../../shared/posts.ts'
+import { needsEdit } from '../../../shared/publish.ts'
 import { noteWords } from '../connections/words.ts'
 import { away, momentIn, momentOn, networkName } from './words.ts'
 
 /** What a person asks for after the approval. The page sends it and shows the answer. */
 export type Step = 'schedule' | 'publish-now' | 'retry' | 'take-back' | 'mark-posted' | 'unmark' | 'saw-words' | 'let-go'
-type Props = { post: PostFull; may: boolean; doing: string; onStep: (step: Step, body?: object) => void; onDate: () => void }
+type Props = { post: PostFull; may: boolean; doing: string; onStep: (step: Step, body?: object) => void; onEdit?: () => void; onDate: () => void }
 
 /** With this there is only one thing left to do, so nobody has to read the card first. */
 export const canSchedule = (post: PostFull, now: number) => post.delivery === 'none' && post.canPublish.ok && post.scheduledAt !== null && post.scheduledAt > now + 60_000
@@ -24,7 +25,7 @@ const ON_ITS_WAY = ['', 'files', 'preparing', 'sending', 'recall']
  * Everything that happens after the approval, apart from the decision itself. It only says what is really known: a post is “live”
  * when the network confirmed it, and without a clear answer it says that too.
  */
-export function Publishing({ post, may, doing, onStep, onDate }: Props) {
+export function Publishing({ post, may, doing, onStep, onEdit, onDate }: Props) {
   const now = useNow()
   const [asking, setAsking] = useState<'now' | 'mark' | null>(null)
   const network = networkName(post.platform)
@@ -97,7 +98,21 @@ export function Publishing({ post, may, doing, onStep, onDate }: Props) {
       tone = 'red'
       title = t('It did not go out')
       text = note || t('Buffer did not say why.')
-      buttons = [step('retry', t('Try again'), true), mark()]
+      buttons =
+        onEdit && needsEdit(post.deliveryNote, post.deliveryCode)
+          ? [
+              <Button key="edit" kind="main" icon="edit" disabled={busy} onClick={onEdit}>
+                {t('Edit')}
+              </Button>,
+              <MoreMenu
+                key="more"
+                items={[
+                  { label: t('Try again'), icon: 'refresh', disabled: busy, onClick: () => onStep('retry') },
+                  { label: t('Mark as posted'), icon: 'check', disabled: busy, onClick: () => setAsking('mark') },
+                ]}
+              />,
+            ]
+          : [step('retry', t('Try again'), true), mark()]
       break
     default:
       tone = 'mint'

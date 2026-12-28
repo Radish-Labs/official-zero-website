@@ -5,7 +5,7 @@ import type { Values } from '../../../shared/metrics.ts'
 import type { Remark, Result } from '../../../shared/profit.ts'
 import { NO_CAMPAIGN, WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
-import { add, advise, againstGoal, blindSpend, entriesOf, group, withoutCosts, type Entry } from './contribution.ts'
+import { add, advise, adviseWithoutProfit, blindSpend, entriesOf, group, type Entry } from './contribution.ts'
 import { load, soldForOthers } from './records.ts'
 import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit, unassignedOf, withoutCost } from './service.ts'
 import { comparable, freshnessOf, knownDays } from './sync.ts'
@@ -89,7 +89,8 @@ export function moneyOfBrand(ctx: Ctx, span: Span, before: Span | null = null): 
 /**
  * Several brands together, for the page that shows them side by side. An order with products of two brands counts for both of them, but it
  * is one order of one customer, so these numbers cannot be added up from those of the brands. `nobody` is what belongs to no brand, such
- * as a stand for all of them. Only somebody who sees every brand gets it, and then it is in the values too.
+ * as a stand for all of them. Only somebody who sees every brand gets it, and then it is in the values too: the amounts of the brands and
+ * of nobody add up to them.
  */
 export function moneyTogether(all: Ctx[], span: Span): { values: Values; nobody: Values | null } {
   for (const ctx of all) guard(ctx, 'view', 'read')
@@ -100,8 +101,14 @@ export function moneyTogether(all: Ctx[], span: Span): { values: Values; nobody:
   if (BRAND_IDS.every((id) => brands.has(id))) brands.add('')
   const entries = entriesOf(load(all[0].db, known, null)).filter((e) => brands.has(e.brand))
   const nobody = entries.filter((e) => e.brand === '')
-  return { values: valuesOf(brandResult(entries), sees), nobody: nobody.length ? valuesOf(brandResult(nobody), sees) : null }
+  return { values: valuesOf(brandResult(entries), sees), nobody: nobody.length ? valuesOf(leftAnyway(brandResult(nobody)), sees) : null }
 }
+/**
+ * A product without a brand usually has no product cost. The total counts what is left of it without that cost, so its own part says the
+ * same: otherwise the parts would not add up to the total. That `product_cost` is null tells the page that the real result is lower.
+ */
+const leftAnyway = (r: Result): Result =>
+  r.contribution === null ? { ...r, contribution: r.net_sales - (r.packing ?? 0) - (r.variable_costs ?? 0) - r.ad_spend - r.campaign_costs } : r
 
 /**
  * Every campaign of the brand by its id, and under NO_CAMPAIGN what belongs to none, so that all of them together are the whole brand. On
@@ -125,7 +132,7 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
     if (id === NO_CAMPAIGN) return { ...out, website: valuesOf(add(website(entries)), sees) }
     const others = crossed!.get(id)
     const about = { status, blind: blindSpend(entries), until, others: others?.sold }
-    const advice = sees ? advise(result, about) : againstGoal(withoutCosts(result), about, goal)
+    const advice = sees ? advise(result, about) : adviseWithoutProfit(result, about, goal)
     return { ...out, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) } } : {}), ...(others ? { others } : {}) }
   }
   const campaigns = ctx.db.all<{ id: string; status: string; target_roas: number | null; archived_at: number | null }>('SELECT id, status, target_roas, archived_at FROM campaigns WHERE brand_id=?', ctx.brand)
