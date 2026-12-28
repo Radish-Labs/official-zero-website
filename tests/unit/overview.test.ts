@@ -92,7 +92,9 @@ test('one check that breaks does not hide the others', () => {
 
 test('the overview of a brand and the page of all brands stay inside the rights of the person', () => {
   const o = overview(kit.ctx('zero', 'creator'), { from: '2026-12-01', to: '2026-12-28' })
-  assert.deepEqual(o.before, { from: '2026-11-03', to: '2026-11-30' })
+  // The same rule as in Analytics and Profit: a month that is still running is compared with the same days of the month before.
+  assert.deepEqual(o.before, { from: '2026-11-01', to: '2026-11-28' })
+  assert.deepEqual(overview(kit.ctx('zero'), { from: '2026-12-10', to: '2026-12-16' }).before, { from: '2026-12-03', to: '2026-12-09' })
   assert.equal(o.week.length, 7)
   assert.equal(o.money.now.contribution, undefined)
   const all = together(kit.app, actorFor('zero', 'manager'))

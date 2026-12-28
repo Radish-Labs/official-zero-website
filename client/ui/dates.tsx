@@ -142,11 +142,6 @@ export function periods(now = today()): { id: string; label: string; from: Day; 
     { id: '90d', label: t('Last 90 days'), from: addDays(now, -89), to: now },
   ]
 }
-/** The period right before this one, with the same number of days. */
-export const before = ({ from, to }: Period): Period => {
-  const days = Math.round((at(to) - at(from)) / 86_400_000) + 1
-  return { from: addDays(from, -days), to: addDays(from, -1) }
-}
 export const periodLabel = ({ from, to }: Period) => {
   const l = lang()
   const now = today()

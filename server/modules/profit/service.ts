@@ -8,6 +8,7 @@ import {
   WEBSITE,
   type CampaignResult, type CompanyMonth, type CostRow, type DayRow, type ExecutiveState, type OrderRow, type ProductRow, type ProfitPage, type RefundRow, type Remark, type Result, type SourceResult, type Span, type Unassigned,
 } from '../../../shared/profit.ts'
+import { comparison } from '../../../shared/analytics.ts'
 import { addDays, dayOf, daysBetween, daysFrom, isDay, monthOf } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { add, advise, blindSpend, chargeParts, counts, entriesOf, group, refundParts, withoutCosts, type Entry, type OrderRecord, type Records } from './contribution.ts'
@@ -27,7 +28,8 @@ export function spanOf(input: { from?: string | null; to?: string | null }, now:
   check(isDay(from) && isDay(to) && from <= to && daysBetween(from, to) <= 400, 'Choose a shorter period.')
   return { from, to }
 }
-export const spanBefore = ({ from, to }: Span): Span => ({ from: addDays(from, -(daysBetween(from, to) + 1)), to: addDays(from, -1) })
+/** The same rule as in Analytics and on the overview, so that three pages never show three different changes for the same days. */
+export const spanBefore = (span: Span): Span => comparison(span, 'before')!
 
 /** The entries of one brand, and those that belong to no brand at all. */
 export type Book = { records: Records; mine: Entry[]; nobody: Entry[] }

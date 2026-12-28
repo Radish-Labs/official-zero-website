@@ -11,7 +11,7 @@ import { lastUndo, toast, toastError } from '../../ui/toast.tsx'
 import { PLATFORMS } from '../../../shared/platforms.ts'
 import { BOARD, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
-import { addDays, clockOf, dayOf, weekStart, type Day } from '../../../shared/time.ts'
+import { addDays, clockOf, dayOf, isDay, weekStart, type Day } from '../../../shared/time.ts'
 import type { Anchor } from './anchor.ts'
 import { Ghost, useCarry, useGlide } from './carry.tsx'
 import { DayPanel, MoveDialog } from './dialogs.tsx'
@@ -293,6 +293,13 @@ export function useCalendar() {
   }
 
   const onNew = useCallback((day?: Day) => setCompose(day ? { day } : {}), [])
+  // “Plan a post” on the overview leads here with the empty day.
+  const asked = query.get('new')
+  useEffect(() => {
+    if (asked === null) return
+    change({ new: null })
+    if (writer) onNew(isDay(asked) ? asked : undefined)
+  }, [asked])
   const saved = () => {
     setCompose(null)
     for (const part of ['/board', '/posts', '/counts']) refresh(at(part))

@@ -31,7 +31,7 @@ export function attention(ctx: Ctx): Attention[] {
   const missed = one(ctx, `status='approved' AND delivery='none' AND scheduled_at < ${Math.floor(now)} AND scheduled_at > ${Math.floor(now - 14 * DAY)}`)
   posts(missed, 'missed', 'amber', 'The time of “{title}” has passed, and it was not scheduled', '{n} approved posts passed their time and were not scheduled', calendar + 'approved', {
     note: 'Give it a new time, publish it now, or mark it as posted.',
-    ...(missed.length === 1 ? { to: `/calendar?post=${missed[0].id}` } : {}),
+    ...(missed.length === 1 ? { to: `/review/${missed[0].id}` } : {}),
   })
 
   posts(one(ctx, `delivery='unsure' AND updated_at < ${Math.floor(now - 10 * MINUTE)}`), 'unsure', 'amber', 'We do not know yet whether Buffer has “{title}”', 'For {n} posts we do not know yet whether Buffer has them', '/connections')

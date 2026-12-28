@@ -18,7 +18,7 @@ import { dayLabel } from '../../../shared/time.ts'
 import { AccountDialog, AutoDialog } from './account.tsx'
 import { ChannelsDialog, ConnectDialog, ExpiryDialog, KeyDialog } from './connect.tsx'
 import { Deliveries } from './deliveries.tsx'
-import { SERVICES } from './services.tsx'
+import { Services as Others } from './services.tsx'
 import { modeWords } from './words.ts'
 
 type Open =
@@ -244,23 +244,16 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => (
 )
 
 function Services({ page, open, done }: { page: ConnectionsPage; open: (what: Open) => void; done: () => void }) {
-  if (!page.connections.length && !SERVICES.length) return null
   return (
     <section className="cn-part" aria-label={t('Services')}>
       <div className="section-head">
         <h2>{t('Services')}</h2>
       </div>
-      <div className="cn-groups">
-        {page.connections.length > 0 && (
-          <Group title={t('Publishing')}>
-            {page.connections.map((c) => (
-              <BufferRow key={c.id} connection={c} page={page} open={open} done={done} />
-            ))}
-          </Group>
-        )}
-        {SERVICES.map((s) => (
-          <Group key={s.id} title={t(s.title)}>{s.render()}</Group>
+      <div className="cn-group">
+        {page.connections.map((c) => (
+          <BufferRow key={c.id} connection={c} page={page} open={open} done={done} />
         ))}
+        <Others />
       </div>
     </section>
   )

@@ -336,7 +336,7 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
         <ul className="cp-posts">
           {shown.map((post) => (
             <li key={post.id}>
-              <Link to={go(`/calendar?post=${post.id}`)}>
+              <Link to={go(`/review/${post.id}`)}>
                 <Thumb media={post.cover} count={post.mediaCount} alt="" />
                 <strong className="lines2">{post.title || post.excerpt || t('Without text')}</strong>
                 <small>

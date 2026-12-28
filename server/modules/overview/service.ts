@@ -8,6 +8,7 @@ import { accountValues, postValues, siteValues } from '../metrics/facade.ts'
 import { BRANDS, BRAND_IDS, type BrandId } from '../../../shared/brands.ts'
 import { METRICS, METRIC_KEYS, type Values } from '../../../shared/metrics.ts'
 import { judge, timesUsual, type CampaignResult, type Overview, type PostResult, type Together } from '../../../shared/overview.ts'
+import { comparison } from '../../../shared/analytics.ts'
 import type { Attention } from '../../../shared/types.ts'
 import { DAY, addDays, at, dayLabel, dayOf, daysBetween, daysFrom, isDay } from '../../../shared/time.ts'
 
@@ -51,10 +52,8 @@ function span(input: { from?: string; to?: string }, now: number): Span {
   check(isDay(from) && isDay(to) && from <= to && daysBetween(from, to) <= 400, 'Choose a shorter period.')
   return { from, to }
 }
-const before = ({ from, to }: Span): Span => {
-  const days = daysBetween(from, to) + 1
-  return { from: addDays(from, -days), to: addDays(from, -1) }
-}
+/** The same rule as in Analytics and Profit, so that three pages never show three different changes for the same days. */
+const before = (span: Span): Span => comparison(span, 'before')!
 
 const reviewOf = (ctx: Ctx) => {
   const { items } = listPosts(ctx, { board: 'review', limit: 200 })

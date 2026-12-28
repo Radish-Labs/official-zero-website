@@ -174,7 +174,7 @@ function DeliverySheet({ d, close }: { d: DeliveryView; close: () => void }) {
         <>
           {other && <Button icon="undo" busy={busy} onClick={() => act('take-back')}>{t(LABEL['take-back'])}</Button>}
           {d.state === 'sent' && d.liveUrl && <Button icon="open" href={d.liveUrl}>{t('See it')}</Button>}
-          <Button to={go(`/calendar?post=${d.postId}`)} kind={main ? 'ghost' : 'main'}>{t('Open the post')}</Button>
+          <Button to={go(`/review/${d.postId}`)} kind={main ? 'ghost' : 'main'}>{t('Open the post')}</Button>
           {main && <Button kind="main" busy={busy} onClick={() => act(main)}>{t(LABEL[main])}</Button>}
         </>
       }
