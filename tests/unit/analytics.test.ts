@@ -38,6 +38,7 @@ import { due } from '../../server/modules/metrics/collect/net.ts'
 import { readMetrics } from '../../server/modules/metrics/collect/buffer.ts'
 import { renewWith } from '../../server/modules/metrics/collect/keys.ts'
 import { readAccount, readNow, sources } from '../../server/modules/metrics/collect/run.ts'
+import { overview } from '../../server/modules/overview/service.ts'
 import { moneyOfBrand } from '../../server/modules/profit/facade.ts'
 
 type Who = Parameters<typeof actorFor>[1]
@@ -1344,6 +1345,16 @@ describe('what needs attention', () => {
     collected(star, 'views', { 0: 50, 1: 200, 2: 300, 3: 350 })
     const [found] = attention(ctx())
     assert.deepEqual([found.key, found.level, found.vars!.times, found.to], [`metrics-great:${star}`, 'info', '3,5', `/analytics/post/${star}`])
+  })
+  it('gives a young post one value in the reminder, on the overview and in the list', () => {
+    // After three weeks the older posts have more views than the new one after three days, but not at the same age.
+    for (let i = 0; i < 5; i++) collected(post({ live: at(addDays('2026-11-10', i), '10:00') }), 'views', { 0: 10, 1: 60, 2: 80, 3: 100, 21: 900 })
+    const star = post({ title: 'Kopi susu', live: at('2026-12-24', '10:00') })
+    collected(star, 'views', { 0: 50, 1: 200, 2: 300, 3: 350 })
+    const span = { from: '2026-12-22', to: '2026-12-28' }
+    assert.equal(attention(ctx())[0].vars!.times, '3,5')
+    assert.deepEqual(content(ctx(), span).rows.map((r) => [r.id, r.usual!.times]), [[star, 3.5]])
+    assert.deepEqual(overview(ctx(), span).worked.posts.map((p) => [p.post.id, p.times, p.value, p.usual, p.sample]), [[star, 3.5, 350, 100, 5]])
   })
 })
 
