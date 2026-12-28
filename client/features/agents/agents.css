@@ -85,7 +85,7 @@
 .ag-lines strong { margin-right: 6px; font-weight: 600; }
 .ag-lines div > :is(a, span) { color: var(--so-ink2); text-decoration: none; overflow-wrap: anywhere; }
 .ag-lines div > a:hover { color: var(--so-ink); text-decoration: underline; text-underline-offset: 3px; }
-.ag-lines q { display: block; margin-top: 2px; color: var(--so-ink2); overflow-wrap: anywhere; }
+.ag-lines q, .ag-lines em { display: block; margin-top: 2px; color: var(--so-ink2); font-style: normal; overflow-wrap: anywhere; }
 .ag-lines small { display: block; color: var(--so-ink3); font-size: 12px; }
 .ag-filter .field { flex: none; }
 

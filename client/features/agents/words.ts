@@ -112,3 +112,6 @@ export function sayDone(action: string, t: Say): { icon: IconName; text: string 
   if (!noun) return { icon: 'history', text: t('Changed something') }
   return { icon: noun[0], text: t(VERBS[verb] ?? 'Worked on {thing}', { thing: t(noun[1]) }) }
 }
+
+/** The line below: what a person wrote, or why something failed. The log also keeps keys and formulas as notes, and those say nothing to a reader. */
+export const noteOf = (action: string, note: string): { said?: string; why?: string } => (!note ? {} : action === 'post.not-published' ? { why: note } : /^(?:post|page|order)\./.test(action) ? { said: note } : {})
