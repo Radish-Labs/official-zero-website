@@ -577,9 +577,12 @@ export const live: Record<string, string> = {
   'This took too long. Connect Facebook again.': 'Ini terlalu lama. Hubungkan Facebook lagi.',
   'This Page did not come along. Connect Facebook again and choose it there.': 'Halaman ini tidak ikut. Hubungkan Facebook lagi dan pilih di sana.',
   'This channel is already connected to another brand.': 'Akun ini sudah terhubung ke brand lain.',
-  'This is another channel than before, and {n} lives still exist on the old one. Nothing was changed.':
-    'Ini channel yang berbeda dari sebelumnya, padahal masih ada {n} live di channel lama. Tidak ada yang diubah.',
-  '{n} lives on this account still exist at {platform}. Cancel or end them first.': 'Masih ada {n} live di akun ini yang tercatat di {platform}. Batalkan atau akhiri dulu.',
+  'This is another channel than before, and lives still exist on the old one. Nothing was changed.':
+    'Ini channel yang berbeda dari sebelumnya, padahal masih ada live di channel lama. Tidak ada yang diubah.',
+  'This connection is still needed': 'Koneksi ini masih dibutuhkan',
+  'A live still exists at {platform}. Cancel or end it first.': 'Masih ada satu live yang tercatat di {platform}. Batalkan atau akhiri dulu.',
+  '{n} lives still exist at {platform}. Cancel or end them first.': 'Masih ada {n} live yang tercatat di {platform}. Batalkan atau akhiri dulu.',
+  'All right': 'Baik',
   '{platform} did not answer. Try again in a moment.': '{platform} tidak menjawab. Coba lagi sebentar lagi.',
   'There is nothing at this address.': 'Tidak ada apa-apa di alamat ini.',
 

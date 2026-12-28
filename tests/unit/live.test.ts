@@ -241,6 +241,9 @@ describe('a live on YouTube', () => {
   })
   it('keeps its channel: another one cannot take its place while lives exist on the old one', async () => {
     const old = connections.connectionOf(kit.app.db, 'zero', live.accountId)!
+    const listed = connections.listServices(ctx('zero', 'manager')).services.flatMap((one) => one.connections).find((one) => one.id === old.id)!
+    assert.ok(listed.open > 0)
+    await assert.rejects(connections.disconnect(ctx('zero', 'manager'), old.id), /still exists at/)
     assert.match((await connect('zero', 'youtube', { channel: fakeYoutube.CHANNELS[1].id }, 'manager', live.accountId)).to, /connect=other-channel/)
     assert.equal(connections.connectionOf(kit.app.db, 'zero', live.accountId)!.id, old.id)
     assert.match((await connect('zero', 'youtube', {}, 'manager', live.accountId)).to, /connect=ok/)

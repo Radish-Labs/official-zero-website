@@ -402,6 +402,8 @@ export type LiveConnection = {
   problem: { text: string; vars: Record<string, string | number>; fix: '' | 'connect' | 'look' | 'create' | 'studio' } | null
   /** Pages to choose from, while nobody chose one. */
   choices: { id: string; name: string; allowed: boolean }[]
+  /** Lives that exist at the platform right now. While there are some, the connection has to stay. */
+  open: number
   checkedAt: number | null
   by: string
   createdAt: number

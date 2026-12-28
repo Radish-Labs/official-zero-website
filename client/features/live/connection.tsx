@@ -5,7 +5,7 @@ import { useAt, useBrand, useCan, useGo, useMe } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { Button, CopyButton, cx } from '../../ui/controls.tsx'
 import { Alert, Dot, Ready, ago } from '../../ui/data.tsx'
-import { Confirm, MoreMenu, Sheet, type MenuItem } from '../../ui/overlay.tsx'
+import { Confirm, Dialog, MoreMenu, Sheet, type MenuItem } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { LIVE_RULES, type LiveConnection, type LiveService } from '../../../shared/live.ts'
@@ -67,7 +67,7 @@ export function LiveConnections({ only, back }: { only?: Provider; back?: string
     <Ready of={loaded}>
       {(data) => (
         <div className="stack loose">
-          <p className="lv-hint">{t('Only YouTube and Facebook let a dashboard run a live.')}</p>
+          {!only && <p className="lv-hint">{t('Only YouTube and Facebook let a dashboard run a live.')}</p>}
           {data.services.filter((service) => !only || service.provider === only).map((service) => (
             <Service key={service.provider} service={service} back={back} />
           ))}
@@ -212,7 +212,11 @@ function Connected({ connection, again, busy }: { connection: LiveConnection; ag
       {!good && connection.problem && (
         <Alert tone="amber" title={t(connection.problem.text, connection.problem.vars)} action={manage ? <Button small kind="main" busy={busy || checking} onClick={lost ? again : () => void check()}>{lost ? t('Connect again') : t('Check now')}</Button> : undefined} />
       )}
-      {asking && (
+      {asking && good && connection.open > 0 ? (
+        <Dialog title={t('This connection is still needed')} close={() => setAsking(false)} footer={<Button kind="main" onClick={() => setAsking(false)}>{t('All right')}</Button>}>
+          <p className="soft">{connection.open === 1 ? t('A live still exists at {platform}. Cancel or end it first.', { platform }) : t('{n} lives still exist at {platform}. Cancel or end them first.', { n: connection.open, platform })}</p>
+        </Dialog>
+      ) : asking && (
         <Confirm
           title={t('Disconnect {name}?', { name: connection.name })}
           note={t('Lives on {platform} can no longer be made or ended from here. What is planned stays in the plan.', { platform })}

@@ -50,6 +50,10 @@ export function connectionOf(db: Db, brand: BrandId, accountId: string): Row | u
   return db.get(`SELECT * ${MINE} AND state<>'new' AND json_extract(info, '$.accountId')=? ORDER BY created_at DESC LIMIT 1`, brand, accountId)
 }
 
+/** Lives of an account that exist at the platform and that only its own connection can reach. */
+const openLives = (ctx: Ctx, accountId: string | null) =>
+  accountId ? ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM streams WHERE brand_id=? AND account_id=? AND state IN ('created','ready','live')", ctx.brand, accountId)!.n : 0
+
 function toConnection(ctx: Ctx, row: Row): LiveConnection {
   const info = json<Info>(row.info, {} as Info)
   const account = info.accountId ? ctx.db.get('SELECT handle FROM accounts WHERE id=? AND brand_id=?', info.accountId, ctx.brand) : null
@@ -64,6 +68,7 @@ function toConnection(ctx: Ctx, row: Row): LiveConnection {
     state: row.state === 'new' ? 'new' : row.state === 'ok' ? 'ok' : 'trouble',
     problem: row.trouble ? { ...troubleText(row.trouble), vars: { platform: NAME[provider] } } : null,
     choices: row.state === 'new' ? (info.choices ?? []) : [],
+    open: row.state === 'new' ? 0 : openLives(ctx, info.accountId),
     checkedAt: row.checked_at,
     by: json<{ name?: string }>(row.created_by, {}).name ?? '',
     createdAt: row.created_at,
@@ -245,8 +250,7 @@ async function save(ctx: Ctx, provider: Provider, accountId: string | null, chan
     for (const old of db.all(`SELECT id FROM connections WHERE brand_id=? AND provider=? AND removed_at IS NULL AND json_extract(info, '$.use')='live' AND json_extract(info, '$.accountId')=? AND id<>?`, ctx.brand, provider, account, known?.id ?? '')) {
       if (db.get("SELECT 1 FROM connections WHERE id=? AND state='new'", old.id)) continue
       // Its lives cannot be reached with the key of another channel, so nobody replaces it by accident.
-      const open = db.get<{ n: number }>("SELECT count(*) AS n FROM streams WHERE brand_id=? AND account_id=? AND state IN ('created','ready','live')", ctx.brand, account)!.n
-      check(!open, 'This is another channel than before, and {n} lives still exist on the old one. Nothing was changed.', 409, { n: open }, 'other-channel')
+      check(!openLives(ctx, account), 'This is another channel than before, and lives still exist on the old one. Nothing was changed.', 409, {}, 'other-channel')
       db.run("UPDATE connections SET removed_at=?, secret=NULL, state='off' WHERE id=?", ctx.now, old.id)
     }
     const id = known?.id ?? newId('cn')
@@ -280,8 +284,7 @@ export async function disconnect(ctx: Ctx, id: string) {
   const row = connectionRow(ctx, id)
   const info = json<Info>(row.info, {} as Info)
   const provider = row.provider as Provider
-  const open = info.accountId ? ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM streams WHERE brand_id=? AND account_id=? AND state IN ('created','ready','live')", ctx.brand, info.accountId)!.n : 0
-  check(!open || row.state !== 'ok', '{n} lives on this account still exist at {platform}. Cancel or end them first.', 409, { n: open, platform: NAME[provider] })
+  check(row.state !== 'ok' || !openLives(ctx, info.accountId), 'A live still exists at {platform}. Cancel or end it first.', 409, { platform: NAME[provider] }, 'open-lives')
   const secret = row.secret ? json<Secret | null>(safely(() => unseal(ctx.app.config.key, row.secret, purpose(id))), null) : null
   ctx.db.tx(() => {
     ctx.db.run("UPDATE connections SET removed_at=?, secret=NULL, state='off' WHERE id=?", ctx.now, id)
