@@ -24,6 +24,8 @@ type Idea = {
   note?: string
   /** What the caption was before it was changed. */
   was?: string
+  /** The files before, when those were changed as well. */
+  wasFiles?: string[]
   /** What the writer says that changed. */
   reply?: string
   /** For a suggested time: days from today and the time. */
@@ -85,6 +87,7 @@ const ZERO: Idea[] = [
     caption: 'ZERO Mini hadir untuk melengkapi hari Anda.\n\nPilih Mini untuk dibawa, botol besar untuk di rumah.\n\n#ZEROMini' },
   { title: 'Empat rasa untuk es batu warna-warni', day: 5, on: [['tiktok', 'carousel', '12:00']], files: ['zero-fruit', 'zero-group', 'zero-slide-2'], state: 'changed', campaign: 'segar',
     was: 'Es batu warna-warni pakai ZERO Syrup. Yuk bikin!',
+    wasFiles: ['zero-group', 'zero-fruit', 'zero-slide-2'],
     note: 'Langkahnya belum jelas. Tulis urutannya supaya orang bisa langsung ikut.',
     reply: 'Langkahnya sudah saya tulis satu per satu, dan foto stroberi saya pindah ke depan.',
     caption: '1. Campur air dan ZERO Syrup\n2. Tuang ke cetakan\n3. Bekukan semalam\n4. Masukkan ke soda dingin\n\nWarna mana yang Anda pilih?\n\n#EsBatu #MinumanSegar' },
@@ -262,6 +265,7 @@ export async function seed(kit: Seed) {
       const begun = Math.min(kit.now - (3 + (n % 4)) * HOUR, (first ?? kit.now) - 5 * DAY) - (n % 7) * 23 * MINUTE
       const state = idea.state ?? 'approved'
       const writer = idea.by ?? 'creator'
+      const media = (files: string[]) => files.map((name) => ({ assetId: kit.asset(brand, name), alt: idea.title }))
       const { ids } = posts.createPosts(when(begun, writer), {
         campaignId: campaignOf(idea),
         submit: state !== 'draft',
@@ -272,7 +276,7 @@ export async function seed(kit: Seed) {
           title: idea.title,
           caption: idea.was ?? idea.caption,
           firstComment: idea.comment ?? '',
-          media: idea.files.map((name) => ({ assetId: kit.asset(brand, name), alt: idea.title })),
+          media: media(idea.wasFiles ?? idea.files),
           scheduledAt: time(clock),
         })),
       })
@@ -283,7 +287,7 @@ export async function seed(kit: Seed) {
         if (state === 'sent_back' || state === 'changed') await posts.sendBackPost(judge, id, { version, note: idea.note! })
         if (state === 'hold') await posts.holdPost(judge, id, { version, note: idea.note })
         if (state === 'approved' || state === 'proposed') posts.approvePost(judge, id, { version, revision })
-        if (state === 'changed') await posts.revisePost(when(decided + 90 * MINUTE, 'claude'), id, { version: versionOf(id).version, caption: idea.caption, note: idea.reply, submit: true })
+        if (state === 'changed') await posts.revisePost(when(decided + 90 * MINUTE, 'claude'), id, { version: versionOf(id).version, caption: idea.caption, ...(idea.wasFiles ? { media: media(idea.files) } : {}), note: idea.reply, submit: true })
         if (state === 'proposed') posts.proposeTime(when(decided + 2 * HOUR, 'creator'), id, { version: versionOf(id).version, scheduledAt: time(idea.rather![1], idea.rather![0])!, note: idea.note })
         const slot = kit.app.db.get<{ scheduled_at: number | null }>('SELECT scheduled_at FROM posts WHERE id=?', id)!.scheduled_at
         if (state === 'approved' && slot !== null && slot < kit.now) {

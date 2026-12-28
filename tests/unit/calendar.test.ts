@@ -78,6 +78,12 @@ describe('the demo posts', () => {
         else assert.ok(p.scheduledAt === null || p.scheduledAt > NOW, `${p.title} is late`)
       }
   })
+  it('changed what the note about them says', () => {
+    const { id } = wide(kit, 'zero').posts.find((p) => p.title === 'Empat rasa untuk es batu warna-warni')!
+    const { reply, media, before } = posts.getPost(kit.ctx('zero', 'approver'), id)
+    assert.match(reply!.text, /foto stroberi saya pindah ke depan/)
+    assert.deepEqual([before!.media, media].map((files) => files.map((one) => one.title)), [['zero-group', 'zero-fruit', 'zero-slide-2'], ['zero-fruit', 'zero-group', 'zero-slide-2']])
+  })
   it('never promise anything about health', () => {
     const risky = /menyembuh|mengobati|obat|diabetes|kolesterol|menurunkan (berat|gula|tensi)|pelangsing|detoks|\bBPOM\b|dijamin|100%/i
     for (const row of kit.app.db.all<{ title: string; caption: string }>('SELECT title, caption FROM posts')) assert.doesNotMatch(`${row.title} ${row.caption}`, risky)
