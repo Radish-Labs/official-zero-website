@@ -196,7 +196,7 @@ function Answer({ page, open }: { page: ProfitPage; open: Open }) {
       ? before
         ? ''
         : t('The period before is not completely known, so there is nothing to compare with.')
-      : t(now >= old ? '{amount} more than in the period before ({period}).' : '{amount} less than in the period before ({period}).', { amount: idrShort(Math.abs(now - old)), period: periodLabel(page.beforeSpan!).replace(/ /g, '\u00a0') })
+      : rich(now >= old ? '{amount} more than in the period before ({period}).' : '{amount} less than in the period before ({period}).', { amount: idrShort(Math.abs(now - old)), period: <span className="pf-keep">{periodLabel(page.beforeSpan!)}</span> })
   return (
     <section className="card pf-answer">
       <div>
