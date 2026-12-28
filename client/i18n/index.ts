@@ -2,6 +2,7 @@ import { shell } from './shell.ts'
 import { server } from './server.ts'
 import { metrics } from './metrics.ts'
 import { overview } from './overview.ts'
+import { calendar } from './calendar.ts'
 
 /** Each part of the dashboard has its own file, so that two people never edit the same one. */
-export const indonesian: Record<string, string> = Object.assign({}, shell, server, metrics, overview)
+export const indonesian: Record<string, string> = Object.assign({}, shell, server, metrics, overview, calendar)
