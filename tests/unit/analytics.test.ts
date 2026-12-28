@@ -358,6 +358,24 @@ describe('posts', () => {
     assert.equal(less.posts, 11)
     assert.ok(less.sets.every((s) => s.best === null && s.groups.every((g) => g.times === null)))
   })
+  it('compares the length of videos, and leaves out posts without a known length', () => {
+    const clip = (ms: number) => {
+      const id = `as_${String(++made).padStart(16, '0')}`
+      db().run("INSERT INTO assets (id, brand_id, sha256, kind, mime, ext, bytes, duration_ms, title, created_by, created_at) VALUES (?, 'zero', ?, 'video', 'video/mp4', 'mp4', 1, ?, 'Klip', '{}', 1)", id, id, ms)
+      return id
+    }
+    const [short, long] = [clip(12_000), clip(45_000)]
+    for (let i = 0; i < 6; i++) {
+      for (const [asset, views] of [[short, 300], [long, 100], [null, 200]] as const) {
+        const id = post({ live: at(addDays('2026-11-02', i * 5), '19:00') })
+        if (asset) db().run('INSERT INTO post_media (post_id, position, asset_id) VALUES (?, 0, ?)', id, asset)
+        collected(id, 'views', { 1: 10, 7: views })
+      }
+    }
+    const found = works(ctx(), {}).sets.find((s) => s.id === 'length')!
+    assert.deepEqual(found.groups.map((g) => [g.label, g.n, g.times]), [['Up to 15 seconds', 6, 1.5], ['30 to 60 seconds', 6, 0.5]])
+    assert.equal(found.best, 'tiny')
+  })
   it('looks back 90 days for a pattern, whatever the chosen period', () => {
     reels(8)
     const found = works(ctx(), { from: '2026-12-22', to: '2026-12-28' })
