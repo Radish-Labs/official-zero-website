@@ -5,6 +5,7 @@ import './styles/base.css'
 import './styles/shell.css'
 import './styles/ui.css'
 import './styles/settings.css'
+import './styles/charts.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/app.tsx'
 

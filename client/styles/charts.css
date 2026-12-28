@@ -1,0 +1,58 @@
+/* Charts: thin marks, a quiet grid, words in the text colours. Colour belongs to the marks only. */
+.figure > .card-head { align-items: flex-start; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; color: var(--so-ink2); font-size: 12px; }
+.legend > li { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { flex: none; width: 10px; height: 10px; border-radius: 3px; background: currentColor; }
+.legend i.is-line { width: 14px; height: 2px; border-radius: 2px; }
+.legend i.is-dash { width: 14px; height: 0; border-top: 1.5px dashed currentColor; border-radius: 0; background: none; }
+
+.plot { position: relative; min-width: 0; border-radius: 10px; touch-action: pan-y; }
+.plot.is-link { cursor: pointer; }
+.plot > svg { display: block; overflow: visible; }
+.plot text { fill: var(--so-ink3); font: 400 11px/1 var(--so-mono); }
+.plot-grid { stroke: var(--c-grid); }
+.plot-zero { stroke: var(--so-line2); }
+.plot-cross { stroke: var(--so-ink3); }
+.plot-band { fill: var(--c-grid); }
+.plot-dot { stroke: var(--so-card); stroke-width: 2; }
+.plot .plot-end { fill: var(--so-ink); font-weight: 600; paint-order: stroke; stroke: var(--so-card); stroke-width: 4px; stroke-linejoin: round; }
+.plot-ref line { stroke: var(--so-ink2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.plot-ref text { fill: var(--so-ink2); paint-order: stroke; stroke: var(--so-card); stroke-width: 4px; }
+.plot-tip { position: absolute; top: 6px; z-index: 3; display: flex; flex-direction: column; gap: 4px; min-width: 150px; max-width: 260px; padding: 9px 12px; border: 1px solid var(--so-line2); border-radius: 14px; background: var(--so-panel); box-shadow: var(--so-sh2); font-size: 12px; pointer-events: none; }
+.plot-tip strong { font-weight: 600; }
+.plot-tip > span { display: flex; align-items: center; gap: 7px; color: var(--so-ink2); }
+.plot-tip > span > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.plot-tip b { margin-left: auto; padding-left: 12px; color: var(--so-ink); font: 600 12px/1.4 var(--so-mono); }
+.plot-tip em { color: var(--so-ink3); font-style: normal; }
+.spark { display: block; }
+
+.bars, .funnel, .bridge { display: flex; flex-direction: column; min-width: 0; }
+.bars > li > :is(a, button, div), .funnel > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 14px; width: 100%; padding: 8px 0; border: 0; background: none; font-size: 13px; text-align: left; text-decoration: none; }
+.bars > li > :is(a, button) { border-radius: 10px; transition: background-color 0.2s; }
+.bars > li > :is(a, button):hover { background: var(--so-card2); box-shadow: 0 0 0 8px var(--so-card2); }
+.bars-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bars-label > small { color: var(--so-ink3); font-size: 12px; }
+.bars b, .funnel b, .bridge b { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.bars-track { position: relative; grid-column: 1 / -1; height: 8px; }
+.bars-fill { position: absolute; top: 0; bottom: 0; border-radius: 0 4px 4px 0; transition: left 0.6s var(--so-ease), width 0.6s var(--so-ease); }
+.bars-fill.is-minus { border-radius: 4px 0 0 4px; }
+.bars-zero { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--so-line2); }
+.funnel-label { min-width: 0; }
+.funnel-label > small { display: block; color: var(--so-ink3); font-size: 12px; }
+.funnel-part { grid-column: 1 / -1; margin-top: -2px; color: var(--so-ink3); font-size: 11.5px; }
+.funnel-part:empty { display: none; }
+
+.bridge > li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--so-line); }
+.bridge > li:last-child { border-bottom: 0; }
+.bridge > li > :is(button, div) { display: grid; flex: 1; grid-template-columns: minmax(120px, 0.9fr) minmax(80px, 1.6fr) minmax(96px, auto); align-items: center; gap: 14px; min-width: 0; min-height: 42px; padding: 6px 0; border: 0; background: none; font-size: 13px; text-align: left; }
+.bridge > li > button:hover .bridge-label > span { text-decoration: underline; text-underline-offset: 3px; }
+.bridge > li b { text-align: right; }
+.bridge > li .bars-track { grid-column: auto; height: 14px; }
+.bridge > li .bars-fill { border-radius: 3px; }
+.bridge > li.is-total { font-weight: 600; }
+.bridge > li.is-total b { font-size: 14px; }
+.bridge-label { display: flex; flex-direction: column; min-width: 0; }
+.bridge-label > small { color: var(--so-ink3); font-size: 11.5px; font-weight: 400; }
+.bridge > li > span.why { visibility: hidden; }
+html[data-device='phone'] .bridge > li > :is(button, div) { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 0; }
+html[data-device='phone'] .bridge > li .bars-track { grid-column: 1 / -1; grid-row: 2; height: 8px; }

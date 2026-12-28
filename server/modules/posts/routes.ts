@@ -29,6 +29,8 @@ export function postRoutes(app: App) {
   const r = app.router
 
   r.get('/api/b/:brand/board', 'view', ({ ctx, query }) => posts.board(ctx, { from: query.get('from') ?? '', to: query.get('to') ?? '' }))
+  // The numbers beside the navigation. Small, because every open page asks for them.
+  r.get('/api/b/:brand/counts', 'view', ({ ctx }) => posts.counts(ctx))
   r.get('/api/b/:brand/posts', 'view', ({ ctx, query }) =>
     posts.listPosts(ctx, {
       board: BOARD.some((b) => b.id === query.get('board')) ? (query.get('board') as BoardStatus) : undefined,

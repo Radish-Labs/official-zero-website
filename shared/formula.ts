@@ -1,0 +1,95 @@
+import { METRICS, isMetric, type MetricKey, type Values } from './metrics.ts'
+
+/**
+ * Custom metrics are small formulas such as `(shares + saves) / views * 1000`. This reads them without ever running them as code.
+ * Each name is added up for the whole period first and the formula runs once on the totals, so a rate is never an average of rates.
+ */
+export type Node = { kind: 'number'; value: number } | { kind: 'name'; key: MetricKey } | { kind: 'op'; op: '+' | '-' | '*' | '/'; left: Node; right: Node } | { kind: 'minus'; of: Node }
+
+export class FormulaError extends Error {
+  readonly vars: Record<string, string>
+  constructor(message: string, vars: Record<string, string> = {}) {
+    super(message)
+    this.vars = vars
+  }
+}
+
+export function parseFormula(text: string): Node {
+  if (text.length > 300) throw new FormulaError('This formula is too long.')
+  const tokens = text.match(/\d+(?:[.,]\d+)?|[a-z_][a-z0-9_]*|[-+*/()×÷]|\S/gi) ?? []
+  if (!tokens.length) throw new FormulaError('Write a formula, for example shares / views.')
+  if (tokens.length > 60) throw new FormulaError('This formula is too long.')
+  let i = 0
+  let depth = 0
+  const peek = () => tokens[i]
+  const atom = (): Node => {
+    const token = tokens[i++]
+    if (token === undefined) throw new FormulaError('The formula stops too early.')
+    if (token === '-') return { kind: 'minus', of: atom() }
+    if (token === '(') {
+      if (++depth > 12) throw new FormulaError('There are too many brackets.')
+      const inside = sum()
+      if (tokens[i++] !== ')') throw new FormulaError('A closing bracket is missing.')
+      depth--
+      return inside
+    }
+    if (/^\d/.test(token)) return { kind: 'number', value: Number(token.replace(',', '.')) }
+    const key = token.toLowerCase()
+    if (/^[a-z_]/.test(key)) {
+      if (!isMetric(key)) throw new FormulaError('“{name}” is not a number that the dashboard knows.', { name: token })
+      return { kind: 'name', key }
+    }
+    throw new FormulaError('“{name}” does not belong in a formula.', { name: token })
+  }
+  const product = (): Node => {
+    let left = atom()
+    while (['*', '/', '×', '÷'].includes(peek())) {
+      const op = tokens[i++]
+      left = { kind: 'op', op: op === '×' ? '*' : op === '÷' ? '/' : (op as '*'), left, right: atom() }
+    }
+    return left
+  }
+  const sum = (): Node => {
+    let left = product()
+    while (peek() === '+' || peek() === '-') left = { kind: 'op', op: tokens[i++] as '+', left, right: product() }
+    return left
+  }
+  const tree = sum()
+  if (i < tokens.length) throw new FormulaError('“{name}” does not belong in a formula.', { name: tokens[i] })
+  const names = namesIn(tree)
+  if (!names.length) throw new FormulaError('Use at least one number of the dashboard, for example views.')
+  return tree
+}
+
+export function namesIn(node: Node): MetricKey[] {
+  if (node.kind === 'name') return [node.key]
+  if (node.kind === 'op') return [...new Set([...namesIn(node.left), ...namesIn(node.right)])]
+  return node.kind === 'minus' ? namesIn(node.of) : []
+}
+
+/** Null when a part is missing or something is divided by zero. A missing part never counts as zero. */
+export function runFormula(node: Node, values: Values): number | null {
+  if (node.kind === 'number') return node.value
+  if (node.kind === 'name') return values[node.key] ?? null
+  if (node.kind === 'minus') {
+    const of = runFormula(node.of, values)
+    return of === null ? null : -of
+  }
+  const left = runFormula(node.left, values)
+  const right = runFormula(node.right, values)
+  if (left === null || right === null) return null
+  if (node.op === '+') return left + right
+  if (node.op === '-') return left - right
+  if (node.op === '*') return left * right
+  return right === 0 ? null : left / right
+}
+
+/** What to be careful about: people cannot be added, and some numbers are only the platform's own claim. */
+export function formulaNotes(node: Node): string[] {
+  const names = namesIn(node)
+  const notes: string[] = []
+  if (names.some((key) => METRICS[key].sum === 'never')) notes.push('Reach and viewers cannot be added up, so this only works for a single post or live.')
+  if (names.some((key) => METRICS[key].estimate)) notes.push('This uses numbers that a platform reports about itself. They are not confirmed sales.')
+  return notes
+}
+export const needsProfit = (node: Node) => namesIn(node).some((key) => METRICS[key].profit)
