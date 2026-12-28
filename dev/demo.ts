@@ -16,13 +16,15 @@ if (!keep) rmSync(home, { recursive: true, force: true })
 
 const env: NodeJS.ProcessEnv = { ...process.env, APP_MODE: 'demo', APP_HOME: home, APP_ORIGIN: process.env.APP_ORIGIN || `http://localhost:${port}`, PORT: String(port), APP_WEB: process.env.APP_WEB || resolve('dist/web') }
 
-// A fake is dev/fakes/<name>.ts with `export function start(port): Promise<{ url, close }>`. It becomes ENDPOINT_<NAME>.
+// A fake is dev/fakes/<name>.ts with `export function start(port, { home }): Promise<{ url, close }>`. It becomes ENDPOINT_<NAME>.
+// `export const env` holds the invented keys that it knows.
 const fakes = existsSync('dev/fakes') ? readdirSync('dev/fakes').filter((f) => f.endsWith('.ts')).sort() : []
 for (const [i, file] of fakes.entries()) {
   const fake = await import(`./fakes/${file}`)
   if (typeof fake.start !== 'function') continue
-  const { url } = await fake.start(port + 11 + i)
+  const { url } = await fake.start(port + 11 + i, { home })
   env[`ENDPOINT_${file.replace(/\.ts$/, '').toUpperCase().replace(/-/g, '_')}`] ??= url
+  for (const [name, value] of Object.entries<string>(fake.env ?? {})) env[name] ??= value
 }
 
 const kit = await openSeed(env)

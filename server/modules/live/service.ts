@@ -1,0 +1,558 @@
+import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
+import { can, requirePerson, stampOf, type Actor } from '../../core/actor.ts'
+import { Problem, check, fail, missing } from '../../core/errors.ts'
+import { json, type Row } from '../../core/db.ts'
+import { newId } from '../../core/ids.ts'
+import { unseal } from '../../core/seal.ts'
+import { assetRow } from '../media/service.ts'
+import { shortUrl } from '../campaigns/links.ts'
+import { isPlatform, PLATFORMS } from '../../../shared/platforms.ts'
+import {
+  hasResults, isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS, SIGNAL_FROM,
+  type AutoCheck, type CheckItem, type LiveCard, type LiveEvent, type LiveFull, type LivePlatform, type LivePrivacy, type LiveResults, type LiveState, type ResultKey, type RundownItem, type StreamItem,
+} from '../../../shared/live.ts'
+import { addDays, at, clockOf, DAY, daysBetween, HOUR, isDay, MINUTE } from '../../../shared/time.ts'
+import type { Stamp } from '../../../shared/types.ts'
+import { connectionOf } from './connections.ts'
+import { storeResults } from './results.ts'
+import { mayGo, type External } from './state.ts'
+import { troubleText } from './words.ts'
+import { removeAtPlatform, sendChanges } from './control.ts'
+
+/** Plans, rundowns, checklists and results of lives. What touches a platform is in control.ts. */
+
+const LIST = `SELECT s.*, a.platform, a.handle, c.code AS campaign_code, c.name AS campaign_name, m.kind AS cover_kind, m.thumb AS cover_thumb
+  FROM streams s JOIN accounts a ON a.id = s.account_id
+  LEFT JOIN campaigns c ON c.id = s.campaign_id AND c.brand_id = s.brand_id
+  LEFT JOIN assets m ON m.id = s.cover_asset_id AND m.brand_id = s.brand_id`
+export const STALE = 'Somebody changed this live in the meantime. Look at it again first.'
+
+export const liveRow = (ctx: Pick<Ctx, 'db' | 'brand'>, id: string): Row => {
+  const row = ctx.db.get(`${LIST} WHERE s.id=? AND s.brand_id=?`, id, ctx.brand)
+  if (!row) throw missing('This live')
+  return row
+}
+export function currentLive(ctx: Ctx, id: string, version: number): Row {
+  const live = liveRow(ctx, id)
+  if (live.version !== version) throw new Problem(409, STALE, {}, 'stale')
+  return live
+}
+export const externalOf = (row: Row) => json<External>(row.external, {})
+
+type Columns = Partial<Record<'account_id' | 'title' | 'description' | 'campaign_id' | 'link_id' | 'host' | 'rundown' | 'starts_at' | 'minutes' | 'cover_asset_id' | 'privacy' | 'checks' | 'state' | 'external_id' | 'external' | 'ingest' | 'watch_url' | 'trouble' | 'started_at' | 'ended_at' | 'results' | 'notes', unknown>>
+/** The only place that writes a live. A person's change raises the version; what the platform says does not, so nobody is stopped by it. */
+export function writeLive(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, live: Row, columns: Columns, byPerson: boolean) {
+  if (columns.state !== undefined && !mayGo(live.state, columns.state as LiveState)) throw new Error(`A live cannot go from ${live.state} to ${String(columns.state)}`)
+  const names = Object.keys(columns)
+  ctx.db.run(
+    `UPDATE streams SET ${names.map((name) => `${name}=?`).join(', ')}${names.length ? ', ' : ''}updated_at=?, version=version+? WHERE id=? AND brand_id=?`,
+    ...names.map((name) => (columns as Record<string, any>)[name] ?? null), ctx.now, byPerson ? 1 : 0, live.id, ctx.brand,
+  )
+  touch(ctx, 'live')
+}
+export function liveEvent(ctx: Pick<Ctx, 'db' | 'brand' | 'now'> & { actor: Actor }, id: string, kind: string, note = '', data?: unknown) {
+  ctx.db.run('INSERT INTO stream_events (stream_id, brand_id, kind, actor, note, data, at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, ctx.brand, kind, JSON.stringify(stampOf(ctx.actor)), note, data === undefined ? null : JSON.stringify(data), ctx.now)
+}
+
+/* ---- Showing ---- */
+
+/** The checks that need no person. Each one is true, false, or not known yet. */
+function autoChecks(ctx: Ctx, row: Row, connection: Row | undefined): AutoCheck[] {
+  const platform = row.platform as LivePlatform
+  const rule = LIVE_RULES[platform]
+  const ex = externalOf(row)
+  const vars = { platform: rule.name }
+  const over = ['live', 'ended'].includes(row.state) || !!row.started_at
+  const list: AutoCheck[] = []
+  if (rule.mode === 'api') {
+    const ok = connection?.state === 'ok'
+    const auth = connection?.trouble === 'key'
+    list.push({
+      key: 'connected',
+      label: '{platform} is connected',
+      ok: !!connection && !auth,
+      note: !connection ? 'Nobody has connected this account yet.' : auth ? troubleText('key').text : '',
+      vars,
+    })
+    list.push({ key: 'allowed', label: 'We may go live on this account', ok: !connection || auth ? null : ok, note: ok || auth || !connection ? '' : troubleText(connection.trouble).text, vars })
+  }
+  list.push({ key: 'title', label: 'Title and description', ok: !!row.title && !!row.description.trim(), soft: true, note: row.description.trim() ? '' : 'The description is still empty.' })
+  const cover = row.cover_asset_id ? ctx.db.get('SELECT mime, bytes FROM assets WHERE id=? AND brand_id=?', row.cover_asset_id, ctx.brand) : null
+  if (platform === 'youtube') {
+    const fits = !!cover && coverFits(cover)
+    list.push({
+      key: 'cover',
+      label: 'Cover',
+      ok: fits && ex.made?.cover !== 'failed',
+      soft: true,
+      note: !cover ? 'Without a cover, YouTube takes a picture out of the live.' : !fits ? 'YouTube needs a JPG or PNG of 2 MB at most.' : ex.made?.cover === 'failed' ? 'YouTube did not accept the cover. Verify the channel, or set the cover in YouTube Studio.' : '',
+    })
+  } else if (platform !== 'facebook') {
+    // Facebook has no way to send a cover, so it is not on the list there.
+    list.push({ key: 'cover', label: 'Cover', ok: !!cover, soft: true, note: cover ? 'Save it on the phone, and choose it in the app.' : 'Choose a picture here, so that the person who goes live has it at hand.' })
+  }
+  if (rule.mode === 'api') {
+    list.push({ key: 'created', label: 'The live exists at {platform}', ok: ['created', 'ready', 'live', 'ended'].includes(row.state), note: '', vars })
+    if (!over || row.state === 'live') {
+      const later = row.state === 'planned' || row.state === 'failed' || (!ex.signal && row.starts_at - ctx.now > SIGNAL_FROM)
+      list.push({ key: 'signal', label: 'The picture from OBS arrives', ok: later ? null : ex.signal === true, note: '', vars })
+    }
+  }
+  return list
+}
+export const coverFits = (asset: Row) => ['image/jpeg', 'image/png'].includes(asset.mime) && asset.bytes <= 2 * 1024 * 1024
+
+function toCard(ctx: Ctx, row: Row, auto = autoChecks(ctx, row, connectionOf(ctx.db, ctx.brand, row.account_id))): LiveCard {
+  const platform = row.platform as LivePlatform
+  const rule = liveRule(platform)
+  const ex = externalOf(row)
+  const checks = json<CheckItem[]>(row.checks, [])
+  return {
+    id: row.id,
+    title: row.title,
+    platform,
+    platformName: rule?.name ?? PLATFORMS[platform]?.name ?? platform,
+    mode: rule?.mode ?? 'app',
+    accountId: row.account_id,
+    handle: row.handle,
+    startsAt: row.starts_at,
+    minutes: row.minutes,
+    state: row.state,
+    asked: ex.asked ?? '',
+    trouble: row.trouble,
+    cover: row.cover_asset_id && row.cover_kind ? { assetId: row.cover_asset_id, kind: row.cover_kind, thumb: !!row.cover_thumb } : null,
+    host: row.host,
+    campaign: row.campaign_id && row.campaign_code ? { id: row.campaign_id, code: row.campaign_code, name: row.campaign_name } : null,
+    privacy: row.privacy,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    clock: ex.clock ?? null,
+    watchUrl: row.watch_url,
+    viewers: row.state === 'live' ? (ex.viewers ?? null) : null,
+    ready: { done: auto.filter((c) => c.ok).length + checks.filter((c) => c.done).length, all: auto.length + checks.length },
+    results: json<LiveResults>(row.results, {}),
+    updatedAt: row.updated_at,
+    version: row.version,
+  }
+}
+
+const studioUrl = (platform: string, id: string | null) =>
+  platform === 'youtube' ? (id ? `https://studio.youtube.com/video/${encodeURIComponent(id)}/livestreaming` : 'https://studio.youtube.com') : platform === 'facebook' ? `https://www.facebook.com/live/producer/${id ? encodeURIComponent(id) : ''}` : ''
+
+function toFull(ctx: Ctx, row: Row): LiveFull {
+  const connection = connectionOf(ctx.db, ctx.brand, row.account_id)
+  const auto = autoChecks(ctx, row, connection)
+  const card = toCard(ctx, row, auto)
+  const ex = externalOf(row)
+  const link = row.link_id ? ctx.db.get('SELECT * FROM links WHERE id=? AND brand_id=?', row.link_id, ctx.brand) : null
+  const words = row.trouble ? troubleText(row.trouble) : null
+  const open = ['created', 'ready', 'live'].includes(row.state)
+  return {
+    ...card,
+    description: row.description,
+    linkId: row.link_id,
+    link: link ? { url: shortUrl(ctx.app, link), label: link.label } : null,
+    rundown: json<RundownItem[]>(row.rundown, []),
+    step: ex.step ?? null,
+    checks: json<CheckItem[]>(row.checks, []),
+    auto,
+    problem: words ? { text: words.text, vars: { platform: card.platformName }, fix: words.fix } : null,
+    studioUrl: studioUrl(card.platform, row.external_id),
+    encoder: card.mode === 'api' ? { made: open && !!row.ingest, server: open && row.ingest ? ingestOf(ctx, row).server : '', until: ex.made?.until ?? null } : null,
+    health: ex.health ?? null,
+    signal: open ? (ex.signal ?? null) : null,
+    peak: ex.peak ?? null,
+    samples: ex.samples ?? [],
+    checkedAt: ex.checkedAt ?? null,
+    connection: connection ? { id: connection.id, name: connection.label, state: connection.state } : null,
+    notes: row.notes,
+    createdBy: json<Stamp>(row.created_by, { type: 'system', id: 'system', name: '' }),
+    createdAt: row.created_at,
+    events: ctx.db
+      .all('SELECT * FROM stream_events WHERE stream_id=? AND brand_id=? ORDER BY id DESC LIMIT 60', row.id, ctx.brand)
+      .map((e): LiveEvent => ({ id: e.id, kind: e.kind, by: json(e.actor, { type: 'system', id: 'system', name: '' } as Stamp), note: e.note, data: json(e.data, null), at: e.at })),
+  }
+}
+
+/** The address and the key, opened. Only control.ts and revealKey use the key. */
+export function ingestOf(ctx: Pick<Ctx, 'app'>, row: Row): { server: string; key: string } {
+  try {
+    return JSON.parse(unseal(ctx.app.config.key, row.ingest, 'stream:' + row.id))
+  } catch {
+    return { server: '', key: '' }
+  }
+}
+
+export function getLive(ctx: Ctx, id: string): LiveFull {
+  guard(ctx, 'view', 'read')
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+const PAST = 12
+/** What comes next is first. A live stays in the upcoming list until half an hour after its planned end. */
+export function listLives(ctx: Ctx) {
+  guard(ctx, 'view', 'read')
+  const upcoming = ctx.db.all(
+    `${LIST} WHERE s.brand_id=? AND (s.state='live' OR (s.state IN ('planned','created','ready','failed') AND s.starts_at + s.minutes*60000 + 1800000 > ?) OR (s.state='planned' AND s.started_at IS NOT NULL)) ORDER BY s.state='live' DESC, s.started_at IS NULL, s.starts_at, s.id LIMIT 100`,
+    ctx.brand, ctx.now,
+  )
+  const first = upcoming.find((row) => row.state !== 'failed') ?? upcoming[0]
+  return {
+    next: first ? toFull(ctx, first) : null,
+    upcoming: upcoming.map((row) => toCard(ctx, row)),
+    ...pastLives(ctx),
+    accounts: ctx.db.all('SELECT id, platform FROM accounts WHERE brand_id=? AND archived_at IS NULL', ctx.brand).filter((a) => isLivePlatform(a.platform)).length,
+  }
+}
+export function pastLives(ctx: Ctx, before?: number) {
+  guard(ctx, 'view', 'read')
+  const rows = ctx.db.all(
+    `${LIST} WHERE s.brand_id=? AND s.starts_at < ? AND (s.state IN ('ended','cancelled') OR (s.state IN ('planned','created','ready','failed') AND s.started_at IS NULL AND s.starts_at + s.minutes*60000 + 1800000 <= ?)) ORDER BY s.starts_at DESC, s.id DESC LIMIT ?`,
+    ctx.brand, before ?? Number.MAX_SAFE_INTEGER, ctx.now, PAST + 1,
+  )
+  return { past: rows.slice(0, PAST).map((row) => toCard(ctx, row)), more: rows.length > PAST }
+}
+
+/** For the calendar and the overview. */
+export function listStreams(ctx: Ctx, input: { from: string; to: string }): { items: StreamItem[] } {
+  guard(ctx, 'view', 'read')
+  check(isDay(input.from) && isDay(input.to) && input.from <= input.to, 'Choose a first and a last day.')
+  check(daysBetween(input.from, input.to) <= 400, 'Choose a shorter period.')
+  return {
+    items: ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.starts_at>=? AND s.starts_at<? AND s.state<>'cancelled' ORDER BY s.starts_at, s.id`, ctx.brand, at(input.from), at(addDays(input.to, 1))).map((row) => {
+      const { id, title, platform, handle, startsAt, minutes, state, cover } = toCard(ctx, row, [])
+      return { id, title, platform, handle, startsAt, minutes, state, cover }
+    }),
+  }
+}
+
+/** Everything that the plan form offers. */
+export function planOptions(ctx: Ctx) {
+  guard(ctx, 'view', 'read')
+  const accounts = ctx.db.all('SELECT id, platform, handle FROM accounts WHERE brand_id=? AND archived_at IS NULL ORDER BY sort, created_at, id', ctx.brand)
+  return {
+    accounts: accounts
+      .filter((a) => isLivePlatform(a.platform))
+      .map((a) => {
+        const connection = connectionOf(ctx.db, ctx.brand, a.id)
+        return { id: a.id as string, platform: a.platform as LivePlatform, handle: a.handle as string, mode: LIVE_RULES[a.platform as LivePlatform].mode, connected: connection?.state === 'ok', trouble: connection?.trouble ? troubleText(connection.trouble).text : '' }
+      }),
+    /** Accounts that cannot go live at all, so the form can say why they are missing. */
+    without: accounts.filter((a) => !isLivePlatform(a.platform) && isPlatform(a.platform)).map((a) => PLATFORMS[a.platform as keyof typeof PLATFORMS].name),
+    campaigns: ctx.db.all<{ id: string; code: string; name: string }>("SELECT id, code, name FROM campaigns WHERE brand_id=? AND archived_at IS NULL AND status<>'ended' ORDER BY status='active' DESC, seq DESC LIMIT 100", ctx.brand),
+    links: ctx.db
+      .all("SELECT * FROM links WHERE brand_id=? AND status='active' ORDER BY placement='live' DESC, created_at DESC LIMIT 100", ctx.brand)
+      .map((l) => ({ id: l.id as string, campaignId: l.campaign_id as string, label: l.label as string, url: shortUrl(ctx.app, l) })),
+    hosts: ctx.db.all<{ host: string }>("SELECT host FROM streams WHERE brand_id=? AND host<>'' GROUP BY host ORDER BY max(starts_at) DESC LIMIT 12", ctx.brand).map((h) => h.host),
+  }
+}
+
+/* ---- Planning ---- */
+
+export type PlanInput = {
+  accountId: string
+  title: string
+  description?: string
+  startsAt: number
+  minutes: number
+  host?: string
+  campaignId?: string | null
+  linkId?: string | null
+  rundown?: { at: number; what: string; sku?: string }[]
+  coverId?: string | null
+  privacy?: LivePrivacy
+  /** Only the texts. Ticking them is a separate step for a person. */
+  checks?: string[]
+}
+
+const line = (value: string) => value.normalize('NFC').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()
+const block = (value: string) => value.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim()
+
+function accountRow(ctx: Ctx, id: string): Row {
+  const account = ctx.db.get('SELECT * FROM accounts WHERE id=? AND brand_id=? AND archived_at IS NULL', id, ctx.brand) ?? fail(404, 'This account does not belong to this brand.', {}, 'missing')
+  check(isLivePlatform(account.platform), '{platform} has no live streams for brands. Choose another account.', 400, { platform: PLATFORMS[account.platform as keyof typeof PLATFORMS]?.name ?? '' })
+  return account
+}
+
+/** Checks and cleans what somebody wants to plan. Everything that is left out stays as it is. */
+function cleaned(ctx: Ctx, platform: LivePlatform, input: Partial<PlanInput>, before?: Row): Columns {
+  const rule = LIVE_RULES[platform]
+  const out: Columns = {}
+  if (input.title !== undefined) {
+    const title = line(input.title)
+    check(title, 'Write a title.')
+    check([...title].length <= rule.title, 'A title on {platform} can have {max} characters at most.', 400, { platform: rule.name, max: rule.title })
+    check(platform !== 'youtube' || !/[<>]/.test(title), 'YouTube does not accept < and > in a title.')
+    out.title = title
+  }
+  if (input.description !== undefined) {
+    const text = block(input.description)
+    check([...text].length <= rule.description, 'A description on {platform} can have {max} characters at most.', 400, { platform: rule.name, max: rule.description })
+    check(platform !== 'youtube' || !/[<>]/.test(text), 'YouTube does not accept < and > in a description.')
+    out.description = text
+  }
+  if (input.startsAt !== undefined) {
+    if (input.startsAt !== before?.starts_at) check(input.startsAt > ctx.now + MINUTE, 'Choose a time in the future.')
+    check(input.startsAt < ctx.now + 400 * DAY, 'Choose a date within the next year.')
+    out.starts_at = Math.floor(input.startsAt / MINUTE) * MINUTE
+  }
+  const minutes = input.minutes ?? before?.minutes ?? 60
+  if (input.minutes !== undefined || !before) {
+    check(Number.isInteger(minutes) && minutes >= 5 && minutes <= 720, 'A live can last from 5 minutes to 12 hours.')
+    out.minutes = minutes
+  }
+  check(rule.longest === null || minutes <= rule.longest, 'A live on {platform} can last {max} minutes at most.', 400, { platform: rule.name, max: rule.longest ?? 0 })
+  if (input.host !== undefined) out.host = line(input.host).slice(0, 80)
+  if (input.privacy !== undefined || !before) {
+    const privacy = input.privacy ?? 'public'
+    check(rule.privacy.includes(privacy), 'A live on {platform} is always public.', 400, { platform: rule.name })
+    out.privacy = privacy
+  }
+  if (input.campaignId !== undefined) {
+    if (input.campaignId) check(ctx.db.get('SELECT 1 FROM campaigns WHERE id=? AND brand_id=?', input.campaignId, ctx.brand), 'This campaign does not belong to this brand.', 404, {}, 'missing')
+    out.campaign_id = input.campaignId || null
+  }
+  if (input.linkId !== undefined) {
+    if (input.linkId) check(ctx.db.get('SELECT 1 FROM links WHERE id=? AND brand_id=?', input.linkId, ctx.brand), 'This link does not belong to this brand.', 404, {}, 'missing')
+    out.link_id = input.linkId || null
+  }
+  if (input.coverId !== undefined) {
+    if (input.coverId) check(assetRow(ctx, input.coverId).kind === 'image', 'A cover must be a picture.')
+    out.cover_asset_id = input.coverId || null
+  }
+  if (input.rundown !== undefined) {
+    const items = input.rundown.map((item): RundownItem => ({ at: item.at, what: line(item.what).slice(0, 200), sku: line(item.sku ?? '').slice(0, 40) })).filter((item) => item.what)
+    check(items.length <= 60, 'A rundown can have {max} steps at most.', 400, { max: 60 })
+    check(items.every((item) => Number.isInteger(item.at) && item.at >= 0 && item.at < 720), 'Each step needs a minute from 0 on.')
+    out.rundown = JSON.stringify(items.sort((a, b) => a.at - b.at))
+  }
+  if (input.checks !== undefined) {
+    const texts = [...new Set(input.checks.map((text) => line(text).slice(0, 120)).filter(Boolean))]
+    check(texts.length <= 30, 'A checklist can have {max} points at most.', 400, { max: 30 })
+    // A point keeps its tick as long as its words stay the same.
+    const known = json<CheckItem[]>(before?.checks, [])
+    out.checks = JSON.stringify(texts.map((text): CheckItem => known.find((c) => c.text === text) ?? { id: newId('ck'), text, done: null }))
+  }
+  return out
+}
+
+export function planLive(ctx: Ctx, input: PlanInput): LiveFull {
+  guard(ctx, 'create', 'live.write')
+  const account = accountRow(ctx, input.accountId)
+  const platform = account.platform as LivePlatform
+  const columns = cleaned(ctx, platform, { ...input, checks: input.checks ?? LIVE_RULES[platform].checks })
+  check(columns.starts_at !== undefined, 'Choose a day and a time.')
+  const id = newId('st')
+  const names = Object.keys(columns) as (keyof Columns)[]
+  ctx.db.tx(() => {
+    ctx.db.run(
+      `INSERT INTO streams (id, brand_id, account_id, state, created_by, created_at, updated_at, ${names.join(', ')}) VALUES (?, ?, ?, 'planned', ?, ?, ?, ${names.map(() => '?').join(', ')})`,
+      id, ctx.brand, account.id, JSON.stringify(stampOf(ctx.actor)), ctx.now, ctx.now, ...names.map((name) => columns[name] as any),
+    )
+    liveEvent(ctx, id, 'planned', '', { startsAt: columns.starts_at })
+    audit(ctx, 'live.planned', { type: 'stream', id, name: String(columns.title) })
+    touch(ctx, 'live')
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+export type ChangeInput = Partial<PlanInput> & { version: number }
+
+/** Words, time and privacy of a live that exists at the platform are public there, so changing them is up to an approver. */
+export async function changeLive(ctx: Ctx, id: string, input: ChangeInput): Promise<LiveFull> {
+  guard(ctx, 'create', 'live.write')
+  const live = currentLive(ctx, id, input.version)
+  check(live.state !== 'cancelled', 'This live was cancelled. Plan a new one.', 409)
+  const { version: _, accountId, ...rest } = input
+  void _
+  const over = live.state === 'ended' || !!live.ended_at
+  const running = live.state === 'live' || (!!live.started_at && !over)
+  let platform = live.platform as LivePlatform
+  const moved: Columns = {}
+  if (accountId !== undefined && accountId !== live.account_id) {
+    check(live.state === 'planned' && !live.started_at && !externalOf(live).asked, 'The account cannot change any more. Cancel this live and plan a new one.', 409)
+    const account = accountRow(ctx, accountId)
+    platform = account.platform as LivePlatform
+    moved.account_id = account.id
+    // The new platform may have shorter limits, so everything is checked again.
+    rest.title ??= live.title
+    rest.description ??= live.description
+    rest.minutes ??= live.minutes
+    rest.privacy ??= LIVE_RULES[platform].privacy.includes(live.privacy) ? live.privacy : 'public'
+  }
+  if (over || running) {
+    const fixed = (['startsAt', 'minutes', 'privacy', 'coverId'] as const).some((key) => rest[key] !== undefined && rest[key] !== { startsAt: live.starts_at, minutes: live.minutes, privacy: live.privacy, coverId: live.cover_asset_id }[key])
+    check(!fixed, over ? 'This live is over, so its time and account stay as they were.' : 'This live is running, so its time and account stay as they are.', 409)
+  }
+  const columns = { ...cleaned(ctx, platform, rest, live), ...moved }
+  for (const name of Object.keys(columns) as (keyof Columns)[]) if (columns[name] === live[name]) delete columns[name]
+  if (!Object.keys(columns).length) return toFull(ctx, live)
+
+  const there = ['created', 'ready', 'live'].includes(live.state) || (live.state === 'ended' && !!live.external_id)
+  const what = { words: 'title' in columns || 'description' in columns, time: 'starts_at' in columns, privacy: 'privacy' in columns, cover: 'cover_asset_id' in columns }
+  const merged = { ...live, ...columns }
+  let external: External | null = null
+  if (there && live.state !== 'ended' && (what.words || what.time || what.privacy || what.cover)) {
+    check(can(ctx.actor, ctx.brand, 'approve') && ctx.actor.type === 'user', '{platform} already shows this live, so only an approver can change its title, time, privacy or cover.', 403, { platform: LIVE_RULES[platform].name }, 'no-permission')
+    external = await sendChanges(ctx, live, merged, what)
+  }
+  ctx.db.tx(() => {
+    const now = currentLive(ctx, id, input.version)
+    if (external) columns.external = JSON.stringify({ ...externalOf(now), made: { ...externalOf(now).made, ...external.made } })
+    writeLive(ctx, now, columns, true)
+    if (what.time) liveEvent(ctx, id, 'moved', '', { from: live.starts_at, to: columns.starts_at })
+    const rest = Object.keys(columns).filter((name) => !['starts_at', 'external'].includes(name))
+    if (rest.length) liveEvent(ctx, id, 'changed', '', { what: rest })
+    audit(ctx, what.time ? 'live.moved' : 'live.changed', { type: 'stream', id, name: String(merged.title) }, '', { what: Object.keys(columns).filter((name) => name !== 'external') })
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+/** A point on the personal checklist. An assistant can write the list, but only a person knows that the host is there. */
+export function tickCheck(ctx: Ctx, id: string, input: { item: string; done: boolean }): LiveFull {
+  guard(ctx, 'create')
+  requirePerson(ctx.actor)
+  ctx.db.tx(() => {
+    const live = liveRow(ctx, id)
+    check(!['ended', 'cancelled'].includes(live.state), 'This live is over.', 409)
+    const checks = json<CheckItem[]>(live.checks, [])
+    const item = checks.find((c) => c.id === input.item) ?? fail(404, 'This point is not on the list any more.', {}, 'missing')
+    if (!!item.done === input.done) return
+    item.done = input.done ? { by: stampOf(ctx.actor), at: ctx.now } : null
+    // Two people often tick at the same time, so this does not raise the version.
+    writeLive(ctx, live, { checks: JSON.stringify(checks) }, false)
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+/** Where the team is in the rundown. null: follow the clock again. */
+export function setStep(ctx: Ctx, id: string, input: { step: number | null }): LiveFull {
+  guard(ctx, 'create')
+  requirePerson(ctx.actor)
+  ctx.db.tx(() => {
+    const live = liveRow(ctx, id)
+    check(live.state === 'live' || (live.started_at && !live.ended_at), 'This works while the live is running.', 409)
+    const count = json<RundownItem[]>(live.rundown, []).length
+    check(input.step === null || (input.step >= 0 && input.step < count), 'This step is not in the rundown any more.', 404)
+    const step = input.step === null ? null : { n: input.step, at: ctx.now, by: stampOf(ctx.actor) }
+    writeLive(ctx, live, { external: JSON.stringify({ ...externalOf(live), step }) }, false)
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+/* ---- Lives that a person runs in an app ---- */
+
+/** “We have started” and “We are done”. The dashboard writes down that a person said so. It never claims that the platform did. */
+export function setClock(ctx: Ctx, id: string, input: { on: boolean }): LiveFull {
+  guard(ctx, 'create')
+  requirePerson(ctx.actor)
+  ctx.db.tx(() => {
+    const live = liveRow(ctx, id)
+    const rule = LIVE_RULES[live.platform as LivePlatform]
+    check(rule.mode === 'app', '{platform} tells us itself when the live starts and ends.', 409, { platform: rule.name })
+    check(live.state === 'planned', 'This live is over.', 409)
+    const external: External = { ...externalOf(live), clock: 'person' }
+    if (input.on) {
+      check(!live.started_at, 'The clock is running already.', 409)
+      check(live.starts_at - ctx.now < 12 * HOUR, 'This live is planned for another day. Change its time first.', 409)
+      writeLive(ctx, live, { started_at: ctx.now, external: JSON.stringify(external) }, true)
+    } else {
+      check(live.started_at, 'This live has not started yet.', 409)
+      writeLive(ctx, live, { state: 'ended', ended_at: ctx.now, external: JSON.stringify({ ...external, step: null }) }, true)
+      storeResults(ctx, liveRow(ctx, id), 'person', { live_minutes: ctx.now - live.started_at }, true)
+    }
+    liveEvent(ctx, id, input.on ? 'clock-started' : 'clock-ended')
+    audit(ctx, input.on ? 'live.clock-started' : 'live.clock-ended', { type: 'stream', id, name: live.title })
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+/** Pressed too early. Only right after it, and only for a clock that a person started. */
+export function resetClock(ctx: Ctx, id: string): LiveFull {
+  guard(ctx, 'create')
+  requirePerson(ctx.actor)
+  ctx.db.tx(() => {
+    const live = liveRow(ctx, id)
+    const external = externalOf(live)
+    check(live.state === 'planned' && live.started_at && external.clock === 'person', 'This live has not started yet.', 409)
+    writeLive(ctx, live, { started_at: null, external: JSON.stringify({ ...external, clock: undefined, step: null }) }, true)
+    liveEvent(ctx, id, 'clock-reset')
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+/* ---- Cancelling ---- */
+
+export async function cancelLive(ctx: Ctx, id: string, input: { version: number }): Promise<LiveFull> {
+  guard(ctx, 'create')
+  requirePerson(ctx.actor)
+  const live = currentLive(ctx, id, input.version)
+  check(live.state !== 'live' && !(live.started_at && !live.ended_at), 'This live is running. End it instead.', 409)
+  check(['planned', 'created', 'ready', 'failed'].includes(live.state), 'This live is over.', 409)
+  const ex = externalOf(live)
+  if (live.external_id || ex.asked) {
+    guard(ctx, 'approve')
+    await removeAtPlatform(ctx, live)
+  }
+  ctx.db.tx(() => {
+    const now = liveRow(ctx, id)
+    check(['planned', 'created', 'ready', 'failed'].includes(now.state), STALE, 409, {}, 'stale')
+    writeLive(ctx, now, { state: 'cancelled', trouble: '', ingest: null, external: JSON.stringify({ ...externalOf(now), asked: '', signal: null, health: null }) }, true)
+    ctx.app.jobs.remove('live:' + id)
+    liveEvent(ctx, id, 'cancelled')
+    audit(ctx, 'live.cancelled', { type: 'stream', id, name: live.title })
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+/* ---- Results by hand ---- */
+
+export function saveResults(ctx: Ctx, id: string, input: { values?: Partial<Record<ResultKey, number | null>>; notes?: string }): LiveFull {
+  guard(ctx, 'create', 'live.write')
+  ctx.db.tx(() => {
+    const live = liveRow(ctx, id)
+    const passed = live.state === 'planned' && !live.started_at && live.starts_at < ctx.now
+    check(live.state === 'ended' || passed, 'Results come after the live.', 409)
+    if (passed) {
+      // Nobody pressed a button on the day, but somebody has the numbers: the live took place.
+      writeLive(ctx, live, { state: 'ended', trouble: '', external: JSON.stringify({ ...externalOf(live), clock: 'person', rough: true }) }, true)
+      liveEvent(ctx, id, 'took-place')
+    }
+    if (input.values) {
+      for (const [key, value] of Object.entries(input.values)) check(RESULT_KEYS.includes(key as ResultKey) && (value === null || (Number.isInteger(value) && value! >= 0 && value! <= 1e12)), 'Write each result as a number.')
+      storeResults(ctx, liveRow(ctx, id), 'person', input.values, true)
+    }
+    if (input.notes !== undefined) writeLive(ctx, liveRow(ctx, id), { notes: block(input.notes).slice(0, 4000) }, false)
+    writeLive(ctx, liveRow(ctx, id), {}, true)
+    liveEvent(ctx, id, 'results')
+    audit(ctx, 'live.results', { type: 'stream', id, name: live.title })
+  })
+  return toFull(ctx, liveRow(ctx, id))
+}
+
+/* ---- What needs a person ---- */
+
+export function liveAttention(ctx: Ctx) {
+  const out: import('../../../shared/types.ts').Attention[] = []
+  const soon = ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state IN ('planned','created','ready','live','failed') AND s.starts_at < ? AND s.starts_at > ? ORDER BY s.starts_at LIMIT 40`, ctx.brand, ctx.now + DAY, ctx.now - 30 * DAY)
+  for (const row of soon) {
+    const live = toFull(ctx, row)
+    const phase = phaseOf(live, ctx.now)
+    const to = '/live/' + live.id
+    const vars = { title: live.title, platform: live.platformName, time: clockOf(live.startsAt), open: live.ready.all - live.ready.done }
+    if (phase === 'live' || phase === 'running') out.push({ key: 'live-now:' + live.id, level: live.problem ? 'red' : 'info', title: '“{title}” is live now on {platform}', vars, to, action: 'Open', at: live.startedAt ?? live.startsAt })
+    else if (live.problem && ['look', 'studio', 'create'].includes(live.problem.fix) && phase !== 'over') out.push({ key: 'live-trouble:' + live.id, level: 'red', title: '“{title}” has a problem at {platform}', vars, note: live.problem.text, to, action: 'Open', at: live.startsAt })
+    else if (phase === 'over') out.push({ key: 'live-over:' + live.id, level: 'amber', title: 'Did “{title}” take place?', vars, to, action: 'Open', at: live.startsAt, need: 'create' })
+    else if (live.startsAt > ctx.now && (vars.open > (live.mode === 'api' && !live.signal && live.state !== 'planned' ? 1 : 0) || (live.mode === 'api' && live.state === 'planned')))
+      out.push({ key: 'live-soon:' + live.id, level: live.startsAt - ctx.now < 2 * HOUR ? 'red' : 'amber', title: '“{title}” starts at {time} and is not ready', vars, note: nextStep(live, ctx.now).text, to, action: 'Open', at: live.startsAt })
+  }
+  const ended = ctx.db.all(`${LIST} WHERE s.brand_id=? AND s.state='ended' AND s.starts_at > ? ORDER BY s.starts_at DESC LIMIT 20`, ctx.brand, ctx.now - 21 * DAY)
+  for (const row of ended.filter((one) => !hasResults(json<LiveResults>(one.results, {}))).slice(0, 5))
+    out.push({ key: 'live-results:' + row.id, level: 'info', title: 'Write down the results of “{title}”', vars: { title: row.title }, to: '/live/' + row.id, action: 'Open', at: row.starts_at, need: 'create' })
+  for (const row of ctx.db.all("SELECT * FROM connections WHERE brand_id=? AND removed_at IS NULL AND state='trouble' AND json_extract(info, '$.use')='live'", ctx.brand)) {
+    const account = json<{ accountId?: string }>(row.info, {}).accountId
+    const needed = !!ctx.db.get("SELECT 1 FROM streams WHERE brand_id=? AND account_id=? AND state IN ('planned','created','ready','live') AND starts_at BETWEEN ? AND ?", ctx.brand, account ?? '', ctx.now - DAY, ctx.now + 7 * DAY)
+    out.push({ key: 'live-connection:' + row.id, level: needed ? 'red' : 'amber', title: '{platform} is not connected for live streams any more', vars: { platform: LIVE_RULES[row.provider as LivePlatform].name }, note: troubleText(row.trouble).text, to: '/live?setup=' + row.provider, action: 'Connect', need: 'manage' })
+  }
+  return out
+}

@@ -23,6 +23,8 @@ export type Config = {
   tickToken: string
   /** Website addresses, so staging and the demo can point somewhere else. */
   sites: Record<BrandId, string>
+  /** Our own apps at Google and Meta, for live streaming. Without them nobody can connect a channel or a Page. */
+  apps: Record<'youtube' | 'facebook', { id: string; secret: string }>
   /** Test and demo doubles for outside services. Refused in live mode. */
   endpoints: Record<string, string>
   build: string
@@ -70,6 +72,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       zero: (env.SITE_ZERO || BRANDS.zero.site).replace(/\/+$/, ''),
       'jenang-gemi': (env.SITE_JENANG_GEMI || BRANDS['jenang-gemi'].site).replace(/\/+$/, ''),
       zfit: (env.SITE_ZFIT || env.SITE_ZERO || BRANDS.zfit.site).replace(/\/+$/, ''),
+    },
+    apps: {
+      youtube: { id: env.YOUTUBE_CLIENT_ID || '', secret: env.YOUTUBE_CLIENT_SECRET || '' },
+      facebook: { id: env.FACEBOOK_APP_ID || '', secret: env.FACEBOOK_APP_SECRET || '' },
     },
     endpoints,
     build: env.APP_BUILD || '1.0.0',
