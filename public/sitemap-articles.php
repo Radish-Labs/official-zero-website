@@ -1,11 +1,13 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/article-delivery.php';
+require __DIR__ . '/marketing-articles.php';
 
 header('Cache-Control: no-store, max-age=0');
 try {
     // Always read the public feed; sandbox query parameters have no effect.
-    $xml = zero_article_sitemap(zero_article_feed());
+    $payload = zero_marketing_base() === '' ? zero_article_feed() : zero_marketing_sitemap_articles();
+    $xml = zero_article_sitemap($payload);
     header('Content-Type: application/xml; charset=utf-8');
     echo $xml;
 } catch (Throwable $error) {

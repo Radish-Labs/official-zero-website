@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 // Shared by the HTML controller and live sitemap. The upstream API is the
 // authority for delivery mode, publication schedules, and sanitized body HTML.
+// marketing-articles.php adds the stories of the Marketing app to the same payload.
 const ZERO_ARTICLE_ORIGIN = 'https://zerofoods.id';
 const ZERO_ARTICLE_FEED = 'https://admin.jenanggemi.com/api/public-blog/';
 
@@ -88,6 +89,7 @@ function zero_article_sitemap(array $payload): string
         }
     }
     foreach ($posts as $post) {
+        if (($post['index'] ?? true) === false) continue;
         $entries[] = ['path' => zero_article_path($post), 'modified' => $post['updated_at'] ?? $post['scheduled_at_utc'] ?? null];
     }
     $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
@@ -118,7 +120,7 @@ function zero_article_response(string $template, string $path, array $payload, b
         if ($candidate['topic'] === $topic && $candidate['slug'] === $slug) $post = $candidate;
     }
     $status = $failed ? 503 : (!$available || !$valid || ($slug && !$post) ? 404 : 200);
-    $robots = $status === 200 && !$sandbox ? 'index, follow, max-image-preview:large' : 'noindex, nofollow, noarchive';
+    $robots = $status === 200 && !$sandbox && ($post['index'] ?? true) !== false ? 'index, follow, max-image-preview:large' : 'noindex, nofollow, noarchive';
     $canonical = ZERO_ARTICLE_ORIGIN . '/articles/' . ($valid && $topic ? $topic . '/' : '') . ($post ? $slug . '/' : '');
     $title = $topic && isset($topics[$topic]) ? $topics[$topic]['label'] . ' Articles | ZERO Foods Indonesia' : 'ZERO Articles | Practical Guides for Healthier Daily Habits';
     $description = $topics[$topic]['description'] ?? 'Explore practical ZERO Foods Indonesia guides on healthy eating, fitness, sustainable weight loss, and diabetes remission.';
@@ -206,5 +208,5 @@ function zero_article_response(string $template, string $path, array $payload, b
         $html = str_replace('data-sandbox-banner hidden', 'data-sandbox-banner', $html);
         $html = preg_replace('~href="/articles/(?!sandbox/)~', 'href="/articles/sandbox/', $html);
     }
-    return ['status' => $status, 'robots' => $robots, 'html' => $html];
+    return ['status' => $status, 'robots' => $robots, 'html' => $html, 'source' => $post['source'] ?? ''];
 }
