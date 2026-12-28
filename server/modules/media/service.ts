@@ -6,7 +6,7 @@ import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
 import { stampOf, type Actor } from '../../core/actor.ts'
 import { check, fail, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
-import { newId, newSecret, sha256 } from '../../core/ids.ts'
+import { newId, randomText, sha256 } from '../../core/ids.ts'
 import { probe } from '../../core/probe.ts'
 import type { BrandId } from '../../../shared/brands.ts'
 import type { Asset } from '../../../shared/types.ts'
@@ -135,7 +135,8 @@ export function openUpload(ctx: Ctx, input: { name: string; bytes: number; meta?
   const open = ctx.db.get<{ n: number; size: number }>('SELECT count(*) AS n, coalesce(sum(bytes),0) AS size FROM uploads WHERE brand_id=? AND asset_id IS NULL', ctx.brand)!
   check(open.n < 40 && open.size + input.bytes < 6 * LARGEST, 'Too many uploads are still open. Wait until they finish.', 429)
   const id = newId('up')
-  const token = withLink ? newSecret() : null
+  // Letters and digits only: some chats drop a dash at the end of a link.
+  const token = withLink ? randomText(40) : null
   ctx.db.run(
     'INSERT INTO uploads (id, brand_id, actor, name, bytes, token, meta, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,

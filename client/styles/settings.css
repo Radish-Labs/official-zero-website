@@ -2,7 +2,7 @@
 .settings { position: relative; display: grid; grid-template-columns: 250px minmax(0, 1fr); width: min(960px, calc(100vw - 48px)); height: min(720px, calc(100svh - 48px)); overflow: hidden; border-radius: 36px; background: var(--so-panel); box-shadow: var(--so-sh2); animation: so-rise 0.5s var(--so-ease) both; }
 .settings > aside { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 24px 14px 18px; background: var(--so-frame); color: var(--so-fink); }
 .settings > aside h2 { padding: 0 12px 16px; font-size: 22px; font-weight: 650; letter-spacing: -0.025em; }
-.settings-tab { position: relative; z-index: 1; display: grid; grid-template-columns: 40px minmax(0, 1fr) 14px; align-items: center; gap: 12px; height: 60px; padding: 0 14px 0 10px; border: 0; border-radius: 20px; background: transparent; color: var(--so-fink2); font-size: 13.5px; font-weight: 500; text-align: left; transition: color 0.3s; }
+.settings-tab { position: relative; z-index: 1; display: grid; width: 100%; grid-template-columns: 40px minmax(0, 1fr) 14px; align-items: center; gap: 12px; height: 60px; padding: 0 14px 0 10px; border: 0; border-radius: 20px; background: transparent; color: var(--so-fink2); font-size: 13.5px; font-weight: 500; text-align: left; transition: color 0.3s; }
 .settings-tab:hover { color: var(--so-fink); }
 .settings-tab > i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--so-fitem); font-style: normal; transition: background-color 0.35s, color 0.35s; }
 .settings-tab > i svg { width: 18px; height: 18px; }
@@ -21,7 +21,7 @@ html[data-device='phone'] .settings { display: flex; flex-direction: column; wid
 html[data-device='phone'] .settings > aside { display: block; flex: none; padding: 14px 12px 10px; background: transparent; }
 html[data-device='phone'] .settings > aside h2, html[data-device='phone'] .settings-rail { display: none; }
 html[data-device='phone'] .settings > aside nav { display: flex; gap: 6px; overflow-x: auto; }
-html[data-device='phone'] .settings-tab { display: flex; flex: none; height: 44px; padding: 0 16px; border: 1px solid var(--so-line2); border-radius: 999px; color: var(--so-ink2); }
+html[data-device='phone'] .settings-tab { display: flex; flex: none; width: auto; height: 44px; padding: 0 16px; border: 1px solid var(--so-line2); border-radius: 999px; color: var(--so-ink2); }
 html[data-device='phone'] .settings-tab > i, html[data-device='phone'] .settings-tab > svg { display: none; }
 html[data-device='phone'] .settings-tab[aria-selected='true'] { border-color: transparent; background: var(--so-ink); color: var(--so-panel); }
 html[data-device='phone'] .settings > section > header { padding: 6px 12px 8px 20px; }

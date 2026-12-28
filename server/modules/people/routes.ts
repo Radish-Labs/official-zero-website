@@ -53,21 +53,6 @@ export function peopleRoutes(app: App) {
     Object.fromEntries(app.db.all<{ area: string; version: number }>('SELECT area, version FROM pulses WHERE brand_id=?', ctx.brand).map((row) => [row.area, row.version])),
   )
 
-  r.get('/api/b/:brand/activity', 'view', ({ ctx, query }) => {
-    const before = Number(query.get('before')) || Number.MAX_SAFE_INTEGER
-    const who = query.get('who')
-    const rows = app.db.all(
-      `SELECT id, at, actor_type, actor_name, action, target_type, target_id, target_name, note,
-              (SELECT name FROM users WHERE id = audit_log.user_id) AS person
-       FROM audit_log WHERE brand_id=? AND id < ? AND (? IS NULL OR actor_type = ?) ORDER BY id DESC LIMIT 51`,
-      ctx.brand,
-      before,
-      who,
-      who,
-    )
-    return { items: rows.slice(0, 50), more: rows.length > 50 }
-  })
-
   // The host's cron job calls this every few minutes, so scheduled work also runs while nobody has the dashboard open.
   r.post('/api/tick', 'public', async (call) => {
     const given = String(call.req.headers.authorization || '').replace(/^Bearer /, '')
