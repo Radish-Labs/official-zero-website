@@ -82,6 +82,8 @@ Branch `claude/vigilant-goodall-2lg0lf` of `jenang-gemi-executive-dashboard`. Pu
 3. In the marketing dashboard: `EXECUTIVE_URL` (for example `https://admin.jenanggemi.com`), `EXECUTIVE_READ_TOKEN`, `EXECUTIVE_WRITE_TOKEN`.
 4. Connections → Executive → **Refresh now**. It shows what was read and up to which day.
 
+**Before you trust a profit:** Connections → Executive names every shop with orders whose wallet was never imported, and every month that is not complete. Ads that were paid from such a wallet are missing in the costs. Two things are known today: ZFIT's Shopee wallet is not among the accounts that Executive imports, and TikTok ads that are paid from the shop balance are never imported, so somebody has to book them in Accounting. Also look at PHP's `memory_limit` for Executive (hPanel → PHP Configuration). Its accounting summary reads all wallet rows at once: a test with 66,600 of them failed with 128 MB. Choose 256 MB or more.
+
 From then on Accounting asks for the campaign on every ad cost, and Finance → *Ads without a campaign* lists older ones. To stop Accounting from asking again, empty its table `marketing_campaigns`; taking the tokens away only cuts the connection.
 
 ## 3. The websites
@@ -96,7 +98,7 @@ Each website needs one line: where Marketing is. Without it, everything new answ
 
 Careful: this repository can go live by itself when something is merged into `master` (`ZERO_AUTO_DEPLOY`). Try the branch on a staging address first.
 
-**jenanggemi.com.** Next to the web root make `marketing-config.php` with the same line.
+**jenanggemi.com.** Next to the web root make `marketing-config.php` with the same line. After every new version of this website, open *Affiliate Profiles* in its admin dashboard once. That writes the affiliates' pages again; without it their buttons do nothing. This was so before, too.
 
 Then in Marketing: open a page, press **Preview**, publish it, look at it on the website. Take it offline again and check that it is gone. More in `docs/MARKETING-INTEGRATION.md` of each website.
 
