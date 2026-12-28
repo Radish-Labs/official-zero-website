@@ -370,6 +370,7 @@ export const analytics: Record<string, string> = {
   'Instagram gave no daily numbers. It needs a business or creator account, and some numbers need 100 followers.': 'Instagram tidak memberi angka harian. Akunnya harus akun bisnis atau kreator, dan sebagian angka perlu 100 pengikut.',
   'Facebook gave no daily numbers. It only shows them for Pages with at least 100 likes.': 'Facebook tidak memberi angka harian. Angka itu hanya ada untuk Halaman dengan minimal 100 suka.',
   'TikTok does not allow this connection to read watch time and reach of videos.': 'TikTok tidak mengizinkan koneksi ini membaca waktu tonton dan jangkauan video.',
+  'YouTube gave no numbers per day. Only the totals of the posts were read.': 'YouTube tidak memberi angka per hari. Hanya total setiap posting yang dibaca.',
   'YouTube has no numbers for these days yet. They arrive two to three days later.': 'YouTube belum punya angka untuk hari-hari ini. Angkanya datang dua sampai tiga hari kemudian.',
   'No account is connected yet, so there is nothing to read. Connect one, or import a file.': 'Belum ada akun yang terhubung, jadi tidak ada yang bisa dibaca. Hubungkan satu akun, atau impor file.',
 

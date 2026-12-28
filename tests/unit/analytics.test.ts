@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
@@ -33,6 +34,7 @@ import { word } from '../../server/modules/metrics/words.ts'
 import { rateOf } from '../../server/modules/metrics/scope.ts'
 import { due } from '../../server/modules/metrics/collect/net.ts'
 import { readMetrics } from '../../server/modules/metrics/collect/buffer.ts'
+import { renewWith } from '../../server/modules/metrics/collect/keys.ts'
 import { readAccount, readNow, sources } from '../../server/modules/metrics/collect/run.ts'
 import { moneyOfBrand } from '../../server/modules/profit/facade.ts'
 
@@ -113,7 +115,7 @@ before(async () => {
   await new Promise<void>((done) => outside.listen(0, '127.0.0.1', done))
   const there = `http://127.0.0.1:${(outside.address() as AddressInfo).port}`
   home = mkdtempSync(join(tmpdir(), 'zfm-analytics-'))
-  kit = await openSeed({ APP_MODE: 'test', APP_HOME: home, APP_ORIGIN: 'http://localhost:4549', ENDPOINT_BUFFER: `${there}/buffer`, ENDPOINT_META: there + '/meta', ENDPOINT_YOUTUBE: there + '/yt', ENDPOINT_YOUTUBEANALYTICS: there + '/yta', ENDPOINT_TIKTOK: there + '/tt' }, NOW)
+  kit = await openSeed({ APP_MODE: 'test', APP_HOME: home, APP_ORIGIN: 'http://localhost:4549', ENDPOINT_BUFFER: `${there}/buffer`, ENDPOINT_META: there + '/meta', ENDPOINT_YOUTUBE: there + '/yt', ENDPOINT_YOUTUBE_ANALYTICS: there + '/yta', ENDPOINT_TIKTOK: there + '/tt' }, NOW)
 })
 after(async () => {
   console.error = realError
@@ -1020,7 +1022,13 @@ describe('reading the networks', () => {
   it('reads a Facebook Page: days, unknown names, link clicks and shares that are only missing when there are none', async () => {
     connect(ZERO.fb, 'facebook', '55', { secret: JSON.stringify({ access: 'tok' }), main: false })
     const id = post({ account: ZERO.fb, format: 'feed', url: 'https://www.facebook.com/55/posts/1234567890', live: at('2026-12-20', '10:00') })
+    // An app can insist on this proof, and the sign-in for lives always sends it.
+    const config = kit.app.config as { apps?: unknown }
+    const kept = config.apps
+    config.apps = { facebook: { id: '1', secret: 'own-secret' } }
+    const proofs = new Set<string | null>()
     answers = (path, q) => {
+      proofs.add(q.get('appsecret_proof'))
       if (path.endsWith('/v27.0/55')) return { body: { followers_count: 3200 } }
       if (path.endsWith('/55/published_posts')) return { body: { data: [{ id: '55_1234567890', permalink_url: 'https://www.facebook.com/55/posts/1234567890', created_time: '2026-12-20T03:00:00+0000', message: 'Halo' }] } }
       if (path.endsWith('/55_1234567890')) return { body: { comments: { summary: { total_count: 3 } } } }
@@ -1029,6 +1037,8 @@ describe('reading the networks', () => {
       return graph([{ name: 'page_media_view', values: [{ value: 640, end_time: '2026-12-26T08:00:00+0000' }] }, { name: 'page_follows', values: [{ value: 3199, end_time: '2026-12-26T08:00:00+0000' }] }, { name: 'page_daily_unfollows_unique', values: [] }])
     }
     await readAccount(kit.app, ZERO.fb)
+    config.apps = kept
+    assert.deepEqual([...proofs], [createHmac('sha256', 'own-secret').update('tok').digest('hex')])
     assert.equal(point('account', ZERO.fb, 'views', '2026-12-25'), 640)
     assert.equal(point('account', ZERO.fb, 'followers', '2026-12-25'), 3199)
     assert.equal(point('account', ZERO.fb, 'unfollows', '2026-12-25'), null)
@@ -1042,8 +1052,9 @@ describe('reading the networks', () => {
     connect(ZERO.yt, 'youtube', 'UC1', { secret: JSON.stringify({ access: 'tok', until: NOW + HOUR }), main: false })
     const id = post({ account: ZERO.yt, format: 'short', url: 'https://youtube.com/shorts/abcdefghijk', live: at('2026-12-10', '10:00') })
     answers = (path, q) => {
-      if (path === '/yt/channels') return { body: { items: [{ statistics: { subscriberCount: '4210', hiddenSubscriberCount: false } }] } }
-      if (path === '/yt/videos') return { body: { items: [{ id: 'abcdefghijk', statistics: { viewCount: '5100', commentCount: '9' } }] } }
+      if (path === '/yt/youtube/v3/channels') return { body: { items: [{ statistics: { subscriberCount: '4210', hiddenSubscriberCount: false } }] } }
+      if (path === '/yt/youtube/v3/videos') return { body: { items: [{ id: 'abcdefghijk', statistics: { viewCount: '5100', commentCount: '9' } }] } }
+      assert.deepEqual([path, q.get('ids')], ['/yta/v2/reports', 'channel==UC1'])
       if (q.get('dimensions') === 'video') return { body: { columnHeaders: [{ name: 'averageViewPercentage' }, { name: 'video' }, { name: 'estimatedMinutesWatched' }, { name: 'engagedViews' }], rows: [[64.5, 'abcdefghijk', 1000, 4000]] } }
       return { body: { columnHeaders: [{ name: 'estimatedMinutesWatched' }, { name: 'day' }, { name: 'views' }, { name: 'subscribersGained' }, { name: 'subscribersLost' }], ...(q.get('endDate') === '2026-12-28' ? { rows: [[655, '2026-12-24', 412, 9, 2], [610, '2026-12-26', 398, 0, 0]] } : {}) } }
     }
@@ -1057,6 +1068,35 @@ describe('reading the networks', () => {
     // The channel hides its likes. That is not zero.
     assert.equal(values.likes ?? null, null)
     assert.deepEqual(db().all('SELECT day, part FROM metric_coverage WHERE account_id=? ORDER BY day', ZERO.yt).map((r) => [r.day, r.part]), [['2026-12-24', 0], ['2026-12-26', 1]])
+  })
+  it('still reads the totals of the videos when YouTube refuses the numbers per day, and says so', async () => {
+    connect(ZERO.yt, 'youtube', 'UC1', { secret: JSON.stringify({ access: 'tok', until: NOW + HOUR }), main: false })
+    const id = post({ account: ZERO.yt, format: 'short', url: 'https://youtube.com/shorts/abcdefghijk', live: at('2026-12-10', '10:00') })
+    answers = (path) => {
+      if (path.endsWith('/channels')) return { body: { items: [{ id: 'UC1' }] } }
+      if (path.endsWith('/videos')) return { body: { items: [{ id: 'abcdefghijk', statistics: { viewCount: '5100' } }] } }
+      return { status: 400, body: { error: { code: 400, message: 'The query is not supported.', errors: [{ reason: 'badRequest' }] } } }
+    }
+    await readAccount(kit.app, ZERO.yt)
+    assert.equal(postValues(ctx(), [id]).get(id)!.views, 5100)
+    // A channel without a count of followers says nothing about them.
+    assert.equal(point('account', ZERO.yt, 'followers', '2026-12-28'), null)
+    assert.deepEqual([lastRun(ZERO.yt).state, lastRun(ZERO.yt).note], ['part', 'YouTube gave no numbers per day. Only the totals of the posts were read.'])
+  })
+  it('lets the part that signed in renew a key, and understands its no', async () => {
+    connect(ZERO.yt, 'youtube', 'UC1', { secret: JSON.stringify({ access: 'old', until: NOW - 1 }), main: false })
+    const keys: string[] = []
+    answers = (_path, _q, _body, req) => (keys.push(String(req.headers.authorization)), { body: { items: [{ id: 'UC1' }] } })
+    try {
+      renewWith('youtube', async () => 'fresh')
+      await readAccount(kit.app, ZERO.yt)
+      assert.equal(keys[0], 'Bearer fresh')
+      renewWith('youtube', async () => Promise.reject(Object.assign(new Error('The platform said no'), { code: 'auth' })))
+      await readAccount(kit.app, ZERO.yt)
+      assert.equal(JSON.parse(lastRun(ZERO.yt).counts).why, 'key')
+    } finally {
+      renewWith('youtube', null)
+    }
   })
   it('does not use a key of YouTube that has ended', async () => {
     connect(ZERO.yt, 'youtube', 'UC1', { secret: JSON.stringify({ access: 'tok', until: NOW - 1 }), main: false })

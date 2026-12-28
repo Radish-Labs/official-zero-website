@@ -5,7 +5,7 @@ import { Basket, Trouble, base, call, count, playsOf, query, waitOf, type Collec
 
 /** TikTok's Accounts API. Mistakes arrive as a normal answer with a code. Days are UTC days. */
 async function tiktok(visit: Visit, path: string, params: Record<string, string | number | undefined>): Promise<any> {
-  const { status, headers, body } = await call(`${base(visit.app, 'tiktok', 'https://business-api.tiktok.com/open_api/v1.3')}${path}?${query({ business_id: visit.channel, ...params })}`, { headers: { 'Access-Token': visit.token } })
+  const { status, headers, body } = await call(`${base(visit.app, ['tiktok'], 'https://business-api.tiktok.com/open_api/v1.3')}${path}?${query({ business_id: visit.channel, ...params })}`, { headers: { 'Access-Token': visit.token } })
   if (status === 429) throw new Trouble('busy', '', waitOf(headers, visit.now))
   if (status >= 500 || !body) throw new Trouble('silent')
   const code = Number(body.code)

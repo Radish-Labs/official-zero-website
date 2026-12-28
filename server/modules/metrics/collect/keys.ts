@@ -13,11 +13,16 @@ const PURPOSES = (row: Row) => [`${row.provider}:${row.id}`, `connection:${row.i
 type Renew = (app: App, row: Row) => Promise<string>
 const renewers = new Map<string, Renew>()
 /** Keys of Google end after an hour. The part that did the sign-in says here how to get a fresh one. */
-export const renewWith = (provider: string, renew: Renew) => void renewers.set(provider, renew)
+export const renewWith = (provider: string, renew: Renew | null) => void (renew ? renewers.set(provider, renew) : renewers.delete(provider))
 
 export async function tokenOf(app: App, row: Row): Promise<string> {
   const renew = renewers.get(row.provider)
-  if (renew) return renew(app, row)
+  if (renew) {
+    return renew(app, row).catch((error) => {
+      // That part has its own words. "auth" means that somebody has to sign in again.
+      throw error instanceof Trouble ? error : new Trouble(error?.code === 'auth' ? 'key' : 'silent', error instanceof Error ? error.message : '')
+    })
+  }
   if (!row.secret) throw new Trouble('key')
   let secret: string | null = null
   for (const purpose of PURPOSES(row)) {

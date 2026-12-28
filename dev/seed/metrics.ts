@@ -29,15 +29,17 @@ type Shape = {
   /** The newest day that the network has told us. */
   late: number
   gap?: [from: number, to: number]
+  /** Followers on the newest day. The demo Pages in dev/fakes say the same number, so reading them again changes nothing. */
+  ends?: number
 }
 const SHAPES: Record<string, Shape> = {
   ac_zero_ig: { brand: 'zero', followers: 17_900, won: 46, lost: 0.3, views: 3100, post: 8200, pace: 2.4, days: 90, late: 1 },
   ac_zero_tt: { brand: 'zero', followers: 28_400, won: 88, lost: 0.22, views: 6400, post: 21_000, pace: 3.4, days: 90, late: 2 },
-  ac_zero_fb: { brand: 'zero', followers: 9_650, won: 9, lost: 0.55, views: 900, post: 1900, pace: 1.6, days: 90, late: 1, gap: [19, 14] },
+  ac_zero_fb: { brand: 'zero', followers: 3_650, won: 9, lost: 0.55, views: 900, post: 1900, pace: 1.6, days: 90, late: 1, gap: [19, 14], ends: 4_120 },
   ac_zero_yt: { brand: 'zero', followers: 1_980, won: 6, lost: 0.2, views: 420, post: 2600, pace: 11, days: 90, late: 3 },
   ac_jg_ig: { brand: 'jenang-gemi', followers: 12_300, won: 24, lost: 0.35, views: 1700, post: 4600, pace: 2.4, days: 90, late: 1 },
   ac_jg_tt: { brand: 'jenang-gemi', followers: 15_800, won: 41, lost: 0.25, views: 3000, post: 11_500, pace: 3.2, days: 90, late: 6 },
-  ac_jg_fb: { brand: 'jenang-gemi', followers: 21_400, won: 11, lost: 0.8, views: 1500, post: 2400, pace: 1.6, days: 90, late: 1 },
+  ac_jg_fb: { brand: 'jenang-gemi', followers: 18_200, won: 11, lost: 0.8, views: 1500, post: 2400, pace: 1.6, days: 90, late: 1, ends: 18_300 },
   ac_zfit_ig: { brand: 'zfit', followers: 2_150, won: 17, lost: 0.25, views: 620, post: 2100, pace: 2.4, days: 48, late: 1 },
 }
 const FORMAT: Record<string, number> = { reel: 1.55, short: 1.3, video: 1, carousel: 1.12, feed: 0.72, story: 0.3, text: 0.6 }
@@ -277,6 +279,7 @@ export async function seed(kit: Seed) {
       }
       covered.push({ day, part: back <= shape.late + 1 })
     }
+    if (shape.ends) for (const p of points) if (p.metric === 'followers') p.value += shape.ends - followers
     savePoints(ctx, 'demo', points)
     saveCoverage(ctx, id, 'demo', covered)
   }
