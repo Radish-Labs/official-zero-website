@@ -85,8 +85,8 @@ export function DayField({ label, value, onChange, min, max, hint, empty, small,
   return (
     <Field label={label} hint={hint} wrong={wrong}>
       {(props) => (
-        <>
-          <button {...props} type="button" className={cx('input', small && 'is-small')} style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }} aria-haspopup="dialog" onClick={(e) => setAnchor(e.currentTarget)}>
+        <div className="day-field">
+          <button {...props} type="button" className={cx('input', small && 'is-small')} aria-haspopup="dialog" onClick={(e) => setAnchor(e.currentTarget)}>
             <span className={cx('grow clip', !value && 'faint')}>{value ? dayLabel(value, lang(), today(), true) : (empty ?? t('Choose a date'))}</span>
             <Icon name="calendar" size={15} />
           </button>
@@ -100,7 +100,7 @@ export function DayField({ label, value, onChange, min, max, hint, empty, small,
               )}
             </Popover>
           )}
-        </>
+        </div>
       )}
     </Field>
   )

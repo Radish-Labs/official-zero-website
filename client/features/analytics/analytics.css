@@ -167,6 +167,7 @@ html[data-device='phone'] .an-formula > input { font-size: 16px; }
 .an-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .an-form.is-three { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 html[data-device='phone'] .an-form { gap: 12px; }
+html[data-device='phone'] .an-form > .field:has(> .select) { grid-column: 1 / -1; }
 html[data-device='phone'] .an-form.is-three { grid-template-columns: minmax(0, 1fr); }
 .an-drop { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 34px 20px; border: 1.5px dashed var(--so-line2); border-radius: 24px; text-align: center; transition: border-color 0.2s, background-color 0.2s; }
 .an-drop.is-over { border-color: var(--so-ink); background: var(--so-card); }

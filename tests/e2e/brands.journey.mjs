@@ -143,7 +143,14 @@ export async function run({ demo, as, phone, picture }) {
     await fits(everything, `a post to review (${lang}) at 360 px`)
     await everything.keyboard.press('e')
     await everything.getByRole('dialog', { name: change }).locator('textarea').first().waitFor()
+    // A day of another year also says the year. The demo has such days only at the end of one, so the longest day is written in here.
+    const longest = () => everything.locator('.day-field .clip').evaluateAll((all, day) => all.map((one) => (one.firstChild.nodeValue = day)).length, lang === 'id' ? 'Sen, 22 Mar 2027' : 'Mon, 22 Mar 2027')
+    check((await longest()) > 0, 'the form of a post has a day')
     await fits(everything, `the form of a post (${lang}) at 360 px`)
+    await everything.goto('/zero/analytics?panel=type')
+    await everything.locator('.day-field .clip').waitFor()
+    check((await longest()) > 0, 'typed numbers have a day')
+    await fits(everything, `typed numbers (${lang}) at 360 px`)
   }))
   // So does what opens on top: chosen pictures, one of them with its tags, and the question that an app asks.
   await small.goto('/zero/library')

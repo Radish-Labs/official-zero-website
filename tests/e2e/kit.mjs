@@ -163,6 +163,8 @@ function misfits() {
   for (const el of document.querySelectorAll('.so-title h1:not(:has(> .so-back)), .so-back > .clip, .rv-steps small, :is(.dialog, .sheet) > header h2')) if (seen(el) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2)) say('cut title', el, `${el.clientWidth} x ${el.clientHeight} of ${el.scrollWidth} x ${el.scrollHeight}`)
   // On a phone the rows of a table are cards or move under the finger. On a computer everybody sees every column.
   if (document.documentElement.dataset.device === 'computer' && innerWidth >= 1180) for (const el of document.querySelectorAll('.table-wrap')) if (el.scrollWidth > el.clientWidth + 1) say('under the edge of the table', el.querySelector('thead') ?? el, `${el.clientWidth} of ${el.scrollWidth}`)
+  // A day without its month or its year is another day.
+  for (const el of document.querySelectorAll('.day-field .clip')) if (el.scrollWidth > el.clientWidth + 1) say('cut day', el, `${el.clientWidth} of ${el.scrollWidth}`)
   // A field in which nobody can read what stands there.
   for (const el of document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=file]), select, textarea')) {
     const style = getComputedStyle(el)

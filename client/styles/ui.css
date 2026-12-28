@@ -54,6 +54,13 @@ html[data-device='phone'] .icb { width: 44px; height: 44px; }
 .input.is-mono { font-family: var(--so-mono); }
 html[data-device='phone'] :is(.input, .select, .area) { min-height: 48px; font-size: 16px; }
 html[data-device='phone'] :is(.input, .select).is-small { min-height: 44px; font-size: 16px; }
+/* A day is read to the end, also "Mon, 22 Mar 2027" in half a small phone. */
+.day-field { container: day-field / inline-size; }
+.day-field > .input { display: flex; align-items: center; gap: 10px; text-align: left; }
+@container day-field (width < 200px) {
+  html[data-device='phone'] .day-field > .input { padding-inline: 14px; font-size: min(16px, 9.3cqi); }
+  html[data-device='phone'] .day-field > .input > svg { display: none; }
+}
 .combo { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 16px; border: 1px solid var(--so-line2); border-radius: 999px; background: var(--so-card); transition: border-color 0.25s, box-shadow 0.25s; }
 .combo > :is(input, select) { flex: 1; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; outline: none; }
 .combo input::-webkit-search-cancel-button { display: none; }
