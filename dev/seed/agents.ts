@@ -53,7 +53,7 @@ export function seed(kit: Seed) {
   const STEPS: Record<string, (target: string) => Call[]> = {
     'post.created': () => [['accounts_list'], ['assets_list'], ['posts_create']],
     'post.revised': (id) => [['posts_list'], ['posts_get', id], ['posts_revise', id]],
-    'post.submitted': (id) => [['posts_get', id], ['posts_submit', id]],
+    'post.submitted': (id) => [['posts_list'], ['posts_get', id], ['posts_revise', id], ['posts_submit', id]],
     'page.created': () => [['page_guide'], ['pages_create']],
     'page.revised': (id) => [['pages_get', id], ['pages_save', id]],
     'page.submitted': (id) => [['pages_submit', id]],
