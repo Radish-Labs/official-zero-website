@@ -137,6 +137,7 @@ export function mediaTools(app: App) {
       need: 'create',
       brand: 'one',
       readOnly: false,
+      outside: true,
       input: s.object({ link: s.text(2000, 'The address of the file, starting with https://'), ...describing }, ['link']),
       run: (ctx, args: { link: string; title?: string; alt?: string; tags?: string[] }) => fetched(ctx, args.link, args),
     },
@@ -149,6 +150,7 @@ export function mediaTools(app: App) {
       need: 'create',
       brand: 'one',
       readOnly: false,
+      outside: true,
       only: 'chatgpt.com',
       // ChatGPT fills this argument with a file of the chat. It needs exactly these names.
       meta: { 'openai/fileParams': ['file'] },

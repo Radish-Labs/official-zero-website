@@ -408,26 +408,26 @@ describe('the tools', () => {
 
   test('changing a tool is a decision', () => {
     // Apps remember tools, and people allowed them as they were. When this fails and the change is meant, update the fingerprint.
-    const mine = world.kit.app.tools.list.filter((t) => /^(context|briefing|posts|assets|accounts)_/.test(t.name))
+    const mine = world.kit.app.tools.list.filter((t) => /^(context|briefing|posts|assets|accounts)_/.test(t.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
     const names = mine.map((t) => `${t.name}: ${t.scope}, ${t.need}, ${t.readOnly ? 'reads' : t.destructive ? 'replaces' : 'adds'}`)
     assert.deepEqual(names, [
-      'assets_list: read, view, reads',
-      'assets_get: read, view, reads',
-      'assets_upload_link: assets.write, create, adds',
-      'assets_add_from_link: assets.write, create, adds',
-      'assets_add_file: assets.write, create, adds',
       'accounts_list: read, view, reads',
-      'posts_list: read, view, reads',
-      'posts_get: read, view, reads',
+      'assets_add_file: assets.write, create, adds',
+      'assets_add_from_link: assets.write, create, adds',
+      'assets_get: read, view, reads',
+      'assets_list: read, view, reads',
+      'assets_upload_link: assets.write, create, adds',
+      'briefing_get: read, view, reads',
+      'context_get: read, view, reads',
       'posts_create: content.write, create, adds',
+      'posts_delete_draft: content.write, create, replaces',
+      'posts_get: read, view, reads',
+      'posts_list: read, view, reads',
+      'posts_propose_time: content.write, create, adds',
       'posts_revise: content.write, create, replaces',
       'posts_submit: content.write, create, adds',
-      'posts_propose_time: content.write, create, adds',
-      'posts_delete_draft: content.write, create, replaces',
-      'context_get: read, view, reads',
-      'briefing_get: read, view, reads',
     ])
-    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null])).slice(0, 12), 'pending')
+    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'pending')
   })
 
   test('an app starts with where it is and who for', async () => {
@@ -649,6 +649,20 @@ describe('the tools', () => {
       if (result.isError) refused = result.content[0].text
     }
     assert.match(refused, /too many calls/)
+    world.clock.now += MINUTE + 1
+    assert.ok(await agent.call('accounts_list'))
+  })
+
+  test('an app that has lost its way is stopped before it fills the history', async () => {
+    const agent = await agentFor(world, 'putri')
+    const before = db().get('SELECT count(*) AS n FROM agent_calls')!.n
+    // Twenty at once, and names of tools that do not exist cost it the same as real ones.
+    const twenty = Array.from({ length: 20 }, (_, i) => ({ jsonrpc: '2.0', id: i, method: 'tools/call', params: { name: 'posts_approve', arguments: {} } }))
+    for (let i = 0; i < 20; i++) assert.ok((await (await agent.raw(twenty)).json()).every((one: any) => one.error.code === -32602))
+    const res = await agent.raw(twenty[0])
+    assert.equal(res.status, 429)
+    assert.equal(res.headers.get('retry-after'), '60')
+    assert.equal(db().get('SELECT count(*) AS n FROM agent_calls')!.n - before, 400)
     world.clock.now += MINUTE + 1
     assert.ok(await agent.call('accounts_list'))
   })

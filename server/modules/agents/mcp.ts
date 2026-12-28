@@ -30,6 +30,8 @@ const LONGEST = 45_000
 const REPEAT = 5 * MINUTE
 const PER_MINUTE = 120
 const WRITES_PER_MINUTE = 40
+/** Beyond this an app has lost its way. It gets a plain refusal, and the history does not fill up with it. */
+const FLOOD = 400
 
 type Id = string | number | null
 type Message = { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown; result?: unknown; error?: unknown }
@@ -222,7 +224,7 @@ export function describe(tool: Tool, brands: BrandId[]): Json {
     description: tool.description,
     inputSchema: toJsonSchema(tool.brand === 'one' ? withBrand(tool.input, brands) : tool.input),
     // A change that names a version can only happen once, so sending it again is safe.
-    annotations: { title: tool.title, readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly && !!tool.destructive, idempotentHint: tool.readOnly || !!tool.input.required?.includes('version'), openWorldHint: false },
+    annotations: { title: tool.title, readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly && !!tool.destructive, idempotentHint: tool.readOnly || !!tool.input.required?.includes('version'), openWorldHint: !!tool.outside },
     securitySchemes,
     _meta: { securitySchemes, ...tool.meta },
   }
@@ -247,6 +249,7 @@ function pickBrand(live: Live, given: unknown): BrandId {
   return given
 }
 
+const SLOWER = 'This connection made too many calls in a short time. Wait a minute, then go on more slowly.'
 /** What to do about a refusal, for the ones that a model can solve itself. */
 const HINTS: Record<string, string> = {
   stale: 'Nothing was saved. Read it again and repeat the change with the new version.',
@@ -275,6 +278,11 @@ const recent = new WeakMap<App, Map<string, { at: number; result: Promise<Json> 
 
 async function callTool(app: App, live: Live, id: Id, params: Json, version: string): Promise<Done> {
   const started = Date.now()
+  try {
+    limit(app.db, app.now(), 'agent-flood', live.agent.id, FLOOD, MINUTE)
+  } catch {
+    return { body: failure(id, -32000, SLOWER), status: 429, headers: { 'Retry-After': '60' } }
+  }
   const name = typeof params.name === 'string' ? params.name : ''
   const found = app.tools.find(name)
   const tool = found?.only && found.only !== live.grant.via ? undefined : found
@@ -310,7 +318,7 @@ async function callTool(app: App, live: Live, id: Id, params: Json, version: str
     const text = !problem
       ? said[0] + ' Look at the current state before you try this again.'
       : problem.code === 'too-many'
-        ? 'This connection made too many calls in a short time. Wait a minute, then go on more slowly.'
+        ? SLOWER
         : problem.text + (hint ? ' ' + hint : '')
     log(false, said, args)
     return { body: answer(id, { content: [{ type: 'text', text }], isError: true }) }

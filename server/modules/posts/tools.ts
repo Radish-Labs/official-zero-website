@@ -17,7 +17,7 @@ const MEANS: Record<BoardStatus, string> = {
   draft: 'Still being written. No reviewer looks at it until somebody submits it.',
   review: 'Waits for a person to approve it.',
   sent_back: 'The reviewer wants a change. Read reviewer_note.',
-  hold: 'Parked by a reviewer. Leave it unless the person asks for a change.',
+  hold: 'Parked by a reviewer. Only a person can take it off hold.',
   approved: 'A person approved exactly this version. It is not published yet.',
   scheduled: 'Approved, and handed over for its time.',
   live: 'Published. It cannot change any more.',

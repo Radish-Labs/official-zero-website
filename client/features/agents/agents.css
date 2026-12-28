@@ -44,6 +44,7 @@
 .ag-part h4 { color: var(--so-ink2); font-size: 13px; font-weight: 600; }
 .ag-part > .faint { font-size: 12.5px; }
 .ag-part > .btn { align-self: flex-start; }
+.ag-tab textarea { max-height: min(400px, 46svh); }
 .ag-voice { white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
 
 /* The steps to connect. */

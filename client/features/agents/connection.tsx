@@ -28,7 +28,7 @@ export type Connection = {
 type Call = { id: number; at: number; title: string; area: string; reads: boolean; brand: BrandId | null; about: string; ok: boolean; why: { message: string; vars: Record<string, string | number> } | null }
 
 export const day = (ms: number) => dayLabel(dayOf(ms), lang(), today())
-const AREA: Record<string, IconName> = { context: 'info', briefing: 'bell', posts: 'calendar', assets: 'library', accounts: 'person', campaigns: 'campaigns', links: 'link', pages: 'pages', articles: 'pages', live: 'live', analytics: 'analytics', metrics: 'analytics', profit: 'profit' }
+const AREA: Record<string, IconName> = { context: 'info', briefing: 'bell', posts: 'calendar', assets: 'library', accounts: 'person', campaigns: 'campaigns', links: 'link', page: 'pages', pages: 'pages', live: 'live', analytics: 'analytics', metrics: 'analytics', profit: 'profit', orders: 'receipt' }
 
 /** One connection: what it may do, what it did, and the way to end it. Rights can only be taken away here. */
 export function ConnectionSheet({ connection: c, close }: { connection: Connection; close: () => void }) {

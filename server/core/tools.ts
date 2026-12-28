@@ -29,6 +29,8 @@ export type Tool = {
    * changes nothing. Set this for a tool that has to act every time, such as one that hands out a link for one use.
    */
   always?: boolean
+  /** It fetches something from a place outside of this dashboard. */
+  outside?: boolean
   /** Only one kind of app sees this tool, because the others cannot use it: chatgpt.com or claude.ai. */
   only?: string
   /** Extra fields for one of the apps, such as which arguments are files in ChatGPT. */

@@ -16,8 +16,8 @@ const HOSTED: { via: Via; match: RegExp }[] = [
   { via: 'chatgpt.com', match: /^https:\/\/chatgpt\.com\/connector_platform_oauth_redirect$/ },
   { via: 'chatgpt.com', match: /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,200}$/ },
 ]
-/** Claude Code and Codex listen on this computer, on a port that they pick each time. */
-const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(?::([1-9]\d{0,4}))?(\/callback(?:\/[A-Za-z0-9_-]{1,200})?)$/
+/** Claude Code, Codex and the MCP Inspector listen on this computer, on a port that they pick each time. */
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(?::([1-9]\d{0,4}))?((?:\/oauth)?\/callback(?:\/[A-Za-z0-9_-]{1,200})?)$/
 
 export function viaOf(redirect: string): Via | null {
   if (LOCAL.test(redirect) && Number(redirect.match(LOCAL)![2] ?? 80) <= 65535) return 'local'

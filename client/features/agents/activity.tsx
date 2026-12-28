@@ -71,12 +71,16 @@ export function Activity() {
   )
 }
 
+/** Where a click on the name leads. */
+const PLACE: Record<string, string | undefined> = { post: '/review/', campaign: '/campaigns/', page: '/editor/', stream: '/live/' }
+
 function Entry({ line }: { line: Line }) {
   const go = useGo()
   const { icon, text } = sayDone(line.action, t)
   const { by, target } = line
   const who = by.type === 'agent' ? (by.person ? t('{agent} for {person}', { agent: by.name, person: by.person }) : by.name) : by.type === 'system' ? t('By itself') : by.name
-  const to = target.type === 'post' && line.action !== 'post.deleted' ? go(`/review/${target.id}`) : null
+  const place = target.id && !/\.(?:deleted|removed)$/.test(line.action) ? PLACE[target.type] : undefined
+  const to = place ? go(place + target.id) : null
   return (
     <li>
       <i className={by.type === 'agent' ? 'is-app' : undefined}><Icon name={icon} /></i>
