@@ -115,7 +115,7 @@ export function Item({ post, look, now, href, named, waits, held, traded, from, 
           </span>
         )}
       </Link>
-      <button type="button" className="pl-more" data-still aria-label={t('More for {title}', { title: post.title })} aria-haspopup="menu" onClick={(event) => (event.stopPropagation(), onMenu(post, event.currentTarget))}>
+      <button type="button" className="pl-more" aria-label={t('More for {title}', { title: post.title })} aria-haspopup="menu" onClick={(event) => (event.stopPropagation(), onMenu(post, event.currentTarget))}>
         <Icon name="more" />
       </button>
     </div>

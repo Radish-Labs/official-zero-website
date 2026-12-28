@@ -195,7 +195,7 @@ const ZFIT: Idea[] = [
   { title: 'Rutinitas setelah lari pagi', day: -16, on: [['instagram', 'reel', '18:00'], ['tiktok', 'video', '18:30']], files: ['zfit-reel'],
     caption: 'Pulang lari, buka kulkas, tuang, minum. Rutinitas yang gampang diulang besok.\n\n#LariPagi #ZFIT' },
   { title: 'Empat hal tentang ACV Syrup', day: -11, on: [['instagram', 'carousel', '18:00']], files: ['zfit-acvs-3', 'zfit-acvs-1', 'zfit-acvs-2', 'zfit-acvs-4'], campaign: 'acv',
-    caption: '100% cuka apel, tidak disaring, masih dengan “mother”, tanpa gula.\n\nGeser untuk cara minumnya.\n\n#ACV #ZFIT' },
+    caption: 'Apa isinya, bagaimana rasanya, kapan diminum, dan berapa takarannya.\n\nGeser untuk empat jawabannya.\n\n#ACV #ZFIT' },
   { title: 'Tim pagi atau tim malam?', day: -6, on: [['instagram', 'feed', '07:00']], files: ['zfit-fiber-2'],
     caption: 'Latihan jam lima pagi atau jam delapan malam?\n\nYang penting berangkat. Tulis jam latihan Anda di komentar.\n\n#JadwalLatihan #ZFIT' },
   { title: 'Soda apel sesudah latihan', day: -2, on: [['tiktok', 'video', '18:30']], files: ['zfit-reel'], campaign: 'acv',

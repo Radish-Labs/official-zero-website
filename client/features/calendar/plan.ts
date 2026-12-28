@@ -1,5 +1,5 @@
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
-import { DAY, HOUR, MINUTE, addDays, at, clockOf, dayOf, minutesOf, monthOf, weekStart, type Day } from '../../../shared/time.ts'
+import { DAY, HOUR, MINUTE, addDays, at, clockOf, dayOf, monthOf, weekStart, type Day } from '../../../shared/time.ts'
 
 /**
  * The rules of the plan, without any drawing: which day a post is on, what a filter shows, and what happens when somebody puts a
@@ -59,7 +59,7 @@ export function slotOn(day: Day, wanted: string, taken: number[], now: number): 
   const start = hours * 60 + minutes
   const near = taken.filter((moment) => Math.abs(moment - at(day, wanted)) < 2 * DAY)
   for (const room of [120, 60, 30]) {
-    for (let by = 0; by <= LATEST; by += room) {
+    for (let by = 0; by <= LATEST; by += 30) {
       for (const minute of by ? [start + by, start - by] : [start]) {
         if (by && (minute < EARLIEST || minute > LATEST)) continue
         const moment = at(day) + minute * MINUTE
@@ -172,6 +172,3 @@ export const isOddMonth = (day: Day) => Number(monthOf(day).slice(5)) % 2 === 1
 
 /** The first post that somebody should look at: what goes out first, and what has no date at the end. */
 export const queue = (posts: PostCard[]) => posts.filter((p) => p.board === 'review').sort(inOrder)
-
-/** Minutes since midnight, for the lines of the clock. */
-export const minuteOf = (post: PostCard) => (momentOf(post) === null ? null : minutesOf(momentOf(post)!))

@@ -108,6 +108,11 @@ html[data-device='computer'] .pl-open:hover, html[data-device='computer'] .pl-po
 html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { top: 6px; left: 6px; width: 20px; height: 20px; background: rgba(0, 0, 0, 0.68); color: #fff; opacity: 0; transition: opacity 0.15s; }
 html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; left: 9px; width: 26px; height: 26px; }
 html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-more[aria-expanded='true'] { opacity: 1; }
+/* Tablets have no pointer that hovers, so the button is always there and has room for a finger. */
+@media (hover: none) {
+  html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { opacity: 1; }
+  html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more::after { content: ''; position: absolute; inset: -8px; }
+}
 
 /* ---- Computer: what waits on the left, the weeks on the right ---- */
 .pl.is-desk { display: grid; grid-template-columns: 296px minmax(0, 1fr); height: 100%; min-height: 0; }
