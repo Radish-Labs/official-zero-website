@@ -840,14 +840,20 @@ describe('who sees what', () => {
     assert.equal(page.sees, true)
     assert.equal(typeof page.result.contribution, 'number')
   })
-  it('keeps the parts of the shared overhead for the owner', async () => {
+  it('keeps the result of the whole company for the owner, because the profit permission is for one brand', async () => {
     const { kit, sync } = await room()
     await sync(true)
-    const [mine] = pageOf(kit.ctx('zero', 'manager'), week).company!
-    assert.equal(mine.shared, 255)
-    assert.equal(mine.net_profit, 235)
-    assert.equal('parts' in mine, false)
-    assert.deepEqual(pageOf(kit.ctx('zero', 'owner'), week).company![0].parts, { payroll: 200, operations: 50, fees: 5 })
+    for (const actor of [kit.ctx('zero', 'manager').actor, agent(['read', 'profit.read'], true)]) {
+      const ctx = ctxOf(kit, actor, 'zero')
+      const page = pageOf(ctx, week)
+      assert.equal(page.sees, true)
+      assert.equal(typeof page.result.contribution, 'number')
+      assert.equal(page.company, null)
+      const told = JSON.stringify([page, ...['profit_brand', 'profit_campaigns', 'profit_unassigned'].map((name) => kit.app.tools.find(name)!.run(ctx, week))])
+      assert.doesNotMatch(told, /payroll|net_profit|gross_profit/)
+    }
+    const [month] = pageOf(kit.ctx('zero', 'owner'), week).company!
+    assert.deepEqual([month.payroll, month.operations, month.fees, month.net_profit], [200, 50, 5, 235])
   })
   it('hides brands that somebody does not have, and shows only the amount of the other brand in a shared order', async () => {
     const { kit, sync } = await room()
@@ -898,24 +904,28 @@ describe('giving an order to a campaign', () => {
     assert.throws(() => profit.assignOrder(kit.ctx('zfit', 'manager'), 'M-1', { campaignId: 'ca_zfit_serat', note: 'Punya kami' }), problem(409))
     assert.throws(() => profit.releaseOrder(kit.ctx('zfit', 'manager'), 'M-1'), problem(409))
   })
-  it('lets each brand decide for its own products of a shared order', async () => {
+  it('leaves every brand its own decision about a shared order, and shows its reason to nobody else', async () => {
     const { kit, sync, world } = await room()
     world.orders.push(feedOrder('M-1', TODAY, [feedLine('zero', 68_000), feedLine('zfit', 139_000)]))
     await sync()
     const zero = kit.ctx('zero', 'manager')
     const zfit = kit.ctx('zfit', 'manager')
     const open = (ctx: Ctx) => profit.listOrders(ctx, { ...week, kind: 'open' }).items.some((o) => o.id === 'M-1')
-    profit.assignOrder(zero, 'M-1', { campaignId: null, note: 'Pesanan kantor yang rutin' })
+    const before = pageOf(zfit, week).unassigned.orders
+    profit.assignOrder(zero, 'M-1', { campaignId: null, note: 'Pesanan keluarga karyawan' })
     assert.deepEqual([open(zero), open(zfit)], [false, true])
-    assert.equal(pageOf(zfit, week).unassigned.orders.count, 1)
-    // The other brand can still explain it, and taking that back leaves the first decision alone.
-    profit.assignOrder(zfit, 'M-1', { campaignId: 'ca_zfit_serat', note: 'Datang dari live' })
+    assert.deepEqual(pageOf(zfit, week).unassigned.orders, before)
+    assert.doesNotMatch(JSON.stringify([profit.getOrder(zfit, 'M-1'), profit.listOrders(zfit, week)]), /keluarga|Sari/)
+    // Taking back means the own decision, and ZFIT has none.
+    profit.releaseOrder(zfit, 'M-1')
+    assert.equal(profit.getOrder(zero, 'M-1').decision?.note, 'Pesanan keluarga karyawan')
+    // ZFIT may still find out where it came from, and take that back without touching what ZERO said.
+    assert.equal(profit.assignOrder(zfit, 'M-1', { campaignId: 'ca_zfit_serat', note: 'Dibeli saat live' }).campaign?.id, 'ca_zfit_serat')
+    assert.deepEqual(profit.getOrder(zero, 'M-1').campaign, { id: '', code: '', name: '', brand: 'zfit' })
     await sync()
     assert.equal(moneyByCampaign(zfit, week).get('ca_zfit_serat')!.values.net_sales, 139_000)
     profit.releaseOrder(zfit, 'M-1')
-    assert.deepEqual([open(zero), open(zfit)], [false, true])
-    assert.equal(profit.getOrder(zero, 'M-1').decision?.note, 'Pesanan kantor yang rutin')
-    assert.equal(profit.getOrder(zfit, 'M-1').decision, null)
+    assert.deepEqual([profit.getOrder(zero, 'M-1').campaign, profit.getOrder(zero, 'M-1').decision?.note, open(zfit)], [null, 'Pesanan keluarga karyawan', true])
   })
   it('is not for people who may only look, nor for agents without that scope', async () => {
     const { kit, sync } = await room()
@@ -987,6 +997,15 @@ describe('what the other parts get', () => {
     const [top, ...days] = cells('days')
     assert.equal(days.find((r) => r[0] === addDays(TODAY, -3))![top.indexOf('Other costs per order')], '')
     assert.ok(rows.some((r) => /^The payment fee of 4 orders is not known yet/.test(r[0])))
+  })
+  it('leaves a trace in the activity when somebody downloads a file', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    for (const kind of profit.EXPORTS) profit.exportCsv(ctx, kind, week)
+    assert.throws(() => profit.exportCsv(ctx, 'salaries', week), problem(404))
+    const lines = kit.app.db.all("SELECT brand_id, actor_name, note FROM audit_log WHERE action='profit.exported' ORDER BY id")
+    assert.deepEqual(lines.map((l) => [l.brand_id, l.actor_name, l.note]), profit.EXPORTS.map((kind) => ['zero', 'Sari', `${kind} ${week.from} – ${week.to}`]))
   })
   it('writes files that open well and run nothing', () => {
     const text = profit.csv(['A', 'B'], [['=1+1', 1234.5], ['a;b "c"', null], ['-5', -5]])

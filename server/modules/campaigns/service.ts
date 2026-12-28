@@ -1,5 +1,5 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
-import { can, isAgent, stampOf, type Stamp } from '../../core/actor.ts'
+import { can, isAgent, mayDecide, stampOf, type Stamp } from '../../core/actor.ts'
 import { Problem, check, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId, newLinkCode } from '../../core/ids.ts'
@@ -7,6 +7,7 @@ import { readPeriod } from '../../core/period.ts'
 import { listPosts } from '../posts/service.ts'
 import * as metrics from '../metrics/facade.ts'
 import * as profit from '../profit/facade.ts'
+import { approvedUses } from './leads.ts'
 import { TOPIC, destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
 import { BRANDS } from '../../../shared/brands.ts'
 import { ACCOUNT_PLACEMENTS, GOALS, LONGEST, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
@@ -33,19 +34,60 @@ function current(ctx: Ctx, id: string, version: number): Row {
   return row
 }
 
+/** What the public gets, or what a reviewer is asked about, also while it is on hold. */
+const DECIDED = {
+  page: "(v.revision=p.live_revision OR p.status IN ('review','approved'))",
+  post: "(q.status IN ('review','approved') OR q.hold_from IN ('review','approved'))",
+  stream: "r.state IN ('created','ready','live','ended')",
+}
+
 const LINK = `SELECT l.*, a.handle, c.code AS campaign_code,
   s.title AS asset_title, s.kind AS asset_kind, s.thumb AS asset_thumb,
   p.title AS page_title, p.kind AS page_kind, p.slug AS page_slug, ${TOPIC} AS page_topic, p.live_revision AS page_live, p.archived_at AS page_archived,
   (EXISTS (SELECT 1 FROM site_counts n WHERE n.brand_id=l.brand_id AND n.link_code=l.code)
-    OR EXISTS (SELECT 1 FROM posts q WHERE q.link_id=l.id)
-    OR EXISTS (SELECT 1 FROM streams r WHERE r.link_id=l.id)
-    OR EXISTS (SELECT 1 FROM ex_orders o WHERE o.link_id=l.id OR o.link_code=l.code OR o.first_link=l.code)) AS used
+    OR EXISTS (SELECT 1 FROM ex_orders o WHERE o.link_id=l.id OR o.link_code=l.code OR o.first_link=l.code)) AS opened,
+  (EXISTS (SELECT 1 FROM posts q WHERE q.link_id=l.id AND q.deleted_at IS NULL AND ${DECIDED.post})
+    OR EXISTS (SELECT 1 FROM streams r WHERE r.link_id=l.id AND ${DECIDED.stream})) AS approved,
+  (EXISTS (SELECT 1 FROM posts q WHERE q.link_id=l.id)
+    OR EXISTS (SELECT 1 FROM streams r WHERE r.link_id=l.id)) AS used
 FROM links l JOIN campaigns c ON c.id=l.campaign_id
 LEFT JOIN accounts a ON a.id=l.account_id LEFT JOIN assets s ON s.id=l.asset_id LEFT JOIN pages p ON p.id=l.page_id
 WHERE l.brand_id=?`
 
+/**
+ * Links that stand in words: behind a button of a page, or as /go/<code> in a text. Pages of another brand on the same website count
+ * once they are online. Before that they are nobody else's business.
+ */
+function mentioned(ctx: Pick<Ctx, 'db' | 'brand'>) {
+  const found = { used: new Set<string>(), approved: new Set<string>() }
+  const texts = ctx.db.all(
+    `SELECT v.content AS words, ${DECIDED.page} AS approved
+     FROM pages p JOIN page_revisions v ON v.page_id=p.id AND (v.revision=p.live_revision OR (p.brand_id=? AND v.revision=p.revision))
+     WHERE p.archived_at IS NULL AND (instr(v.content, '"li_') OR instr(v.content, '/go/'))
+     UNION ALL SELECT q.caption || ' ' || q.first_comment, ${DECIDED.post} FROM posts q WHERE q.brand_id=? AND q.deleted_at IS NULL AND (instr(q.caption, '/go/') OR instr(q.first_comment, '/go/'))
+     UNION ALL SELECT r.description, ${DECIDED.stream} FROM streams r WHERE r.brand_id=? AND instr(r.description, '/go/')`,
+    ctx.brand, ctx.brand, ctx.brand,
+  )
+  for (const text of texts)
+    for (const [, id, code] of text.words.matchAll(/"(li_\w+)"|\/go\/(\w{6})\b/g)) {
+      found.used.add(id ?? code)
+      if (text.approved) found.approved.add(id ?? code)
+    }
+  return found
+}
+
+function linkRows(ctx: Pick<Ctx, 'db' | 'brand'>, where: string, ...params: (string | number)[]): Row[] {
+  const rows = ctx.db.all(`${LINK} AND ${where}`, ctx.brand, ...params)
+  const words = mentioned(ctx)
+  for (const row of rows) {
+    const inside = (set: Set<string>) => set.has(row.id) || set.has(row.code)
+    row.approved ||= inside(words.approved)
+    row.used ||= row.opened || inside(words.used)
+  }
+  return rows
+}
 function linkRow(ctx: Pick<Ctx, 'db' | 'brand'>, id: string): Row {
-  const row = ctx.db.get(`${LINK} AND (l.id=? OR l.code=?)`, ctx.brand, id, id.toLowerCase())
+  const [row] = linkRows(ctx, '(l.id=? OR l.code=?)', id, id.toLowerCase())
   if (!row) throw missing('This link')
   return row
 }
@@ -71,6 +113,8 @@ function toLink(ctx: Pick<Ctx, 'app'>, row: Row): TrackLink {
     shortUrl: shortUrl(ctx.app, row),
     budget: row.budget,
     active: row.status === 'active',
+    opened: !!row.opened,
+    approved: !!row.approved,
     used: !!row.used,
     by: json(row.created_by, NOBODY),
     createdAt: row.created_at,
@@ -232,7 +276,7 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
   const start = [row.starts_on && row.starts_on < made ? row.starts_on : made, input.to || today(ctx)].sort()[0]
   const oldest = addDays(today(ctx), 1 - LONGEST)
   const span = readPeriod({ from: input.from || (start < oldest ? oldest : start), to: input.to }, ctx.now, LONGEST)
-  const links = ctx.db.all(`${LINK} AND l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid`, ctx.brand, row.id)
+  const links = linkRows(ctx, 'l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid', row.id)
   const results = resultsFor(ctx, span)
   const posts = listPosts(ctx, { campaignId: row.id, limit: 60, order: 'time' }).items
   return {
@@ -345,10 +389,11 @@ export function destinations(ctx: Ctx) {
 export function listLinks(ctx: Ctx, input: { campaignId?: string; accountId?: string; q?: string; off?: boolean } = {}) {
   guard(ctx, 'view', 'read')
   const q = (input.q ?? '').trim().toLowerCase()
-  const rows = ctx.db.all(
-    `${LINK} AND c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=? OR c.code=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
+  const rows = linkRows(
+    ctx,
+    `c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=? OR c.code=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
      ORDER BY c.status='ended', l.created_at DESC, l.rowid DESC LIMIT 200`,
-    ctx.brand, input.off ? 1 : 0, input.campaignId ?? '', input.campaignId ?? '', (input.campaignId ?? '').toUpperCase(), input.accountId ?? '', input.accountId ?? '', q, q,
+    input.off ? 1 : 0, input.campaignId ?? '', input.campaignId ?? '', (input.campaignId ?? '').toUpperCase(), input.accountId ?? '', input.accountId ?? '', q, q,
   )
   return { items: rows.map((row) => toLink(ctx, row)) }
 }
@@ -609,12 +654,18 @@ export function createLinks(ctx: Ctx, campaignId: string, input: { links: NewLin
     check(!campaign.archived_at, 'This campaign is archived. Bring it back first.', 409)
     return insertLinks(ctx, campaign, input.links, fixed)
   })
-  return { links: ids.map((id) => toLink(ctx, linkRow(ctx, id))) }
+  return { links: linkRows(ctx, 'l.id IN (SELECT value FROM json_each(?)) ORDER BY l.rowid', JSON.stringify(ids)).map((row) => toLink(ctx, row)) }
 }
 
 export type LinkChange = { version: number; label?: string; placement?: string; platform?: string; accountId?: string | null; assetId?: string | null; to?: Destination; utm?: NewLink['utm']; budget?: number | null; active?: boolean }
 
-/** Everything but the code and the campaign can change. The code is what orders are matched with, so it stays for good. */
+/** What decides where people end up. */
+const LEADS = ['dest_kind', 'dest_url', 'page_id', 'status']
+
+/**
+ * Everything but the code and the campaign can change. The code is what orders are matched with, so it stays for good. Where a link
+ * leads is part of what the public gets: once people use it, or something with it was approved, that is an approver's decision.
+ */
 export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
   guard(ctx, 'create', 'campaigns.write')
   const row = linkRow(ctx, id)
@@ -646,6 +697,12 @@ export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
   if (input.budget !== undefined) changes.budget = cleanAmount(input.budget)
   if (input.active !== undefined) changes.status = input.active ? 'active' : 'off'
   const changed = Object.keys(changes).filter((name) => changes[name] !== row[name])
+  const uses = changed.some((name) => LEADS.includes(name)) ? approvedUses(ctx, row) : 0
+  if (!mayDecide(ctx)) {
+    const moves = changed.some((name) => name !== 'status' && LEADS.includes(name))
+    check(!moves || !(row.opened || row.approved || uses), 'This link is already in use, so only an approver can change where it leads. You can make a new link instead.', 403, {}, 'approver-only')
+    check(!changed.includes('status') || !(row.approved || uses), 'This link is part of something that was approved or waits for approval. Only an approver can switch it off or on.', 403, {}, 'approver-only')
+  }
   if (changed.length)
     ctx.db.tx(() => {
       ctx.db.run(`UPDATE links SET ${changed.map((n) => n + '=?, ').join('')}updated_at=?, version=version+1 WHERE id=? AND brand_id=?`, ...changed.map((n) => changes[n]), ctx.now, row.id, ctx.brand)
@@ -659,16 +716,16 @@ export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
         after: Object.fromEntries(changed.map((name) => [name, changes[name]])),
       })
     })
-  return toLink(ctx, linkRow(ctx, row.id))
+  return { ...toLink(ctx, linkRow(ctx, row.id)), uses }
 }
 
-/** For a mistake that nobody has used yet. A link that somebody opened can only be switched off, so its results never lose their name. */
+/** For a mistake that nobody has used yet. Any other link can only be switched off, so its results keep their name and buttons their target. */
 export function removeLink(ctx: Ctx, id: string, input: { version: number }): void {
   guard(ctx, 'create', 'campaigns.write')
   check(!isAgent(ctx.actor), 'Only a person can delete a link. Switch it off instead.', 403, {}, 'person-only')
   const row = linkRow(ctx, id)
   if (row.version !== input.version) throw new Problem(409, 'Somebody changed this link in the meantime. Look at it again first.', {}, 'stale')
-  check(!row.used, 'This link was already used, so it stays with its results. Switch it off instead.', 409, {}, 'used')
+  check(!row.used && !approvedUses(ctx, row), 'This link was already used, so it stays with its results. Switch it off instead.', 409, {}, 'used')
   ctx.db.tx(() => {
     ctx.db.run('DELETE FROM links WHERE id=? AND brand_id=?', row.id, ctx.brand)
     touch(ctx, 'campaigns')

@@ -4,10 +4,13 @@ import type { Actor } from './actor.ts'
 import type { Memberships, Role } from '../../shared/access.ts'
 import { ROLES } from '../../shared/access.ts'
 import { isBrand } from '../../shared/brands.ts'
+import { json } from './db.ts'
 import { Problem } from './errors.ts'
-import { newSecret, sha256 } from './ids.ts'
+import { newId, newSecret, sha256 } from './ids.ts'
+import { seal, unseal } from './seal.ts'
 
 const LIFE = 30 * 86_400_000
+const KNOWN_LIFE = 365 * 86_400_000
 const cookieName = (app: App) => (app.config.mode === 'live' ? '__Host-zfm' : 'zfm')
 
 export function membershipsOf(app: App, userId: string): Memberships {
@@ -18,7 +21,8 @@ export function membershipsOf(app: App, userId: string): Memberships {
   return out
 }
 
-export function openSession(app: App, req: IncomingMessage, userId: string): string {
+/** Signs somebody in on this browser. The answer has to carry both cookies: the session, and the note that this browser is known. */
+export function openSession(app: App, req: IncomingMessage, userId: string): string[] {
   const token = newSecret()
   const now = app.now()
   app.db.run('DELETE FROM sessions WHERE expires_at < ?', now)
@@ -31,18 +35,36 @@ export function openSession(app: App, req: IncomingMessage, userId: string): str
     now,
     now + LIFE,
   )
-  return cookie(app, token, LIFE / 1000)
+  const before = knownBrowser(app, req)
+  const known: KnownBrowser = { id: before?.id ?? newId('br'), users: [userId, ...(before?.users ?? []).filter((id) => id !== userId)].slice(0, 5) }
+  return [cookie(app, '', token, LIFE / 1000), cookie(app, KNOWN, seal(app.config.key, JSON.stringify(known), KNOWN), KNOWN_LIFE / 1000)]
 }
 
-export const closedCookie = (app: App) => cookie(app, '', 0)
+export const closedCookie = (app: App) => cookie(app, '', '', 0)
 
-function cookie(app: App, value: string, seconds: number) {
+/**
+ * A browser keeps a sealed note of who has signed in on it. The note opens nothing. It only says that this is no stranger, so wrong
+ * passwords that others try elsewhere never keep its own people out.
+ */
+export type KnownBrowser = { id: string; users: string[] }
+const KNOWN = '-known'
+export function knownBrowser(app: App, req: IncomingMessage): KnownBrowser | null {
+  const sealed = cookieValue(app, req, KNOWN)
+  if (!sealed) return null
+  try {
+    return json<KnownBrowser | null>(unseal(app.config.key, sealed, KNOWN), null)
+  } catch {
+    return null
+  }
+}
+
+function cookie(app: App, kind: string, value: string, seconds: number) {
   const secure = app.config.mode === 'live' ? '; Secure' : ''
-  return `${cookieName(app)}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}`
+  return `${cookieName(app)}${kind}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}`
 }
 
-function sessionToken(app: App, req: IncomingMessage): string {
-  const name = cookieName(app) + '='
+function cookieValue(app: App, req: IncomingMessage, kind: string): string {
+  const name = cookieName(app) + kind + '='
   const part = String(req.headers.cookie || '')
     .split(/;\s*/)
     .find((c) => c.startsWith(name))
@@ -51,7 +73,7 @@ function sessionToken(app: App, req: IncomingMessage): string {
 
 /** The signed-in person, read fresh every time, so taking somebody off a brand works at once. */
 export function browserActor(app: App, req: IncomingMessage): Extract<Actor, { type: 'user' }> {
-  const token = sessionToken(app, req)
+  const token = cookieValue(app, req, '')
   const now = app.now()
   const row = token
     ? app.db.get(

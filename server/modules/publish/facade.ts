@@ -18,6 +18,11 @@ export function autoQueue(ctx: Ctx, post: Row): void {
   outbox.autoQueue(ctx, post)
 }
 
+/** After an Undo: back in line when it stood there before, whoever had put it there. Only for a person who may schedule. */
+export function requeue(ctx: Ctx, post: Row, before: string | undefined): void {
+  outbox.requeue(ctx, post, before)
+}
+
 /** Starts the queue after the transaction. */
 export function nudge(ctx: Pick<Ctx, 'app'>): void {
   if (ctx.app.db.get("SELECT 1 FROM deliveries WHERE state='waiting' LIMIT 1")) outbox.wake(ctx.app)

@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useReducer, useState, type ComponentType, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useReducer, useState, type ComponentType } from 'react'
 import { api, forgetAll } from './api.ts'
 import { navigate, useAddress } from './router.tsx'
 import { BrandContext, SessionContext, type Me, type Session } from './session.tsx'
@@ -9,6 +9,7 @@ import { keepLang, langChosen, t } from './i18n.ts'
 import { Toasts } from '../ui/toast.tsx'
 import { Empty, Worm } from '../ui/data.tsx'
 import { Button } from '../ui/controls.tsx'
+import { Net } from '../ui/net.tsx'
 import { isBrand } from '../../shared/brands.ts'
 
 /**
@@ -35,24 +36,6 @@ const FULL: Record<string, ComponentType<PlaceProps>> = {
 }
 const Consent = lazy(() => import('../features/agents/consent.tsx'))
 const Together = lazy(() => import('../features/overview/together.tsx'))
-
-class Net extends Component<{ children: ReactNode; at: string }, { broken: boolean }> {
-  override state = { broken: false }
-  static getDerivedStateFromError = () => ({ broken: true })
-  override componentDidUpdate(before: { at: string }) {
-    if (before.at !== this.props.at && this.state.broken) this.setState({ broken: false })
-  }
-  override render() {
-    if (!this.state.broken) return this.props.children
-    return (
-      <div style={{ padding: 24 }}>
-        <Empty icon="alert" title={t('This page could not be drawn.')} note={t('Your data is safe. Load the page again.')}>
-          <Button onClick={() => location.reload()} icon="refresh">{t('Load again')}</Button>
-        </Empty>
-      </div>
-    )
-  }
-}
 
 export function App() {
   const [state, setState] = useState<{ me: Me | null; setup: boolean; mode: Session['mode']; build: string } | null>(null)

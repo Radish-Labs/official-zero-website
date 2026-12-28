@@ -9,7 +9,7 @@ import { MINUTE } from '../../../shared/time.ts'
 import { activity } from './activity.ts'
 import { register, REGISTRATIONS } from './clients.ts'
 import { OAuthError } from './errors.ts'
-import { endConnection, getConnection, listCalls, listConnections, liveAgent, reduceConnection, resourceOf } from './grants.ts'
+import { endConnection, endGrants, getConnection, listCalls, listConnections, liveAgent, reduceConnection, resourceOf } from './grants.ts'
 import { handle, originAllowed, unauthorized } from './mcp.ts'
 import { allow, askInfo, AskError, deny, readAsk, resourceMetadata, revoke, serverMetadata, token } from './oauth.ts'
 import { refusedPage } from './refused.ts'
@@ -101,6 +101,8 @@ export function agentRoutes(app: App) {
   r.post('/api/agents/deny', 'person', async (call) => deny(app, call.actor, new URLSearchParams(accept(s.object({ query }, ['query']), await call.body(20_000)).query)))
 
   r.get('/api/agents', 'person', ({ actor }) => ({ address: resourceOf(app), connections: listConnections(app, actor) }))
+  // All of one's own at once, for somebody who chose a new password because the old one got around.
+  r.delete('/api/agents', 'person', ({ actor }) => endGrants(app, actor.id, actor))
   r.get('/api/agents/:id', 'person', ({ actor, params }) => getConnection(app, actor, params.id))
   r.get('/api/agents/:id/calls', 'person', ({ actor, params, query: q }) => listCalls(app, actor, params.id, Number(q.get('before')) || undefined))
   r.patch('/api/agents/:id', 'person', async (call) =>

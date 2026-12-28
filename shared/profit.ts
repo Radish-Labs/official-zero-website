@@ -150,11 +150,10 @@ export type CompanyMonth = {
   gross_profit: number | null
   ads: number | null
   other_marketing: number | null
-  /** Salaries, operations and fees together. */
-  shared: number | null
+  payroll: number | null
+  operations: number | null
+  fees: number | null
   net_profit: number | null
-  /** The parts of `shared`, only for the owner. */
-  parts?: { payroll: number | null; operations: number | null; fees: number | null }
 }
 
 export type Unassigned = {
@@ -206,6 +205,7 @@ export type ProfitPage = {
   committed: { amount: number; count: number }
   /** Not part of the result: money that only moved into an ad wallet. */
   deposits: { amount: number; count: number }
+  /** Only for the owner. */
   company: CompanyMonth[] | null
   /** Where spend gets its campaign: a page of Executive. */
   executive: string | null

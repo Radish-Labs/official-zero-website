@@ -209,8 +209,12 @@ html[data-device='phone'] .lv-results-head > .btn { flex: 1 1 calc(50% - 5px); }
 /* ---- Before it goes on air ---- */
 .lv-facts { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--so-ink2); font-size: 13px; }
 .lv-facts > b { color: var(--so-ink); font-size: 15px; font-weight: 600; line-height: 1.35; }
+.lv-said { max-height: 9.5em; margin-top: 4px; padding: 9px 11px; overflow-y: auto; border: 1px solid var(--so-line); border-radius: 10px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lv-swap { display: flex; align-items: center; gap: 12px; }
+.lv-swap > .lv-cover { width: 132px; }
 .lv-go { display: flex; gap: 16px; align-items: center; }
 .lv-go > .lv-cover { flex: none; width: 150px; }
+.lv-go > .lv-facts { flex: 1; }
 html[data-device='phone'] .lv-go { align-items: start; }
 html[data-device='phone'] .lv-go > .lv-cover { width: 104px; }
 .lv-go ~ .check { align-items: flex-start; font-size: 13.5px; line-height: 1.45; }

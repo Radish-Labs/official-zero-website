@@ -127,7 +127,7 @@ function Card({ b }: { b: Brand }) {
       )}
       <footer className="tg-foot">
         {b.review.count > 0 && b.review.first ? (
-          <Button kind="main" to={`/${b.id}/review/${b.review.first}`}>{tn(b.review.count, 'Review 1 post', 'Review {n} posts')}</Button>
+          <Button kind="main" to={`/${b.id}/review/${b.review.first}?from=overview&board=review`}>{tn(b.review.count, 'Review 1 post', 'Review {n} posts')}</Button>
         ) : (
           <Button kind="main" to={`/${b.id}`}>{t('Open {brand}', { brand: b.name })}</Button>
         )}

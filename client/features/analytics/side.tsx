@@ -62,7 +62,7 @@ function Accounts({ report, set, openSources }: { report: Report; set: (next: Pa
       render: (a) => (
         <span className="an-account">
           <i className="an-dot" style={{ background: colourOf(a) }} />
-          <PlatformIcon platform={a.platform} />
+          <PlatformIcon platform={a.platform} named />
           <strong className="clip" title={platformName(a.platform)}>{a.handle}</strong>
         </span>
       ),
@@ -139,7 +139,7 @@ export function Lives({ filters }: { filters: Filters }) {
       sort: (r) => r.startedAt,
       render: (r) => (
         <span className="an-account">
-          <PlatformIcon platform={r.platform} />
+          <PlatformIcon platform={r.platform} named />
           <span className="grow">
             <strong className="clip">{r.title}</strong>
             <small>{plainDay(dayOf(r.startedAt), true)}{r.host ? ` · ${r.host}` : ''}</small>

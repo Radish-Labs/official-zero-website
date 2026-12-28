@@ -238,7 +238,6 @@ const EVENTS: Record<string, { icon: IconName; text: string }> = {
 
 export function HistoryPanel({ page, looking, look, compare, back, reuse, readOnly }: { page: PageFull; looking: number | null; look: (revision: number) => void; compare: (from: number, to: number) => void; back: (revision: number) => void; reuse: (revision: number) => void; readOnly: boolean }) {
   const can = useCan()
-  const approvedOnce = new Set(page.events.filter((e) => e.kind === 'approved').map((e) => e.revision))
   const last = page.revision
   return (
     <div className="pg-panel">
@@ -265,7 +264,7 @@ export function HistoryPanel({ page, looking, look, compare, back, reuse, readOn
                   r.revision !== last && { label: t('Compare with the newest version'), icon: 'slides', onClick: () => compare(r.revision, last) },
                   r.revision === last && last > 1 && { label: t('Compare with the version before'), icon: 'slides', onClick: () => compare(last - 1, last) },
                   !readOnly && r.revision !== last && { label: t('Go on writing from this version'), icon: 'edit', onClick: () => reuse(r.revision) },
-                  can('approve') && !r.live && approvedOnce.has(r.revision) && (page.online || page.wasOnline) && { label: t('Put this version online again'), icon: 'history', onClick: () => back(r.revision) },
+                  can('approve') && r.again && { label: t('Put this version online again'), icon: 'history', onClick: () => back(r.revision) },
                 ]}
               />
             </li>

@@ -61,3 +61,6 @@ export function requireScope(actor: Actor, scope: Scope) {
 }
 
 export const isAgent = (actor: Actor): actor is Extract<Actor, { type: 'agent' }> => actor.type === 'agent'
+
+/** What an approver decided stands until an approver changes it. An app never decides, whoever it belongs to. */
+export const mayDecide = (ctx: { actor: Actor; brand: BrandId }) => can(ctx.actor, ctx.brand, 'approve') && !isAgent(ctx.actor)

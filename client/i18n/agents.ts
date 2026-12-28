@@ -288,6 +288,7 @@ export const agents: Record<string, string> = {
   'Typed in numbers': 'Mengisi angka',
   'Imported numbers': 'Mengimpor angka',
   'Exported numbers': 'Mengekspor angka',
+  'Exported sales and costs': 'Mengekspor penjualan dan biaya',
   'Gave an order to a campaign': 'Memasukkan pesanan ke kampanye',
   'Took an order out of a campaign': 'Mengeluarkan pesanan dari kampanye',
   'Connected a service': 'Menghubungkan layanan',
@@ -368,5 +369,6 @@ export const agents: Record<string, string> = {
   'This brand has no such campaign.': 'Brand ini tidak punya kampanye itu.',
   'What the reviewer asks to change in this post.': 'Yang diminta peninjau untuk diubah di posting ini.',
   'Nothing matches. Try without a filter, or another status.': 'Tidak ada yang cocok. Coba tanpa filter, atau status lain.',
+  'This page is approved, and this change would take the approval away before it was published. Nothing was saved. Ask the person first. If they want it, repeat this with give_up_approval: true.': 'Halaman ini sudah disetujui, dan perubahan ini akan membatalkan persetujuannya sebelum halaman diterbitkan. Tidak ada yang disimpan. Tanyakan dulu ke orangnya. Jika setuju, ulangi dengan give_up_approval: true.',
   'This post is approved, and this change would take the approval away. Nothing was saved. Ask the person first. If they want it, repeat this with give_up_approval: true. For another time use posts_propose_time.': 'Posting ini sudah disetujui, dan perubahan ini akan membatalkan persetujuannya. Tidak ada yang disimpan. Tanyakan dulu ke orangnya. Jika setuju, ulangi dengan give_up_approval: true. Untuk waktu saja, pakai posts_propose_time.',
 }

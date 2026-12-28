@@ -6,7 +6,7 @@ import { Link, useQuery } from '../../app/router.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t } from '../../app/i18n.ts'
 import { Button } from '../../ui/controls.tsx'
-import { Alert, Bone, Empty, Kpis, Ready, ago, type Kpi } from '../../ui/data.tsx'
+import { Alert, Bone, Empty, Kpis, Ready, TableWrap, ago, type Kpi } from '../../ui/data.tsx'
 import { PeriodPicker, periodLabel, periodOf, today, type Period } from '../../ui/dates.tsx'
 import { usePhone } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
@@ -239,7 +239,7 @@ function Money({ o }: { o: Overview }) {
         { label: t('Ad spend'), color: 'var(--c2)', shape: 'line' },
       ]}
       table={
-        <div className="table-wrap" style={{ maxHeight: 320 }}>
+        <TableWrap style={{ maxHeight: 320 }}>
           <table className="table">
             <thead>
               <tr>
@@ -258,7 +258,7 @@ function Money({ o }: { o: Overview }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       }
     >
       <LineChart

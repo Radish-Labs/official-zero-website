@@ -9,7 +9,7 @@ import { useNow } from '../../ui/dates.tsx'
 import { Menu, isPhone, layerOpen } from '../../ui/overlay.tsx'
 import { lastUndo, toast, toastError } from '../../ui/toast.tsx'
 import { PLATFORMS } from '../../../shared/platforms.ts'
-import { BOARD, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
+import { BOARD, stands, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { addDays, clockOf, dayOf, isDay, weekStart, type Day } from '../../../shared/time.ts'
 import type { Anchor } from './anchor.ts'
@@ -17,7 +17,7 @@ import { Ghost, useCarry, useGlide } from './carry.tsx'
 import { DayPanel, MoveDialog } from './dialogs.tsx'
 import type { Counts, PostTools } from './lead.tsx'
 import { useMoves, type Board } from './moves.ts'
-import { aim, byDay, inOrder, isFiltered, isSettled, matches, queue, stepDay, whyFixed, widen, type Aim, type Filters, type Goal, type Window } from './plan.ts'
+import { aim, byDay, dayOfPost, inOrder, isFiltered, isSettled, matches, queue, stepDay, whyFixed, widen, type Aim, type Filters, type Goal, type Window } from './plan.ts'
 import { readStreams, streamsByDay, type DayTools, type Stream } from './weeks.tsx'
 
 /** What the page still knows when somebody comes back from the review screen. */
@@ -127,7 +127,7 @@ export function useCalendar() {
   const [from, setFrom] = useState(memory.from)
   const link = useCallback((post: PostCard) => go(`/review/${post.id}?from=calendar`), [go])
   const open = useCallback(
-    (post: PostCard, event?: MouseEvent) => {
+    (post: PostCard, event?: MouseEvent, to = link(post)) => {
       if (event && (event.metaKey || event.ctrlKey || event.shiftKey)) return
       Object.assign(keep.current, { query: location.search, from: post.id, back: true })
       // The picture grows into the review screen, when it is on the page.
@@ -138,10 +138,18 @@ export function useCalendar() {
         setMore(null)
         setFrom(near ? post.id : '')
       })
-      navigate(link(post), { smooth: near })
+      navigate(to, { smooth: near })
     },
     [link],
   )
+  /** One after the other through everything that waits, for the account and the campaign that the page shows. */
+  const review = () => {
+    if (!todo.length) return
+    const only = new URLSearchParams({ board: 'review' })
+    if (filters.account) only.set('account', filters.account)
+    if (filters.campaign) only.set('campaign', filters.campaign)
+    open(todo[0], undefined, `${link(todo[0])}&${only}`)
+  }
   useEffect(() => {
     // The review screen loads ahead of time, so that the picture has somewhere to go.
     const wait = setTimeout(() => void import('../review/page.tsx').catch(() => {}), 1200)
@@ -166,7 +174,8 @@ export function useCalendar() {
   const [more, setMore] = useState<{ day: Day | ''; anchor: HTMLElement | null } | null>(null)
   const [compose, setCompose] = useState<Omit<ComposerProps, 'close'> | null>(null)
   const scroller = useRef<() => HTMLElement | null>(() => null)
-  const refocus = useRef('')
+  /** The post that gets the focus after the next drawing: the one that was open last, and one that the keyboard just moved. */
+  const refocus = useRef(memory.from)
 
   const act = (post: PostCard, goal: Goal, note?: string) => {
     if (goal.kind === 'move' && goal.at !== null && post.scheduledAt !== null && !own.current.has(post.id)) own.current.set(post.id, clockOf(post.scheduledAt))
@@ -190,12 +199,14 @@ export function useCalendar() {
   useEffect(() => {
     if (!carry.held) glide.glide()
     if (!refocus.current) return
-    const id = refocus.current
-    const el = root.current?.querySelector<HTMLElement>(`[data-post="${id}"] .pl-open`)
+    const post = moves.find(refocus.current)
+    const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector)
+    const day = stepped.current || (post ? dayOfPost(post) : '')
+    // On a full day the post is behind the button that opens the whole day.
+    const target = find(`[data-post="${refocus.current}"] .pl-open`) ?? find(`[data-day="${day}"] .pl-rest`) ?? find(`[data-day="${day}"] .pl-plus`)
     refocus.current = ''
-    const target = el ?? root.current?.querySelector<HTMLElement>(`[data-day="${stepped.current}"] :is(.pl-rest, .pl-plus)`)
     target?.focus({ preventScroll: true })
-    target?.scrollIntoView({ block: 'nearest' })
+    if (stepped.current) target?.scrollIntoView({ block: 'nearest' })
   })
   const stepped = useRef<Day>('')
 
@@ -273,7 +284,7 @@ export function useCalendar() {
 
   const menuFor = (post: PostCard) => {
     const free = writer && !isSettled(post)
-    const suggests = post.status === 'approved' && !approver
+    const suggests = stands(post) && !approver
     return (
       <Menu
         label={post.title}
@@ -281,7 +292,7 @@ export function useCalendar() {
         close={closeMenu}
         items={[
           { label: post.board === 'review' && approver ? t('Review it') : t('Open it'), icon: 'eye', onClick: () => open(post) },
-          free && { label: t('Change the content'), icon: 'edit', note: post.status === 'approved' ? t('It needs a new approval afterwards.') : undefined, onClick: () => setCompose({ postId: post.id }) },
+          free && { label: t('Change the content'), icon: 'edit', note: stands(post) ? t('It needs a new approval afterwards.') : undefined, onClick: () => setCompose({ postId: post.id }) },
           free && { label: suggests ? t('Suggest another time') : t('Change date and time'), icon: 'clock', onClick: () => setMoving(post) },
           free && !suggests && post.scheduledAt !== null && { label: t('Take off the date'), icon: 'minus', onClick: () => act(post, { kind: 'move', at: null }) },
           !!post.liveUrl && { label: t('See it on {platform}', { platform: PLATFORMS[post.platform].name }), icon: 'open', href: post.liveUrl },
@@ -346,7 +357,7 @@ export function useCalendar() {
     board, accounts, campaigns, posts, shown, days, counts, todo, inFilter, streams: filtered ? NO_STREAMS : streams,
     window: window_, reach, keep: keep.current, memory,
     tools, dayTools: filtered ? { ...dayTools, streams: NO_STREAMS } : dayTools, held: carry.held, layers, tip,
-    setMore, onNew, scroller, root,
+    setMore, onNew, review, scroller, root,
     /** Everything that the root of the page listens to. */
     listen: { onPointerDown: press, onPointerOver: over, onPointerLeave: out, onKeyDown: keys },
   }

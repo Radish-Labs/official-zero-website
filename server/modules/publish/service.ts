@@ -1,7 +1,7 @@
 import { audit, guard, type Ctx } from '../../core/ctx.ts'
 import { requirePerson, stampOf } from '../../core/actor.ts'
 import { Problem, check } from '../../core/errors.ts'
-import type { Row } from '../../core/db.ts'
+import { json, type Row } from '../../core/db.ts'
 import { getPost, postRow, savePost } from '../posts/service.ts'
 import { cleanLink } from '../posts/content.ts'
 import type { PostFull } from '../../../shared/posts.ts'
@@ -112,7 +112,7 @@ export async function retryPost(ctx: Ctx, id: string, input: Versioned): Promise
   return settle(ctx, id)
 }
 
-/** The post stays approved, and does not go out until somebody schedules it again. */
+/** The post stays approved, and does not go out until a person schedules it again. Auto-publish leaves it alone too. */
 export async function takeBackPost(ctx: Ctx, id: string, input: Versioned): Promise<PostFull> {
   const post = person(ctx, id)
   check(post.delivery !== 'live', 'This post is live.', 409, {}, 'live')
@@ -120,33 +120,74 @@ export async function takeBackPost(ctx: Ctx, id: string, input: Versioned): Prom
   same(post, input.version)
   await pull(ctx, id, 'taken back')
   ctx.db.tx(() => {
-    savePost(ctx, id, { delivery: 'none', delivery_code: '', delivery_note: '' })
+    savePost(ctx, id, { delivery: 'none', delivery_code: '', delivery_note: '', taken_back_at: ctx.now })
     audit(ctx, 'post.taken-back', { type: 'post', id, name: post.title })
   })
   return getPost(ctx.app.ctx(ctx.actor, ctx.brand), id)
 }
 
+/** What the post and its delivery said before a person marked it as posted, so that a mistake can be taken back exactly. */
+type Mark = { delivery?: string; was?: { post: Row; row: Row | null } }
+const markOf = (ctx: Ctx, id: string) => json<Mark>(ctx.db.get("SELECT data FROM post_events WHERE post_id=? AND kind='live' ORDER BY id DESC LIMIT 1", id)?.data, {})
+const pick = (row: Row, ...names: string[]): Row => Object.fromEntries(names.map((name) => [name, row[name]]))
+
 /**
  * A person says that the post is online. For accounts that nothing is connected to, for reminders on a phone, and when Buffer sent
- * a post and never gave a link. The history keeps who said so.
+ * a post and never gave a link. The history keeps who said so. Marking it again corrects the link and the time.
  */
 export function markPosted(ctx: Ctx, id: string, input: Versioned & { url?: string; at?: number }): PostFull {
   const post = person(ctx, id)
-  if (post.delivery === 'live') return getPost(ctx, id)
+  const marked = post.delivery === 'live' && post.delivery_code === 'marked'
+  // What the network confirmed is not for anybody to correct.
+  if (post.delivery === 'live' && !marked) return getPost(ctx, id)
+  const url = cleanLink(input.url ?? '')
+  const when = input.at ?? (marked ? post.live_at : ctx.now)
+  if (marked && post.live_url === url && post.live_at === when) return getPost(ctx, id)
   same(post, input.version)
   check(post.status === 'approved', 'Approve this post first.', 409, {}, 'not-ready')
-  const url = cleanLink(input.url ?? '')
-  const when = input.at ?? ctx.now
   check(when <= ctx.now + MINUTE && when > ctx.now - 400 * 86_400_000, 'Choose a time in the past.', 422)
   const open = openRow(ctx.db, id)
   check(!open || ['reminded', 'no-link', 'unknown', 'off'].includes(open.code), 'This post is still on its way. Take it back first.', 409, {}, 'open')
   // Also the delivery that failed: the post is online, so nothing is left to try again.
-  const delivery = open ?? (post.delivery === 'failed' ? lastRow(ctx.db, id) : undefined)
+  const row = open ?? (post.delivery === 'failed' ? lastRow(ctx.db, id) : undefined)
+  const delivery = marked ? markOf(ctx, id).delivery : row?.id
   ctx.db.tx(() => {
-    if (delivery) ctx.db.run("UPDATE deliveries SET state='sent', code='', note='', live_at=?, live_url=?, next_at=NULL, updated_at=? WHERE id=?", when, url, ctx.now, delivery.id)
+    if (delivery) ctx.db.run("UPDATE deliveries SET state='sent', code='', note='', live_at=?, live_url=?, next_at=NULL, updated_at=? WHERE id=?", when, url, ctx.now, delivery)
     savePost(ctx, id, { delivery: 'live', delivery_code: 'marked', delivery_note: '', live_at: when, live_url: url })
-    event(ctx, post as any, 'live', '', { by: 'hand', url, ...(delivery ? { delivery: delivery.id } : {}) })
+    if (marked) event(ctx, post as any, 'corrected', url)
+    else event(ctx, post as any, 'live', '', { by: 'hand', url, delivery, was: { post: pick(post, 'delivery', 'delivery_code', 'delivery_note'), row: row ? pick(row, 'state', 'code', 'note') : null } })
     audit(ctx, 'post.marked-posted', { type: 'post', id, name: post.title }, '', { url })
+  })
+  return getPost(ctx, id)
+}
+
+/** The mark was a mistake. The post stands again where it stood before, also when it waits at Buffer for somebody to look. */
+export function unmarkPosted(ctx: Ctx, id: string, input: Versioned): PostFull {
+  const post = person(ctx, id)
+  if (post.delivery !== 'live') return getPost(ctx, id)
+  check(post.delivery_code === 'marked', 'The network confirmed that this post is online.', 409, {}, 'live')
+  same(post, input.version)
+  const { delivery, was } = markOf(ctx, id)
+  ctx.db.tx(() => {
+    if (delivery && was?.row)
+      ctx.db.run("UPDATE deliveries SET state=?, code=?, note=?, live_at=NULL, live_url='', next_at=?, updated_at=? WHERE id=?", was.row.state, was.row.code, was.row.note, was.row.state === 'failed' ? null : ctx.now, ctx.now, delivery)
+    savePost(ctx, id, { delivery: 'none', delivery_code: '', delivery_note: '', ...was?.post, live_at: null, live_url: '' })
+    event(ctx, post as any, 'unmarked')
+    audit(ctx, 'post.mark-removed', { type: 'post', id, name: post.title })
+  })
+  if (delivery) wake(ctx.app)
+  return getPost(ctx, id)
+}
+
+/** Other words went out than the approved ones, and now somebody knows. The history keeps what went out. */
+export function sawWords(ctx: Ctx, id: string, input: Versioned): PostFull {
+  const post = person(ctx, id)
+  if (post.delivery !== 'live' || post.delivery_code !== 'edited') return getPost(ctx, id)
+  same(post, input.version)
+  ctx.db.tx(() => {
+    ctx.db.run("UPDATE deliveries SET code='', updated_at=? WHERE post_id=? AND state='sent' AND code='edited'", ctx.now, id)
+    savePost(ctx, id, { delivery_code: '', delivery_note: '' })
+    audit(ctx, 'post.words-seen', { type: 'post', id, name: post.title })
   })
   return getPost(ctx, id)
 }
@@ -159,7 +200,7 @@ export function letGo(ctx: Ctx, id: string, input: Versioned): PostFull {
   check(open?.code === 'off', 'Take this post back instead.', 409)
   ctx.db.tx(() => {
     ctx.db.run("UPDATE deliveries SET state='recalled', note='removed by hand', next_at=NULL, updated_at=? WHERE id=?", ctx.now, open.id)
-    savePost(ctx, id, { delivery: 'none', delivery_code: '', delivery_note: '', external_id: null })
+    savePost(ctx, id, { delivery: 'none', delivery_code: '', delivery_note: '', external_id: null, taken_back_at: ctx.now })
     event(ctx, post as any, 'taken_back', '', { delivery: open.id, by: 'hand' })
     audit(ctx, 'post.taken-back', { type: 'post', id, name: post.title }, '', { byHand: true })
   })

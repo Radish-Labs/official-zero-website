@@ -103,7 +103,18 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
         </div>
       </div>
     )
-  if (post.delivery === 'live') return <div className="rv-acts">{line(t('This post is live, so nothing is left to decide.'))}</div>
+  const next = onward && (
+    <Button key="onward" tall kind="main" busy={onward.busy} disabled={busy && !onward.busy} onClick={onward.run}>
+      {onward.label}
+    </Button>
+  )
+  if (post.delivery === 'live')
+    return (
+      <div className="rv-acts">
+        {line(onward ? onward.say : t('This post is live, so nothing is left to decide.'))}
+        {next && <div>{next}</div>}
+      </div>
+    )
   const submit = can.create && ['draft', 'sent_back'].includes(post.status) && (!can.approve || post.status === 'draft')
   if (submit)
     return (
@@ -152,11 +163,7 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
         <div>
           {hold}
           {back}
-          {onward && (
-            <Button key="onward" tall kind="main" busy={onward.busy} disabled={busy && !onward.busy} onClick={onward.run}>
-              {onward.label}
-            </Button>
-          )}
+          {next}
         </div>
       </div>
     )

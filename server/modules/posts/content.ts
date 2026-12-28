@@ -2,10 +2,11 @@ import type { Ctx } from '../../core/ctx.ts'
 import { check, fail } from '../../core/errors.ts'
 import { digestOf } from '../../core/ids.ts'
 import { json, type Row } from '../../core/db.ts'
-import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
-import { asRead, asTyped, chooseFormat, linkPlace } from '../../../shared/compose.ts'
+import { PLATFORMS, formatRule, showsTitle, type Platform } from '../../../shared/platforms.ts'
+import { asRead, asTyped, chooseFormat } from '../../../shared/compose.ts'
 import { tidyOptions } from '../../../shared/publish.ts'
-import type { Media, MediaItem, PostContent } from '../../../shared/posts.ts'
+import { issuesOf, type Issue, type Media, type MediaItem, type PostContent } from '../../../shared/posts.ts'
+import { placesIn } from '../campaigns/leads.ts'
 
 /** What somebody may send for a post. Media is a list of library files. */
 export type PostInput = {
@@ -72,6 +73,7 @@ export function mediaItems(ctx: Pick<Ctx, 'db' | 'brand'>, media: Media[], known
       height: a.height,
       durationMs: a.duration_ms,
       bytes: a.bytes,
+      codec: a.codec,
       thumb: !!a.thumb,
       poster: !!a.poster,
       title: a.title,
@@ -93,7 +95,7 @@ export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent & 
   }
   const options = input.options ?? before?.options ?? {}
   // Without a new text, the old one stays, but not the old link under it.
-  const caption = input.caption ?? (before ? (linkPlace(before) === 'caption' ? asTyped(before.caption, before.link) : before.caption) : '')
+  const caption = input.caption ?? (before ? asTyped(before) : '')
   // Where a link only works inside the text it has to stand there, whoever wrote the post.
   return asRead({
     platform: account.platform,
@@ -108,6 +110,18 @@ export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent & 
   })
 }
 
+const DEAD = { off: 'The link “{name}” is switched off. Choose another one, or switch it on again.', gone: 'The link leads to “{name}”, and that page was deleted. Choose another one.' }
+/** What stops this post, and what its reviewer should know: the rules of the network, and what only the server sees. */
+export function issuesFor(ctx: Ctx, content: PostContent & { platform: Platform }): Issue[] {
+  const out: Issue[] = []
+  if (ctx.db.get('SELECT archived_at FROM accounts WHERE id=?', content.accountId)?.archived_at) out.push({ level: 'block', message: 'This account has been removed. Choose another one.' })
+  for (const { dead, name } of placesIn(ctx, [content.link, content.caption, content.firstComment].join(' '))) {
+    if (dead === 'offline') out.push({ level: 'warn', message: 'The link leads to “{name}”, which is not online. Publish that page before this goes out.', vars: { name } })
+    else if (dead) out.push({ level: 'block', message: DEAD[dead], vars: { name } })
+  }
+  return [...out, ...issuesOf(content.platform, content)]
+}
+
 /**
  * The fingerprint of what the public would see. An approval keeps this value, and sending compares it again. Files count by
  * their content, so replacing a photo with another one of the same name is a change.
@@ -117,7 +131,7 @@ export function digestContent(ctx: Pick<Ctx, 'db'>, content: PostContent & { pla
   return digestOf({
     account: content.accountId,
     format: content.format,
-    title: rule.title ? content.title : undefined,
+    title: showsTitle(content.platform, content.media) ? content.title : undefined,
     caption: content.caption,
     firstComment: rule.firstComment ? content.firstComment : '',
     link: content.link,

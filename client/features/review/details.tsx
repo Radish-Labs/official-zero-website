@@ -7,7 +7,7 @@ import { Alert, Dot, Timeline, ago, nameOf } from '../../ui/data.tsx'
 import { useNow } from '../../ui/dates.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { Why } from '../../ui/overlay.tsx'
-import type { PostFull } from '../../../shared/posts.ts'
+import { stands, type PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { optionTexts } from '../previews/options.ts'
 import { rich } from '../previews/parts.tsx'
@@ -50,9 +50,10 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
   const captionShown = compared && compared.caption !== post.caption
   const options = compared && JSON.stringify(compared.options) !== JSON.stringify(post.options) ? [] : optionTexts(post.options)
   const last = post.events.find((event) => ['created', 'submitted', 'revised', 'approved', 'sent_back', 'held', 'released', 'restored', 'undone'].includes(event.kind))
+  const suggests = stands(post) && !can.approve
   const date = !settled && can.create && (
-    <Button kind="ghost" small onClick={onDate} aria-label={post.scheduledAt === null ? t('Choose a time') : post.status === 'approved' && !can.approve ? t('Suggest a different time') : t('Change the date')}>
-      {post.scheduledAt === null ? t('Choose') : post.status === 'approved' && !can.approve ? t('Suggest') : t('Change')}
+    <Button kind="ghost" small onClick={onDate} aria-label={suggests ? t('Suggest a different time') : post.scheduledAt === null ? t('Choose a time') : t('Change the date')}>
+      {suggests ? t('Suggest') : post.scheduledAt === null ? t('Choose') : t('Change')}
     </Button>
   )
   return (
@@ -123,7 +124,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
             <dd className="rv-also">
               {post.siblings.map((one) => (
                 <button key={one.id} type="button" onClick={() => onOpen(one.id)}>
-                  <PlatformIcon platform={one.platform} size={16} />
+                  <PlatformIcon platform={one.platform} size={16} named />
                   <span className="clip">{one.handle}</span>
                   <State board={one.board} />
                 </button>
@@ -164,7 +165,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
         </Alert>
       )}
 
-      {(post.status === 'approved' || settled) && <Publishing post={post} account={account} may={can.approve} doing={doing} onStep={onStep} onDate={onDate} />}
+      {(post.status === 'approved' || settled) && <Publishing post={post} may={can.approve} doing={doing} onStep={onStep} onDate={onDate} />}
 
       {post.note && (
         <section className="rv-part">
@@ -260,7 +261,7 @@ function History({ post, looking, onLook }: { post: PostFull; looking: Props['lo
   for (const event of post.events) if (['created', 'submitted', 'revised', 'restored'].includes(event.kind)) began.set(event.revision, event.id)
   const items = post.events.map((event) => {
     const own = began.get(event.revision) === event.id && post.revisions.some((one) => one.revision === event.revision)
-    const { icon, title } = eventWords(event)
+    const { icon, title, note } = eventWords(event)
     // A new version that goes to review right away is two steps with the same words. Once is enough.
     const twice = event.kind === 'submitted' && post.events.some((other) => other.kind === 'revised' && other.at === event.at && other.note === event.note)
     return {
@@ -278,7 +279,7 @@ function History({ post, looking, onLook }: { post: PostFull; looking: Props['lo
           )}
         </>
       ),
-      body: (!twice && event.note) || undefined,
+      body: (!twice && note) || undefined,
     }
   })
   return (

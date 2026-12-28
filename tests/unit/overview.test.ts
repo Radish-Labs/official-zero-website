@@ -201,7 +201,7 @@ test('the to-do list follows what the person may do', async () => {
   const { ids } = createPosts(creator, { posts: [{ accountId: kit.account('zero', 'instagram'), format: 'feed', title: 'Kopi susu', caption: 'Kopi susu tanpa gula.', media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: 'Kopi' }], scheduledAt: tomorrow }], submit: true } as any) as any
   const forApprover = attentionOf(kit.ctx('zero', 'approver'))
   const review = forApprover.find((x) => x.key === 'posts.review')
-  assert.equal(review?.to, `/review/${ids[0]}`)
+  assert.equal(review?.to, `/review/${ids[0]}?from=overview&board=review`)
   assert.equal(attentionOf(creator).some((x) => x.key === 'posts.review'), false, 'a writer cannot approve')
   const gap = attentionOf(creator).find((x) => x.key === 'posts.gap')
   assert.equal(gap?.vars?.n, 6)

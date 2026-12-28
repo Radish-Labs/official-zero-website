@@ -8,7 +8,7 @@ import { seed as seedLibrary } from '../../dev/seed/library.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import * as media from '../../server/modules/media/service.ts'
 import type { Problem } from '../../server/core/errors.ts'
-import { PLATFORMS, PLATFORM_IDS, type Platform } from '../../shared/platforms.ts'
+import { PLATFORMS, PLATFORM_IDS, linkPlace, type Platform } from '../../shared/platforms.ts'
 import { blocks, issuesOf, type MediaItem } from '../../shared/posts.ts'
 import type { TrackLink } from '../../shared/campaigns.ts'
 import { CATEGORIES, optionWords, optionsOf, tidyOptions } from '../../shared/publish.ts'
@@ -38,7 +38,6 @@ import {
   isMaterial,
   isMissing,
   linkFor,
-  linkPlace,
   mergeTheirs,
   outcomeOf,
   ownParts,
@@ -269,15 +268,41 @@ test('every check of the server has a place in the form', () => {
   const long = 'a'.repeat(70_000)
   const everything = [
     [], [photo()], [photo(), photo()], Array.from({ length: 40 }, photo), [upright()], [wide()], [file('document')], [photo(), upright()],
-    [file('image', 300, 300, { bytes: 60_000_000 })], [file('image', 100, 4000)], [file('image', 4000, 100)], [file('video', 720, 1280, { durationMs: 100 })], [file('video', 720, 1280, { durationMs: 90_000_000 })],
+    [file('image', 300, 300, { bytes: 60_000_000 })], [file('image', 100, 4000)], [file('image', 4000, 100)], [file('video', 720, 1280, { durationMs: 100 })], [file('video', 720, 1280, { durationMs: 90_000_000, codec: 'hvc1' })],
   ]
   for (const platform of PLATFORM_IDS)
     for (const format of [...PLATFORMS[platform].formats.map((f) => f.id), 'nonsense' as any])
       for (const files of everything)
-        for (const caption of ['', long, 'https://zerofoods.id ' + '#a1 '.repeat(40)])
-          for (const issue of issuesOf(platform, { format, title: caption, caption, firstComment: 'x', link: '', media: files })) messages.set(issue.message, spotOf(issue))
-  assert.ok(messages.size > 18, `only ${messages.size} kinds of remarks were seen`)
+        for (const caption of ['', long, '<https://zerofoods.id> ' + '#a1 '.repeat(40)])
+          for (const issue of issuesOf(platform, { format, title: caption, caption, firstComment: long, link: 'https://zerofoods.id', media: files })) messages.set(issue.message, spotOf(issue))
+  assert.ok(messages.size > 26, `only ${messages.size} kinds of remarks were seen`)
   for (const [message, spot] of messages) if (spot === 'media') assert.match(message, /photo|video|file|fit|slide/i, `“${message}” shows under the files`)
+})
+
+test('what a network leaves out or refuses is said before anybody approves it', () => {
+  const say = (platform: Platform, format: string, media: MediaItem[], more: object = {}) =>
+    issuesOf(platform, { format: format as any, title: 'Judul', caption: 'Halo', firstComment: '', link: '', media, ...more }).map((issue) => `${issue.level}: ${issue.message}`)
+  const comment = { firstComment: 'Resep lengkap ada di profil.' }
+  const noComment = 'warn: {platform} has no first comment for this format, so it is left out.'
+  for (const [platform, format, media] of [['facebook', 'reel', upright()], ['facebook', 'story', photo()], ['instagram', 'story', photo()]] as const) assert.ok(say(platform, format, [media], comment).includes(noComment), `${platform} ${format}`)
+  for (const [platform, format, media] of [['facebook', 'feed', photo()], ['instagram', 'reel', upright()]] as const) assert.deepEqual(say(platform, format, [media], comment), [], `${platform} ${format}`)
+  const link = { link: 'https://zerofoods.id/go/mn4qve' }
+  const noLink = 'warn: The link does not go out with this post. Put it in the bio, where people can tap it.'
+  for (const [platform, format, media] of [['instagram', 'feed', photo()], ['tiktok', 'video', upright()], ['youtube', 'short', upright()], ['facebook', 'story', photo()]] as const) assert.ok(say(platform, format, [media], link).includes(noLink), `${platform} ${format}`)
+  for (const [platform, format, media] of [['facebook', 'feed', [photo()]], ['threads', 'text', []], ['youtube', 'video', [wide()]]] as const) assert.deepEqual(say(platform, format, [...media], link), [], `${platform} ${format}`)
+
+  // Instagram refuses these shapes, and Facebook only cuts them.
+  assert.deepEqual(say('instagram', 'feed', [file('image', 1080, 1440)]), ['block: Photo {n} is too tall for {platform}. Crop it to 4:5.'])
+  assert.deepEqual(say('instagram', 'carousel', [photo(), file('image', 2400, 1000)]).filter((one) => one.startsWith('block')), ['block: Photo {n} is too wide for {platform}. Crop it to 1.91:1.'])
+  assert.deepEqual(say('facebook', 'feed', [file('image', 1080, 1440)]), [])
+
+  const large = 'block: File {n} is too large for {platform}. The limit is {mb} MB.'
+  assert.deepEqual(say('tiktok', 'carousel', [file('image', 1080, 1920, { bytes: 12_000_000 })]), [large])
+  assert.deepEqual(say('instagram', 'reel', [file('video', 1080, 1920, { bytes: 320_000_000 })]), [large])
+  assert.deepEqual(say('linkedin', 'feed', [file('document', 1080, 1080, { bytes: 110_000_000 })]), [large])
+
+  const often = 'warn: Video {n} is saved as HEVC, like iPhones do, and that often fails. Export it as H.264 to be sure.'
+  assert.deepEqual(['hvc1', 'avc1', null].map((codec) => say('instagram', 'reel', [file('video', 720, 1280, { codec })])), [[often], [], []])
 })
 
 test('the same remark for several accounts is one remark, and what is only missing stays quiet', () => {

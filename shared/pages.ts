@@ -769,6 +769,24 @@ function linksIn(doc: PageDoc): { block: string; field: string; href: string; wo
 }
 const plainInline = (parts: Inline[]): string => parts.map((p) => (p.t === 'text' ? p.v : p.t === 'br' ? ' ' : plainInline(p.c))).join('')
 
+/** The path of an address on the brand's own website, or null for every other place. */
+function ownPath(value: string, brand: BrandId): string | null {
+  const href = cleanHref(value)
+  if (href.startsWith('/')) return href
+  const url = href.startsWith('https://') ? new URL(href) : null
+  return url && BRANDS[brand].hosts.includes(url.hostname) ? url.pathname : null
+}
+/** Where a page sends people on our own websites: to a page or a campaign link by its id, or to a path. */
+export function leadsOf(doc: PageDoc, brand: BrandId): { page?: string; link?: string; path?: string }[] {
+  const buttons = doc.blocks.flatMap(buttonsIn)
+  const paths = [...buttons.filter((b) => b.kind === 'website').map((b) => b.value), ...linksIn(doc).map((l) => l.href)].map((href) => ownPath(href, brand))
+  return [
+    ...buttons.filter((b) => b.kind === 'page').map((b) => ({ page: b.value })),
+    ...buttons.filter((b) => b.kind === 'link').map((b) => ({ link: b.value })),
+    ...paths.filter((path) => path !== null).map((path) => ({ path })),
+  ]
+}
+
 export const EMPTY_BLOCK = 'The block “{name}” is empty. Fill it in or delete it.'
 /** What stands between this page and the public. `block` stops it from being submitted, `warn` is for a person to judge. */
 export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
@@ -870,13 +888,9 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
   }
   for (const link of linksIn(doc)) {
     const more = { block: link.block, field: link.field }
-    const href = cleanHref(link.href)
-    if (!href) add('block', 'The link “{words}” does not work. Start it with https:// or /', { ...more, vars: { words: link.words } })
-    else if (href.startsWith('/')) pathIssue(href, link.words, more)
-    else if (href.startsWith('https://')) {
-      const url = new URL(href)
-      if (BRANDS[facts.brand].hosts.includes(url.hostname)) pathIssue(url.pathname, link.words, more)
-    }
+    const path = ownPath(link.href, facts.brand)
+    if (!cleanHref(link.href)) add('block', 'The link “{words}” does not work. Start it with https:// or /', { ...more, vars: { words: link.words } })
+    else if (path) pathIssue(path, link.words, more)
   }
 
   const claims = new Map<string, Piece | undefined>()
@@ -1015,7 +1029,8 @@ export type PageFull = PageCard & {
   campaignId: string | null
   /** The version that the last reviewer decided on, to compare with. */
   before: { revision: number; doc: PageDoc } | null
-  revisions: { revision: number; by: Stamp; at: number; note: string; approved: boolean; live: boolean }[]
+  /** `approved`: somebody approved it, and nobody sent it back since. `again`: it was online before, so it can go there again. */
+  revisions: { revision: number; by: Stamp; at: number; note: string; approved: boolean; live: boolean; again: boolean }[]
   events: PageEvent[]
   issues: PageIssue[]
   media: PageMedia
@@ -1024,6 +1039,8 @@ export type PageFull = PageCard & {
   /** Campaign links that lead to this page. */
   links: number
 }
+/** An approved post, or a page that is approved or online, with a button or link to this page. */
+export type PageLead = { kind: 'post' | 'page'; id: string; title: string; online: boolean }
 /** Everything that buttons and links can point to. */
 export type PageChoices = {
   pages: { id: string; kind: PageKind; title: string; path: string; online: boolean; mine: boolean }[]

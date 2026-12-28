@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom'
 import { Button, IconButton, cx } from './controls.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { Net } from './net.tsx'
 import { Link } from '../app/router.tsx'
 import { t } from '../app/i18n.ts'
 
@@ -24,13 +25,17 @@ const stack: symbol[] = []
 export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, active = true) {
   const latest = useRef(close)
   latest.current = close
+  // A field with autoFocus has the focus before the effect runs, so what had it is noted here too.
+  const opener = useRef(document.activeElement as HTMLElement | null)
   useEffect(() => {
     if (!active) return
     const me = Symbol()
     stack.push(me)
-    const before = document.activeElement as HTMLElement | null
-    const list = () => [...(box.current?.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]') ?? [])].filter((el) => el.offsetParent !== null || el === document.activeElement)
-    if (!box.current?.contains(document.activeElement)) (box.current?.querySelector<HTMLElement>('[autofocus],[data-autofocus]') ?? (isPhone() ? box.current : (list()[0] ?? box.current)))?.focus({ preventScroll: true })
+    const inside = box.current?.contains(document.activeElement)
+    const before = inside ? opener.current : (document.activeElement as HTMLElement | null)
+    // Only what Tab itself would stop at: of the days in a month and the tabs of the settings that is one.
+    const list = () => [...(box.current?.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]') ?? [])].filter((el) => el.tabIndex >= 0 && (el.offsetParent !== null || el === document.activeElement))
+    if (!inside) (box.current?.querySelector<HTMLElement>('[autofocus],[data-autofocus]') ?? (isPhone() ? box.current : (list()[0] ?? box.current)))?.focus({ preventScroll: true })
     const keys = (event: KeyboardEvent) => {
       if (stack.at(-1) !== me) return
       if (event.key === 'Escape') {
@@ -39,7 +44,7 @@ export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, 
         latest.current()
       } else if (event.key === 'Tab') {
         const items = list()
-        if (!items.length) return
+        if (!items.length) return event.preventDefault()
         const first = items[0]
         const last = items.at(-1)!
         if (event.shiftKey && (document.activeElement === first || document.activeElement === box.current)) (event.preventDefault(), last.focus())
@@ -57,7 +62,8 @@ export function useLayer(box: RefObject<HTMLElement | null>, close: () => void, 
 /** True while a dialog, sheet or menu is open, so that page shortcuts stay quiet. */
 export const layerOpen = () => stack.length > 0
 
-function Scrim({ children, close }: { children: ReactNode; close: () => void }) {
+/** The dark ground behind a dialog. A press beside the dialog closes it. */
+export function Scrim({ children, close }: { children: ReactNode; close: () => void }) {
   const pressed = useRef(false)
   return createPortal(
     <div
@@ -87,7 +93,7 @@ export function Dialog({ title, note, close, children, footer, size, className }
           </div>
           <IconButton icon="close" label={t('Close')} onClick={close} />
         </header>
-        {children}
+        <Net part>{children}</Net>
         {footer && <footer>{footer}</footer>}
       </div>
     </Scrim>
@@ -109,14 +115,16 @@ export function Sheet({ title, note, close, children, footer, actions, wide, tal
           {actions}
           <IconButton icon="close" label={t('Close')} onClick={close} />
         </header>
-        <div className="sheet-body">{children}</div>
+        <div className="sheet-body">
+          <Net part>{children}</Net>
+        </div>
         {footer && <footer>{footer}</footer>}
       </div>
     </Scrim>
   )
 }
 
-export function Confirm({ title, note, yes, danger, busy, onYes, close }: { title: string; note?: ReactNode; yes: string; danger?: boolean; busy?: boolean; onYes: () => void; close: () => void }) {
+export function Confirm({ title, note, yes, danger, busy, onYes, close, children }: { title: string; note?: ReactNode; yes: string; danger?: boolean; busy?: boolean; onYes: () => void; close: () => void; children?: ReactNode }) {
   return (
     <Dialog
       title={title}
@@ -131,11 +139,12 @@ export function Confirm({ title, note, yes, danger, busy, onYes, close }: { titl
       }
     >
       {note && <p className="soft">{note}</p>}
+      {children}
     </Dialog>
   )
 }
 
-/** Puts a box next to what opened it, and keeps it inside the window. */
+/** Puts a box next to what opened it, and keeps it inside the window. Measured before the page is painted, so the box is never hidden and can take the focus. */
 function useSpot(anchor: { x: number; y: number } | HTMLElement | null, box: RefObject<HTMLElement | null>, align: 'start' | 'end') {
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null)
   useLayoutEffect(() => {
@@ -178,7 +187,7 @@ export function Menu({ items, anchor, close, align = 'end', label }: { items: (M
       role="menu"
       aria-label={label}
       tabIndex={-1}
-      style={phone ? undefined : { ...spot, visibility: spot ? 'visible' : 'hidden' }}
+      style={spot ?? undefined}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
         event.preventDefault()
@@ -238,7 +247,7 @@ export function Popover({ anchor, close, children, align = 'start', label }: { a
     return () => document.removeEventListener('pointerdown', away, true)
   }, [phone, close, anchor])
   const panel = (
-    <div ref={box} className={cx('pop', phone && 'is-sheet')} role="dialog" aria-label={label} tabIndex={-1} style={phone ? undefined : { ...spot, visibility: spot ? 'visible' : 'hidden' }}>
+    <div ref={box} className={cx('pop', phone && 'is-sheet')} role="dialog" aria-label={label} tabIndex={-1} style={spot ?? undefined}>
       {children}
     </div>
   )

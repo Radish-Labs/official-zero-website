@@ -1,4 +1,4 @@
-import { app, check, until } from './kit.mjs'
+import { app, check, misfits, until } from './kit.mjs'
 
 /**
  * Brands stay apart: in the menu, in the address, in the data and for apps. A brand that somebody does not belong to answers exactly
@@ -50,11 +50,48 @@ export async function run({ demo, as, phone, picture }) {
     sari.api('/api/b/zfit/posts', 'POST', { posts: [{ accountId: 'ac_zero_ig', caption: 'Salah merek' }] }),
   ])
   check(crossed.every((r) => r.status === 404), 'nothing crosses over', crossed.map((r) => [r.status, r.body]))
+  // The start page belongs to no brand. The settings open there too, and ask for one where they need it.
+  await sari.goto('/')
+  await sari.getByRole('button', { name: 'Settings' }).first().click()
+  const settings = sari.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'Team' }).click()
+  await settings.getByText('Putri').first().waitFor()
+  await settings.getByRole('group', { name: 'Which brand?' }).getByRole('button', { name: 'ZFIT' }).click()
+  await settings.getByText('Rani').first().waitFor()
+  check((await settings.getByText('Putri').count()) === 0, 'the team of ZFIT is not the one of ZERO')
+  await picture(sari, '2-settings-without-a-brand')
+  await settings.getByRole('tab', { name: 'Claude & ChatGPT' }).click()
+  await settings.getByRole('button', { name: 'Brand voice' }).click()
+  await settings.getByRole('group', { name: 'Which brand?' }).getByRole('button', { name: 'ZFIT', pressed: true }).waitFor()
+
+  // The menu of brands also works without a mouse: it takes the focus, and gives it back.
   await sari.goto('/zero/calendar')
-  await (phone ? sari.getByRole('button', { name: /^ZERO|Change brand/ }) : sari.getByRole('button', { name: /Change brand/ })).first().click()
-  await picture(sari, '2-choose-a-brand')
+  const change = sari.getByRole('button', { name: 'Change brand. Now: ZERO' })
+  const focus = () => sari.evaluate(() => document.activeElement.getAttribute('role') ?? document.activeElement.getAttribute('aria-label'))
+  if (phone) await change.click()
+  else {
+    await change.focus()
+    await sari.keyboard.press('Enter')
+    await until('the menu has the focus', async () => (await focus()) === 'menuitem')
+    await sari.keyboard.press('Escape')
+    await until('the button has it again', async () => (await focus()) === 'Change brand. Now: ZERO')
+    await sari.keyboard.press('Enter')
+  }
+  await picture(sari, '3-choose-a-brand')
   await sari.getByRole('menuitem', { name: 'ZFIT' }).click()
   await sari.waitForURL(/\/zfit/)
+
+  // Every page says which brand it is, and everything on it fits: on a phone, and on a tablet that stands upright. Indonesian is longer.
+  const small = await as('sari', { lang: 'id' })
+  if (!phone) await small.setViewportSize({ width: 768, height: 1024 })
+  for (const part of ['', '/calendar', '/library', '/campaigns', '/pages', '/live', '/analytics', '/profit', '/connections']) {
+    await small.goto(`/zfit${part}`)
+    await small.getByRole('button', { name: 'Ganti brand. Sekarang: ZFIT' }).waitFor()
+    await small.waitForLoadState('networkidle')
+    const wrong = await misfits(small)
+    check(!wrong.length, `/zfit${part} fits`, wrong)
+  }
+  await picture(small, '4-connections')
   await sari.goto('/zfit/calendar')
   await sari.locator('[data-day] [data-post]').first().waitFor()
   check(!/zerofoods\.demo/.test(await sari.locator('main, .so-main, body').first().innerText()), 'the calendar of ZFIT has no ZERO account')

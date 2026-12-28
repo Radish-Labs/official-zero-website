@@ -1,10 +1,10 @@
 import type { App } from '../../core/app.ts'
 import { Reply, sameOrigin } from '../../core/http.ts'
-import { closedCookie, maybeActor, openSession } from '../../core/sessions.ts'
+import { closedCookie, knownBrowser, maybeActor, openSession } from '../../core/sessions.ts'
 import { sameText } from '../../core/ids.ts'
 import * as people from './service.ts'
 
-const withCookie = (cookie: string, body: unknown = { ok: true }) =>
+const withCookie = (cookie: string | string[], body: unknown = { ok: true }) =>
   new Reply(JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': cookie })
 
 export function peopleRoutes(app: App) {
@@ -17,13 +17,18 @@ export function peopleRoutes(app: App) {
   })
   r.post('/api/sign-in', 'public', async (call) => {
     sameOrigin(app, call.req)
-    const id = await people.signIn(app, call.ip, await call.body(4000))
+    const id = await people.signIn(app, call.ip, await call.body(4000), knownBrowser(app, call.req))
     return withCookie(openSession(app, call.req, id))
   })
   r.post('/api/set-up', 'public', async (call) => {
     sameOrigin(app, call.req)
     const id = await people.setUp(app, call.ip, await call.body(4000))
     return withCookie(openSession(app, call.req, id))
+  })
+  r.post('/api/recover', 'public', async (call) => {
+    sameOrigin(app, call.req)
+    const owner = await people.recover(app, call.ip, await call.body(4000))
+    return withCookie(openSession(app, call.req, owner.id), { login: owner.login })
   })
   r.post('/api/sign-out', 'public', (call) => {
     sameOrigin(app, call.req)

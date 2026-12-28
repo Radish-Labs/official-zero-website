@@ -54,9 +54,12 @@ export async function openWorld(now = Date.parse('2026-12-28T03:00:00Z')): Promi
 
 export class Browser {
   world: World
-  cookie = ''
+  private jar = new Map<string, string>()
   constructor(world: World) {
     this.world = world
+  }
+  get cookie() {
+    return [...this.jar].map(([name, value]) => `${name}=${value}`).join('; ')
   }
   static async as(world: World, login: string): Promise<Browser> {
     const browser = new Browser(world)
@@ -71,8 +74,11 @@ export class Browser {
       headers: { ...(this.cookie ? { Cookie: this.cookie } : {}), Origin: this.world.origin, 'X-ZFM': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    const set = res.headers.getSetCookie?.()[0]
-    if (set) this.cookie = set.split(';')[0]
+    for (const set of res.headers.getSetCookie()) {
+      const [, name, value] = set.match(/^([^=]+)=([^;]*)/)!
+      if (value) this.jar.set(name, value)
+      else this.jar.delete(name)
+    }
     return res
   }
   async json<T = any>(method: string, path: string, body?: unknown): Promise<T> {

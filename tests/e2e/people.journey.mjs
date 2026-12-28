@@ -1,20 +1,21 @@
-import { DEVICES, check, until } from './kit.mjs'
+import { DEVICES, app, check, until } from './kit.mjs'
 
 /**
  * A new colleague: the manager makes a link, the colleague chooses a password through it and works at once. Later the role changes,
- * the password is forgotten, and in the end the person leaves the team.
+ * the password is forgotten, and in the end the person leaves the team. The owner, whom no manager can help, forgets the password too.
  */
 export const name = 'a new colleague, from the invitation to the last day'
 
 export async function run({ demo, as, device, phone, browser, picture }) {
   const sari = await as('sari')
-  const team = async () => {
-    await sari.goto('/zero')
+  const settings = async (page, tab) => {
+    await page.goto('/zero')
     // On a phone the settings are behind the card with the own name, as in Store Ops.
-    if (phone) await sari.getByRole('button', { name: 'Menu' }).click()
-    await sari.getByRole('button', { name: phone ? 'Your account' : 'Settings' }).first().click()
-    await sari.getByRole('dialog').getByText('Team', { exact: true }).click()
+    if (phone) await page.getByRole('button', { name: 'Menu' }).click()
+    await page.getByRole('button', { name: phone ? 'Your account' : 'Settings' }).first().click()
+    await page.getByRole('dialog').getByRole('tab', { name: tab }).click()
   }
+  const team = () => settings(sari, 'Team')
   const box = () => sari.getByRole('dialog').last()
   await team()
   await box().getByRole('button', { name: 'Add', exact: true }).click()
@@ -25,9 +26,25 @@ export async function run({ demo, as, device, phone, browser, picture }) {
   await box().getByText('Bayu is added').waitFor()
   const link = await box().getByLabel('Link', { exact: true }).inputValue()
   check(link.startsWith(demo.url + '/join/'), 'the link leads to this dashboard', link)
+  const ends = (days) => new RegExp(`until \\w+, ${new Date(Date.now() + days * 86_400_000 + 7 * 3600_000).getUTCDate()} `)
+  check(ends(7).test(await box().innerText()), 'it says until when the link works', await box().innerText())
   await picture(sari, '1-link')
   await box().getByRole('button', { name: 'Done' }).click()
   await box().getByText('Has a link that was not opened yet').waitFor()
+
+  // A username that somebody has already: the form says who that is, so nobody comes in under the name of somebody else.
+  await box().getByRole('button', { name: 'Add', exact: true }).click()
+  await box().getByLabel('Name', { exact: true }).fill('Agus Salim')
+  await box().getByLabel('Email or username').fill('agus')
+  sari.expect(/409 POST .*\/team$/)
+  await box().getByRole('button', { name: 'Make a link' }).click()
+  await box().getByText('This username belongs to Agus.').waitFor()
+  await picture(sari, '1-taken')
+  const inside = async () => (await sari.api('/api/b/zero/team')).body.map((one) => one.name)
+  check(!(await inside()).includes('Agus'), 'nobody was added yet')
+  await box().getByRole('button', { name: 'Add Agus' }).click()
+  await sari.getByText('Agus can now open ZERO').waitFor()
+  check((await inside()).includes('Agus'), 'after a yes the person is added')
 
   // Bayu opens it on a device of their own, where nobody is signed in.
   const context = await browser.newContext({ ...DEVICES[device], locale: 'id-ID', timezoneId: 'Asia/Jakarta' })
@@ -78,6 +95,7 @@ export async function run({ demo, as, device, phone, browser, picture }) {
   await box().getByRole('button', { name: /Bayu/ }).click()
   await box().getByRole('button', { name: 'Make a link' }).click()
   const again = await box().getByLabel('Link', { exact: true }).inputValue()
+  check(ends(1).test(await box().innerText()), 'a link for a new password works for one day, and says so', await box().innerText())
   await bayu.goto(again)
   await bayu.getByText('Pilih kata sandi baru.').waitFor()
   await choose('kata-sandi-baru-bayu')
@@ -93,5 +111,35 @@ export async function run({ demo, as, device, phone, browser, picture }) {
   await box().getByRole('button', { name: 'Remove Bayu?' }).click()
   await until('Bayu is out', () => bayu.evaluate(async () => [401, 404].includes((await fetch('/api/b/zero/posts')).status)))
   check(!errors.length, 'the pages of Bayu work without errors', errors)
+
+  // Putri changes the password herself. Claude has keys of its own, so the page asks about it.
+  const putri = await as('putri')
+  const claude = await app(demo, 'putri', { brands: ['zero'] })
+  await settings(putri, 'Your account')
+  const account = () => putri.getByRole('dialog').last()
+  await account().getByText('Apps that work for you').waitFor()
+  await picture(putri, '4-account')
+  await account().getByRole('button', { name: 'Change password' }).click()
+  await account().getByLabel('Current password').fill('demo-marketing')
+  await account().getByLabel('New password').fill('empat kata yang acak')
+  await account().getByRole('button', { name: 'Save' }).click()
+  await account().getByText('These apps still work for you').waitFor()
+  await picture(putri, '5-apps')
+  await claude.call('context_get')
+  await account().getByRole('button', { name: 'Disconnect all' }).click()
+  await putri.getByText('The apps are disconnected').waitFor()
+  check(/has ended/.test(await claude.refused('context_get')), 'Claude is out')
+
+  // The owner has forgotten the password, too. No manager can make that link, but whoever runs the host can.
+  await context.clearCookies()
+  await bayu.goto(demo.url + '/')
+  await bayu.getByRole('button', { name: 'Lupa kata sandi?' }).click()
+  await picture(bayu, '6-forgot')
+  await bayu.getByRole('button', { name: 'Saya pemiliknya' }).click()
+  await bayu.getByLabel('Kode penyiapan dari pengaturan hosting').fill('journey setup code')
+  await picture(bayu, '7-owner')
+  await choose('pemilik kembali lagi')
+  await bayu.getByText('Anda masuk dengan owner').waitFor()
+  check(await bayu.evaluate(async () => (await (await fetch('/api/me')).json()).me.owner), 'the owner is back')
   await context.close()
 }

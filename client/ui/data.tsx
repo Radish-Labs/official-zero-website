@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, type IconName } from './icons.tsx'
 import { Button, cx } from './controls.tsx'
 import { Why } from './overlay.tsx'
@@ -106,6 +106,27 @@ export function Kpis({ items }: { items: Kpi[] }) {
   )
 }
 
+/** The place of a table. A table that is wider can be pushed sideways: its first column stays, and a soft edge says that there is more. */
+export function TableWrap({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+  const box = useRef<HTMLDivElement>(null)
+  const look = () => {
+    const el = box.current!
+    el.toggleAttribute('data-wide', el.scrollWidth > el.clientWidth + 1)
+    el.toggleAttribute('data-more', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+  }
+  useEffect(() => {
+    const watcher = new ResizeObserver(look)
+    watcher.observe(box.current!)
+    watcher.observe(box.current!.firstElementChild!)
+    return () => watcher.disconnect()
+  }, [])
+  return (
+    <div ref={box} className={cx('table-wrap', className)} style={style} onScroll={look}>
+      {children}
+    </div>
+  )
+}
+
 export type Column<T> = {
   key: string
   label: string
@@ -136,7 +157,7 @@ export function Table<T>({ rows, columns, id, onOpen, start, empty, caption }: {
   }, [rows, columns, sort])
   if (!rows.length && empty) return <>{empty}</>
   return (
-    <div className="table-wrap">
+    <TableWrap>
       <table className="table is-cards">
         <caption className="sr">{caption}</caption>
         <thead>
@@ -185,7 +206,7 @@ export function Table<T>({ rows, columns, id, onOpen, start, empty, caption }: {
           </tfoot>
         )}
       </table>
-    </div>
+    </TableWrap>
   )
 }
 

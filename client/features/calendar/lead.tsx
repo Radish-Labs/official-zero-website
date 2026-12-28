@@ -44,7 +44,7 @@ export function waitingWords(todo: PostCard[], posts: PostCard[], now: number, a
   return approver ? t('The first is planned for {when}.', { when: whenWords(first.scheduledAt!) }) : t('An approver decides about these. The first is planned for {when}.', { when: whenWords(first.scheduledAt!) })
 }
 
-export function Headline({ todo, posts, tools, onNew, small }: { todo: PostCard[]; posts: PostCard[]; tools: PostTools; onNew: () => void; small?: boolean }) {
+export function Headline({ todo, posts, tools, onNew, onReview, small }: { todo: PostCard[]; posts: PostCard[]; tools: PostTools; onNew: () => void; onReview: () => void; small?: boolean }) {
   const can = useCan()
   const approver = can('approve')
   const start = todo[0]
@@ -56,7 +56,7 @@ export function Headline({ todo, posts, tools, onNew, small }: { todo: PostCard[
       </div>
       <div className="pl-do">
         {start && (
-          <Button kind={approver ? 'main' : 'ghost'} onClick={() => tools.open(start)}>
+          <Button kind={approver ? 'main' : 'ghost'} onClick={onReview}>
             {approver ? t('Start reviewing') : t('Look through them')}
           </Button>
         )}

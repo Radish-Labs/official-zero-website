@@ -9,7 +9,7 @@ import { today, useNow } from '../../ui/dates.tsx'
 import { api, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useBrand, useBrandId, useCan, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
-import { PLATFORMS } from '../../../shared/platforms.ts'
+import { PLATFORMS, showsTitle, takesComment } from '../../../shared/platforms.ts'
 import { blocks, type PostFull } from '../../../shared/posts.ts'
 import { dayOf, momentLabel, weekdayName, dayLabel } from '../../../shared/time.ts'
 import type { Account, Asset } from '../../../shared/types.ts'
@@ -38,7 +38,6 @@ import {
   solved,
   spotOf,
   startMoment,
-  takesComment,
   toMedia,
   versionOf,
   type Change,
@@ -73,6 +72,11 @@ export type ComposerProps = {
   accountId?: string
   onSaved?: (postIds: string[]) => void
 }
+/** For which brand this is, when somebody has more than one: a post in the wrong brand is the most expensive slip. */
+const useWhere = () => {
+  const { name } = useBrand()
+  return useMe().brands.length > 1 ? name : undefined
+}
 /** Writes one piece of content for one or more accounts, or changes an existing post. Opens over any page. */
 export function Composer(props: ComposerProps) {
   const can = useCan()
@@ -94,6 +98,7 @@ function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSave
   const at = useAt()
   const me = useMe()
   const brand = useBrandId()
+  const where = useWhere()
   const accounts = useApi<Account[]>(at('/accounts'))
   const [files, setFiles] = useState<Asset[] | null>(() => {
     const here = (assetIds ?? []).map(known)
@@ -124,7 +129,7 @@ function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSave
   }, [accounts.data && true, files, copy])
   if (!start)
     return (
-      <Dialog title={t('New post')} close={close} size="huge" className="cmp">
+      <Dialog title={t('New post')} note={where} close={close} size="huge" className="cmp">
         <Ready of={accounts} wait={<Waiting />}>{() => <Waiting />}</Ready>
       </Dialog>
     )
@@ -189,6 +194,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const me = useMe()
   const can = useCan()
   const brand = useBrand()
+  const where = useWhere()
   const phone = usePhone()
   const now = useNow()
   const [draft, setDraft] = useState(start)
@@ -398,7 +404,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const comment = checked.filter(({ version }) => takesComment(version.platform, version.format))
   const linked = checked.filter(({ version }) => !version.linkId && isLink(version.link))
   const looking = checked.find(({ target }) => target.id === looked) ?? checked[0]
-  const oneTitle = checked.filter(({ target }) => PLATFORMS[target.platform].title).length === 1
+  const oneTitle = checked.filter(({ version }) => showsTitle(version.platform, version.media)).length === 1
   const answers = !!post && post.status !== 'draft' && (post.status === 'sent_back' || post.seenRevision > 0)
   const asking = outcome?.suggests ? t('Why this time?') : t('What did you change?')
   const busy = creating || saving
@@ -406,7 +412,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   return (
     <Dialog
       title={post ? t('Change post') : t('New post')}
-      note={post && !phone ? `${accountOf(draft.accountIds[0])?.platformName ?? ''} · ${accountOf(draft.accountIds[0])?.handle ?? post.handle}` : undefined}
+      note={post && !phone ? `${accountOf(draft.accountIds[0])?.platformName ?? ''} · ${accountOf(draft.accountIds[0])?.handle ?? post.handle}` : where}
       close={leave}
       size="huge"
       className={cx('cmp', phone && view === 'look' && 'is-looking')}
@@ -502,8 +508,10 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
                 onChange={(firstComment) => change({ firstComment })}
                 placeholder={t('For example more hashtags')}
                 rows={2}
+                data-spot="firstComment"
               />
             )}
+            {more.comment && <Remarks list={gather(sharing(draft, comment, 'firstComment'), 'firstComment', !asked)} checked={checked} all={checked.length} />}
             {more.link && <LinkField value={draft.shared.link} onChange={(link) => change({ link, linkId: null })} asked={asked} autoFocus={!start.shared.link} />}
             {more.link && linked.length > 0 && <LinkPlaces checked={linked} />}
             {((!more.comment && comment.length > 0) || !more.link) && (

@@ -158,7 +158,7 @@ export function contentChecks(ctx: Ctx): Attention[] {
       title: review.n === 1 ? '1 post to review' : '{n} posts to review',
       vars: { n: review.n },
       note: soon ? 'At least one is planned for the next 24 hours.' : undefined,
-      to: `/review/${review.first}`,
+      to: `/review/${review.first}?from=overview&board=review`,
       action: 'Start reviewing',
       at: review.next ?? undefined,
       need: 'approve',

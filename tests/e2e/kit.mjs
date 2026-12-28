@@ -35,7 +35,7 @@ export async function startDemo(web, tries = 3) {
   const home = mkdtempSync(join(tmpdir(), 'zfm-e2e-'))
   const url = `http://localhost:${port}`
   let log = ''
-  const child = spawn(process.execPath, [...quiet, 'dev/demo.ts'], { cwd: root, env: { ...process.env, PORT: String(port), APP_HOME: join(home, 'data'), APP_WEB: web, TICK_TOKEN: 'journey-tick-token-0123456789' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [...quiet, 'dev/demo.ts'], { cwd: root, env: { ...process.env, PORT: String(port), APP_HOME: join(home, 'data'), APP_WEB: web, TICK_TOKEN: 'journey-tick-token-0123456789', SETUP_CODE: 'journey setup code' }, stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.on('data', (d) => (log += d))
   child.stderr.on('data', (d) => (log += d))
   for (let i = 0; ; i++) {
@@ -140,6 +140,22 @@ export async function until(what, ask, { timeout = 8000, every = 150 } = {}) {
   }
   throw new Error(`Waited ${timeout / 1000} s, but not: ${what}`)
 }
+
+/** What does not fit: a page that is wider than the screen, a number that is cut, and a button off the screen or over the title. */
+export const misfits = (page) => page.evaluate(() => {
+  const out = []
+  const say = (what, el, more = '') => out.push(`${what}: ${(el.innerText || el.getAttribute('aria-label') || el.className).trim().slice(0, 40)} ${more}`.trim())
+  const seen = (el) => el.offsetWidth > 1 && getComputedStyle(el).visibility !== 'hidden'
+  const wide = Math.max(document.documentElement.scrollWidth, innerWidth)
+  if (wide > screen.width && wide > document.documentElement.clientWidth) out.push(`the page is ${wide} wide`)
+  // A row that people move sideways, such as chips or a table, may be longer than the screen.
+  const moves = (el) => { for (let up = el.parentElement; up; up = up.parentElement) if (['auto', 'scroll'].includes(getComputedStyle(up).overflowX)) return true }
+  for (const el of document.querySelectorAll('button, a, input, select')) if (seen(el) && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !moves(el)) say('off the screen', el)
+  for (const el of document.querySelectorAll('.kpi strong, .an-tile strong')) if (el.scrollWidth > el.clientWidth + 1) say('cut', el, `${el.clientWidth} of ${el.scrollWidth}`)
+  const title = document.querySelector('.so-title')?.getBoundingClientRect()
+  for (const el of document.querySelectorAll('.so-tools > *')) if (title && seen(el) && el.getBoundingClientRect().left < title.right - 2) say('over the title', el)
+  return out
+})
 
 export async function playwright() {
   const { createRequire } = await import('node:module')

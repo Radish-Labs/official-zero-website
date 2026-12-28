@@ -5,10 +5,12 @@ import { t, type Vars } from './i18n.ts'
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
-  constructor(message: string, status: number, code = '') {
+  readonly vars: Vars
+  constructor(message: string, status: number, code = '', vars: Vars = {}) {
     super(message)
     this.status = status
     this.code = code
+    this.vars = vars
   }
 }
 
@@ -36,7 +38,7 @@ export async function api<T = any>(path: string, { method, body, signal, raw, he
   } catch {}
   if (response.ok) return data as T
   if (response.status === 401 && !path.startsWith('/api/sign-in')) window.dispatchEvent(new Event('zfm:signed-out'))
-  throw new ApiError(data?.error ? t(data.error, data.vars as Vars) : t('Something went wrong. Try again in a moment.'), response.status, data?.code ?? '')
+  throw new ApiError(data?.error ? t(data.error, data.vars as Vars) : t('Something went wrong. Try again in a moment.'), response.status, data?.code ?? '', data?.vars)
 }
 export const send = <T = any>(method: string, path: string, body?: unknown) => api<T>(path, { method, body: body ?? {} })
 
