@@ -278,12 +278,14 @@ CREATE TABLE streams (
   started_at INTEGER,
   ended_at INTEGER,
   results TEXT NOT NULL DEFAULT '{}',              -- { metric: { value, source, at } }
+  notes TEXT NOT NULL DEFAULT '',                  -- what worked, written after the live
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   version INTEGER NOT NULL DEFAULT 1
 ) STRICT;
 CREATE INDEX streams_brand ON streams (brand_id, starts_at);
+CREATE INDEX streams_account ON streams (account_id);
 
 CREATE TABLE stream_events (
   id INTEGER PRIMARY KEY,
@@ -296,5 +298,19 @@ CREATE TABLE stream_events (
   at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX stream_events_stream ON stream_events (stream_id, id);
+
+-- Somebody went to Google or Facebook to connect an account and has not come back yet. Each row works once, for the same session.
+CREATE TABLE connect_visits (
+  id TEXT PRIMARY KEY,                             -- digest of the state that travels with the visit
+  brand_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  account_id TEXT,
+  user_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  verifier TEXT NOT NULL,                          -- PKCE, sealed
+  back TEXT NOT NULL,                              -- the page to return to
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+) STRICT;
 `,
 }
