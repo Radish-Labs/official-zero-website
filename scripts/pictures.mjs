@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { pretend } from '../tests/other-time.mjs'
 
 pretend('2027-01-12 09:40')
-const { app, person, playwright, root, startDemo } = await import('../tests/e2e/kit.mjs')
+const { app, person, playwright, root, settled, startDemo } = await import('../tests/e2e/kit.mjs')
 const { buildWeb } = await import('./build.mjs')
 
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : ''
@@ -35,7 +35,8 @@ const calm = async (page) => {
   await page.evaluate(() => document.fonts.ready)
   // Only what is on the screen: the rest is loaded when somebody scrolls there.
   await page.waitForFunction(() => [...document.images].every((one) => one.complete || one.getBoundingClientRect().top > innerHeight), undefined, { timeout: 5000 }).catch(() => {})
-  await page.waitForTimeout(900)
+  await page.waitForTimeout(600)
+  await settled(page)
 }
 const read = async (page, brand, path) => (await page.api(`/api/b/${brand}${path}`)).body
 

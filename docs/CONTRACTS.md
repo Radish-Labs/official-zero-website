@@ -151,6 +151,7 @@ Spend = { id: 'txn:123' | 'billpay:45' | 'wallet:…', brand: Brand | '', day, m
 
 - `net` is what the seller receives for the products: after discounts, vouchers and marketplace fees, without shipping. The lines add up to the order.
 - `cost` and `packing` follow Profit and Loss, so the numbers reconcile. No product cost → `null`.
+- `variable` is what the payment company keeps. For orders paid through DOKU it is `null` until EZkart's transfer is recorded under Finance > Online payments, then each line carries its share. The same fee is booked once in Accounting; nobody may add the two up.
 - A bill counts once, through its payments (`billpay:…`). The payment transaction itself never appears.
 - Topping up an ad wallet is `kind: 'deposit'`, `counted: false`. A void stays in the feed with `state: 'void'`, `counted: false`.
 - What the allocations leave over is unassigned and stays visible.

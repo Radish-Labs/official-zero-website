@@ -150,7 +150,15 @@ export async function playwright() {
   throw new Error('These tests need a browser. Run: npm install --no-save playwright && npx playwright install chromium')
 }
 
+/** Waits until nothing fades or slides any more. What moves for ever, such as a waiting sign, does not count. */
+export const settled = (page) =>
+  page.evaluate(() => Promise.race([
+    new Promise((done) => setTimeout(done, 1500)),
+    Promise.all(document.getAnimations().filter((one) => one.effect?.getTiming().iterations !== Infinity).map((one) => one.finished.catch(() => {}))),
+  ]).then(() => {}))
+
 export const picture = async (page, folder, name) => {
   mkdirSync(folder, { recursive: true })
+  await settled(page)
   await page.screenshot({ path: join(folder, name + '.png') })
 }
