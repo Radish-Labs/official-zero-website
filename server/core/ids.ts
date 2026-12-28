@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { LINK_LETTERS } from '../../shared/links.ts'
 
 const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz' // Crockford: no i, l, o, u
 
@@ -12,8 +13,13 @@ export function randomText(length: number): string {
 /** Ids say what they are: po_… post, as_… asset, ca_… campaign. */
 export const newId = (prefix: string) => `${prefix}_${randomText(16)}`
 
-/** The short code on a tracking link. Six letters are a billion combinations; the column is unique as well. */
-export const newLinkCode = () => randomText(6)
+/** The short code on a tracking link. Six letters are 887 million combinations; the column is unique as well. */
+export function newLinkCode(): string {
+  let out = ''
+  // Bytes above the last full round are skipped, so every letter is equally likely.
+  while (out.length < 6) for (const b of randomBytes(12)) if (b < 248 && out.length < 6) out += LINK_LETTERS[b % 31]
+  return out
+}
 
 export const newSecret = () => randomBytes(32).toString('base64url')
 export const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
