@@ -397,7 +397,8 @@ export default function Place({ rest }: PlaceProps) {
     if (!box) return
     const measure = () => {
       const style = getComputedStyle(box)
-      setRoom(box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom))
+      const line = box.querySelector<HTMLElement>('.rv-only')
+      setRoom(box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (line ? line.offsetHeight + 10 : 0))
     }
     measure()
     const watcher = new ResizeObserver(measure)
@@ -551,7 +552,7 @@ export default function Place({ rest }: PlaceProps) {
   return (
     <div
       className={cx('so-full rv no-dock', !post && 'is-bare')}
-      onClick={(event) => {
+      onClickCapture={(event) => {
         // After a click with the mouse, Space and the letters belong to the page again.
         if (event.detail) (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.rv button, .rv a')?.blur()
       }}

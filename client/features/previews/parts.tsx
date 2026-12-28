@@ -242,8 +242,10 @@ function Film({ brand, item, fit, blur, active, className, style, bar }: ShotPro
     change({ muted: !loud })
     if (!active) return void el.pause()
     if (calm()) return
-    el.play().catch(() => {
-      // Browsers only start with sound after somebody has touched the page.
+    el.play().catch((error: Error) => {
+      // Browsers only start with sound after somebody has touched the page. A pause before the file is there also ends up here,
+      // and then it has to stay paused.
+      if (error.name !== 'NotAllowedError' || el.muted) return
       el.muted = true
       change({ muted: true })
       el.play().catch(() => {})
