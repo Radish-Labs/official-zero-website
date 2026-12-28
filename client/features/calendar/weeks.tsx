@@ -32,6 +32,8 @@ export function StreamItem({ stream, link, others, wide, tall }: { stream: Strea
 export type DayTools = PostTools & {
   held: string
   hover: Held | null
+  /** The day under files that somebody brings from the computer. */
+  bringing: string | null
   canCreate: boolean
   streams: Map<Day, Stream[]>
   streamLink: (stream: Stream) => string
@@ -48,10 +50,11 @@ function DayCell({ day, today, posts, tools, look, month }: { day: Day; today: D
   // One post more than fits costs the same line as saying so.
   const shown = posts.length > fit ? posts.slice(0, fit) : posts
   const hover = tools.hover?.day === day ? tools.hover.goal : undefined
+  const over = tools.bringing === day || (hover && hover.kind !== 'stay' && hover.kind !== 'trade' && hover.kind !== 'no')
   const l = lang()
   return (
     <div
-      className={cx('pl-day', isOddMonth(day) && 'is-odd', day < today && 'is-past', day === today && 'is-today', hover && hover.kind !== 'stay' && hover.kind !== 'trade' && (hover.kind === 'no' ? 'is-no' : 'is-over'))}
+      className={cx('pl-day', isOddMonth(day) && 'is-odd', day < today && 'is-past', day === today && 'is-today', over && 'is-over', hover?.kind === 'no' && 'is-no')}
       data-day={day}
       role="group"
       aria-label={fullDay(day, today) + (posts.length ? ', ' + t(posts.length === 1 ? '{n} post' : '{n} posts', { n: posts.length }) : '')}

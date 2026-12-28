@@ -361,6 +361,10 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-ghost > b { position: absolute; top: calc(100% + 11px); left: 50%; padding: 7px 12px; border-radius: 999px; background: var(--so-ink); color: var(--so-panel); font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; translate: calc(-50% + var(--nudge, 0px)) 0; }
 .pl-ghost.is-up > b { top: auto; bottom: calc(100% + 11px); }
 .pl-ghost > b.is-no { background: var(--so-danger-fill); color: #fff; }
+/* Files from the computer, above the page. */
+.pl-bring { position: fixed; right: 0; bottom: 24px; left: 0; z-index: 90; display: flex; align-items: center; gap: 9px; width: fit-content; max-width: calc(100vw - 32px); margin: 0 auto; padding: 11px 18px 11px 15px; border-radius: 999px; background: var(--so-ink); color: var(--so-panel); box-shadow: var(--so-sh2); font-size: 13.5px; font-weight: 600; pointer-events: none; animation: so-fade 0.2s both; }
+html[data-device='phone'] .pl-bring { bottom: calc(92px + var(--safe-b)); }
+.pl-bring svg { width: 16px; height: 16px; }
 html.pl-carrying, html.pl-carrying * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
 .pl-within { display: contents; }
 html.pl-carrying .pl-post .pl-more { opacity: 0 !important; }

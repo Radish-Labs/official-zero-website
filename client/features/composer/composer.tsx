@@ -68,6 +68,8 @@ export type ComposerProps = {
   postId?: string
   /** Start with these files from the library. */
   assetIds?: string[]
+  /** Start with these files from the computer, for example dropped on a day. They are uploaded once the form is open. */
+  files?: File[]
   campaignId?: string
   accountId?: string
   onSaved?: (postIds: string[]) => void
@@ -94,7 +96,7 @@ export function Composer(props: ComposerProps) {
 
 /* ---- The two ways in ---- */
 
-function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSaved, copy }: ComposerProps & { copy: Draft | null }) {
+function Fresh({ close, day, at: moment, assetIds, files: brought, campaignId, accountId, onSaved, copy }: ComposerProps & { copy: Draft | null }) {
   const at = useAt()
   const me = useMe()
   const brand = useBrandId()
@@ -133,7 +135,7 @@ function Fresh({ close, day, at: moment, assetIds, campaignId, accountId, onSave
         <Ready of={accounts} wait={<Waiting />}>{() => <Waiting />}</Ready>
       </Dialog>
     )
-  return <Window start={start} accounts={accounts.data ?? []} timed={!!moment} close={close} onSaved={onSaved} />
+  return <Window start={start} accounts={accounts.data ?? []} timed={!!moment} files={copy ? undefined : brought} close={close} onSaved={onSaved} />
 }
 
 function Existing({ id, close, onSaved, openPost, copy }: { id: string; close: () => void; onSaved?: (ids: string[]) => void; openPost: (id: string) => void; copy: (draft: Draft) => void }) {
@@ -181,6 +183,7 @@ type WindowProps = {
   accounts: Account[]
   /** The time was given, so it does not follow the accounts any more. */
   timed: boolean
+  files?: File[]
   post?: PostFull
   reload?: () => Promise<void>
   close: () => void
@@ -189,7 +192,7 @@ type WindowProps = {
   copy?: (draft: Draft) => void
 }
 
-function Window({ start, accounts: list, timed, post, reload, close, onSaved, openPost, copy }: WindowProps) {
+function Window({ start, accounts: list, timed, files, post, reload, close, onSaved, openPost, copy }: WindowProps) {
   const at = useAt()
   const me = useMe()
   const can = useCan()
@@ -298,6 +301,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const addFiles = (files: File[]) => {
     if (files.length) void uploads.add(files)
   }
+  useEffect(() => addFiles(files ?? []), [])
   const pick = () => (form.current?.closest('.cmp-zone')?.querySelector('input[type=file]') as HTMLInputElement | null)?.click()
   const paste = useRef(addFiles)
   paste.current = addFiles

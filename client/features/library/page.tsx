@@ -7,6 +7,7 @@ import { t, tn } from '../../app/i18n.ts'
 import { Button, Chip, IconButton, Search, Segmented } from '../../ui/controls.tsx'
 import { Bone, Empty } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
+import { useDropAnywhere } from '../../ui/drop.ts'
 import { DropZone, fileUrl, useUploads } from '../../ui/media.tsx'
 import { Menu, layerOpen, usePhone } from '../../ui/overlay.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
@@ -190,7 +191,7 @@ export default function Library({ rest }: PlaceProps) {
           </div>
         )}
       </div>
-      {over && (
+      {over !== null && (
         <div className="lib-over">
           <div>
             <Icon name="upload" />
@@ -217,41 +218,4 @@ export default function Library({ rest }: PlaceProps) {
       {writing && <Composer assetIds={writing} close={() => setWriting(null)} onSaved={stop} />}
     </Page>
   )
-}
-
-/** Files may land anywhere on the page, but not on a window above it, which takes them itself. */
-function useDropAnywhere(active: boolean, onFiles: (files: File[]) => void) {
-  const [over, setOver] = useState(false)
-  const latest = useRef(onFiles)
-  latest.current = onFiles
-  useEffect(() => {
-    if (!active) return
-    let timer: ReturnType<typeof setTimeout>
-    const carries = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files') && !layerOpen()
-    const moving = (event: DragEvent) => {
-      if (!carries(event)) return
-      event.preventDefault()
-      setOver(true)
-      clearTimeout(timer)
-      // Some browsers tell only three times a second that files are still above the page.
-      timer = setTimeout(() => setOver(false), 800)
-    }
-    const gone = (event: DragEvent) => event.relatedTarget === null && setOver(false)
-    const drop = (event: DragEvent) => {
-      if (!carries(event)) return
-      event.preventDefault()
-      setOver(false)
-      latest.current([...event.dataTransfer!.files])
-    }
-    addEventListener('dragover', moving)
-    addEventListener('dragleave', gone)
-    addEventListener('drop', drop)
-    return () => {
-      clearTimeout(timer)
-      removeEventListener('dragover', moving)
-      removeEventListener('dragleave', gone)
-      removeEventListener('drop', drop)
-    }
-  }, [active])
-  return over
 }

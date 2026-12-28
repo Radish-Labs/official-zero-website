@@ -6,6 +6,8 @@ import { navigate, queryOf, useQuery } from '../../app/router.tsx'
 import { useAt, useBrandId, useCan, useGo } from '../../app/session.tsx'
 import { Composer, type ComposerProps } from '../composer/composer.tsx'
 import { useNow } from '../../ui/dates.tsx'
+import { useDropAnywhere } from '../../ui/drop.ts'
+import { Icon } from '../../ui/icons.tsx'
 import { Menu, isPhone, layerOpen } from '../../ui/overlay.tsx'
 import { lastUndo, toast, toastError } from '../../ui/toast.tsx'
 import { PLATFORMS } from '../../../shared/platforms.ts'
@@ -20,6 +22,7 @@ import type { Counts, PostTools } from './lead.tsx'
 import { useMoves, type Board } from './moves.ts'
 import { aim, byDay, dayOfPost, inOrder, isFiltered, isSettled, matches, queue, stepDay, whyFixed, widen, type Aim, type Filters, type Goal, type Window } from './plan.ts'
 import { readStreams, streamsByDay, type DayTools, type Stream } from './weeks.tsx'
+import { fullDay } from './words.ts'
 
 /** What the page still knows when somebody comes back from the review screen. */
 type Memory = { window: Window; week: Day; anchor: Anchor | null; lead: number; query: string; from: string; back: boolean; /** The first day of the list on phones. */ start: Day }
@@ -303,6 +306,15 @@ export function useCalendar() {
   }
 
   const onNew = useCallback((day?: Day) => setCompose(day ? { day } : {}), [])
+  /** Photos and videos from the computer make a new post on the day where they are dropped. Beside the days, and on one that has passed, it gets no day. */
+  const bringing = useDropAnywhere(
+    writer,
+    (files, day) => setCompose({ files, ...(day && { day }) }),
+    (under) => {
+      const day = under.closest<HTMLElement>('[data-day]')?.dataset.day ?? ''
+      return day >= today ? day : ''
+    },
+  )
   // “Plan a post” on the overview leads here with the empty day.
   const asked = query.get('new')
   useEffect(() => {
@@ -327,7 +339,7 @@ export function useCalendar() {
     from,
   }
   const streamLink = useCallback((stream: Stream) => go(`/live/${stream.id}`), [go])
-  const dayTools: DayTools = { ...tools, hover: carry.held, canCreate: writer, streams, streamLink, onNew, onMore: (day, anchor) => setMore({ day, anchor }) }
+  const dayTools: DayTools = { ...tools, hover: carry.held, bringing, canCreate: writer, streams, streamLink, onNew, onMore: (day, anchor) => setMore({ day, anchor }) }
 
   const press = (event: React.PointerEvent) => (out(), void (writer && carry.press(event)))
   const layers: ReactNode = (
@@ -342,6 +354,12 @@ export function useCalendar() {
       {menu && menuFor(moves.find(menu.post.id) ?? menu.post)}
       {moving && <MoveDialog post={moves.find(moving.id) ?? moving} plan={plan} act={act} close={() => setMoving(null)} />}
       {compose && <Composer {...compose} close={() => setCompose(null)} onSaved={saved} />}
+      {bringing !== null && (
+        <div className="pl-bring">
+          <Icon name="upload" />
+          {bringing ? t('Drop to start a new post on {day}', { day: fullDay(bringing, today) }) : t('Drop to start a new post')}
+        </div>
+      )}
     </>
   )
 

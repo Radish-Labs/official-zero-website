@@ -112,8 +112,9 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
     const streams = c.streams.get(date) ?? []
     const shown = all || posts.length <= FIT ? posts : posts.slice(0, FIT - 1)
     const goal = c.held?.day === date ? c.held.goal : undefined
+    const over = c.dayTools.bringing === date || (goal && goal.kind !== 'stay' && goal.kind !== 'trade' && goal.kind !== 'no')
     return (
-      <section key={date} className={cx('pl-date-row', date < today && 'is-past', date === today && 'is-today', !posts.length && !streams.length && 'is-empty', goal && goal.kind !== 'stay' && goal.kind !== 'trade' && (goal.kind === 'no' ? 'is-no' : 'is-over'))} data-mark={date} data-day={date} aria-label={fullDay(date, today)}>
+      <section key={date} className={cx('pl-date-row', date < today && 'is-past', date === today && 'is-today', !posts.length && !streams.length && 'is-empty', over && 'is-over', goal?.kind === 'no' && 'is-no')} data-mark={date} data-day={date} aria-label={fullDay(date, today)}>
         <header>
           <button type="button" data-still onClick={() => c.setMore({ day: date, anchor: null })}>
             <strong>{date === today ? t('Today') : date === addDays(today, 1) ? t('Tomorrow') : weekdayName(date, lang())}</strong>
@@ -266,6 +267,7 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
     const posts = c.days.get(date) ?? []
     const streams = c.streams.get(date) ?? []
     const goal = c.held?.day === date ? c.held.goal : undefined
+    const over = c.dayTools.bringing === date || (goal && goal.kind !== 'stay' && goal.kind !== 'no')
     const [first] = posts
     const moment = first ? momentOf(first) : streams[0]?.startsAt
     return (
@@ -273,7 +275,7 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
         key={date}
         type="button"
         data-day={date}
-        className={cx(date === today && 'is-today', date === day && 'is-here', date < today && 'is-past', out && 'is-out', goal && (goal.kind === 'no' ? 'is-no' : goal.kind !== 'stay' && 'is-over'))}
+        className={cx(date === today && 'is-today', date === day && 'is-here', date < today && 'is-past', out && 'is-out', over && 'is-over', goal?.kind === 'no' && 'is-no')}
         aria-label={[fullDay(date, today), tn(posts.length, '{n} post', '{n} posts'), streams.length > 0 && tn(streams.length, '{n} live stream', '{n} live streams')].filter(Boolean).join(', ')}
         aria-current={date === today ? 'date' : undefined}
         onClick={() => (setMonth(null), to(date))}

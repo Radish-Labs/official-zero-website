@@ -8,5 +8,7 @@ import './styles/settings.css'
 import './styles/charts.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/app.tsx'
+import { keepPage } from './ui/drop.ts'
 
+keepPage()
 createRoot(document.getElementById('app')!).render(<App />)
