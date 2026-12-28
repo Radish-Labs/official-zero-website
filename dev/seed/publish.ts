@@ -70,14 +70,17 @@ export async function seed(kit: Seed) {
     ['jenang-gemi', { account: 'instagram', format: 'feed', files: ['jg-bowl'], title: 'Semangkuk hangat sebelum berangkat', at: at(yesterday, '09:00'), caption: 'Seduh, aduk, duduk sebentar. Pagi tidak harus terburu-buru.\n\n#JenangGemi #SarapanHangat' }],
   ]
   for (const [brand, piece] of past) if (piece.at > app.now() + 5 * MINUTE) await schedule(brand, write(brand, piece))
-  await until(at(yesterday, '12:20'), 15 * MINUTE)
+  await until(app.now() + MINUTE, 4000)
+  await until(at(yesterday, '12:05'), 5 * MINUTE)
 
   // One that TikTok refused an hour ago.
   const words = 'Resep es kopi susu versi dapur kantor. Tiga bahan, tanpa gula.'
   await control({ refusals: [{ contains: words.slice(0, 40), message: 'The music in this video is not available for business accounts.' }] })
   await go(kit.now - 3 * HOUR)
   await schedule('zero', write('zero', { account: 'tiktok', format: 'video', files: ['zero-reel-2'], title: 'Es kopi susu versi dapur kantor', at: kit.now - HOUR, caption: words + '\n\n#resepkopi #tanpagula' }))
-  await until(kit.now - 50 * MINUTE, 10 * MINUTE)
+  await until(kit.now - 3 * HOUR + MINUTE, 4000)
+  await until(kit.now - HOUR - MINUTE, 20 * MINUTE)
+  await until(kit.now - HOUR + 3 * MINUTE, 20_000)
   await control({ refusals: [] })
 
   // Nothing is connected for ZFIT, so somebody has to post this by hand and say so.

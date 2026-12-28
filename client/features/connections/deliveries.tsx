@@ -9,7 +9,7 @@ import { refresh, send, useAction } from '../../app/api.ts'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { t } from '../../app/i18n.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
-import { NEEDS_PERSON, deliveryWords, type DeliveryView } from '../../../shared/publish.ts'
+import { deliveryWords, type DeliveryView } from '../../../shared/publish.ts'
 import { momentWords, stateWords, stepWords } from './words.ts'
 
 type Act = 'retry' | 'take-back' | 'publish-now' | 'let-go'
@@ -38,7 +38,7 @@ function useActs(d: DeliveryView) {
 
 /** What stands beside a delivery: one main step, and the rest in the menu. */
 function choices(d: DeliveryView, may: boolean): { main: Act | 'mark' | null; more: (Act | 'mark')[] } {
-  if (!may || !d.current || d.state === 'sent' || d.state === 'recalled') return { main: null, more: [] }
+  if (!may || d.state === 'sent' || d.state === 'recalled') return { main: null, more: [] }
   if (d.state === 'failed') return { main: 'retry', more: ['mark'] }
   if (d.code === 'off') return { main: 'let-go', more: ['mark'] }
   if (d.state === 'handed' && ['reminded', 'no-link', 'unknown'].includes(d.code)) return { main: 'mark', more: d.code === 'reminded' ? ['take-back'] : [] }
@@ -82,11 +82,12 @@ function One({ d, open }: { d: DeliveryView; open: () => void }) {
           <span className="clip">{d.handle}</span>
         </small>
       </div>
-      {!phone && <div className="cn-when">{timeOf(d)}</div>}
+      <div className="cn-when">{timeOf(d)}</div>
       {!phone && <Steps d={d} />}
       <div className="cn-state">
         <strong className={state.tone && `t-${state.tone}`}>{state.label}</strong>
-        {phone && <span className="cn-when">{timeOf(d)}</span>}
+        {/* Where there is no room for a column of its own. */}
+        <span className="cn-when" aria-hidden="true">{timeOf(d)}</span>
         {state.note && <small className="lines2">{state.note}</small>}
       </div>
       <div className="cn-act">
@@ -106,20 +107,18 @@ function One({ d, open }: { d: DeliveryView; open: () => void }) {
   )
 }
 
-/** Somebody has to do something, so it stands first. */
-const needsPerson = (d: DeliveryView) => d.current && (d.state === 'failed' || d.state === 'unsure' || (d.state !== 'sent' && NEEDS_PERSON.includes(d.code)))
 const FEW = 5
 
 export function Deliveries({ list, chosen, choose }: { list: DeliveryView[]; chosen: string | null; choose: (postId: string | null) => void }) {
   const [all, setAll] = useState<string[]>([])
   const picked = chosen ? list.find((d) => d.postId === chosen) : undefined
-  // An older attempt of the same post says nothing new, so only the newest one stands here.
-  const newest = list.filter((d) => d.current)
   const groups = [
-    { id: 'now', title: t('Needs you'), rows: newest.filter(needsPerson) },
-    { id: 'next', title: t('Coming up'), rows: newest.filter((d) => d.state !== 'sent' && !needsPerson(d)).sort((a, b) => a.dueAt - b.dueAt) },
-    { id: 'done', title: t('Published'), rows: newest.filter((d) => d.state === 'sent').sort((a, b) => (b.liveAt ?? 0) - (a.liveAt ?? 0)) },
-  ].filter((group) => group.rows.length)
+    { id: 'person', title: t('Needs you') },
+    { id: 'next', title: t('Coming up') },
+    { id: 'done', title: t('Published') },
+  ]
+    .map((group) => ({ ...group, rows: list.filter((d) => d.part === group.id) }))
+    .filter((group) => group.rows.length)
   return (
     <section className="cn-part" aria-label={t('Deliveries')}>
       <div className="section-head">
@@ -128,7 +127,7 @@ export function Deliveries({ list, chosen, choose }: { list: DeliveryView[]; cho
       {groups.length ? (
         <div className="cn-groups">
           {groups.map(({ id, title, rows }) => {
-            const shown = id === 'now' || all.includes(id) ? rows : rows.slice(0, FEW)
+            const shown = id === 'person' || all.includes(id) ? rows : rows.slice(0, FEW)
             return (
               <div key={id} className="cn-group">
                 <h3>{title}</h3>

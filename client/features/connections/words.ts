@@ -22,7 +22,8 @@ export function modeWords(account: AccountView): { label: string; tone: Tone; no
     case 'reminder':
       return { label: t('Buffer reminds a person'), tone: 'cyan', note: t('Buffer sends a reminder to a phone, and somebody posts it there.') }
     case 'attention':
-      return { label: t('Needs attention'), tone: 'red', note: t(account.why) }
+      // A dead key stands above the list already, with the button that solves it.
+      return { label: t('Needs attention'), tone: 'red', note: ['key', 'rights'].includes(account.connection?.trouble ?? '') ? t('Waits for a new Buffer key') : t(account.why) }
     default:
       return { label: t('Only for planning'), tone: undefined, note: account.byHand ? t('Buffer does not reach this network. Post by hand, then mark it as posted.') : '' }
   }

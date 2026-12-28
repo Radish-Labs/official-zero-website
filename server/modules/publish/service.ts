@@ -140,10 +140,12 @@ export function markPosted(ctx: Ctx, id: string, input: Versioned & { url?: stri
   check(when <= ctx.now + MINUTE && when > ctx.now - 400 * 86_400_000, 'Choose a time in the past.', 422)
   const open = openRow(ctx.db, id)
   check(!open || ['reminded', 'no-link', 'unknown', 'off'].includes(open.code), 'This post is still on its way. Take it back first.', 409, {}, 'open')
+  // Also the delivery that failed: the post is online, so nothing is left to try again.
+  const delivery = open ?? (post.delivery === 'failed' ? lastRow(ctx.db, id) : undefined)
   ctx.db.tx(() => {
-    if (open) ctx.db.run("UPDATE deliveries SET state='sent', code='', live_at=?, live_url=?, next_at=NULL, updated_at=? WHERE id=?", when, url, ctx.now, open.id)
+    if (delivery) ctx.db.run("UPDATE deliveries SET state='sent', code='', note='', live_at=?, live_url=?, next_at=NULL, updated_at=? WHERE id=?", when, url, ctx.now, delivery.id)
     savePost(ctx, id, { delivery: 'live', delivery_code: 'marked', delivery_note: '', live_at: when, live_url: url })
-    event(ctx, post as any, 'live', '', { by: 'hand', url, ...(open ? { delivery: open.id } : {}) })
+    event(ctx, post as any, 'live', '', { by: 'hand', url, ...(delivery ? { delivery: delivery.id } : {}) })
     audit(ctx, 'post.marked-posted', { type: 'post', id, name: post.title }, '', { url })
   })
   return getPost(ctx, id)

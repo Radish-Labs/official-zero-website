@@ -744,6 +744,44 @@ describe('auto-publish', () => {
 })
 
 describe('connections', () => {
+  test('the list shows the next posts first, every failure, and each post once', async () => {
+    const w = await world()
+    w.fake.control({ room: 200 })
+    // Twenty-five posts, and the nearest one was scheduled first, so it is the one that changed longest ago.
+    const near = w.approved({ title: 'The nearest', scheduledAt: NOW + 2 * HOUR })
+    await publish.schedulePost(w.ctx('approver'), near, version(w, near))
+    const bad = w.approved({ title: 'The bad one', caption: 'Something that is not allowed', scheduledAt: NOW + 3 * HOUR })
+    w.fake.control({ fail: { op: 'createPost', how: 'refuse', type: 'InvalidInputError', message: 'This picture is too small.' } })
+    await publish.schedulePost(w.ctx('approver'), bad, version(w, bad))
+    for (let i = 0; i < 24; i++) {
+      w.pass(1000)
+      const id = w.approved({ title: 'Later ' + i, caption: 'Later ' + i, scheduledAt: NOW + (5 + i) * DAY })
+      await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    }
+    const list = () => connections.page(w.ctx('manager')).deliveries
+    assert.equal(list()[0].postId, bad)
+    assert.equal(list()[0].part, 'person')
+    const next = list().filter((d) => d.part === 'next')
+    assert.equal(next[0].postId, near)
+    assert.equal(next.length, 20)
+    assert.deepEqual(next.map((d) => d.dueAt), next.map((d) => d.dueAt).toSorted((a, b) => a - b))
+
+    // Somebody posts the bad one by hand and says so: nothing is left to do.
+    publish.markPosted(w.ctx('approver'), bad, version(w, bad))
+    assert.deepEqual(list().filter((d) => d.postId === bad).map((d) => [d.part, d.state]), [['done', 'sent']])
+  })
+
+  test('a failure leaves the list when its post changes', async () => {
+    const w = await world()
+    const id = w.approved()
+    w.fake.control({ fail: { op: 'createPost', how: 'refuse', type: 'InvalidInputError', message: 'This picture is too small.' } })
+    await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    assert.equal(connections.page(w.ctx('manager')).deliveries.length, 1)
+    await posts.revisePost(w.ctx('creator'), id, { ...version(w, id), caption: 'Kopi susu, versi baru.' })
+    assert.equal(w.post(id).status, 'review')
+    assert.deepEqual(connections.page(w.ctx('manager')).deliveries, [])
+  })
+
   test('a test that finds a dead key says so on the whole page, and a new key heals it', async () => {
     const w = await world()
     const view = () => connections.page(w.ctx('manager'))

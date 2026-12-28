@@ -36,6 +36,7 @@ export const publish: Record<string, string> = {
   'Buffer reminds a person': 'Buffer mengingatkan seseorang',
   'Buffer sends a reminder to a phone, and somebody posts it there.': 'Buffer mengirim pengingat ke ponsel, lalu seseorang memostingnya di sana.',
   'Needs attention': 'Perlu perhatian',
+  'Waits for a new Buffer key': 'Menunggu kunci Buffer baru',
   'Only for planning': 'Hanya untuk perencanaan',
   'Buffer does not reach this network. Post by hand, then mark it as posted.': 'Buffer tidak menjangkau jaringan ini. Posting secara manual, lalu tandai sudah diposting.',
   'Change name and times': 'Ubah nama dan jam',

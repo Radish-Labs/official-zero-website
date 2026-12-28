@@ -144,8 +144,8 @@ export type DeliveryView = {
   postId: string
   title: string
   version: number
-  /** The newest delivery of its post, so the buttons work on this one. */
-  current: boolean
+  /** Waits for a person, goes out next, or is published. */
+  part: 'person' | 'next' | 'done'
   platform: Platform
   handle: string
   cover: { assetId: string; kind: 'image' | 'video' | 'document'; thumb: boolean } | null

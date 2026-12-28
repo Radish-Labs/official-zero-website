@@ -144,13 +144,13 @@ function Accounts({ page, open, done }: { page: ConnectionsPage; open: (what: Op
           <div className="cn-heads" aria-hidden="true">
             <span>{t('Account')}</span>
             <span>{t('State')}</span>
-            <span>{t('Usual times')}</span>
+            <span className="is-extra">{t('Usual times')}</span>
             {connected && (
               <span>
                 {t('Auto-publish')} <Why label={t('Auto-publish')}>{t('Off: somebody schedules each approved post with one click. On: an approved post with a date goes to Buffer by itself. Approving always comes first.')}</Why>
               </span>
             )}
-            <span>{t('Last post')}</span>
+            <span className="is-extra">{t('Last post')}</span>
             <span />
           </div>
         )}

@@ -11,6 +11,7 @@ import { BRANDS, type BrandId } from '../../../shared/brands.ts'
 import type { Platform } from '../../../shared/platforms.ts'
 import {
   BUFFER_SERVICE,
+  NEEDS_PERSON,
   deliveryWords,
   platformOfService,
   remindsOnly,
@@ -350,14 +351,24 @@ function accountViews(ctx: Ctx, connections: Row[]): AccountView[] {
 const tally = (ctx: Ctx, where: string) =>
   new Map(ctx.db.all<{ id: string; n: number }>(`SELECT account_id AS id, count(*) AS n FROM posts WHERE brand_id=? AND deleted_at IS NULL AND ${where} GROUP BY account_id`, ctx.brand).map((r) => [r.id, r.n]))
 
-/** The latest deliveries with their steps. The history of the post says when each step happened. */
-export function recent(ctx: Ctx, count = 30): DeliveryView[] {
+/**
+ * The deliveries with their steps: everything that waits for a person, the next ones that go out, and the last ones that did. Each
+ * post stands here once, with its newest delivery, and a failure only as long as the post still counts as failed.
+ */
+export function recent(ctx: Ctx, count = 20): DeliveryView[] {
   const rows = ctx.db.all(
-    `SELECT d.*, p.title, p.version, a.platform, a.handle, c.id AS cover_id, c.kind AS cover_kind, c.thumb AS cover_thumb,
-       NOT EXISTS (SELECT 1 FROM deliveries n WHERE n.post_id = d.post_id AND n.rowid > d.rowid) AS current
-     FROM deliveries d JOIN posts p ON p.id = d.post_id JOIN accounts a ON a.id = d.account_id
-     LEFT JOIN post_media f ON f.post_id = p.id AND f.position = 0 LEFT JOIN assets c ON c.id = f.asset_id
-     WHERE d.brand_id = ? AND p.deleted_at IS NULL AND d.state <> 'recalled' ORDER BY d.updated_at DESC, d.rowid DESC LIMIT ?`,
+    `WITH newest AS (
+       SELECT d.*, p.title, p.version, a.platform, a.handle, c.id AS cover_id, c.kind AS cover_kind, c.thumb AS cover_thumb,
+         CASE WHEN d.state = 'sent' THEN 2 WHEN d.state IN ('failed','unsure') OR d.code IN (${NEEDS_PERSON.map(() => '?').join(', ')}) THEN 0 ELSE 1 END AS part
+       FROM deliveries d JOIN posts p ON p.id = d.post_id JOIN accounts a ON a.id = d.account_id
+       LEFT JOIN post_media f ON f.post_id = p.id AND f.position = 0 LEFT JOIN assets c ON c.id = f.asset_id
+       WHERE d.brand_id = ? AND p.deleted_at IS NULL AND d.state <> 'recalled' AND (d.state <> 'failed' OR p.delivery = 'failed')
+         AND NOT EXISTS (SELECT 1 FROM deliveries n WHERE n.post_id = d.post_id AND n.rowid > d.rowid)
+     ), placed AS (
+       SELECT *, row_number() OVER (PARTITION BY part ORDER BY CASE part WHEN 0 THEN -updated_at WHEN 1 THEN due_at ELSE -live_at END, id) AS place FROM newest
+     )
+     SELECT * FROM placed WHERE place <= CASE part WHEN 0 THEN 100 ELSE ? END ORDER BY part, place`,
+    ...NEEDS_PERSON,
     ctx.brand,
     count,
   )
@@ -369,7 +380,7 @@ export function recent(ctx: Ctx, count = 30): DeliveryView[] {
       postId: d.post_id,
       title: d.title,
       version: d.version,
-      current: !!d.current,
+      part: (['person', 'next', 'done'] as const)[d.part],
       platform: d.platform,
       handle: d.handle,
       cover: d.cover_id ? { assetId: d.cover_id, kind: d.cover_kind, thumb: !!d.cover_thumb } : null,
