@@ -139,6 +139,8 @@ export async function run({ browser, demo, as, phone, picture }) {
   check((await read(forgotten)).title === 'Judul baru dari Dimas', 'and the title of the other person stays')
 
   // 8. Nobody presses “We are done”. Hours later the dashboard asks instead of saying that the live still runs.
+  const waiting = (await dimas.api('/api/b/zero/live', 'POST', { accountId: planned.accountId, title: 'Live uji yang terlambat', startsAt: Date.now() + ahead + 20 * MINUTE, minutes: 30 })).body
+  await dimas.api(`/api/b/zero/live/${waiting.id}/make`, 'POST', { version: waiting.version })
   await press(putri, 'We have started')
   await putri.getByText('says your team').waitFor()
   await demo.later((ahead += 5 * 60 * MINUTE))
@@ -150,4 +152,10 @@ export async function run({ browser, demo, as, phone, picture }) {
   await putri.getByRole('dialog', { name: 'When did the live end?' }).getByRole('button', { name: 'It ended at this time' }).click()
   const late = await until('the live is over', async () => { const live = await read(forgotten); return live.state === 'ended' && live })
   check(late.results.live_minutes.value === 60 * MINUTE, 'with the length that was planned, not with five hours', late.results)
+
+  // 9. The one at YouTube is hours late, too, and can still begin. Whoever looks for its picture always gets an answer.
+  await putri.goto(`/zero/live/${waiting.id}`)
+  await putri.getByText('The time has passed. Did the live take place?').waitFor()
+  await press(putri, 'Look for the picture')
+  await putri.getByText('YouTube does not receive a picture yet. Start the stream in OBS first.').waitFor()
 }
