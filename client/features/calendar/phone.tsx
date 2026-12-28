@@ -73,12 +73,12 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
     },
   })
   const frame = useRef(0)
-  const note = useRef(anchor.note)
-  note.current = anchor.note
+  const spot = useRef(anchor)
+  spot.current = anchor
   useEffect(() => {
     const scrolled = () => {
       cancelAnimationFrame(frame.current)
-      frame.current = requestAnimationFrame(() => (note.current(), (c.keep.anchor = anchor.now())))
+      frame.current = requestAnimationFrame(() => (spot.current.note(), (c.keep.anchor = spot.current.now())))
     }
     window.addEventListener('scroll', scrolled, { passive: true })
     return () => (cancelAnimationFrame(frame.current), window.removeEventListener('scroll', scrolled))

@@ -74,7 +74,8 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
     const start = weekStart(target)
     setWeekState(start)
     c.keep.week = start
-    c.reach(start, 2, 8)
+    // Enough weeks below it, so that it can go to the top of the tallest window.
+    c.reach(start, 2, Math.max(8, Math.ceil(innerHeight / 128)))
     anchor.jump(start, smooth)
     draw((n) => n + 1)
   }
