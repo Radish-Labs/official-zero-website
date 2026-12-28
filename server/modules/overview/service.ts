@@ -2,7 +2,7 @@ import type { App } from '../../core/app.ts'
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { can, isAgent, type Actor } from '../../core/actor.ts'
 import { readPeriod } from '../../core/period.ts'
-import { board, listPosts, toCard, CARD } from '../posts/service.ts'
+import { board, counts, listPosts, toCard, CARD } from '../posts/service.ts'
 import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, moneyTogether, seesProfit, type Span } from '../profit/facade.ts'
 import { againstUsual, cellsOf, postResults } from '../metrics/facade.ts'
 import { BRANDS, BRAND_IDS } from '../../../shared/brands.ts'
@@ -45,10 +45,7 @@ function moneyOf(ctx: Ctx, period: Span, before: Span): { money: MoneyState; day
   return { money: { complete, until, notes }, days: daysFrom(period.from, period.to).map((day) => ({ day, values: known.get(day) ?? {} })) }
 }
 
-const reviewOf = (ctx: Ctx) => {
-  const { items } = listPosts(ctx, { board: 'review', limit: 200 })
-  return { count: items.length, first: items[0]?.id ?? null }
-}
+const reviewOf = (ctx: Ctx) => ({ count: counts(ctx).review, first: listPosts(ctx, { board: 'review', limit: 1 }).items[0]?.id ?? null })
 
 /** The campaigns that did well, the best first, and those that lost money, the worst first. Profit decides which is which, also here. */
 function campaignsOf(ctx: Ctx, period: Span): { worked: CampaignResult[]; lost: CampaignResult[] } {
@@ -148,27 +145,33 @@ export function contentChecks(ctx: Ctx): Attention[] {
   const today = dayOf(ctx.now)
   /** How many posts wait, which one comes first, and when. After two weeks nobody waits for the old time of a post any more. */
   const waiting = (where: string) =>
-    ctx.db.get<{ n: number; next: number | null; first: string | null }>(
-      `WITH open AS (SELECT id, scheduled_at FROM posts WHERE brand_id=? AND deleted_at IS NULL AND delivery<>'live' AND ${where})
-       SELECT (SELECT count(*) FROM open) AS n, (SELECT min(scheduled_at) FROM open WHERE scheduled_at > ?) AS next, (SELECT id FROM open ORDER BY scheduled_at IS NULL, scheduled_at, id LIMIT 1) AS first`,
+    ctx.db.get<{ n: number; late: number; next: number | null; first: string | null }>(
+      `WITH open AS (SELECT id, scheduled_at FROM posts WHERE brand_id=?1 AND deleted_at IS NULL AND delivery<>'live' AND ${where})
+       SELECT count(*) AS n, coalesce(sum(scheduled_at < ?2), 0) AS late, min(CASE WHEN scheduled_at > ?3 THEN scheduled_at END) AS next,
+         (SELECT id FROM open ORDER BY scheduled_at IS NULL, scheduled_at, id LIMIT 1) AS first
+       FROM open`,
       ctx.brand,
+      ctx.now,
       ctx.now - 14 * DAY,
     )!
   const due = (next: number | null) => next !== null && next < ctx.now + DAY
 
   const review = waiting("status='review'")
-  if (review.n)
+  if (review.n) {
+    const { n, late } = review
     out.push({
       key: 'posts.review',
       level: 'amber',
-      title: review.n === 1 ? '1 post to review' : '{n} posts to review',
-      vars: { n: review.n },
-      note: !due(review.next) ? undefined : review.next! < ctx.now ? 'The planned time of at least one has passed.' : 'At least one is planned for the next 24 hours.',
+      title: n === 1 ? '1 post to review' : '{n} posts to review',
+      vars: { n, late },
+      // The calendar says the same: what has passed needs a new time first, and that is more than “soon”.
+      note: late ? (n === 1 ? 'Its planned time has passed.' : late === 1 ? 'The planned time of one of them has passed.' : 'The planned time of {late} of them has passed.') : due(review.next) ? 'At least one is planned for the next 24 hours.' : undefined,
       to: `/review/${review.first}?from=overview&board=review`,
       action: 'Start reviewing',
       at: review.next ?? undefined,
       need: 'approve',
     })
+  }
   const back = waiting("status='sent_back'")
   // The writer changes these before anything else. Whoever sent them back only has to know that they are still open.
   const mine = !can(ctx.actor, ctx.brand, 'approve')

@@ -138,7 +138,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
     <>
       <div className="pl is-phone" ref={c.root} {...c.listen}>
         <div className="pl-top" ref={head}>
-          <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+          <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} filtered={c.filtered} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
           <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setSheet('todo')} />
         </div>
         <div className="pl-chips" role="group" aria-label={t('Show only')}>
@@ -154,14 +154,14 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
             <>
               <div className="pl-found" role="status">
                 <span className="clip">
-                  <b>{foundWords(filters, c.found.length)}</b>
+                  <b>{c.total === null ? (c.search.error?.message ?? t('Searching…')) : foundWords(filters, c.total)}</b>
                 </span>
                 <Button small icon="close" onClick={c.clear}>
                   {t('Clear')}
                 </Button>
               </div>
               {[...found].filter(([date]) => date).sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, posts]) => section(date, posts, true))}
-              {!c.found.length && <Empty small icon="search" title={t('No post fits these filters.')} />}
+              {c.total === 0 && <Empty small icon="search" title={t('No post fits these filters.')} />}
             </>
           ) : (
             <>
@@ -228,7 +228,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
             <>
               {filtered && <Button tall onClick={() => (c.clear(), closeSheet())}>{t('Clear')}</Button>}
               <Button kind="main" tall className="grow" onClick={closeSheet}>
-                {filtered ? tn(c.found.length, 'Show {n} post', 'Show {n} posts') : t('Done')}
+                {filtered && c.total !== null ? tn(c.total, 'Show {n} post', 'Show {n} posts') : t('Done')}
               </Button>
             </>
           }

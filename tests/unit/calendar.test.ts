@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { seed as seedPosts } from '../../dev/seed/posts.ts'
 import * as posts from '../../server/modules/posts/service.ts'
+import { createCampaign } from '../../server/modules/campaigns/service.ts'
 import { Problem } from '../../server/core/errors.ts'
 import { indonesian } from '../../client/i18n/index.ts'
 import { calendar } from '../../client/i18n/calendar.ts'
 import { slotOn } from '../../shared/compose.ts'
 import { LONGEST, aim, byDay, daysOfWeek, inOrder, isLate, matches, momentOf, monthWeek, queue, stepDay, weeksBetween, widen, type Aim } from '../../client/features/calendar/plan.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
-import type { PostCard } from '../../shared/posts.ts'
+import { BOARD, type PostCard } from '../../shared/posts.ts'
 import { DAY, MINUTE, addDays, at, clockOf, dayOf } from '../../shared/time.ts'
 
 const NOW = at('2026-12-28', '14:00')
@@ -111,6 +112,46 @@ describe('the answer for the calendar', () => {
       const { counts, groups } = wide(kit, brand)
       for (const state of ['draft', 'review', 'sent_back', 'hold', 'approved', 'scheduled', 'live', 'failed'] as const)
         assert.equal(groups.filter((g) => g.board === state).reduce((sum, g) => sum + g.n, 0), counts[state], `${brand} ${state}`)
+    }
+  })
+  it('finds every word wherever it stands, also late in a caption', () => {
+    const ctx = kit.ctx('zero', 'approver')
+    const [post, ...others] = posts.findPosts(ctx, { q: 'produknya' }).items
+    assert.equal(post.title, 'Es kopi susu tanpa gula, resep 1 menit')
+    assert.deepEqual([others.length, post.excerpt.includes('produknya')], [0, false], 'no card shows the word')
+    const none = { status: '', account: '', campaign: '' } as const
+    assert.equal(matches(post, { ...none, q: 'produknya' }), false, 'so the page alone would miss it')
+    assert.ok(matches(post, { ...none, q: 'produknya' }, new Set(posts.findPosts(ctx, { q: 'produknya' }).ids)))
+    const found = (q: string) => posts.findPosts(ctx, { q, limit: 200 }).items.map((p) => p.id)
+    assert.ok(found('PRODUKNYA kopi').includes(post.id), 'words in any order, with large or small letters')
+    assert.deepEqual(found('produknya mangga'), [], 'and all of them')
+    assert.deepEqual(found(post.id), [post.id])
+  })
+  it('counts and lists by one rule, and the page agrees for everything that a card knows', async () => {
+    const own = await open(NOW)
+    const ctx = own.ctx('zero', 'approver')
+    const { id, code, name } = createCampaign(ctx, { name: 'Segar tanpa gula' }).campaign
+    own.app.db.run("UPDATE posts SET campaign_id=? WHERE brand_id='zero' AND account_id IN (?, ?)", id, own.account('zero', 'instagram'), own.account('zero', 'youtube'))
+    const all = posts.listPosts(ctx, { limit: 200 })
+    assert.equal(all.more, false)
+    const filters = [{}, { account: kit.account('zero', 'tiktok') }, { account: 'instagram' }, { campaign: id }, { campaign: code }, { q: name }, { q: 'kopi' }, { q: 'zerofoods.demo' }, { q: 'tiktok kopi' }, { account: 'instagram', campaign: code, q: 'gula' }]
+    for (const filter of filters) {
+      const words = JSON.stringify(filter)
+      const { counts, ids } = posts.findPosts(ctx, { ...filter, limit: 1 })
+      const fits: string[] = []
+      for (const { id: board } of BOARD) {
+        const list = posts.listPosts(ctx, { ...filter, board, limit: 200 }).items
+        assert.equal(counts[board], list.length, `${words} ${board}`)
+        assert.ok(list.every((p) => p.board === board))
+        fits.push(...list.map((p) => p.id))
+      }
+      assert.ok(fits.length > 0, words)
+      if (filter.q) assert.deepEqual([...ids!].sort(), [...fits].sort(), words)
+      const page = all.items.filter((p) => matches(p, { status: '', account: '', campaign: '', q: '', ...filter }, ids && new Set(ids)))
+      assert.deepEqual(page.map((p) => p.id).sort(), fits.sort(), words)
+      const month = posts.board(ctx, { from: addDays(dayOf(NOW), -60), to: addDays(dayOf(NOW), 60), ...filter })
+      assert.deepEqual([...month.posts, ...month.waiting].map((p) => p.id).sort(), fits, `the review around a post, ${words}`)
+      assert.deepEqual(month.counts, counts)
     }
   })
   it('never shows the posts of another brand', () => {

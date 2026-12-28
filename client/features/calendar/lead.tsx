@@ -33,7 +33,7 @@ export type PostTools = {
 /** What somebody does first here: a writer changes what was sent back, an approver reviews. */
 export const startWords = ({ back, approver }: { back: PostCard[]; approver: boolean }) => (back.length ? t('See what to change') : approver ? t('Start reviewing') : t('Look through them'))
 
-export function Headline({ todo, back, posts, open, tools, onNew, onStart }: { todo: PostCard[]; back: PostCard[]; posts: PostCard[]; open: Unscheduled; tools: PostTools; onNew: () => void; onStart: () => void }) {
+export function Headline({ todo, back, posts, open, filtered, tools, onNew, onStart }: { todo: PostCard[]; back: PostCard[]; posts: PostCard[]; open: Unscheduled; filtered: boolean; tools: PostTools; onNew: () => void; onStart: () => void }) {
   const can = useCan()
   const approver = can('approve')
   const start = back.length > 0 || todo.length > 0
@@ -44,7 +44,7 @@ export function Headline({ todo, back, posts, open, tools, onNew, onStart }: { t
     <div className="pl-head">
       <div>
         <h2>{back.length ? tn(back.length, '1 post was sent back', '{n} posts were sent back') : todo.length ? tn(todo.length, '{n} post to review', '{n} posts to review') : t('Nothing to review')}</h2>
-        <p>{back.length ? backWords(back, tools.now) : waitingWords(todo, posts, tools.now, approver)}</p>
+        <p>{back.length ? backWords(back, tools.now) : waitingWords(todo, posts, tools.now, approver, filtered)}</p>
       </div>
       <div className="pl-do">
         {start && (

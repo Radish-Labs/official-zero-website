@@ -88,7 +88,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
 
   const weeks = useMemo(() => weeksBetween(c.window.from, c.window.to), [c.window])
   const undated = c.days.get('') ?? []
-  // The lists of the left column follow the account and the campaign, and not the status, because they are about several.
+  // The lists of the left column follow the account, the campaign and the words, and not the status, because they are about several.
   const label = monthsWords(week, addDays(view === 'week' ? week : last, 6))
 
   return (
@@ -99,7 +99,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<i className="pl-band-wait" />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} filtered={c.filtered} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
                   <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setLists(true)} />
                   {(undated.length > 0 || tools.held) && (
                     <button type="button" className={cx('chip', 'pl-undated', c.held?.day === '' && c.held.goal?.kind === 'move' && 'is-over')} data-day="" data-calm aria-haspopup="dialog" onClick={(event) => undated.length > 0 && c.setMore({ day: '', anchor: event.currentTarget })}>
@@ -119,7 +119,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<LeadBones />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} filtered={c.filtered} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
                   <States counts={c.counts} changed={c.todo.filter((post) => post.changed).length} value={filters.status} onChange={(status) => setFilters({ status })} />
                   <Todo posts={c.inFilter} open={c.unscheduled} tools={tools} />
                   <Tray posts={undated} tools={tools} over={c.held?.day === '' && c.held.goal?.kind === 'move'} />
@@ -189,7 +189,7 @@ const LeadBones = () => (
 )
 
 /** All accounts of one network, or one account of it. */
-export function AccountFilter({ calendar: { accounts, filters, setFilters }, small = true, label }: { calendar: Calendar; small?: boolean; label?: string }) {
+export function AccountFilter({ calendar: { accounts, found, filters, setFilters }, small = true, label }: { calendar: Calendar; small?: boolean; label?: string }) {
   const networks = [...new Set(accounts.map((account) => account.platform))]
   const options = networks.flatMap((platform: Platform) => {
     const own = accounts.filter((account) => account.platform === platform)
@@ -197,6 +197,9 @@ export function AccountFilter({ calendar: { accounts, filters, setFilters }, sma
     if (own.length === 1) return [{ value: own[0].id, label: `${name} · ${own[0].handle}` }]
     return [{ value: platform as string, label: t('All of {platform}', { platform: name }) }, ...own.map((account) => ({ value: account.id, label: `${name} · ${account.handle}` }))]
   })
+  // The overview leads to the posts of an account that somebody removed. It is in no list any more, but its posts know its name.
+  const removed = accounts.length > 0 && !accounts.some((account) => account.id === filters.account) && found.find((post) => post.accountId === filters.account)
+  if (removed) options.push({ value: removed.accountId, label: t('{handle} is removed', { handle: `${PLATFORMS[removed.platform].name} · ${removed.handle}` }) })
   return <Select small={small} label={label} aria-label={label ? undefined : t('Account')} value={filters.account} onChange={(account) => setFilters({ account })} options={options} empty={t('All accounts')} className={cx(filters.account && 'is-set')} />
 }
 export function CampaignFilter({ calendar: { campaigns, filters, setFilters }, small = true, label }: { calendar: Calendar; small?: boolean; label?: string }) {
@@ -206,23 +209,22 @@ export function CampaignFilter({ calendar: { campaigns, filters, setFilters }, s
 
 /** What a filter found, also in weeks that are far away, and the way there. */
 function Found({ calendar: c, from, to, go }: { calendar: Calendar; from: Day; to: Day; go: (day: Day) => void }) {
-  const { found, filters } = c
+  const { found, total, filters } = c
   const dated = byDay(found.filter((post) => momentOf(post) !== null))
   const days = [...dated.keys()].sort()
   const here = days.filter((day) => day >= from && day <= to).length
   const before = days.filter((day) => day < from).at(-1)
   const after = days.find((day) => day > to)
-  const n = c.search.data === undefined && !found.length ? null : found.length
   const near = after ?? before
   return (
     <div className="pl-found" role="status">
       <span className="clip">
-        {n === null ? (
-          t('Searching…')
+        {total === null ? (
+          (c.search.error?.message ?? t('Searching…'))
         ) : (
           <>
-            <b>{n ? foundWords(filters, n) : t('No post fits these filters.')}</b>
-            {n > 0 && !here && near && ' · ' + t('none in these weeks, the nearest is on {day}', { day: dayWords(near) })}
+            <b>{total ? foundWords(filters, total) : t('No post fits these filters.')}</b>
+            {total > 0 && !here && near && ' · ' + t('none in these weeks, the nearest is on {day}', { day: dayWords(near) })}
           </>
         )}
       </span>

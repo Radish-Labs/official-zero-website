@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { flushSync } from 'react-dom'
 import { refresh, send, useApi } from '../../app/api.ts'
 import { t } from '../../app/i18n.ts'
-import { navigate, useQuery } from '../../app/router.tsx'
+import { navigate, queryOf, useQuery } from '../../app/router.tsx'
 import { useAt, useBrandId, useCan, useGo } from '../../app/session.tsx'
 import { Composer, type ComposerProps } from '../composer/composer.tsx'
 import { useNow } from '../../ui/dates.tsx'
 import { Menu, isPhone, layerOpen } from '../../ui/overlay.tsx'
 import { lastUndo, toast, toastError } from '../../ui/toast.tsx'
 import { PLATFORMS } from '../../../shared/platforms.ts'
-import { BOARD, stands, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
+import { BOARD, stands, type PostCard } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { addDays, clockOf, dayOf, isDay, weekStart, type Day } from '../../../shared/time.ts'
 import type { Anchor } from './anchor.ts'
@@ -26,7 +26,10 @@ type Memory = { window: Window; week: Day; anchor: Anchor | null; lead: number; 
 const memories = new Map<string, Memory>()
 
 const NONE: Filters = { status: '', account: '', campaign: '', q: '' }
-const STATUSES = BOARD.map((b) => b.id) as string[]
+const STATUSES = BOARD.map((b) => b.id)
+const NOTHING = Object.fromEntries(STATUSES.map((id) => [id, 0])) as Counts
+/** What the server finds for a filter: the posts, how many there are of each status, and for words also which of all the posts hold them. */
+type Answer = { items: PostCard[]; counts: Counts; ids?: string[] }
 /** The part for live streams may not be there. One “not found” is enough to know. */
 let noStreams = false
 
@@ -62,7 +65,7 @@ export function useCalendar() {
   const [query, change] = useQuery()
   const status = query.get('status') ?? ''
   const filters: Filters = useMemo(
-    () => ({ status: STATUSES.includes(status) ? (status as BoardStatus) : '', account: query.get('account') ?? '', campaign: query.get('campaign') ?? '', q: query.get('q') ?? '' }),
+    () => ({ status: STATUSES.find((id) => id === status) ?? '', account: query.get('account') ?? '', campaign: query.get('campaign') ?? '', q: query.get('q') ?? '' }),
     [status, query.get('account'), query.get('campaign'), query.get('q')],
   )
   const setFilters = useCallback((changes: Partial<Filters>) => change({ ...changes, day: null }), [])
@@ -88,41 +91,31 @@ export function useCalendar() {
 
   /* ---- What the filters show ---- */
 
-  // A filter looks through everything, also through weeks that are not loaded.
-  const wide = new URLSearchParams({ limit: '200' })
-  if (filters.status) wide.set('board', filters.status)
-  if (filters.account && !(filters.account in PLATFORMS)) wide.set('account', filters.account)
-  if (filters.campaign) wide.set('campaign', filters.campaign)
-  if (filters.q.trim()) wide.set('q', filters.q.trim())
-  const search = useApi<{ items: PostCard[]; more: boolean }>(filtered ? at(`/posts?${wide}`) : null, { keep: true })
-  const shown = useMemo(() => posts.filter((post) => matches(post, filters)), [posts, filters])
+  // The server looks through everything, also through weeks that are not loaded, and says how many there are of each status.
+  const search = useApi<Answer>(filtered ? at(`/posts?${queryOf({ limit: '200', board: filters.status, account: filters.account, campaign: filters.campaign, q: filters.q.trim() })}`) : null, { keep: true })
+  const answer = search.kept ? undefined : search.data
+  const ids = useMemo(() => answer?.ids && new Set(answer.ids), [answer])
+  const shown = useMemo(() => posts.filter((post) => matches(post, filters, ids)), [posts, filters, ids])
   const found = useMemo(() => {
     if (!filtered) return []
     const near = new Set(posts.map((post) => post.id))
-    return [...shown, ...(search.data?.items ?? []).filter((post) => !near.has(post.id) && matches(post, filters))].sort(inOrder)
-  }, [filtered, posts, shown, search.data, filters])
+    return [...shown, ...(search.data?.items ?? []).filter((post) => !near.has(post.id) && matches(post, filters, ids))].sort(inOrder)
+  }, [filtered, posts, shown, search.data, filters, ids])
   const days = useMemo(() => byDay(shown), [shown])
 
-  const counts = useMemo(() => {
-    const out = Object.fromEntries(STATUSES.map((id) => [id, 0])) as Counts
-    const others = { ...filters, status: '' as const }
-    if (filters.q.trim()) for (const post of posts.filter((p) => matches(p, others))) out[post.board]++
-    else
-      for (const group of board.data?.groups ?? []) {
-        const account = accounts.find((one) => one.id === group.account)
-        if (filters.account && filters.account !== group.account && filters.account !== account?.platform) continue
-        if (filters.campaign && filters.campaign !== group.campaign?.id && filters.campaign !== group.campaign?.code) continue
-        out[group.board] += group.n
-      }
-    return out
-  }, [board.data, posts, filters, accounts])
+  // The numbers stay as they are until the new ones are there.
+  const numbers = useRef<Counts>(undefined)
+  numbers.current = (filtered ? answer : board.data)?.counts ?? numbers.current ?? board.data?.counts
+  const counts = numbers.current ?? NOTHING
+  /** How many the filter finds. The list itself ends at 200. Nothing while nobody knows yet. */
+  const total = answer ? (filters.status ? answer.counts[filters.status] : STATUSES.reduce((sum, id) => sum + answer.counts[id], 0)) : found.length || null
   const campaigns = useMemo(() => {
     const out = new Map<string, NonNullable<PostCard['campaign']>>()
     for (const { campaign } of board.data?.groups ?? []) if (campaign) out.set(campaign.id, campaign)
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
   }, [board.data])
 
-  const inFilter = useMemo(() => posts.filter((post) => matches(post, { ...filters, status: '', q: '' })), [posts, filters])
+  const inFilter = useMemo(() => posts.filter((post) => matches(post, { ...filters, status: '' }, ids)), [posts, filters, ids])
   const todo = useMemo(() => queue(inFilter), [inFilter])
   /** A writer changes what came back before anything else. Whoever approves starts with what waits for a review. */
   const back = useMemo(() => (writer && !approver ? queue(inFilter, 'sent_back') : []), [inFilter, writer, approver])
@@ -132,7 +125,12 @@ export function useCalendar() {
   /* ---- Opening ---- */
 
   const [from, setFrom] = useState(memory.from)
-  const link = useCallback((post: PostCard) => go(`/review/${post.id}?from=calendar`), [go])
+  /** The review goes on with the filter of the calendar, so that both show the same posts and the same numbers. */
+  const address = useCallback(
+    (post: PostCard, status: string) => go(`/review/${post.id}?${queryOf({ from: 'calendar', board: status, account: filters.account, campaign: filters.campaign, q: filters.q.trim() })}`),
+    [go, filters],
+  )
+  const link = useCallback((post: PostCard) => address(post, filters.status === post.board ? post.board : ''), [address, filters])
   const open = useCallback(
     (post: PostCard, event?: MouseEvent, to = link(post)) => {
       if (event && (event.metaKey || event.ctrlKey || event.shiftKey)) return
@@ -149,14 +147,8 @@ export function useCalendar() {
     },
     [link],
   )
-  /** One after the other through everything that waits for this person, for the account and the campaign that the page shows. */
-  const start = () => {
-    if (!work.length) return
-    const only = new URLSearchParams({ board: work[0].board })
-    if (filters.account) only.set('account', filters.account)
-    if (filters.campaign) only.set('campaign', filters.campaign)
-    open(work[0], undefined, `${link(work[0])}&${only}`)
-  }
+  /** One after the other through everything that waits for this person. */
+  const start = () => void (work.length && open(work[0], undefined, address(work[0], work[0].board)))
   useEffect(() => {
     // The review screen loads ahead of time, so that the picture has somewhere to go.
     const wait = setTimeout(() => void import('../review/page.tsx').catch(() => {}), 1200)
@@ -360,7 +352,7 @@ export function useCalendar() {
 
   return {
     brand, now, today, writer, approver, query, change,
-    filters, setFilters, filtered, clear: () => setFilters(NONE), found, search,
+    filters, setFilters, filtered, clear: () => setFilters(NONE), found, total, search,
     board, accounts, campaigns, posts, shown, days, counts, todo, back, work, unscheduled: open_, inFilter, streams: filtered ? NO_STREAMS : streams, complete,
     window: window_, reach, keep: keep.current, memory,
     tools, dayTools: filtered ? { ...dayTools, streams: NO_STREAMS } : dayTools, held: carry.held, layers, tip,

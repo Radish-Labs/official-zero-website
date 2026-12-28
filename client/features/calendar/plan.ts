@@ -24,12 +24,17 @@ export const isLate = (post: PostCard, now: number) => !isSettled(post) && !isHa
 export const inOrder = (a: PostCard, b: PostCard) => (momentOf(a) ?? Infinity) - (momentOf(b) ?? Infinity) || a.id.localeCompare(b.id)
 
 export const isFiltered = (f: Filters) => !!(f.status || f.account || f.campaign || f.q.trim())
-export function matches(post: PostCard, f: Filters): boolean {
+/**
+ * Whether a post fits. A card has only the start of the caption, so `ids` are the posts that hold the words, from the server. Until they
+ * are there, the page goes by what it has.
+ */
+export function matches(post: PostCard, f: Filters, ids?: Set<string>): boolean {
   if (f.status && post.board !== f.status) return false
   if (f.account && post.accountId !== f.account && post.platform !== f.account) return false
   if (f.campaign && post.campaign?.id !== f.campaign && post.campaign?.code !== f.campaign) return false
   const words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
+  if (ids) return ids.has(post.id)
   const text = `${post.title} ${post.excerpt} ${post.handle} ${post.platform} ${post.campaign?.code ?? ''} ${post.campaign?.name ?? ''}`.toLowerCase()
   return words.every((word) => text.includes(word))
 }

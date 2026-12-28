@@ -10,7 +10,7 @@ export type Board = {
   posts: PostCard[]
   /** Planned outside the weeks that are loaded, but somebody has to do something about it. */
   waiting: PostCard[]
-  counts: Record<string, number>
+  counts: Record<BoardStatus, number>
   groups: { account: string; campaign: PostCard['campaign']; board: BoardStatus; n: number }[]
   now: number
 }
