@@ -12,6 +12,7 @@ import { toastError } from '../../ui/toast.tsx'
 import { today } from '../../ui/dates.tsx'
 import { STATUS } from '../../ui/status.ts'
 import { bytes, duration } from '../../../shared/money.ts'
+import { inParts } from '../../../shared/text.ts'
 import { momentLabel } from '../../../shared/time.ts'
 import type { BoardStatus } from '../../../shared/posts.ts'
 import type { Platform } from '../../../shared/platforms.ts'
@@ -167,10 +168,7 @@ export function Details({ id, first, tags, close, before, after, onChange, onArc
                   <PlatformIcon platform={post.platform} size={17} named />
                   <span>
                     <strong className="clip">{post.title}</strong>
-                    <small>
-                      {post.handle} · {t(STATUS[post.board].label)}
-                      {post.when ? ` · ${momentLabel(post.when, lang(), today())}` : ''}
-                    </small>
+                    <small>{inParts(post.handle, t(STATUS[post.board].label), post.when ? momentLabel(post.when, lang(), today()) : '')}</small>
                   </span>
                   <Icon name="next" />
                 </Link>

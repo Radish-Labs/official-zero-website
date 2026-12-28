@@ -17,6 +17,7 @@ import { STATUS } from '../../ui/status.ts'
 import { BOARD, stands, type BoardStatus, type PostContent, type PostFull } from '../../../shared/posts.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { NEEDS_PERSON, needsEdit } from '../../../shared/publish.ts'
+import { inParts } from '../../../shared/text.ts'
 import type { Account } from '../../../shared/types.ts'
 import { Composer } from '../composer/composer.tsx'
 import { noteWords } from '../connections/words.ts'
@@ -462,7 +463,8 @@ export default function Place({ rest }: PlaceProps) {
   const remaining = scope === 'all' || scope === 'review' ? waiting.length : undefined
   const outside = Math.max(0, (all.data?.review ?? 0) - waiting.length)
   const position = place >= 0 && queue.ready ? t('{n} of {count}', { n: place + 1, count: items.length }) : ''
-  const about = [me.brands.length > 1 && brand.name, queue.ready && (remaining === undefined ? t(STATUS[scope as BoardStatus].label) : left(remaining)), ...filteredBy].filter(Boolean).join(' · ')
+  const shows = [me.brands.length > 1 && brand.name, queue.ready && (remaining === undefined ? t(STATUS[scope as BoardStatus].label) : left(remaining)), ...filteredBy]
+  const about = shows.filter(Boolean).join(' · ')
 
   const preview = post && shown && platform && room > 0 && (
     <div className="rv-shown" style={{ viewTransitionName: 'post-media' }}>
@@ -617,8 +619,8 @@ export default function Place({ rest }: PlaceProps) {
                 </button>
                 <span>
                   <b aria-live="polite">{position}</b>
-                  {/* On phones there is no title beside it. A second line begins with the next part, not in the middle of one. */}
-                  {phone && <small aria-hidden="true">{about.replace(/(?<!·) /g, '\u00a0')}</small>}
+                  {/* On phones there is no title beside it. */}
+                  {phone && <small aria-hidden="true">{inParts(...shows)}</small>}
                 </span>
                 <button type="button" className="so-tool is-icon" onClick={() => step(1)} disabled={place >= items.length - 1 || !!doing} aria-label={t('Next post')} title={t('Next post')}>
                   <Icon name="next" />

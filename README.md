@@ -60,6 +60,7 @@ makes `dist/preview.html`, about 6 MB: the whole dashboard with the invented dat
 
 | | |
 |---|---|
+| [docs/PICTURES.md](docs/PICTURES.md) | what it looks like, on a computer and a phone |
 | [docs/STATUS.md](docs/STATUS.md) | what works, what waits for an outside account, and what the owner has to decide |
 | [docs/SETUP.md](docs/SETUP.md) | putting it on Hostinger, connecting Executive, the websites, Buffer, YouTube, Facebook, Claude and ChatGPT; staging, going back, backups |
 | [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | which campaign gets a sale, with examples, and what the rule cannot do |

@@ -12,6 +12,7 @@ import { toastError } from '../../ui/toast.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { hasResults, isRunning, nextStep, phaseOf, type LiveCard, type LiveFull } from '../../../shared/live.ts'
 import { idrShort, num } from '../../../shared/money.ts'
+import { inParts } from '../../../shared/text.ts'
 import { isDay } from '../../../shared/time.ts'
 import { CoverThumb, StateWord, Where, lengthLabel, untilLabel, upper, useClock, whenLabel } from './parts.tsx'
 import { LivePage } from './detail.tsx'
@@ -310,11 +311,10 @@ function Past({ first, more }: { first: LiveCard[]; more: boolean }) {
 /** The two or three numbers that people ask for first. */
 function summary(live: LiveCard) {
   const { live_viewers: viewers, views, live_peak: peak, est_sales: sales } = live.results
-  const parts = [
+  const parts = inParts(
     viewers ? t('{n} viewers', { n: num(viewers.value) }) : views ? t('{n} views', { n: num(views.value) }) : '',
     peak ? t('{n} at once', { n: num(peak.value) }) : '',
     sales ? t('{amount} sales', { amount: idrShort(sales.value) }) : '',
-  ]
-  // The line may break between two numbers, not inside one.
-  return <small>{parts.filter(Boolean).map((part) => part.replaceAll(' ', '\u00a0')).join(' · ')}</small>
+  )
+  return <small>{parts}</small>
 }
