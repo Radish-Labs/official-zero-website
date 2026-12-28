@@ -142,7 +142,7 @@ function narrow({ board, account, campaign, q }: Narrow): { sql: string; values:
   else if (board) add("p.status = ? AND p.delivery <> 'live'", board)
   if (account) add('(p.account_id = ? OR a.platform = ?)', account, account)
   if (campaign) add('(p.campaign_id = ? OR k.code = ?)', campaign, campaign)
-  for (const word of (q ?? '').slice(0, 200).normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean)) add(`instr(${WORDS}, ?) > 0`, word)
+  for (const word of (q ?? '').slice(0, 200).normalize('NFC').split(/\s+/).filter(Boolean)) add(`instr(${WORDS}, lower(?)) > 0`, word)
   return { sql: where.join(''), values }
 }
 

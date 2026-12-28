@@ -132,9 +132,10 @@ describe('the answer for the calendar', () => {
     const ctx = own.ctx('zero', 'approver')
     const { id, code, name } = createCampaign(ctx, { name: 'Segar tanpa gula' }).campaign
     own.app.db.run("UPDATE posts SET campaign_id=? WHERE brand_id='zero' AND account_id IN (?, ?)", id, own.account('zero', 'instagram'), own.account('zero', 'youtube'))
+    own.app.db.run("UPDATE posts SET title='Rasa KAFÉ di rumah' WHERE id=?", posts.listPosts(ctx, { limit: 1 }).items[0].id)
     const all = posts.listPosts(ctx, { limit: 200 })
     assert.equal(all.more, false)
-    const filters = [{}, { account: kit.account('zero', 'tiktok') }, { account: 'instagram' }, { campaign: id }, { campaign: code }, { q: name }, { q: 'kopi' }, { q: 'zerofoods.demo' }, { q: 'tiktok kopi' }, { account: 'instagram', campaign: code, q: 'gula' }]
+    const filters = [{}, { account: kit.account('zero', 'tiktok') }, { account: 'instagram' }, { campaign: id }, { campaign: code }, { q: name }, { q: 'kopi' }, { q: 'zerofoods.demo' }, { q: 'tiktok kopi' }, { q: 'KAFÉ' }, { account: 'instagram', campaign: code, q: 'gula' }]
     for (const filter of filters) {
       const words = JSON.stringify(filter)
       const { counts, ids } = posts.findPosts(ctx, { ...filter, limit: 1 })
