@@ -311,20 +311,25 @@ export type LiveFull = LiveCard & {
 }
 
 /** The word that people see. `soon` and `over` come from the clock, everything else from the state. */
-export type LivePhase = 'planned' | 'created' | 'ready' | 'starting' | 'live' | 'ending' | 'running' | 'over' | 'ended' | 'cancelled' | 'failed'
+export type LivePhase = 'planned' | 'prepared' | 'created' | 'ready' | 'starting' | 'live' | 'ending' | 'running' | 'over' | 'ended' | 'cancelled' | 'failed'
 export function phaseOf(live: Pick<LiveCard, 'state' | 'asked' | 'clock' | 'startsAt' | 'minutes' | 'endedAt'>, now: number): LivePhase {
   if (live.state === 'live') return live.asked === 'end' ? 'ending' : 'live'
   if (live.state === 'planned' && live.clock === 'person' && !live.endedAt) return 'running'
   if ((live.state === 'created' || live.state === 'ready') && live.asked === 'start') return 'starting'
   if (['planned', 'created', 'ready'].includes(live.state) && now > live.startsAt + live.minutes * 60_000 + 30 * 60_000) return 'over'
+  // Days before the live nobody waits for a picture yet.
+  if (live.state === 'created' && live.startsAt - now > SIGNAL_FROM) return 'prepared'
   return live.state
 }
+/** From this long before the start a missing picture is worth a word. */
+export const SIGNAL_FROM = 2 * 3_600_000
 export const PHASE_LABEL: Record<LivePhase, string> = {
   planned: 'Planned',
+  prepared: 'Prepared',
   created: 'Waiting for the picture',
   ready: 'Picture arrives',
   starting: 'Going live',
-  live: 'Live',
+  live: 'Live now',
   ending: 'Ending',
   running: 'Running',
   over: 'Time has passed',
@@ -360,6 +365,7 @@ export function nextStep(live: LiveFull, now: number): NextStep {
       return step('late', 'The time has passed. Did the live take place?')
     case 'ready':
       return step('start', 'The picture arrives. Go live when everybody is ready.')
+    case 'prepared':
     case 'created':
       if (near) return step('encoder', 'Start the stream in OBS. Nobody sees it until you go live.')
       return open > 0 && !(open === 1 && live.auto.some((c) => c.key === 'signal' && !c.ok)) ? step('checks', 'Finish the checklist. Start OBS half an hour before the live.') : step('checks', 'Everything is prepared. Start OBS half an hour before the live.')

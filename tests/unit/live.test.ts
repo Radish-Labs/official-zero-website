@@ -238,6 +238,12 @@ describe('a live on YouTube', () => {
     assert.match(live.watchUrl, /^https:\/\/www\.youtube\.com\/watch\?v=/)
     await refuses(() => control.makeLive(ctx('zero'), live.id, { version: live.version }), /exists at/)
   })
+  it('asks for no picture as long as the start is hours away', () => {
+    const signal = (one: LiveFull) => one.auto.find((c) => c.key === 'signal')!.ok
+    assert.deepEqual([live.startsAt - clock, phaseOf(live, clock), signal(live)], [3 * HOUR, 'prepared', null])
+    assert.match(nextStep(live, clock).text, /half an hour before the live/)
+    assert.equal(phaseOf(live, live.startsAt - 2 * HOUR), 'created')
+  })
   it('shows the key to approvers only, and writes that down without the key', async () => {
     const [stream] = Object.values(yt.state.streams)
     await refuses(() => control.revealKey(ctx('zero', 'creator'), live.id), 'no-permission')
@@ -294,6 +300,30 @@ describe('a live on YouTube', () => {
     assert.equal(live.state, 'live')
     assert.equal(live.clock, 'platform')
     assert.ok(live.viewers !== null)
+  })
+  it('lets an open page ask only while an answer is due, and not more than every three seconds', async () => {
+    const count = () => yt.asked.length
+    let before = count()
+    await control.lookNow(ctx('zero', 'viewer'), live.id, { auto: true })
+    assert.equal(count(), before, 'nothing was asked for, so the page gets what we know')
+    let other = plan('zero', 'youtube', { title: 'Halaman terbuka', startsAt: clock + 20 * MINUTE })
+    other = await control.makeLive(ctx('zero'), other.id, { version: other.version })
+    const second = control.revealKey(ctx('zero'), other.id).key
+    yt.encoder(second, true)
+    other = await start(other)
+    assert.equal(other.asked, 'start')
+    before = count()
+    await control.lookNow(ctx('zero', 'viewer'), other.id, { auto: true })
+    assert.equal(count(), before, 'the last look is not three seconds old')
+    clock += 4000
+    await Promise.all([1, 2, 3].map(() => control.lookNow(ctx('zero', 'viewer'), other.id, { auto: true })))
+    assert.ok(count() - before <= 6, `${count() - before} requests`)
+    clock += 6000
+    other = await control.lookNow(ctx('zero', 'viewer'), other.id, { auto: true })
+    assert.equal(other.state, 'live')
+    await control.endLive(ctx('zero'), other.id)
+    await pass(20_000)
+    assert.equal(read(other.id).state, 'ended')
   })
   it('counts the viewers and keeps the highest number', async () => {
     await pass(20 * MINUTE, 30_000)

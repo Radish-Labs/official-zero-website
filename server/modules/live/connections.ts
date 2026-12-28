@@ -389,7 +389,10 @@ export async function words<T>(provider: Provider, work: () => Promise<T>): Prom
   try {
     return await work()
   } catch (error) {
-    if (error instanceof Refused) throw new Problem(409, troubleText(error.code === 'auth' ? 'key' : error.code).text, { platform: NAME[provider] }, error.code)
+    if (error instanceof Refused) {
+      const trouble = troubleText(error.code === 'auth' ? 'key' : error.code)
+      throw new Problem(409, trouble.text, { platform: NAME[provider] }, error.code)
+    }
     if (error instanceof Unclear) throw new Problem(502, '{platform} did not answer. Try again in a moment.', { platform: NAME[provider] }, 'unclear')
     throw error
   }

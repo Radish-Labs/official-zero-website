@@ -8,7 +8,7 @@ import { assetRow } from '../media/service.ts'
 import { shortUrl } from '../campaigns/links.ts'
 import { isPlatform, PLATFORMS } from '../../../shared/platforms.ts'
 import {
-  hasResults, isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS,
+  hasResults, isLivePlatform, liveRule, LIVE_RULES, nextStep, phaseOf, RESULT_KEYS, SIGNAL_FROM,
   type AutoCheck, type CheckItem, type LiveCard, type LiveEvent, type LiveFull, type LivePlatform, type LivePrivacy, type LiveResults, type LiveState, type ResultKey, type RundownItem, type StreamItem,
 } from '../../../shared/live.ts'
 import { addDays, at, clockOf, DAY, daysBetween, HOUR, isDay, MINUTE } from '../../../shared/time.ts'
@@ -93,7 +93,10 @@ function autoChecks(ctx: Ctx, row: Row, connection: Row | undefined): AutoCheck[
   }
   if (rule.mode === 'api') {
     list.push({ key: 'created', label: 'The live exists at {platform}', ok: ['created', 'ready', 'live', 'ended'].includes(row.state), note: '', vars })
-    if (!over || row.state === 'live') list.push({ key: 'signal', label: 'The picture from OBS arrives', ok: row.state === 'planned' || row.state === 'failed' ? null : ex.signal === true, note: '', vars })
+    if (!over || row.state === 'live') {
+      const later = row.state === 'planned' || row.state === 'failed' || (!ex.signal && row.starts_at - ctx.now > SIGNAL_FROM)
+      list.push({ key: 'signal', label: 'The picture from OBS arrives', ok: later ? null : ex.signal === true, note: '', vars })
+    }
   }
   return list
 }

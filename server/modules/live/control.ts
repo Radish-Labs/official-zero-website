@@ -238,12 +238,17 @@ async function look(ctx: Ctx, id: string): Promise<Reading | null> {
   return reading
 }
 
-/** The button “Look again”. */
-export async function lookNow(ctx: Ctx, id: string): Promise<LiveFull> {
+/**
+ * The button “Ask now”. While a live is starting or ending, an open page asks by itself with `auto`. Ten open pages then still ask the
+ * platform only once every few seconds.
+ */
+export async function lookNow(ctx: Ctx, id: string, { auto = false }: { auto?: boolean } = {}): Promise<LiveFull> {
   guard(ctx, 'view')
   requirePerson(ctx.actor)
   const live = liveRow(ctx, id)
   apiOnly(live)
+  const before = externalOf(live)
+  if (auto && (!before.asked || ctx.now - (before.checkedAt ?? 0) < 3000)) return getLive(ctx, id)
   try {
     if (externalOf(live).asked === 'create') await resume(ctx, id)
     else await look(ctx, id)

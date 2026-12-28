@@ -41,13 +41,13 @@ export async function seed(kit: Seed) {
     rundown: [
       { at: 0, what: 'Sapa penonton dan kenalkan menu malam ini' },
       { at: 8, what: 'Buat adonan pancake' },
-      { at: 25, what: 'Cicipi topping maple', sku: 'mapleTopping' },
+      { at: 25, what: 'Cicipi topping maple', sku: 'Topping maple' },
       { at: 45, what: 'Tanya jawab' },
     ],
   })
   aired(kit, 'zero', cooked, 'demo-past-1', when(-8, '19:02'), 58, [4, 11, 19, 27, 33, 41, 46, 52, 57, 63, 61, 58, 60, 54, 49, 51, 47, 39, 31, 22], { views: 1284, likes: 96, comments: 143 })
   kit.at(when(-7, '09:20'), () =>
-    lives.saveResults(kit.ctx('zero'), cooked.id, { values: { est_orders: 17, est_sales: 1_465_000 }, notes: 'Paling ramai saat topping maple dituang. Lain kali mulai demo lebih cepat, dan simpan tanya jawab untuk akhir.' }),
+    lives.saveResults(kit.ctx('zero'), cooked.id, { notes: 'Paling ramai saat topping maple dituang. Lain kali mulai demo lebih cepat, dan simpan tanya jawab untuk akhir.' }),
   )
   past(
     'zero',
@@ -57,14 +57,14 @@ export async function seed(kit: Seed) {
       startsAt: when(-15, '20:00'),
       host: 'Putri dan Dimas',
       coverId: kit.asset('zero', 'zero-group'),
-      rundown: [{ at: 0, what: 'Salam dan aturan promo' }, { at: 10, what: 'Perbandingan rasa sirup', sku: 'syrup' }, { at: 35, what: 'Kuis berhadiah' }],
+      rundown: [{ at: 0, what: 'Salam dan aturan promo' }, { at: 10, what: 'Perbandingan rasa sirup', sku: 'Sirup ZERO 200 ml' }, { at: 35, what: 'Kuis berhadiah' }],
     },
     47,
     { values: { live_viewers: 1890, live_peak: 132, comments: 268, likes: 5140, est_orders: 23, est_sales: 1_932_000 }, notes: 'Kuis di menit 35 menaikkan penonton lagi. Stok rasa vanila hampir habis.' },
   )
   past(
     'zero',
-    { accountId: kit.account('zero', 'tiktok'), title: 'Tanya jawab: gula, stevia dan sukralosa', startsAt: when(-3, '20:00'), minutes: 45, host: 'Putri', coverId: kit.asset('zero', 'zero-drops'), rundown: [{ at: 0, what: 'Pembukaan' }, { at: 5, what: 'Pertanyaan dari kolom komentar' }, { at: 35, what: 'Promo malam ini', sku: 'drops' }] },
+    { accountId: kit.account('zero', 'tiktok'), title: 'Tanya jawab: gula, stevia dan sukralosa', startsAt: when(-3, '20:00'), minutes: 45, host: 'Putri', coverId: kit.asset('zero', 'zero-drops'), rundown: [{ at: 0, what: 'Pembukaan' }, { at: 5, what: 'Pertanyaan dari kolom komentar' }, { at: 35, what: 'Promo malam ini', sku: 'ZERO Drops' }] },
     41,
   )
   let tomorrow = plan('zero', when(-4, '14:10'), {
@@ -76,10 +76,10 @@ export async function seed(kit: Seed) {
     coverId: kit.asset('zero', 'zero-coffee'),
     rundown: [
       { at: 0, what: 'Salam, siapa yang menonton dari mana?' },
-      { at: 4, what: 'Kenalkan sirup maple dan cara pakainya', sku: 'syrup' },
-      { at: 12, what: 'Resep 1: es kopi susu maple', sku: 'syrup' },
-      { at: 25, what: 'Resep 2: affogato', sku: 'mapleTopping' },
-      { at: 38, what: 'Resep 3: cold brew dengan tetes rasa', sku: 'drops' },
+      { at: 4, what: 'Kenalkan sirup maple dan cara pakainya', sku: 'Sirup ZERO 200 ml' },
+      { at: 12, what: 'Resep 1: es kopi susu maple', sku: 'Sirup ZERO 200 ml' },
+      { at: 25, what: 'Resep 2: affogato', sku: 'Topping maple' },
+      { at: 38, what: 'Resep 3: cold brew dengan tetes rasa', sku: 'ZERO Drops' },
       { at: 48, what: 'Tanya jawab dari komentar' },
       { at: 56, what: 'Ingatkan kode promo dan ucapkan terima kasih' },
     ],
@@ -90,7 +90,7 @@ export async function seed(kit: Seed) {
     startsAt: when(6, '20:00'),
     host: 'Putri dan Dimas',
     coverId: kit.asset('zero', 'zero-mini'),
-    rundown: [{ at: 0, what: 'Salam dan isi paket hemat' }, { at: 10, what: 'Coba semua rasa', sku: 'syrup' }, { at: 30, what: 'Harga khusus selama live' }],
+    rundown: [{ at: 0, what: 'Salam dan isi paket hemat' }, { at: 10, what: 'Coba semua rasa', sku: 'Sirup ZERO 200 ml' }, { at: 30, what: 'Harga khusus selama live' }],
   })
   plan('zero', when(-1, '16:45'), { accountId: kit.account('zero', 'facebook'), title: 'Sapa pelanggan: resep favorit Anda', description: 'Kirim resep Anda di komentar, kami masak bersama.', startsAt: when(9, '10:00'), minutes: 45, coverId: kit.asset('zero', 'zero-fruit') })
 
@@ -104,14 +104,14 @@ export async function seed(kit: Seed) {
       minutes: 90,
       host: 'Agus',
       coverId: kit.asset('jenang-gemi', 'jg-bowls'),
-      rundown: [{ at: 0, what: 'Salam dan voucher pembuka' }, { at: 10, what: 'Cara menyeduh dalam 3 menit', sku: 'bubur' }, { at: 40, what: 'Jamu untuk pendamping', sku: 'jamu' }, { at: 75, what: 'Voucher terakhir' }],
+      rundown: [{ at: 0, what: 'Salam dan voucher pembuka' }, { at: 10, what: 'Cara menyeduh dalam 3 menit', sku: 'Bubur instan' }, { at: 40, what: 'Jamu untuk pendamping', sku: 'Jamu celup' }, { at: 75, what: 'Voucher terakhir' }],
     },
     88,
     { values: { live_viewers: 2140, live_peak: 187, comments: 402, likes: 3380, est_orders: 64, est_sales: 5_870_000 }, notes: 'Voucher pembuka habis dalam 12 menit. Siapkan lebih banyak.' },
   )
   past(
     'jenang-gemi',
-    { accountId: kit.account('jenang-gemi', 'tiktok'), title: 'Dari dapur: membuat jenang klepon', startsAt: when(-12, '19:30'), host: 'Agus', coverId: kit.asset('jenang-gemi', 'jg-klepon'), rundown: [{ at: 0, what: 'Salam dari dapur' }, { at: 6, what: 'Proses memasak' }, { at: 40, what: 'Cicip dan tanya jawab', sku: 'bubur' }] },
+    { accountId: kit.account('jenang-gemi', 'tiktok'), title: 'Dari dapur: membuat jenang klepon', startsAt: when(-12, '19:30'), host: 'Agus', coverId: kit.asset('jenang-gemi', 'jg-klepon'), rundown: [{ at: 0, what: 'Salam dari dapur' }, { at: 6, what: 'Proses memasak' }, { at: 40, what: 'Cicip dan tanya jawab', sku: 'Bubur instan' }] },
     56,
     { values: { live_viewers: 960, live_peak: 74, comments: 121, est_orders: 9, est_sales: 742_000 } },
   )
@@ -125,9 +125,9 @@ export async function seed(kit: Seed) {
     coverId: kit.asset('jenang-gemi', 'jg-bowl'),
     rundown: [
       { at: 0, what: 'Salam dan voucher pembuka' },
-      { at: 8, what: 'Rasa original dan vanila', sku: 'bubur' },
+      { at: 8, what: 'Rasa original dan vanila', sku: 'Bubur instan' },
       { at: 30, what: 'Cara menyeduh dalam 3 menit' },
-      { at: 45, what: 'Jamu untuk pagi hari', sku: 'jamu' },
+      { at: 45, what: 'Jamu untuk pagi hari', sku: 'Jamu celup' },
       { at: 80, what: 'Voucher terakhir dan penutup' },
     ],
   })
@@ -140,13 +140,13 @@ export async function seed(kit: Seed) {
     minutes: 45,
     host: 'Wulan',
     coverId: kit.asset('jenang-gemi', 'jg-jamu-pour'),
-    rundown: [{ at: 0, what: 'Salam dan cerita singkat' }, { at: 10, what: 'Rempah satu per satu', sku: 'jamu' }, { at: 30, what: 'Tanya jawab' }],
+    rundown: [{ at: 0, what: 'Salam dan cerita singkat' }, { at: 10, what: 'Rempah satu per satu', sku: 'Jamu celup' }, { at: 30, what: 'Tanya jawab' }],
   })
 
   /* ---- ZFIT ---- */
   past(
     'zfit',
-    { accountId: kit.account('zfit', 'tiktok'), title: 'Serat harian: berapa yang cukup?', startsAt: when(-9, '18:30'), minutes: 45, host: 'Rani', coverId: kit.asset('zfit', 'zfit-fiber-1'), rundown: [{ at: 0, what: 'Salam' }, { at: 5, what: 'Serat dalam makanan sehari-hari' }, { at: 25, what: 'Cara minum ZFIT Fiber', sku: 'zfitFiberSyrup' }] },
+    { accountId: kit.account('zfit', 'tiktok'), title: 'Serat harian: berapa yang cukup?', startsAt: when(-9, '18:30'), minutes: 45, host: 'Rani', coverId: kit.asset('zfit', 'zfit-fiber-1'), rundown: [{ at: 0, what: 'Salam' }, { at: 5, what: 'Serat dalam makanan sehari-hari' }, { at: 25, what: 'Cara minum ZFIT Fiber', sku: 'ZFIT Fiber Syrup' }] },
     43,
     { values: { live_viewers: 610, live_peak: 48, comments: 87, est_orders: 6, est_sales: 534_000 }, notes: 'Banyak pertanyaan soal waktu minum. Buat satu video khusus.' },
   )
@@ -157,7 +157,7 @@ export async function seed(kit: Seed) {
     minutes: 45,
     host: 'Rani',
     coverId: kit.asset('zfit', 'zfit-fiber-2'),
-    rundown: [{ at: 0, what: 'Salam dan tema hari ini' }, { at: 5, what: 'Sebelum atau sesudah olahraga?' }, { at: 20, what: 'Coba bersama', sku: 'zfitFiberSyrup' }, { at: 32, what: 'Pertanyaan dari komentar' }],
+    rundown: [{ at: 0, what: 'Salam dan tema hari ini' }, { at: 5, what: 'Sebelum atau sesudah olahraga?' }, { at: 20, what: 'Coba bersama', sku: 'ZFIT Fiber Syrup' }, { at: 32, what: 'Pertanyaan dari komentar' }],
   })
   tick('zfit', ask, when(0, '09:00'), 3)
   plan('zfit', when(-1, '10:00'), { accountId: kit.account('zfit', 'instagram'), title: 'Pemanasan 15 menit bersama pelatih', startsAt: when(8, '07:00'), minutes: 30, host: 'Rani', coverId: kit.asset('zfit', 'zfit-acvs-1'), rundown: [{ at: 0, what: 'Salam' }, { at: 3, what: 'Pemanasan' }, { at: 20, what: 'Minum apa setelah olahraga?', sku: 'zfitAcvs' }] })
@@ -166,6 +166,8 @@ export async function seed(kit: Seed) {
   if (kit.app.config.endpoints.youtube && kit.app.config.apps.youtube.id) {
     await connect(kit, 'zero', 'youtube', { channel: 'UCdemoZeroFoods000000000' })
     tomorrow = await control.makeLive(kit.ctx('zero', 'approver'), tomorrow.id, { version: tomorrow.version })
+    // It happened yesterday afternoon, as far as the demo is concerned.
+    kit.app.db.run("UPDATE stream_events SET at=? + id % 2 * 4000 WHERE stream_id=? AND kind IN ('make-asked', 'created')", when(-1, '15:20'), tomorrow.id)
   }
   if (kit.app.config.endpoints.facebook && kit.app.config.apps.facebook.id) await connect(kit, 'jenang-gemi', 'facebook', { one: '200000000000002' })
   tick('zero', tomorrow, when(0, '09:15'), 2)
