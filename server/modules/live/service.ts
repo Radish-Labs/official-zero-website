@@ -38,6 +38,11 @@ export function currentLive(ctx: Ctx, id: string, version: number): Row {
   return live
 }
 export const externalOf = (row: Row) => json<External>(row.external, {})
+/** A row that something else wrote can hold the empty default '{}' instead of a list. */
+const listOf = <T>(text: unknown): T[] => {
+  const value = json<T[]>(text as string, [])
+  return Array.isArray(value) ? value : []
+}
 
 type Columns = Partial<Record<'account_id' | 'title' | 'description' | 'campaign_id' | 'link_id' | 'host' | 'rundown' | 'starts_at' | 'minutes' | 'cover_asset_id' | 'privacy' | 'checks' | 'state' | 'external_id' | 'external' | 'ingest' | 'watch_url' | 'trouble' | 'started_at' | 'ended_at' | 'results' | 'notes', unknown>>
 /** The only place that writes a live. A person's change raises the version; what the platform says does not, so nobody is stopped by it. */
@@ -106,7 +111,7 @@ function toCard(ctx: Ctx, row: Row, auto = autoChecks(ctx, row, connectionOf(ctx
   const platform = row.platform as LivePlatform
   const rule = liveRule(platform)
   const ex = externalOf(row)
-  const checks = json<CheckItem[]>(row.checks, [])
+  const checks = listOf<CheckItem>(row.checks)
   return {
     id: row.id,
     title: row.title,
@@ -152,9 +157,9 @@ function toFull(ctx: Ctx, row: Row): LiveFull {
     description: row.description,
     linkId: row.link_id,
     link: link ? { url: shortUrl(ctx.app, link), label: link.label } : null,
-    rundown: json<RundownItem[]>(row.rundown, []),
+    rundown: listOf<RundownItem>(row.rundown),
     step: ex.step ?? null,
-    checks: json<CheckItem[]>(row.checks, []),
+    checks: listOf<CheckItem>(row.checks),
     auto,
     problem: words ? { text: words.text, vars: { platform: card.platformName }, fix: words.fix } : null,
     studioUrl: studioUrl(card.platform, row.external_id),
@@ -204,11 +209,13 @@ export function listLives(ctx: Ctx) {
     accounts: ctx.db.all('SELECT id, platform FROM accounts WHERE brand_id=? AND archived_at IS NULL', ctx.brand).filter((a) => isLivePlatform(a.platform)).length,
   }
 }
-export function pastLives(ctx: Ctx, before?: number) {
+/** `before` is the last live of the page before. Two lives can start in the same minute, so the time alone would skip one. */
+export function pastLives(ctx: Ctx, before?: string) {
   guard(ctx, 'view', 'read')
+  const last = before ? (liveRow(ctx, before).starts_at as number) : Number.MAX_SAFE_INTEGER
   const rows = ctx.db.all(
-    `${LIST} WHERE s.brand_id=? AND s.starts_at < ? AND (s.state IN ('ended','cancelled') OR (s.state IN ('planned','created','ready','failed') AND s.started_at IS NULL AND s.starts_at + s.minutes*60000 + 1800000 <= ?)) ORDER BY s.starts_at DESC, s.id DESC LIMIT ?`,
-    ctx.brand, before ?? Number.MAX_SAFE_INTEGER, ctx.now, PAST + 1,
+    `${LIST} WHERE s.brand_id=? AND (s.starts_at < ? OR (s.starts_at = ? AND s.id < ?)) AND (s.state IN ('ended','cancelled') OR (s.state IN ('planned','created','ready','failed') AND s.started_at IS NULL AND s.starts_at + s.minutes*60000 + 1800000 <= ?)) ORDER BY s.starts_at DESC, s.id DESC LIMIT ?`,
+    ctx.brand, last, last, before ?? '', ctx.now, PAST + 1,
   )
   return { past: rows.slice(0, PAST).map((row) => toCard(ctx, row)), more: rows.length > PAST }
 }
@@ -330,7 +337,7 @@ function cleaned(ctx: Ctx, platform: LivePlatform, input: Partial<PlanInput>, be
     const texts = [...new Set(input.checks.map((text) => line(text).slice(0, 120)).filter(Boolean))]
     check(texts.length <= 30, 'A checklist can have {max} points at most.', 400, { max: 30 })
     // A point keeps its tick as long as its words stay the same.
-    const known = json<CheckItem[]>(before?.checks, [])
+    const known = listOf<CheckItem>(before?.checks)
     out.checks = JSON.stringify(texts.map((text): CheckItem => known.find((c) => c.text === text) ?? { id: newId('ck'), text, done: null }))
   }
   return out
@@ -415,7 +422,7 @@ export function tickCheck(ctx: Ctx, id: string, input: { item: string; done: boo
   ctx.db.tx(() => {
     const live = liveRow(ctx, id)
     check(!['ended', 'cancelled'].includes(live.state), 'This live is over.', 409)
-    const checks = json<CheckItem[]>(live.checks, [])
+    const checks = listOf<CheckItem>(live.checks)
     const item = checks.find((c) => c.id === input.item) ?? fail(404, 'This point is not on the list any more.', {}, 'missing')
     if (!!item.done === input.done) return
     item.done = input.done ? { by: stampOf(ctx.actor), at: ctx.now } : null
@@ -432,7 +439,7 @@ export function setStep(ctx: Ctx, id: string, input: { step: number | null }): L
   ctx.db.tx(() => {
     const live = liveRow(ctx, id)
     check(live.state === 'live' || (live.started_at && !live.ended_at), 'This works while the live is running.', 409)
-    const count = json<RundownItem[]>(live.rundown, []).length
+    const count = listOf<RundownItem>(live.rundown).length
     check(input.step === null || (input.step >= 0 && input.step < count), 'This step is not in the rundown any more.', 404)
     const step = input.step === null ? null : { n: input.step, at: ctx.now, by: stampOf(ctx.actor) }
     writeLive(ctx, live, { external: JSON.stringify({ ...externalOf(live), step }) }, false)
@@ -459,7 +466,7 @@ export function setClock(ctx: Ctx, id: string, input: { on: boolean }): LiveFull
     } else {
       check(live.started_at, 'This live has not started yet.', 409)
       writeLive(ctx, live, { state: 'ended', ended_at: ctx.now, external: JSON.stringify({ ...external, step: null }) }, true)
-      storeResults(ctx, liveRow(ctx, id), 'person', { live_minutes: ctx.now - live.started_at }, true)
+      storeResults(ctx, liveRow(ctx, id), 'person', { live_minutes: ctx.now - live.started_at }, { overwrite: true, how: { live_minutes: 'clock' } })
     }
     liveEvent(ctx, id, input.on ? 'clock-started' : 'clock-ended')
     audit(ctx, input.on ? 'live.clock-started' : 'live.clock-ended', { type: 'stream', id, name: live.title })
@@ -520,7 +527,7 @@ export function saveResults(ctx: Ctx, id: string, input: { values?: Partial<Reco
     }
     if (input.values) {
       for (const [key, value] of Object.entries(input.values)) check(RESULT_KEYS.includes(key as ResultKey) && (value === null || (Number.isInteger(value) && value! >= 0 && value! <= 1e12)), 'Write each result as a number.')
-      storeResults(ctx, liveRow(ctx, id), 'person', input.values, true)
+      storeResults(ctx, liveRow(ctx, id), 'person', input.values, { overwrite: true })
     }
     if (input.notes !== undefined) writeLive(ctx, liveRow(ctx, id), { notes: block(input.notes).slice(0, 4000) }, false)
     writeLive(ctx, liveRow(ctx, id), {}, true)

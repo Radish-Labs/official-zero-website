@@ -11,7 +11,7 @@ import { toast, toastError } from '../../ui/toast.tsx'
 import { Icon, type IconName } from '../../ui/icons.tsx'
 import {
   ABILITIES, ABILITY_LABEL, KEYFRAME, LIVE_RULES, PRESETS, SIGNAL_FROM, itemAt, nextStep, phaseOf,
-  type Ability, type AutoCheck, type LiveEvent, type LiveFull, type LivePhase,
+  type Ability, type AutoCheck, type LiveEvent, type LiveFull, type LivePhase, type NextStep,
 } from '../../../shared/live.ts'
 import { MISSING, num } from '../../../shared/money.ts'
 import { HOUR, MINUTE, clockOf } from '../../../shared/time.ts'
@@ -109,7 +109,8 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
     cancellable && 'line',
     cancellable && { label: t('Cancel this live'), icon: 'close', danger: true, onClick: () => setAsk('cancel') },
   ]
-  const items = menu.filter((item): item is MenuItem => !!item)
+  // The line belongs between two groups, not above a single entry.
+  const items = menu.filter((item): item is MenuItem => !!item).filter((item, i) => item !== 'line' || i > 0)
 
   const sections: Record<string, ReactNode> = {
     results: over && <Results key="results" live={live} edit={can('create') ? () => setAsk('results') : undefined} read={live.mode === 'api' && can('create') ? () => act('results/read', {}, t('The latest numbers are in.')) : undefined} busy={busy} />,
@@ -171,15 +172,25 @@ function Loaded({ live, reload, set }: { live: LiveFull; reload: () => Promise<v
         />
       )}
       {ask === 'cancel' && (
-        <Confirm
+        // “Cancel” next to “Cancel this live” would be a riddle, so both answers have their own words.
+        <Dialog
           title={t('Cancel this live?')}
-          note={live.encoder?.made ? t('It disappears from {platform}, too. People who set a reminder do not hear from us, so tell them with a post.', name) : t('The plan stays in the list as cancelled.')}
-          yes={t('Cancel this live')}
-          danger
-          busy={busy}
           close={() => setAsk(null)}
-          onYes={() => void act('cancel', { version: live.version }, t('The live is cancelled.'))}
-        />
+          footer={
+            <>
+              <Button onClick={() => setAsk(null)}>{t('No, keep it')}</Button>
+              <Button kind="danger" className="is-armed" busy={busy} onClick={() => void act('cancel', { version: live.version }, t('The live is cancelled.'))}>{t('Yes, cancel it')}</Button>
+            </>
+          }
+        >
+          <p className="soft">
+            {!live.encoder?.made
+              ? t('The plan stays in the list as cancelled.')
+              : live.platform === 'youtube' && live.privacy === 'public'
+                ? t('It disappears from {platform}, too. People who set a reminder do not hear from us, so tell them with a post.', name)
+                : t('It disappears from {platform}, too.', name)}
+          </p>
+        </Dialog>
       )}
       {ask === 'results' && <ResultsForm live={live} close={() => setAsk(null)} saved={(next) => (set(next), renew(at))} />}
       {ask === 'edit' && editable && <PlanForm live={live} close={() => setAsk(null)} done={(next) => (set(next), renew(at), navigate(go('/live/' + next.id), { replace: true }))} />}
@@ -211,22 +222,22 @@ type Act = (path: string, body?: unknown, say?: string) => Promise<LiveFull | un
 function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number; phase: LivePhase; busy: boolean; ask: (ask: Ask) => void; act: Act }) {
   const can = useCan()
   const go = useGo()
-  const step = nextStep(live, now)
+  const approve = can('approve')
+  const step = nextStep(live, now, { create: can('create'), approve, manage: can('manage') })
   const name = { platform: live.platformName }
   const running = phase === 'live' || phase === 'running' || phase === 'ending'
-  const approve = can('approve')
   const main = ((): ReactNode => {
     switch (step.key) {
       case 'connect':
-        return can('manage') ? <Button kind="main" tall icon="plug" to={go(`/live?setup=${live.platform}`)}>{t('Connect {platform}', name)}</Button> : <p className="faint">{t('Ask a manager to connect {platform}.', name)}</p>
+        return can('manage') ? <Button kind="main" tall icon="plug" to={go(`/live?setup=${live.platform}`)}>{t('Connect {platform}', name)}</Button> : null
       case 'make':
-        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it at {platform}', name)}</Button> : <p className="faint">{t('A reviewer or manager makes it.')}</p>
+        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it at {platform}', name)}</Button> : null
       case 'again':
-        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it again')}</Button> : <p className="faint">{t('A reviewer or manager makes it.')}</p>
+        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it again')}</Button> : null
       case 'encoder':
         return <Button kind="main" tall icon="refresh" busy={busy} onClick={() => void act('look')}>{t('Look for the picture')}</Button>
       case 'start':
-        return approve ? <Button kind="main" tall icon="live" onClick={() => ask('start')}>{t('Go live')}</Button> : <p className="faint">{t('A reviewer or manager goes live.')}</p>
+        return approve ? <Button kind="main" tall icon="live" onClick={() => ask('start')}>{t('Go live')}</Button> : null
       case 'wait':
         return <Button tall icon="refresh" busy={busy} onClick={() => void act('look')}>{t('Ask {platform} now', name)}</Button>
       case 'end':
@@ -234,7 +245,8 @@ function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number
       case 'begin':
         return can('create') ? <Button kind="main" tall icon="play" busy={busy} onClick={() => void act('clock', { on: true })}>{t('We have started')}</Button> : null
       case 'finish':
-        return can('create') ? <Button kind="main" tall icon="check" busy={busy} onClick={() => void act('clock', { on: false }, t('Good work. Write down the results while they are fresh.'))}>{t('We are done')}</Button> : null
+        // While the rundown runs, “Next step” is the main button. Towards the end this one is.
+        return can('create') ? <Button kind={live.rundown.length > 1 && now - (live.startedAt ?? now) < (live.minutes - 5) * MINUTE ? undefined : 'main'} tall icon="check" busy={busy} onClick={() => void act('clock', { on: false })}>{t('We are done')}</Button> : null
       case 'late':
         return can('create') ? (
           <>
@@ -250,8 +262,8 @@ function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number
   })()
   const start = live.startedAt
   return (
-    <section className={cx('card lv-now', running && 'is-on')} aria-label={t('What happens now')}>
-      <CoverThumb cover={live.cover} />
+    <section className={cx('card lv-now', running && 'is-on', !live.cover && 'is-bare')} aria-label={t('What happens now')}>
+      {live.cover && <CoverThumb cover={live.cover} />}
       <div className="lv-now-text">
         <h2 className="lv-now-title">{live.title}</h2>
         <p className="lv-over">
@@ -267,7 +279,7 @@ function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number
           {live.privacy !== 'public' && <span className="t-amber">{t(PRIVACY[live.privacy])}</span>}
         </p>
         <p className="lv-step">{t(step.text, step.vars)}</p>
-        {live.problem && step.key !== 'connect' && <Problem live={live} act={act} busy={busy} ask={ask} />}
+        {live.problem && step.key !== 'connect' && <Problem live={live} act={act} busy={busy} ask={ask} main={step.key} />}
         <div className="row wrap lv-now-do">
           {main}
           {running && live.watchUrl && <Button tall href={live.watchUrl} icon="open">{t('Watch')}</Button>}
@@ -305,13 +317,14 @@ function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number
           )}
         </div>
       )}
-      {live.encoder?.made && ['created', 'ready', 'live'].includes(live.state) && (live.signal || live.startsAt - now < SIGNAL_FROM) && <Signal live={live} now={now} />}
+      {live.encoder?.made && ['created', 'ready', 'live'].includes(live.state) && phase !== 'over' && (live.signal || (live.startsAt - now < SIGNAL_FROM && !(live.state === 'live' && live.problem))) && <Signal live={live} now={now} />}
     </section>
   )
 }
 export const PRIVACY = { public: 'Everybody can watch', unlisted: 'Only people with the link', private: 'Only people you invite' } as const
 
-function Problem({ live, act, busy, ask }: { live: LiveFull; act: Act; busy: boolean; ask: (ask: Ask) => void }) {
+/** `main` is what the big button below already does, so that nothing is offered twice. */
+function Problem({ live, act, busy, ask, main }: { live: LiveFull; act: Act; busy: boolean; ask: (ask: Ask) => void; main: NextStep['key'] }) {
   const can = useCan()
   const go = useGo()
   const { problem } = live
@@ -319,11 +332,11 @@ function Problem({ live, act, busy, ask }: { live: LiveFull; act: Act; busy: boo
   const action =
     problem.fix === 'connect' ? (
       can('manage') && <Button small to={go(`/live?setup=${live.platform}`)}>{t('Connect again')}</Button>
-    ) : problem.fix === 'look' ? (
+    ) : problem.fix === 'look' && main !== 'wait' && main !== 'encoder' ? (
       <Button small busy={busy} onClick={() => void act('look')}>{t('Look now')}</Button>
     ) : problem.fix === 'studio' && live.studioUrl ? (
       <Button small href={live.studioUrl} icon="open">{live.platform === 'youtube' ? t('YouTube Studio') : t('Live Producer')}</Button>
-    ) : problem.fix === 'create' && can('approve') && ['planned', 'failed'].includes(live.state) ? (
+    ) : problem.fix === 'create' && main !== 'make' && main !== 'again' && can('approve') && ['planned', 'failed'].includes(live.state) ? (
       <Button small onClick={() => ask('make')}>{t('Make it again')}</Button>
     ) : null
   return <Alert tone={live.state === 'failed' || live.state === 'live' ? 'red' : 'amber'} title={t(problem.text, problem.vars)} action={action || undefined} />
@@ -355,23 +368,25 @@ function Signal({ live, now }: { live: LiveFull; now: number }) {
 
 const MakeNote = ({ live }: { live: LiveFull }) => (
   <span className="stack tight">
-    <Facts live={live} />
+    <Facts live={live} quiet={live.platform === 'facebook'} />
     <span>
       {live.platform === 'youtube'
         ? live.privacy === 'public'
           ? t('YouTube shows a page with title, cover and time. People can set a reminder. The picture only starts when you go live.')
-          : t('YouTube makes a page that only you and people with the link can see.')
+          : live.privacy === 'unlisted'
+            ? t('YouTube makes a page that only you and people with the link can see.')
+            : t('YouTube makes a page that only you and the people you invite can see.')
         : t('Facebook makes a hidden preview. Nobody sees it until you go live. The address for OBS works for 24 hours.')}
     </span>
   </span>
 )
 /** What a person has to see before something becomes public: which live, which account, when and for whom. */
-const Facts = ({ live }: { live: LiveFull }) => (
+const Facts = ({ live, quiet }: { live: LiveFull; quiet?: boolean }) => (
   <span className="lv-facts">
     <b>{live.title}</b>
     <Where live={live} name />
     <span>{upper(whenLabel(live.startsAt))} · {lengthLabel(live.minutes)}</span>
-    <span>{t(PRIVACY[live.privacy])}</span>
+    {!quiet && <span>{t(PRIVACY[live.privacy])}</span>}
   </span>
 )
 
@@ -391,13 +406,17 @@ function GoLive({ live, busy, close, yes }: { live: LiveFull; busy: boolean; clo
       }
     >
       <div className="lv-go">
-        <CoverThumb cover={live.cover} />
+        {live.cover && <CoverThumb cover={live.cover} />}
         <Facts live={live} />
       </div>
       {early && <Alert tone="amber" title={t('The live is planned for {when}. You are early.', { when: whenLabel(live.startsAt) })} />}
       {!live.signal && <Alert tone="amber" title={t('No picture arrives from OBS yet. {platform} says no until it does.', name)} />}
       <Check checked={sure} onChange={setSure}>
-        {live.privacy === 'public' ? t('Title and account are right. From now on everybody can see and hear us.') : t('Title and account are right. From now on people with the link can see and hear us.')}
+        {live.privacy === 'public'
+          ? t('Title and account are right. From now on everybody can see and hear us.')
+          : live.privacy === 'unlisted'
+            ? t('Title and account are right. From now on people with the link can see and hear us.')
+            : t('Title and account are right. From now on the people we invited can see and hear us.')}
       </Check>
     </Dialog>
   )
@@ -542,11 +561,11 @@ function Encoder({ live, now }: { live: LiveFull; now: number }) {
             </div>
           ))}
         </dl>
-        <ol className="lv-steps">
+        {live.state !== 'live' && <ol className="lv-steps">
           <li>{t('In OBS open Settings, then Stream, and choose “Custom”. Paste the server and the key.')}</li>
           <li>{t('In Output and Video enter the numbers above. Choose CBR and H.264.')}</li>
           <li>{t('Press “Start Streaming”. Only you see the picture until you go live here.')}</li>
-        </ol>
+        </ol>}
       </div>
     </section>
   )
@@ -678,9 +697,9 @@ function Rundown({ live, now, running, edit, move }: { live: LiveFull; now: numb
         {edit && !running && <IconButton icon="edit" label={t('Change the rundown')} small bare onClick={edit} />}
       </header>
       {running && from && (
-        <div className="lv-current" aria-live="polite">
+        <div className="lv-current">
           <small>{t('Now')}</small>
-          <strong>{from.what}</strong>
+          <strong aria-live="polite">{from.what}</strong>
           {from.sku && <span className="mono">{from.sku}</span>}
           <Meter value={Math.max(0, minute - from.at)} max={Math.max(1, ends - from.at)} tone={left < 0 ? 'amber' : undefined} label={t('Time for this step')} />
           <p>

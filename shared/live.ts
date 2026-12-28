@@ -216,7 +216,12 @@ export type CheckItem = { id: string; text: string; done: { by: Stamp; at: numbe
 /** The results that a live can have, in the order in which they show. */
 export const RESULT_KEYS = ['live_viewers', 'views', 'live_peak', 'live_minutes', 'comments', 'likes', 'est_orders', 'est_sales'] as const satisfies readonly MetricKey[]
 export type ResultKey = (typeof RESULT_KEYS)[number]
-export type LiveResult = { value: number; source: string; at: number; by?: Stamp }
+/**
+ * How a number came about when nobody typed it and no platform reported it as a result.
+ * 'seen': the highest one among the moments when we asked, so the real one can be higher. 'clock': the time between two buttons.
+ */
+export type HowKnown = 'seen' | 'clock'
+export type LiveResult = { value: number; source: string; at: number; by?: Stamp; how?: HowKnown }
 export type LiveResults = Partial<Record<ResultKey, LiveResult>>
 
 /** The length alone is no result: the clock writes that down by itself. */
@@ -340,7 +345,11 @@ export const PHASE_LABEL: Record<LivePhase, string> = {
 
 /** The one thing to do next. The page turns it into its main button. */
 export type NextStep = { key: 'connect' | 'make' | 'early' | 'checks' | 'encoder' | 'start' | 'wait' | 'end' | 'begin' | 'finish' | 'late' | 'results' | 'again' | 'none'; text: string; vars: Record<string, string | number> }
-export function nextStep(live: LiveFull, now: number): NextStep {
+export type Rights = { create: boolean; approve: boolean; manage: boolean }
+const ALL_RIGHTS: Rights = { create: true, approve: true, manage: true }
+
+/** One sentence and one button. Whoever may not press the button reads who does. */
+export function nextStep(live: LiveFull, now: number, may: Rights = ALL_RIGHTS): NextStep {
   const step = (key: NextStep['key'], text: string, vars: NextStep['vars'] = {}): NextStep => ({ key, text, vars: { platform: live.platformName, ...vars } })
   const phase = phaseOf(live, now)
   const rule = LIVE_RULES[live.platform]
@@ -350,9 +359,10 @@ export function nextStep(live: LiveFull, now: number): NextStep {
     case 'cancelled':
       return step('none', 'This live was cancelled.')
     case 'failed':
-      return step('again', 'This live cannot go on. Make it again, or cancel it.')
+      return step('again', may.approve ? 'This live cannot go on. Make it again, or cancel it.' : 'This live cannot go on. A reviewer or manager makes it again, or cancels it.')
     case 'ended':
-      return hasResults(live.results) ? step('none', 'The live is over, and the results are in.') : step('results', 'Write down the results while they are fresh.')
+      if (live.connection?.state === 'ok' && rule.gives.some((key) => !(key in live.results)) && now - (live.endedAt ?? 0) < 60 * 60_000) return step('none', 'The live is over. {platform} sends its numbers in a few minutes.')
+      return hasResults(live.results) ? step('none', 'The live is over, and the results are in.') : step('results', may.create ? 'Write down the results while they are fresh.' : 'The live is over. Its results are still missing.')
     case 'live':
       return step('end', 'You are live on {platform}.')
     case 'ending':
@@ -360,19 +370,21 @@ export function nextStep(live: LiveFull, now: number): NextStep {
     case 'starting':
       return step('wait', '{platform} is putting the live on air.')
     case 'running':
-      return step('finish', 'The live is running in {platform}. Press the button when it is over.')
+      return step('finish', may.create ? 'The live is running in {platform}. Press the button when it is over.' : 'The live is running in {platform}.')
     case 'over':
-      return step('late', 'The time has passed. Did the live take place?')
+      return step('late', may.create ? 'The time has passed. Did the live take place?' : 'The time has passed. Nobody wrote down yet whether the live took place.')
     case 'ready':
-      return step('start', 'The picture arrives. Go live when everybody is ready.')
+      return step('start', may.approve ? 'The picture arrives. Go live when everybody is ready.' : 'The picture arrives. A reviewer or manager goes live.')
     case 'prepared':
     case 'created':
       if (near) return step('encoder', 'Start the stream in OBS. Nobody sees it until you go live.')
       return open > 0 && !(open === 1 && live.auto.some((c) => c.key === 'signal' && !c.ok)) ? step('checks', 'Finish the checklist. Start OBS half an hour before the live.') : step('checks', 'Everything is prepared. Start OBS half an hour before the live.')
     case 'planned':
-      if (rule.mode === 'app') return near ? step('begin', 'Go live in the {platform} app. Then press the button, so that the clock runs along.') : step('checks', open ? 'Finish the checklist before the live starts.' : 'Everything is prepared. On the day, go live in the {platform} app.')
-      if (!live.connection || live.connection.state === 'trouble') return step('connect', 'Connect {platform} first. Then the live can be made from here.')
+      if (rule.mode === 'app') return near ? step('begin', may.create ? 'Go live in the {platform} app. Then press the button, so that the clock runs along.' : 'This live starts in the {platform} app.') : step('checks', open ? 'Finish the checklist before the live starts.' : 'Everything is prepared. On the day, go live in the {platform} app.')
+      if (live.asked === 'create') return step('wait', 'We are asking {platform} whether it has this live.')
+      if (!live.connection || live.connection.state === 'trouble') return step('connect', may.manage ? 'Connect {platform} first. Then the live can be made from here.' : 'A manager connects {platform} first. Then the live can be made from here.')
       if (rule.opensHours !== null && live.startsAt - now > rule.opensHours * 3_600_000) return step('early', '{platform} makes a live on the day itself. Finish the checklist until then.')
+      if (!may.approve) return step('make', 'A reviewer or manager makes this live at {platform}. Finish the checklist until then.')
       return step('make', rule.abilities.schedule.can === 'yes' ? 'Make the live at {platform}. People can then see it and set a reminder.' : 'Make the live at {platform}. It stays hidden until you go live.')
   }
 }
@@ -396,9 +408,12 @@ export type LiveConnection = {
   name: string
   url: string
   state: 'new' | 'ok' | 'trouble'
-  problem: { text: string; vars: Record<string, string | number> } | null
+  /** What is wrong. `fix` is 'connect' when connecting again helps; otherwise it has to be put right at the platform. */
+  problem: { text: string; vars: Record<string, string | number>; fix: '' | 'connect' | 'look' | 'create' | 'studio' } | null
   /** Pages to choose from, while nobody chose one. */
   choices: { id: string; name: string; allowed: boolean }[]
+  /** Lives that exist at the platform right now. While there are some, the connection has to stay. */
+  open: number
   checkedAt: number | null
   by: string
   createdAt: number

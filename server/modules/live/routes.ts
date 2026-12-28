@@ -34,7 +34,7 @@ export function liveRoutes(app: App) {
   r.get('/api/b/:brand/streams', 'view', ({ ctx, query }) => lives.listStreams(ctx, { from: query.get('from') ?? '', to: query.get('to') ?? '' }))
 
   r.get('/api/b/:brand/live', 'view', ({ ctx }) => lives.listLives(ctx))
-  r.get('/api/b/:brand/live/past', 'view', ({ ctx, query }) => lives.pastLives(ctx, Number(query.get('before')) || undefined))
+  r.get('/api/b/:brand/live/past', 'view', ({ ctx, query }) => lives.pastLives(ctx, query.get('before') || undefined))
   r.get('/api/b/:brand/live/options', 'view', ({ ctx }) => lives.planOptions(ctx))
   r.post('/api/b/:brand/live', 'create', async (call) => lives.planLive(call.ctx, accept(s.object(planFields, ['accountId', 'title', 'startsAt', 'minutes']), await call.body())))
 

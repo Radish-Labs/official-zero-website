@@ -31,17 +31,18 @@ function Lives() {
   const can = useCan()
   const [query, change] = useQuery()
   const list = useApi<List>(at('/live'))
+  const phone = usePhone()
   useConnectAnswer()
   const plan = query.get('plan')
   const setup = query.get('setup')
   const mayPlan = can('create') && !!list.data?.accounts
   return (
     <Page
-      title={t('Live streams')}
+      title={phone ? t('Lives') : t('Live streams')}
       actions={
         <>
           <Tool icon="plug" label={t('Connections')} onClick={() => change({ setup: 'all' }, { push: true })} />
-          {mayPlan && <Tool icon="plus" label={t('Plan a live')} main onClick={() => change({ plan: '1' }, { push: true })} />}
+          {mayPlan && <Tool icon="plus" label={t('Plan a live')} main={list.data?.next !== null} onClick={() => change({ plan: '1' }, { push: true })} />}
         </>
       }
     >
@@ -101,7 +102,7 @@ function Next({ live }: { live: LiveFull }) {
   const near = live.startsAt - Date.now() < 3_600_000
   const now = useClock(near)
   const phase = phaseOf(live, now)
-  const step = nextStep(live, now)
+  const step = nextStep(live, now, { create: can('create'), approve: can('approve'), manage: can('manage') })
   const running = phase === 'live' || phase === 'running' || phase === 'ending'
   const button = stepButton(live, step.key, can)
   return (
@@ -208,7 +209,7 @@ function Past({ first, more }: { first: LiveCard[]; more: boolean }) {
   const [load, busy] = useAction(async () => {
     const last = rest.past.at(-1) ?? first.at(-1)
     if (!last) return
-    const next = await api<{ past: LiveCard[]; more: boolean }>(at(`/live/past?before=${last.startsAt}`))
+    const next = await api<{ past: LiveCard[]; more: boolean }>(at(`/live/past?before=${last.id}`))
     setRest((old) => ({ past: [...old.past, ...next.past], more: next.more }))
   }, toastError)
   const rows = [...first, ...rest.past.filter((one) => !first.some((f) => f.id === one.id))]
@@ -309,5 +310,6 @@ function summary(live: LiveCard) {
     peak ? t('{n} at once', { n: num(peak.value) }) : '',
     sales ? t('{amount} sales', { amount: idrShort(sales.value) }) : '',
   ]
-  return <small>{parts.filter(Boolean).join(' · ')}</small>
+  // The line may break between two numbers, not inside one.
+  return <small>{parts.filter(Boolean).map((part) => part.replaceAll(' ', '\u00a0')).join(' · ')}</small>
 }

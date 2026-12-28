@@ -1,3 +1,7 @@
+/* The three dots in the head stand on the dark frame, in the light theme, too. */
+html[data-device='computer'] .so-tools > .icb { width: 42px; height: 42px; border-color: transparent; background: var(--so-fitem); color: var(--so-fink); }
+html[data-device='computer'] .so-tools > .icb:hover { background: var(--so-fon); }
+
 /* ---- Shared by the list and the page of one live ---- */
 .lv-where { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--so-ink2); }
 .lv-where > svg { flex: none; }
@@ -35,6 +39,7 @@ html[data-device='phone'] .lv-next-text { padding: 0 4px; gap: 10px; }
 html[data-device='phone'] .lv-next-text .btn { flex: 1 1 100%; }
 html[data-device='phone'] .lv-next .lv-count { grid-row: 2; flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 10px; padding: 0 4px; text-align: left; }
 html[data-device='phone'] .lv-count > strong { font-size: 30px; }
+html[data-device='phone'] .card-head .lv-ready .meter { width: 52px; }
 
 /* ---- Coming up and past ---- */
 .lv-list { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--so-line); border-radius: 20px; background: var(--so-card); }
@@ -64,16 +69,19 @@ html[data-device='phone'] .lv-row-state { grid-row: 3; }
 .lv-cell { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 13px; min-width: 210px; }
 .lv-cell > span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .lv-past .table td { padding-block: 9px; }
+.lv-past .table td:nth-child(2) { white-space: nowrap; }
 html[data-device='phone'] .lv-cell { min-width: 0; margin-bottom: 4px; }
 .lv-more { align-self: center; }
 
 /* ---- One live: what happens now ---- */
 .lv-now { display: grid; grid-template-columns: 208px minmax(0, 1fr) auto; gap: 14px 22px; padding: 16px 20px 16px 16px; }
+.lv-now.is-bare { grid-template-columns: minmax(0, 1fr) auto; padding-left: 20px; }
 .lv-now > .lv-cover { align-self: start; border-radius: 14px; }
 .lv-now-text { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
 .lv-now-do { margin-top: 3px; }
 .lv-now-do:empty { display: none; }
 .lv-now .lv-count > strong { font-size: 40px; }
+.lv-now .alert { align-items: center; }
 .lv-now-title { display: none; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; text-wrap: balance; }
 .lv-two { display: flex; gap: 22px; margin-top: 14px; }
 .lv-two dt { color: var(--so-ink3); font-size: 11.5px; }
@@ -81,15 +89,20 @@ html[data-device='phone'] .lv-cell { min-width: 0; margin-bottom: 4px; }
 .lv-signal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--so-line); font-size: 12px; }
 .lv-signal .state { color: var(--so-ink); font-size: 12.5px; }
 .lv-signal ul { flex: 1 1 100%; color: var(--so-ink2); font-size: 12.5px; line-height: 1.5; }
-@media (max-width: 1000px) { .lv-now { grid-template-columns: 160px minmax(0, 1fr); } .lv-now .lv-count { grid-column: 1 / -1; align-items: flex-start; text-align: left; } }
-html[data-device='phone'] .lv-now { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; }
+@media (max-width: 1000px) { .lv-now { grid-template-columns: 160px minmax(0, 1fr); } .lv-now.is-bare { grid-template-columns: minmax(0, 1fr); } .lv-now .lv-count { grid-column: 1 / -1; align-items: flex-start; text-align: left; } }
+html[data-device='phone'] .lv-now, html[data-device='phone'] .lv-now.is-bare { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; }
 html[data-device='phone'] .lv-now > .lv-cover { display: none; }
 html[data-device='phone'] .lv-now-title { display: block; }
 html[data-device='phone'] .lv-now .lv-count { grid-row: 1; flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 2px 10px; text-align: left; }
 html[data-device='phone'] .lv-now-do .btn { flex: 1 1 100%; }
+html[data-device='phone'] .lv-now.is-on .lv-now-do .btn { flex: 1 1 0; }
+/* On a phone the sentence needs the width, so its button goes below it. */
+html[data-device='phone'] :is(.lv-now, .lv-accounts) .alert { flex-wrap: wrap; align-items: flex-start; }
+html[data-device='phone'] :is(.lv-now, .lv-accounts) .alert > div { flex: 1 1 calc(100% - 40px); }
+html[data-device='phone'] :is(.lv-now, .lv-accounts) .alert > .btn { flex: 1 1 100%; }
 html[data-device='phone'] .lv-two { flex: 1 1 100%; margin-top: 4px; }
 
-html[data-device='phone'] .lv-now.is-on :is(.lv-now-title, .lv-step, .lv-count) { display: none; }
+html[data-device='phone'] .lv-now.is-on :is(.lv-now-title, .lv-step, .lv-count, .lv-over .lv-state) { display: none; }
 .lv-strip { position: sticky; top: calc(var(--safe-t) + 6px); z-index: 6; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; min-height: 54px; padding: 6px 16px; border: 1px solid var(--so-line2); border-radius: 999px; background: var(--so-card); box-shadow: var(--so-sh2); }
 .lv-strip > strong { font-size: 25px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .lv-strip > span:last-child { color: var(--so-ink2); font-size: 12.5px; text-align: right; }
@@ -138,9 +151,9 @@ html[data-device='phone'] .lv-checks .check input { width: 24px; height: 24px; b
 .lv-abilities { display: flex; flex-direction: column; margin-top: 8px; }
 .lv-abilities > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 7px 0; font-size: 13px; }
 .lv-abilities > li + li { border-top: 1px solid var(--so-line); }
-.lv-abilities > li > span:first-child { min-width: 0; }
+.lv-abilities > li > span:first-child { flex: 1; min-width: 0; }
 .lv-abilities small { display: block; max-width: 44ch; margin-top: 1px; color: var(--so-ink3); font-size: 12px; line-height: 1.45; }
-.lv-abilities .state { min-height: 20px; }
+.lv-abilities .state { flex: none; min-height: 20px; }
 .lv-needs { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--so-line); }
 .lv-needs h3 { margin-bottom: 6px; font-size: 13px; font-weight: 600; }
 .lv-needs ul, .lv-details ul { display: flex; flex-direction: column; gap: 5px; padding-left: 16px; color: var(--so-ink2); font-size: 12.5px; line-height: 1.5; list-style: disc; }
@@ -165,7 +178,7 @@ html[data-device='phone'] .lv-checks .check input { width: 24px; height: 24px; b
 .lv-current > .mono { color: var(--so-ink2); font-size: 12.5px; }
 .lv-current > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; color: var(--so-ink2); font-size: 13px; }
 .lv-current > p > span:first-child { font-family: var(--so-mono); font-variant-numeric: tabular-nums; }
-.lv-current .btn.is-main { flex-grow: 1; }
+.lv-current .btn.is-main { flex: 1 1 auto; min-width: 0; }
 html[data-device='phone'] .lv-current > strong { font-size: 23px; }
 html[data-device='phone'] .lv-run > li { padding: 10px 0; font-size: 14.5px; }
 html[data-device='phone'] .lv-run > li:not(:last-child)::before { top: 28px; bottom: -11px; }
@@ -177,7 +190,8 @@ html[data-device='phone'] .lv-run > li:not(:last-child)::before { top: 28px; bot
 .lv-words .mono { font-size: 12.5px; }
 
 /* ---- Results ---- */
-.lv-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--so-line); border-radius: 16px; background: var(--so-line); }
+.lv-results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--so-line); border-radius: 16px; background: var(--so-line); }
+.lv-results.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lv-results > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 11px 14px; background: var(--so-card); }
 .lv-results dt { overflow: hidden; color: var(--so-ink2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .lv-results dd { margin: 0; overflow: hidden; font: 600 19px/1.3 var(--so-mono); letter-spacing: -0.025em; text-overflow: ellipsis; white-space: nowrap; }
@@ -191,15 +205,24 @@ html[data-device='phone'] .lv-results { grid-template-columns: repeat(2, minmax(
 /* ---- Before it goes on air ---- */
 .lv-facts { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--so-ink2); font-size: 13px; }
 .lv-facts > b { color: var(--so-ink); font-size: 15px; font-weight: 600; line-height: 1.35; }
-.lv-go { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: center; }
-html[data-device='phone'] .lv-go { grid-template-columns: 104px minmax(0, 1fr); align-items: start; }
+.lv-go { display: flex; gap: 16px; align-items: center; }
+.lv-go > .lv-cover { flex: none; width: 150px; }
+html[data-device='phone'] .lv-go { align-items: start; }
+html[data-device='phone'] .lv-go > .lv-cover { width: 104px; }
 .dialog .check { align-items: flex-start; font-size: 13.5px; line-height: 1.45; }
 
 /* ---- Plan ---- */
 /* A browser in English writes 07:00 PM, which is longer than 19:00. */
 .lv-plan input[type='time'] { padding-inline: 13px 8px; font-size: 13px; letter-spacing: -0.03em; }
 html[data-device='phone'] .lv-plan input[type='time'] { font-size: 16px; letter-spacing: -0.06em; }
+.lv-plan .wrong { color: var(--so-red); font-size: 12.5px; font-weight: 600; }
+.lv-paste { display: grid; justify-items: start; gap: 8px; margin-bottom: 18px; }
+.lv-paste > .field { width: 100%; }
+/* The fields that a person has to check stay in sight below a long text. */
+.lv-paste .area { max-height: 112px; }
+.lv-hint.is-good { color: var(--so-ink); }
 .lv-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 16px; align-items: start; }
+.lv-form.is-numbers { align-items: end; }
 .lv-form > .is-full { grid-column: 1 / -1; }
 html[data-device='phone'] .lv-plan .lv-form { grid-template-columns: minmax(0, 1fr); }
 .lv-form .seg { align-self: flex-start; }
@@ -251,7 +274,11 @@ html[data-device='phone'] .lv-edit-head { display: none !important; }
 .lv-choose { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--so-line2); border-radius: 20px; background: var(--so-card); }
 .lv-choose .btn { justify-content: flex-start; }
 .lv-details { font-size: 12.5px; }
-.lv-details summary { padding: 6px 0; color: var(--so-ink2); cursor: pointer; }
+.lv-details summary { display: flex; align-items: center; gap: 9px; padding: 6px 0; color: var(--so-ink2); list-style: none; cursor: pointer; }
+.lv-details summary::-webkit-details-marker { display: none; }
+.lv-details summary::before { content: ''; flex: none; width: 6px; height: 6px; margin-left: 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.35s var(--so-ease); }
+.lv-details[open] summary::before { transform: translateY(-2px) rotate(45deg); }
+.lv-details ul { padding: 2px 0 4px 26px; }
 .lv-details summary:hover { color: var(--so-ink); }
 .lv-address { display: flex; align-items: center; gap: 8px; margin-top: 7px; padding: 4px 5px 4px 14px; border: 1px solid var(--so-line2); border-radius: 20px; }
 .lv-address code { flex: 1; min-width: 0; font: 500 12px/1.45 var(--so-mono); overflow-wrap: anywhere; }

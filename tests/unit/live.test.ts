@@ -21,6 +21,8 @@ import * as lives from '../../server/modules/live/service.ts'
 import * as control from '../../server/modules/live/control.ts'
 import * as connections from '../../server/modules/live/connections.ts'
 import { splitAddress } from '../../server/modules/live/adapters/facebook.ts'
+import { placeOf, Refused } from '../../server/modules/live/net.ts'
+import { readPaste } from '../../shared/live-paste.ts'
 
 type Who = Parameters<typeof actorFor>[1]
 const NOW = at('2027-01-14', '10:00')
@@ -203,8 +205,16 @@ describe('connecting', () => {
     assert.match((await connect('jenang-gemi', 'youtube', { channel: fakeYoutube.CHANNELS[2].id })).to, /connect=trouble/)
     const [service] = connections.listServices(ctx('jenang-gemi', 'manager')).services
     assert.match(service.connections[0].problem!.text, /Live streaming is switched off/)
+    assert.equal(service.connections[0].problem!.fix, 'studio')
     // The brand had no YouTube account, so the connection added one.
     assert.equal(service.accounts[0].handle, 'new-channel.demo')
+  })
+  it('cannot reach the real platforms from the demo or from a test', () => {
+    const config = { ...kit.app.config, endpoints: {} }
+    for (const mode of ['demo', 'test'] as const)
+      for (const place of ['youtube', 'youtube_analytics', 'google', 'google_sign_in', 'facebook', 'facebook_sign_in'] as const)
+        assert.throws(() => placeOf({ config: { ...config, mode } }, place), Refused)
+    assert.equal(placeOf({ config: { ...config, mode: 'live' } }, 'youtube'), 'https://youtube.googleapis.com')
   })
   it('does nothing without our own app at the platform', async () => {
     const own = kit.app.config.apps.youtube
@@ -227,6 +237,9 @@ describe('a live on YouTube', () => {
     await refuses(() => control.makeLive(ctx('zero', 'creator'), live.id, { version: live.version }), 'no-permission')
     await refuses(() => control.makeLive(ctx('zero', 'claude'), live.id, { version: live.version }), 'no-permission')
     await refuses(() => control.goLive(ctx('zero'), live.id, { title: live.title, accountId: live.accountId }), /does not exist at/)
+    // One sentence says what comes next, and to a creator it says who does it.
+    assert.match(nextStep(live, clock).text, /^Make the live at/)
+    assert.match(nextStep(live, clock, { create: true, approve: false, manage: false }).text, /^A reviewer or manager makes this live/)
   })
   it('is made once, with a button start and without a test phase', async () => {
     live = await control.makeLive(ctx('zero'), live.id, { version: live.version })
@@ -237,6 +250,16 @@ describe('a live on YouTube', () => {
     assert.ok(there.thumb)
     assert.match(live.watchUrl, /^https:\/\/www\.youtube\.com\/watch\?v=/)
     await refuses(() => control.makeLive(ctx('zero'), live.id, { version: live.version }), /exists at/)
+  })
+  it('keeps its channel: another one cannot take its place while lives exist on the old one', async () => {
+    const old = connections.connectionOf(kit.app.db, 'zero', live.accountId)!
+    const listed = connections.listServices(ctx('zero', 'manager')).services.flatMap((one) => one.connections).find((one) => one.id === old.id)!
+    assert.ok(listed.open > 0)
+    await assert.rejects(connections.disconnect(ctx('zero', 'manager'), old.id), /still exists at/)
+    assert.match((await connect('zero', 'youtube', { channel: fakeYoutube.CHANNELS[1].id }, 'manager', live.accountId)).to, /connect=other-channel/)
+    assert.equal(connections.connectionOf(kit.app.db, 'zero', live.accountId)!.id, old.id)
+    assert.match((await connect('zero', 'youtube', {}, 'manager', live.accountId)).to, /connect=ok/)
+    assert.equal(connections.connectionOf(kit.app.db, 'zero', live.accountId)!.id, old.id)
   })
   it('asks for no picture as long as the start is hours away', () => {
     const signal = (one: LiveFull) => one.auto.find((c) => c.key === 'signal')!.ok
@@ -347,7 +370,8 @@ describe('a live on YouTube', () => {
     assert.equal(live.state, 'ended')
     assert.equal(live.encoder?.made, false)
     assert.equal(kit.app.db.get('SELECT ingest FROM streams WHERE id=?', live.id)!.ingest, null)
-    assert.equal(live.results.live_peak?.source, 'youtube')
+    // Between two looks more people may have watched, so this is not yet called YouTube's own peak.
+    assert.deepEqual([live.results.live_peak?.source, live.results.live_peak?.how], ['youtube', 'seen'])
     assert.ok(live.results.live_minutes!.value > 20 * MINUTE)
     assert.equal(live.results.est_orders, undefined)
   })
@@ -358,7 +382,7 @@ describe('a live on YouTube', () => {
     assert.ok(live.results.views!.value > 0)
     assert.deepEqual([live.results.likes!.value, live.results.likes!.source], [77, 'person'])
     await pass(4 * DAY, HOUR)
-    assert.equal(read(live.id).results.live_peak!.value, 58)
+    assert.deepEqual([read(live.id).results.live_peak!.value, read(live.id).results.live_peak!.how], [58, undefined])
     const points = kit.app.db.all("SELECT metric, value, source FROM metric_points WHERE subject='stream' AND subject_id=?", live.id)
     assert.deepEqual({ ...points.find((p) => p.metric === 'likes') }, { metric: 'likes', value: 77, source: 'person' })
     assert.equal(points.find((p) => p.metric === 'live_peak')!.value, 58)
@@ -604,7 +628,12 @@ describe('a live in an app', () => {
     clock += 45 * MINUTE
     live = lives.setClock(ctx('zero', 'creator'), live.id, { on: false })
     assert.equal(live.state, 'ended')
-    assert.deepEqual([live.results.live_minutes!.value, live.results.live_minutes!.source], [45 * MINUTE, 'person'])
+    assert.deepEqual([live.results.live_minutes!.value, live.results.live_minutes!.source, live.results.live_minutes!.how], [45 * MINUTE, 'person', 'clock'])
+    // Saving other numbers leaves the measured time alone. Typing another time replaces it.
+    live = lives.saveResults(ctx('zero', 'creator'), live.id, { values: { live_viewers: 300, live_minutes: 45 * MINUTE } })
+    assert.deepEqual([live.results.live_minutes!.how, live.results.live_viewers!.how], ['clock', undefined])
+    live = lives.saveResults(ctx('zero', 'creator'), live.id, { values: { live_minutes: 40 * MINUTE } })
+    assert.deepEqual([live.results.live_minutes!.value, live.results.live_minutes!.how], [40 * MINUTE, undefined])
     await refuses(() => control.resultsNow(ctx('zero'), live.id), 'by-hand')
   })
   it('asks whether it took place when nobody pressed anything', () => {
@@ -625,6 +654,27 @@ describe('a live in an app', () => {
   })
 })
 
+describe('numbers that somebody pasted', () => {
+  it('reads them in English and Indonesian, whichever comes first', () => {
+    assert.deepEqual(readPaste('Analisis LIVE\nPenonton\n1.240\nPuncak penonton\n96\nKomentar\n85\nSuka\n3,4 rb\nPesanan\n12\nPenjualan\nRp 1.932.000\nDurasi\n1 jam 2 menit'), {
+      live_viewers: 1240, live_peak: 96, comments: 85, likes: 3400, est_orders: 12, est_sales: 1_932_000, live_minutes: 62 * MINUTE,
+    })
+    assert.deepEqual(readPaste('LIVE analytics\n1,234\nViewers\n56\nComments\n3.4K\nLikes'), { live_viewers: 1234, comments: 56, likes: 3400 })
+    assert.deepEqual(readPaste('Viewers: 1.240\n23 orders\nGMV: Rp 1,9 jt'), { live_viewers: 1240, est_orders: 23, est_sales: 1_900_000 })
+    assert.deepEqual(readPaste('Title,Viewers,Comments\n"Promo, tengah bulan","1,890",268'), { live_viewers: 1890, comments: 268 })
+    assert.deepEqual(readPaste('Viewers\t1.240\tComments\t85'), { live_viewers: 1240, comments: 85 })
+  })
+  it('leaves out everything that could mean two things', () => {
+    // No currency, another currency, a "M" that is a thousand million here, minutes or hours, and a number that is no count.
+    assert.deepEqual(readPaste('GMV 1932\nSales: $120\nPenjualan Rp1,2 M\nDuration 1:23\nViewers 1.2'), {})
+    // Two orders, two lives in one table, one name between two numbers.
+    assert.deepEqual(readPaste('Orders 40\nPaid orders 23\nComments 5'), { comments: 5 })
+    assert.deepEqual(readPaste('Title\tViewers\tComments\nA\t10\t2\nB\t20\t3'), {})
+    assert.deepEqual(readPaste('12\nViewers\n340'), {})
+    assert.deepEqual(readPaste('28 Dec 2026\nhttps://example.com/live/123\n' + 'x '.repeat(9000)), {})
+  })
+})
+
 describe('brands and permissions', () => {
   it('keeps the brands apart', async () => {
     const live = plan('zero', 'youtube')
@@ -636,6 +686,26 @@ describe('brands and permissions', () => {
     assert.ok(!JSON.stringify(lives.listStreams(ctx('jenang-gemi', 'viewer'), { from: '2027-01-01', to: '2027-12-31' })).includes(live.id))
     const connection = connections.connectionOf(kit.app.db, 'zero', 'ac_zero_yt')!
     await refuses(() => connections.disconnect(ctx('jenang-gemi', 'manager'), connection.id), 'missing')
+  })
+  it('shows older lives page by page, also when two started in the same minute', () => {
+    const { db } = kit.app
+    const insert = (n: number, startsAt: number) =>
+      db.run(
+        "INSERT INTO streams (id, brand_id, account_id, title, starts_at, minutes, state, started_at, ended_at, created_by, created_at, updated_at) VALUES (?, 'zfit', 'ac_zfit_tt', ?, ?, 30, 'ended', ?, ?, '{}', ?, ?)",
+        `st_page_${String(n).padStart(3, '0')}`, `Halaman ${n}`, startsAt, startsAt, startsAt + 30 * MINUTE, startsAt, startsAt,
+      )
+    for (let n = 0; n < 60; n++) insert(n, clock - 100 * DAY - Math.floor(n / 2) * DAY)
+    const seen: string[] = []
+    let page = lives.pastLives(ctx('zfit', 'viewer'))
+    for (;;) {
+      seen.push(...page.past.map((one) => one.id))
+      if (!page.more) break
+      page = lives.pastLives(ctx('zfit', 'viewer'), page.past.at(-1)!.id)
+    }
+    assert.equal(new Set(seen).size, seen.length)
+    assert.equal(seen.filter((id) => id.startsWith('st_page_')).length, 60)
+    assert.throws(() => lives.pastLives(ctx('zfit', 'viewer'), 'st_nothing'), /not here any more/)
+    db.run("DELETE FROM streams WHERE id LIKE 'st_page_%'")
   })
   it('lists lives for the calendar', () => {
     const { items } = lives.listStreams(ctx('zero', 'viewer'), { from: '2027-01-14', to: '2027-02-28' })
