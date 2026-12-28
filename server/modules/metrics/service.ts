@@ -3,28 +3,30 @@ import { nameOfStamp } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { METRICS, isMetric, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, COUNTING_CHANGES, DEFAULT_STRIP, STRIP_MAX, lengthOf, type Cell, type Note, type Period, type Report, type ReportAccount, type SeriesReport } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, COUNTING_CHANGES, DEFAULT_STRIP, SINGLE_KEYS, STREAM_KEYS, STRIP_MAX, isStreamKey, lengthOf, type Cell, type Note, type Period, type Report, type ReportAccount, type SeriesReport } from '../../../shared/analytics.ts'
 import { daysFrom, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { freshness } from '../profit/facade.ts'
-import { PARTS, addsUpPosts, basics, cellOf, loadGrid, type Grid } from './grid.ts'
+import { PARTS, addsUpPosts, basics, cellOf, gridFor, loadGrid, type Grid } from './grid.ts'
 import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type BrandNumbers, type Scope } from './scope.ts'
-import { gridsOf, listCustom, mixesChannels, ownPart, valuesOf, workOut } from './custom.ts'
+import { gridsOf, listCustom, mixesChannels, ownPart, valuesOf, workOut, type Grids } from './custom.ts'
 import { wayDays } from './known.ts'
 import { countedSince, refusedOn } from './site.ts'
+import { streamCell, streamDays, streamsOf } from './streams.ts'
 
 export const PLATFORM_KEYS = [...ACCOUNT_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]
 export const nameOf = (platform: string) => PLATFORMS[platform as Platform]?.name ?? platform
 
-/** Every number for one part of the brand and one period. */
-export function totalsFor(ctx: Ctx, scope: Scope) {
-  const grid = gridsOf(ctx, scope)
+/** Every number for one part of the brand and one period. `grid` holds the days of its accounts, when somebody has already read them. */
+export function totalsFor(ctx: Ctx, scope: Scope, grid: Grids = gridsOf(ctx, scope)) {
   const now = grid(scope.period)
   const old = scope.before && grid(scope.before)
   const totals: Record<string, Cell> = {}
   const list = inPlay(scope)
   for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, list)
+  const [lives, before] = [streamsOf(ctx, scope), scope.before && streamsOf(ctx, scope, scope.before)]
+  for (const key of STREAM_KEYS) totals[key] = streamCell(key, scope, lives, before)
   const brand = brandCells(ctx, scope)
   Object.assign(totals, brand.cells)
   const custom = listCustom(ctx)
@@ -57,7 +59,7 @@ export function report(ctx: Ctx, ask: Ask): Report {
         newest: known?.newest ?? null,
         readAt: known?.readAt ?? null,
         sources: known?.sources ?? [],
-        posts: counts.get(a.id) ?? 0,
+        posts: chosen ? (counts.get(a.id) ?? 0) : null,
         cells: chosen ? Object.fromEntries(PLATFORM_KEYS.map((key) => [key, cellOf(key, now, old, [a])])) : {},
       }
     })
@@ -188,7 +190,7 @@ const stripName = (ctx: Ctx) => 'strip:' + (ctx.actor.type === 'agent' ? ctx.act
 function stripOf(ctx: Ctx): string[] {
   const saved = json<string[] | null>(ctx.db.get<{ value: string }>('SELECT value FROM settings WHERE brand_id=? AND name=?', ctx.brand, stripName(ctx))?.value, null)
   const known = new Set(listCustom(ctx).filter((m) => !m.archived).map((m) => m.id))
-  const keep = (saved ?? DEFAULT_STRIP).filter((k) => known.has(k) || (isMetric(k) && (!METRICS[k].profit || seesProfit(ctx))))
+  const keep = (saved ?? DEFAULT_STRIP).filter((k) => known.has(k) || (isMetric(k) && !SINGLE_KEYS.includes(k) && (!METRICS[k].profit || seesProfit(ctx))))
   return keep.length ? keep : DEFAULT_STRIP
 }
 export function saveStrip(ctx: Ctx, keys: string[]): { strip: string[] } {
@@ -198,6 +200,7 @@ export function saveStrip(ctx: Ctx, keys: string[]): { strip: string[] } {
   check(clean.length <= STRIP_MAX, 'Choose {n} numbers at most.', 400, { n: STRIP_MAX })
   const custom = new Set(listCustom(ctx).map((m) => m.id))
   check(clean.every((k) => isMetric(k) || custom.has(k)), 'This number does not exist any more.')
+  check(!clean.some((k) => (SINGLE_KEYS as string[]).includes(k)), 'Only a single post has this number. It cannot be shown for a period.')
   ctx.db.run('INSERT INTO settings (brand_id, name, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (brand_id, name) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', ctx.brand, stripName(ctx), JSON.stringify(clean), ctx.now)
   return { strip: stripOf(ctx) }
 }
@@ -223,7 +226,8 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
     return out
   }
   const key = metric as MetricKey
-  const now = loadGrid(ctx, period, scope.accounts, basics(key), scope.choice)
+  if (isStreamKey(key)) return { ...out, ...streamSeries(ctx, scope, key, days) }
+  const now = gridFor(loadGrid(ctx, period, scope.accounts, basics(key), scope.choice), key)
   for (const a of scope.accounts) {
     const values = dayValues(now, [a], key)
     if (!values.some((v) => v !== null)) continue
@@ -237,7 +241,7 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
     out.missing = joined.missing
   }
   if (before) {
-    const old = loadGrid(ctx, before, scope.accounts, basics(key), scope.choice)
+    const old = gridFor(loadGrid(ctx, before, scope.accounts, basics(key), scope.choice), key)
     const alone = out.accounts.length === 1 ? scope.accounts.filter((a) => a.id === out.accounts[0].account) : null
     if (METRICS[key].sum !== 'never') out.before = { days: old.days, values: joinDays(old, scope.accounts.filter((a) => out.accounts.some((o) => o.account === a.id)), key).values }
     else if (alone) out.before = { days: old.days, values: dayValues(old, alone, key) }
@@ -252,6 +256,26 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
     if (mine.length) out.marks.push({ day: mine[0].day, ...(mine.at(-1)!.day === mine[0].day ? {} : { to: mine.at(-1)!.day }), platform: a.platform as Platform, text: '{account}: typed in by {names}.', vars: { account: `${nameOf(a.platform)} ${a.handle}`, names: namesOf(mine) } })
   }
   return out
+}
+
+/** The lives of each day. Viewers of two accounts are two different things, so those have one line for each account and none together. */
+function streamSeries(ctx: Ctx, scope: Scope, key: MetricKey, days: Day[]): Pick<SeriesReport, 'accounts' | 'together' | 'before' | 'missing'> {
+  const { period, before } = scope
+  const openFrom = (values: (number | null)[]) => (period.to === scope.today && values.at(-1) != null ? days.length - 1 : null)
+  const line = (account: string | null): SeriesReport['accounts'][number] => {
+    const { values } = streamDays(ctx, scope, period, key, account ?? undefined)
+    return { account, values, openFrom: openFrom(values) }
+  }
+  const adds = METRICS[key].sum === 'add'
+  const accounts = scope.accounts.filter((a) => streamsOf(ctx, scope).some((s) => s.account === a.id && s.values[key] != null)).map((a) => line(a.id))
+  const old = before && (adds || accounts.length === 1) ? streamDays(ctx, scope, before, key, adds ? undefined : accounts[0].account!).values : null
+  const { missing } = streamDays(ctx, scope, period, key)
+  return {
+    accounts,
+    together: adds && accounts.length ? line(null) : null,
+    before: old?.some(Boolean) ? { days: daysFrom(before!.from, before!.to), values: old } : null,
+    missing: Object.fromEntries(Object.entries(missing).map(([day, names]) => [day, names.map(nameOf)])),
+  }
 }
 
 const openOf = (grid: Grid, a: AccountRow, key: MetricKey): boolean[] => grid.lines.get(a.id)?.get(basics(key).at(-1)!)?.open ?? grid.days.map(() => false)
@@ -312,14 +336,18 @@ function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, for
   if (formula) {
     const names = valuesOf(formula)
     const website = mixesChannels(names.brand) && !scope.formats.length && !linksOf(ctx, scope) ? websiteDays(ctx, period, scope) : null
-    const grid = names.platform.length ? loadGrid(ctx, period, scope.accounts, names.platform, scope.choice) : null
-    const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k))) : []
+    const grid = names.platform.length ? names.view(loadGrid(ctx, period, scope.accounts, names.platform, scope.choice)) : null
+    // Together with numbers of lives only accounts count that have both.
+    const onAir = new Set(streamsOf(ctx, scope, period).map((s) => s.account))
+    const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k)) && (!names.live.length || onAir.has(a.id))) : []
+    const lives = names.live.map((key) => [key, streamDays(ctx, grid ? { ...scope, accounts: used } : scope, period, key).values] as const)
     return days.map((_, i) => {
       const values = ownPart(names.brand, brandAt(i), website?.[i] ?? undefined)
       for (const key of names.platform) {
         const parts = used.map((a) => grid!.lines.get(a.id)!.get(key)!.values[i])
         values[key] = METRICS[key].sum === 'never' && used.length !== 1 ? null : parts.length && parts.every((v) => v !== null) ? parts.reduce<number>((s, v) => s + v!, 0) : null
       }
+      for (const [key, list] of lives) values[key] = list[i]
       return names.run(values)
     })
   }

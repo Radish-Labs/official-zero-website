@@ -104,10 +104,10 @@ export function OwnNumbers({ report, filters, onShow }: { report: Report; filter
 }
 
 type Tested = { value: number | null; before: number | null; fair: Cell['fair']; parts: { key: MetricKey; value: number | null }[]; silent: { account: string; lacks: MetricKey[] }[]; notes: string[]; profit: boolean }
-const EXAMPLES: { name: string; formula: string; unit: Unit }[] = [
-  { name: 'Saves per 1.000 views', formula: 'saves / views * 1000', unit: 'number' },
-  { name: 'Sales per visit', formula: 'net_sales / visits', unit: 'idr' },
-  { name: 'Cost per visit', formula: '( ad_spend + campaign_costs ) / visits', unit: 'idr' },
+const EXAMPLES: Pick<CustomMetric, 'name' | 'formula' | 'unit' | 'good'>[] = [
+  { name: 'Saves per 1.000 views', formula: 'saves / views * 1000', unit: 'number', good: 'up' },
+  { name: 'Sales per visit', formula: 'net_sales / visits', unit: 'idr', good: 'up' },
+  { name: 'Cost per visit', formula: '( ad_spend + campaign_costs ) / visits', unit: 'idr', good: 'down' },
 ]
 const split = (formula: string): string[] => partsOf(formula).map((x) => (x === '×' ? '*' : x === '÷' ? '/' : x))
 
@@ -161,7 +161,7 @@ function Editor({ metric, filters, close, saved }: { metric: CustomMetric | null
         {!metric && !tokens.length && (
           <div className="chips" aria-label={t('Examples')}>
             {EXAMPLES.map((e) => (
-              <Chip key={e.name} pressed={false} onClick={() => (setTokens(split(e.formula)), setSeed(seed + 1), setUnit(e.unit), setName(name || t(e.name)))}>{t(e.name)}</Chip>
+              <Chip key={e.name} pressed={false} onClick={() => (setTokens(split(e.formula)), setSeed(seed + 1), setUnit(e.unit), setGood(e.good), setName(name || t(e.name)))}>{t(e.name)}</Chip>
             ))}
           </div>
         )}

@@ -190,6 +190,22 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByText('Buffer has it').first().waitFor({ state: 'attached' })
   await picture(page, '6-scheduled')
 
+  // The same launch goes to three accounts. Whoever decides about one and opens the next finds the new state there at once.
+  if (!phone) {
+    const launch = (await page.api('/api/b/zero/posts?board=review&limit=100')).body.items.filter((p) => p.title === 'Peluncuran ZERO Mini')
+    const [one, other] = ['instagram', 'tiktok'].map((network) => launch.find((p) => p.platform === network))
+    const also = (name) => page.locator('.rv-also button').filter({ has: page.getByLabel(name) })
+    await page.goto(`/zero/review/${one.id}?board=review&from=calendar`)
+    await also('TikTok').click()
+    await page.waitForURL(new RegExp(`/zero/review/${other.id}`))
+    await also('Instagram').getByText('To review').waitFor()
+    await also('Instagram').click()
+    await page.waitForURL(new RegExp(`/zero/review/${one.id}`))
+    await decide('Approve').click()
+    await page.waitForURL(new RegExp(`/zero/review/${other.id}`))
+    await also('Instagram').getByText('Approved').waitFor({ timeout: 2500 })
+  }
+
   // The others are decided too. Approved is not published, so the end of the review and the calendar say what is still to do.
   const others = (await page.api('/api/b/zero/posts?board=review&limit=100')).body.items
   const last = others.find((p) => p.platform === 'instagram' && p.scheduledAt > Date.now() + 86_400_000)

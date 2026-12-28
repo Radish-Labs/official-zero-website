@@ -1,17 +1,16 @@
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { check, fail } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
-import { METRICS, isMetric, isTyped, type MetricKey } from '../../../shared/metrics.ts'
-import type { LiveResults } from '../../../shared/live.ts'
+import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { ENOUGH, HOURS, LENGTHS, LIVE_KEYS, POST_KEYS, cutTo, hourPart, lengthPart, median, type ContentRow, type LiveRow, type Period, type PostReport, type Works, type WorksGroup } from '../../../shared/analytics.ts'
 import { addDays, at, dayOf, daysBetween, weekday, weekdayNames } from '../../../shared/time.ts'
 import { formatRule, type Format, type Platform } from '../../../shared/platforms.ts'
-import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { knownDays, moneyByCampaign, moneyByLink } from '../profit/facade.ts'
 import { completed, countedSince, postResults, siteValues } from './facade.ts'
 import { reports } from './grid.ts'
 import { allowed, readScope, type Ask, type Scope } from './scope.ts'
+import { streamsOf } from './streams.ts'
 import { History, mainKey, usualOf } from './usual.ts'
 import { cut } from '../../../shared/text.ts'
 
@@ -165,53 +164,35 @@ export function lives(ctx: Ctx, ask: Ask): { rows: LiveRow[]; totals: Partial<Re
   guard(ctx, 'view', 'read')
   const scope = readScope(ctx, ask)
   if (scope.formats.length) return { rows: [], totals: {}, best: null }
-  const rows = ctx.db
-    .all(
-      `SELECT s.*, a.platform, a.handle, k.code AS campaign_code, k.name AS campaign_name FROM streams s JOIN accounts a ON a.id=s.account_id
-       LEFT JOIN campaigns k ON k.id=s.campaign_id AND k.brand_id=s.brand_id
-       WHERE s.brand_id=? AND s.state IN ('live','ended') AND coalesce(s.started_at, s.starts_at)>=? AND coalesce(s.started_at, s.starts_at)<? ORDER BY coalesce(s.started_at, s.starts_at) DESC`,
-      ctx.brand, ...inPeriod(scope),
+  const rows = streamsOf(ctx, scope).map(({ row: s, start, values, typed }): LiveRow => {
+    // What happened through the link of a live: on its day and the six days after it, or until the next live takes the link over.
+    const link = s.link_id && ctx.db.get<{ placement: string; posts: number; next: number | null }>(
+      `SELECT placement, (SELECT count(*) FROM posts p WHERE p.link_id=l.id AND p.delivery='live' AND p.deleted_at IS NULL) AS posts,
+         (SELECT min(coalesce(n.started_at, n.starts_at)) FROM streams n WHERE n.link_id=l.id AND n.state IN ('live','ended') AND coalesce(n.started_at, n.starts_at)>?) AS next
+       FROM links l WHERE l.id=? AND l.brand_id=?`,
+      start, s.link_id, ctx.brand,
     )
-    .filter((s) => scope.accounts.some((a) => a.id === s.account_id) && (!scope.campaign || (s.campaign_id ?? NO_CAMPAIGN) === scope.campaign.id))
-    .map((s): LiveRow => {
-      const start = s.started_at ?? s.starts_at
-      const results = json<LiveResults>(s.results, {})
-      const values: LiveRow['values'] = {}
-      const typed: LiveRow['typed'] = {}
-      for (const [key, found] of Object.entries(results)) {
-        values[key] = found.value
-        // A length that came from the two buttons was measured, not typed.
-        if (isTyped(found.source) && found.by && found.how !== 'clock') typed[key] = found.by
-      }
-      if (values.live_minutes == null && s.started_at && s.ended_at) values.live_minutes = s.ended_at - s.started_at
-      // What happened through the link of a live: on its day and the six days after it, or until the next live takes the link over.
-      const link = s.link_id && ctx.db.get<{ placement: string; posts: number; next: number | null }>(
-        `SELECT placement, (SELECT count(*) FROM posts p WHERE p.link_id=l.id AND p.delivery='live' AND p.deleted_at IS NULL) AS posts,
-           (SELECT min(coalesce(n.started_at, n.starts_at)) FROM streams n WHERE n.link_id=l.id AND n.state IN ('live','ended') AND coalesce(n.started_at, n.starts_at)>?) AS next
-         FROM links l WHERE l.id=? AND l.brand_id=?`,
-        start, s.link_id, ctx.brand,
-      )
-      const week = { from: dayOf(start), to: addDays(dayOf(start), 6) }
-      const span = link && cutTo(week, week.from, link.next ? addDays(dayOf(link.next), -1) : week.to)
-      const { visits, handoffs, orders } = span ? throughLink(ctx, s.link_id, span) : { visits: null, handoffs: null, orders: null }
-      return {
-        id: s.id,
-        title: s.title,
-        accountId: s.account_id,
-        platform: s.platform,
-        handle: s.handle,
-        startedAt: start,
-        minutes: values.live_minutes == null ? null : Math.round(values.live_minutes / 60_000),
-        host: s.host,
-        campaign: s.campaign_code ? { id: s.campaign_id, code: s.campaign_code, name: s.campaign_name } : null,
-        values: Object.fromEntries(LIVE_KEYS.filter((k) => values[k] != null).map((k) => [k, values[k]])),
-        typed,
-        visits,
-        handoffs,
-        orders,
-        shared: !!link && (link.placement !== 'live' || link.posts > 0),
-      }
-    })
+    const week = { from: dayOf(start), to: addDays(dayOf(start), 6) }
+    const span = link && cutTo(week, week.from, link.next ? addDays(dayOf(link.next), -1) : week.to)
+    const { visits, handoffs, orders } = span ? throughLink(ctx, s.link_id, span) : { visits: null, handoffs: null, orders: null }
+    return {
+      id: s.id,
+      title: s.title,
+      accountId: s.account_id,
+      platform: s.platform,
+      handle: s.handle,
+      startedAt: start,
+      minutes: values.live_minutes == null ? null : Math.round(values.live_minutes / 60_000),
+      host: s.host,
+      campaign: s.campaign_code ? { id: s.campaign_id, code: s.campaign_code, name: s.campaign_name } : null,
+      values: Object.fromEntries(LIVE_KEYS.filter((k) => values[k] != null).map((k) => [k, values[k]])),
+      typed,
+      visits,
+      handoffs,
+      orders,
+      shared: !!link && (link.placement !== 'live' || link.posts > 0),
+    }
+  })
   const totals: Partial<Record<string, number | null>> = {}
   for (const key of [...LIVE_KEYS, 'visits', 'orders'] as MetricKey[]) {
     const known = rows.map((r) => (key === 'visits' ? r.visits : key === 'orders' ? r.orders : r.values[key])).filter((v): v is number => v != null)

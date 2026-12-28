@@ -78,6 +78,35 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByText(campaign.code).first().waitFor()
   await picture(page, '5-campaign')
 
+  // The ads manager gives a file. Its rows find the campaign by the code in their names, a person looks at it, and only then it is saved.
+  const claims = page.locator('.cp-claims')
+  await claims.getByText('Results of its ads come from a file of the ads manager, or are typed in.').waitFor()
+  await claims.getByRole('button', { name: 'Add results of ads' }).click()
+  const ads = page.getByRole('dialog', { name: 'Results of ads' })
+  const rows = [['Day', 'Campaign name', 'Ad set name', 'Reach', 'Impressions', 'Link clicks', 'Purchases', 'Purchases conversion value'], [after.span.to, `${campaign.code} | Ramadan`, 'Baru', 700, 900, 21, 2, 190_000], [after.span.to, `${campaign.code} | Ramadan`, 'Lama', 250, 300, 9, '', ''], [after.span.to, 'Iklan lain', 'Umum', 50, 60, 1, '', '']]
+  await ads.locator('input[type=file]').setInputFiles({ name: 'Meta.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.map((r) => r.join(',')).join('\n')) })
+  await ads.getByText('2 rows, found by its code').waitFor()
+  await ads.getByText('1 row, not found by code or name').waitFor()
+  await picture(page, '6-ads')
+  const estimates = async () => (await page.api(`/api/b/zero/campaigns/${id}`)).body.estimates
+  check((await estimates()).readAt === null, 'nothing is saved while somebody looks', await estimates())
+  await ads.getByRole('button', { name: 'Save 4 numbers' }).click()
+  await claims.getByText('1.200', { exact: true }).waitFor()
+  // What another network says can be typed. It is added up, marked, and still no order.
+  await claims.getByRole('button', { name: 'Add results of ads' }).click()
+  await ads.getByRole('button', { name: 'Type numbers' }).click()
+  const type = page.getByRole('dialog', { name: 'Type numbers' })
+  await type.getByLabel('Where the ads ran').selectOption({ label: 'TikTok Ads' })
+  await type.getByLabel('Day').click()
+  await page.locator(`[data-day="${after.span.to}"]`).click()
+  await type.getByLabel('Impressions').fill('300')
+  await type.getByLabel('Orders, says the platform').fill('1')
+  await type.getByRole('button', { name: 'Save' }).click()
+  await claims.getByText(/^1\.500/).waitFor()
+  const told = (await page.api(`/api/b/zero/campaigns/${id}`)).body
+  check(told.estimates.ads.est_orders === 3 && !told.values.orders && told.estimates.typedAds.join() === 'est_orders,impressions', 'two networks are added up, and none of it is a paid order', [told.estimates, told.values.orders])
+  await claims.getByText('They claim more orders than we really got from these links. Meta Ads, TikTok Ads · ').waitFor()
+
   // Two people change the campaign at the same time, each another part of it. Both changes stay.
   await page.getByRole('button', { name: 'More', exact: true }).last().click()
   await page.getByRole('menuitem', { name: 'Edit campaign' }).click()

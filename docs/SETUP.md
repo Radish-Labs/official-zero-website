@@ -113,6 +113,13 @@ You need a paid Buffer plan with the brand's channels connected in Buffer.
 
 A post says “Scheduled” only after Buffer confirmed it, and “Live” only after the platform did. When an answer is lost, the dashboard first looks at Buffer before it sends anything again, so nothing goes out twice.
 
+**Results of ads** need no key, and Buffer does not have them. Agree on two habits with whoever runs the ads:
+
+1. Put the code of our campaign into the name of the campaign in the ads manager, for example `ZERO-0012 | Ramadan`. Then its results find our campaign by themselves.
+2. Once a week, export one row **for each day** and bring the file in: Marketing → Analytics → Add numbers → Results of ads → **Import**. Meta: Breakdown, By time, Day, then Export table data. TikTok: a custom report with Campaign name and By Day. Google Ads: Campaigns, Segment, Time, Day. Shopee Ads: one single day for each file.
+
+What the ads cost still comes from Executive. The same file can be brought in again; it changes nothing.
+
 ## 5. Claude and ChatGPT
 
 One address for all brands: `https://marketing.zerofoods.id/mcp`.

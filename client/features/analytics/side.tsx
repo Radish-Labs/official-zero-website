@@ -39,7 +39,8 @@ export function SideBySide({ report, filters, set, openSources }: { report: Repo
 }
 
 function Accounts({ report, set, openSources }: { report: Report; set: (next: Partial<Filters>) => void; openSources: () => void }) {
-  const shown = report.accounts.filter((a) => a.known > 0 || !a.archived)
+  // Only the accounts that the filters leave over: a row of dashes and “0 posts” would say something about an account that nobody asked for.
+  const shown = report.accounts.filter((a) => a.posts !== null && (a.known > 0 || !a.archived))
   const cell = (a: ReportAccount, key: MetricKey) => {
     const c = a.cells[key]
     if (!c || c.value == null) return <span className="faint" title={t('Not reported by {names}.', { names: platformName(a.platform) })}>{MISSING}</span>

@@ -13,7 +13,7 @@ import { amountOf, partsOf } from '../../../shared/formula.ts'
 import { dayLabel, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { NO_CAMPAIGN } from '../../../shared/profit.ts'
-import { COMPARE, comparison, type Cell, type Compare, type CustomMetric, type Period, type Report, type ReportAccount } from '../../../shared/analytics.ts'
+import { COMPARE, COST_KEYS, comparison, isStreamKey, type Cell, type Compare, type CustomMetric, type Period, type Report, type ReportAccount } from '../../../shared/analytics.ts'
 
 /** A number in the words of its unit. `short` is for axes and small places. */
 export function say(value: number | null | undefined, unit: Unit, short = false): string {
@@ -139,10 +139,17 @@ export const isBrandWide = (key: string) => !isMetric(key) || (METRICS[key].from
 
 /**
  * Why a number has no value when the filters are the reason: followers belong to an account, orders to links and campaigns, and a new
- * campaign may have no posts or links yet.
+ * campaign may have no posts or links yet. A period without a live has nothing to say about lives.
  */
 export function whyNone(key: string, filters: Filters, report: Report): { short: string; long: string } | null {
   if (!isMetric(key)) return null
+  if (isStreamKey(key)) {
+    if (filters.formats.length) return { short: t('not by format'), long: t('A live has no format, so its numbers cannot be split by format.') }
+    return report.totals[key]?.lives?.all
+      ? { short: t('not written down'), long: t('Nobody wrote this down for the lives of this period, so it is unknown and not zero.') }
+      : { short: t('no live'), long: t('There was no live in this period that could have this number.') }
+  }
+  if (filters.accounts.length && COST_KEYS.includes(key)) return { short: t('not by account'), long: t('Costs belong to campaigns and not to an account.') }
   const wide = isBrandWide(key)
   const none = wide
     ? report.chosen.links === 0 && { short: t('no links yet'), long: t('Visits and orders are only counted through links, and this choice has none yet.') }
@@ -158,7 +165,8 @@ export function Behind({ word, cell, report, apart }: { word: Word; cell: Cell |
   const accounts = report.accounts.filter((a) => a.cells[word.key] || cell?.from.includes(a.id) || cell?.silent.includes(a.id))
   const wide = isBrandWide(word.key)
   const best = cell?.best && report.accounts.find((a) => a.id === cell.best!.account)
-  const lines = wide || apart ? [] : accounts.filter((a) => !cell?.silent.includes(a.id)).map((a) => ({ a, known: a.cells[word.key]?.days ?? 0, of: a.cells[word.key]?.of ?? report.days }))
+  const lives = cell?.value != null && cell.lives
+  const lines = wide || apart || lives ? [] : accounts.filter((a) => !cell?.silent.includes(a.id)).map((a) => ({ a, known: a.cells[word.key]?.days ?? 0, of: a.cells[word.key]?.of ?? report.days }))
   const silent = wide || apart ? [] : accounts.filter((a) => cell?.silent.includes(a.id))
   return (
     <div className="an-behind">
@@ -168,15 +176,26 @@ export function Behind({ word, cell, report, apart }: { word: Word; cell: Cell |
       {word.custom && word.custom.note && <p className="faint">{inWords(word.custom.formula)}</p>}
       {word.custom?.notes.map((text) => <p key={text}>{t(text)}</p>)}
       {best && cell?.how === 'period' && <p>{t('Counted by {name} itself for the whole period until {day}. Other networks may have reached the same people.', { name: nameOf(best), day: plainDay(cell.best!.until ?? cell.best!.day) })}</p>}
+      {best && cell?.how === 'top' && <p>{t('The highest live was on {day}, {name}.', { day: plainDay(cell.best!.day), name: nameOf(best) })}</p>}
       {best && cell?.how === 'best' && (
         <p>
-          {cell.best!.days
-            ? t('At least this many: {name} counted them in {n} days until {day}. It gives no number for the whole period.', { name: nameOf(best), n: cell.best!.days, day: plainDay(cell.best!.day) })
-            : t('At least this many: the best single day was {day} on {name}. People of two days cannot be added.', { day: plainDay(cell.best!.day), name: nameOf(best) })}
+          {lives
+            ? t('At least this many: the best live was on {day}, {name}. The same person can watch two lives.', { day: plainDay(cell.best!.day), name: nameOf(best) })
+            : cell.best!.days
+              ? t('At least this many: {name} counted them in {n} days until {day}. It gives no number for the whole period.', { name: nameOf(best), n: cell.best!.days, day: plainDay(cell.best!.day) })
+              : t('At least this many: the best single day was {day} on {name}. People of two days cannot be added.', { day: plainDay(cell.best!.day), name: nameOf(best) })}
         </p>
       )}
       {cell?.posts && report.basis === 'accounts' && <p>{t('Added up from the posts for the days on which there is no number for the whole account.')}</p>}
       {cell?.value == null && <p>{apart ? apart : silent.length && !lines.some((l) => l.known) ? t('None of the chosen networks reports this.') : t('Nobody reported this for the period, so it is unknown and not zero.')}</p>}
+      {lives && (
+        <ul>
+          <li>
+            <span>{t('Lives with this number')}</span>
+            <b className={cx('mono', lives.known < lives.all && 't-amber')}>{t('{n} of {of}', { n: lives.known, of: lives.all })}</b>
+          </li>
+        </ul>
+      )}
       {!!lines.length && (
         <ul>
           {lines.map(({ a, known, of }) => (

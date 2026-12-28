@@ -69,7 +69,6 @@ export const profit: Record<string, string> = {
   '{amount} without a campaign': '{amount} tanpa kampanye',
   'Ads that were really paid. Topping up an ad wallet is not spending, and a bill counts once, when it is paid.': 'Iklan yang benar-benar dibayar. Mengisi saldo iklan belum termasuk biaya, dan tagihan dihitung sekali, saat dibayar.',
   'Other campaign costs': 'Biaya kampanye lain',
-  'Creators, samples, print and everything else that was paid for campaigns.': 'Kreator, sampel, cetak, dan semua hal lain yang dibayar untuk kampanye.',
   Contribution: 'Kontribusi',
   'What is left of the sales for salaries, operations, tax and profit. It is not the net profit of the company.': 'Sisa penjualan untuk gaji, operasional, pajak, dan laba. Ini bukan laba bersih perusahaan.',
 

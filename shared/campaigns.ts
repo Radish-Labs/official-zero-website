@@ -1,4 +1,5 @@
 import type { Stamp } from './types.ts'
+import type { AdNetwork } from './ads.ts'
 import type { MetricKey, Values } from './metrics.ts'
 import type { Advice } from './profit.ts'
 import type { Day } from './time.ts'
@@ -119,8 +120,11 @@ export type CampaignPageData = {
   others: { sold: number; orders: number } | null
   /** From a visit to a paid order, counted over the days for which both are known. null: there is no such day. */
   way: { days: { from: Day; to: Day } | null; values: Values }
-  /** What the networks and ad accounts say themselves. Never added to confirmed sales. `typed` has the numbers of posts that somebody typed, at least in part. */
-  estimates: { ads: Values; posts: Values; typed: MetricKey[]; sources: string[]; readAt: number | null }
+  /**
+   * What the networks and ad accounts say themselves. Never added to confirmed sales. `typed` has the numbers that somebody typed, at
+   * least in part, and `typedAds` the ones of ads among them. `networks` and `days` say where and when the ads ran that we know of.
+   */
+  estimates: { ads: Values; posts: Values; typed: MetricKey[]; typedAds: MetricKey[]; networks: AdNetwork[]; days: { from: Day; to: Day } | null; sources: string[]; readAt: number | null }
   costs: {
     items: CampaignCost[]
     /** Bills in Executive that nobody paid yet, and charges that wait for approval. They are among the items, but not in the results. */

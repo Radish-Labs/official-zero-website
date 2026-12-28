@@ -175,6 +175,7 @@ html[data-device='phone'] .an-form.is-three { grid-template-columns: minmax(0, 1
 .an-places { display: flex; flex-direction: column; gap: 8px; color: var(--so-ink2); font-size: 12.5px; line-height: 1.45; }
 .an-places > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 10px; }
 .an-places .row { gap: 6px; }
+.an-tip { font-size: 12.5px; line-height: 1.45; }
 .an-template { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 18px; border-top: 1px solid var(--so-line); }
 .an-template > div:first-child { flex: 1 1 100%; }
 .an-template strong { display: block; font-size: 13.5px; font-weight: 600; }
@@ -192,6 +193,9 @@ html[data-device='phone'] .an-form.is-three { grid-template-columns: minmax(0, 1
 .an-columns > li.is-out > div:first-child { opacity: 0.55; }
 .an-columns > li > .field { flex: 0 0 170px; }
 .an-columns > li > .field + .field { flex: 0 0 104px; }
+.an-columns.is-campaigns small { font: 400 12px/1.5 var(--so-font); }
+.an-columns.is-campaigns small.t-amber { color: var(--so-amber); }
+.an-columns.is-campaigns > li > .field { flex: 0 0 300px; }
 .an-look td .clip { display: block; max-width: 280px; }
 .an-look tr.is-off { opacity: 0.6; }
 .an-files { display: flex; flex-direction: column; }
@@ -199,10 +203,11 @@ html[data-device='phone'] .an-form.is-three { grid-template-columns: minmax(0, 1
 .an-files > li:last-child { border-bottom: 0; }
 .an-files > li > svg { flex: none; width: 16px; height: 16px; color: var(--so-ink3); }
 .an-files strong { display: block; font-size: 13px; font-weight: 600; }
-.an-source > svg { flex: none; }
+.an-source > svg, .an-ads > svg { flex: none; }
 html[data-device='phone'] .an-columns > li { flex-wrap: wrap; }
 html[data-device='phone'] .an-columns > li > div:first-child { flex: 1 1 100%; }
 html[data-device='phone'] .an-columns > li > .field { flex: 1 1 60%; }
+html[data-device='phone'] .an-columns.is-campaigns > li > .field { flex: 1 1 100%; }
 html[data-device='phone'] .an-columns > li > .field + .field { flex: 1 1 30%; }
 
 /* ---- One post ---- */

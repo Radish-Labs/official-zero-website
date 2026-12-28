@@ -5,7 +5,7 @@ import { ACCOUNT_KEYS, GROUPS, LIVE_KEYS, MONEY_KEYS, POST_KEYS, SITE_KEYS, isPr
 import { toCsv, type CellValue } from '../../../shared/csv.ts'
 import { clockOf, dayOf, daysFrom, type Lang } from '../../../shared/time.ts'
 import { BRANDS } from '../../../shared/brands.ts'
-import { ADDING } from './question.ts'
+import { ADDING, addingOf } from './question.ts'
 import { content, formatName, lives } from './content.ts'
 import { basics, loadGrid } from './grid.ts'
 import { inPlay, moneyDays, readScope, seesProfit, siteOf, type Ask } from './scope.ts'
@@ -70,9 +70,9 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     const line = (key: string, label: string, unit: Unit, cell: Cell | undefined, careful: string[] = []) => {
       if (!cell) return
       const missing = list.filter((a) => cell.value !== null && cell.of > 0 && !cell.from.includes(a.id) && cell.from.length + cell.silent.length > 0)
-      const how = cell.how === 'period' ? 'People counted by the network for the whole period: {account}' : cell.how === 'best' && cell.best ? (cell.best.days ? 'At least this many: counted by the network in {n} days until {day}, {account}' : 'At least this many: the best single day, {day}, {account}') : ADDING[isMetric(key) ? METRICS[key].sum : 'ratio']
+      const how = cell.how === 'period' ? 'People counted by the network for the whole period: {account}' : cell.how === 'best' && cell.best ? (cell.best.days ? 'At least this many: counted by the network in {n} days until {day}, {account}' : cell.lives ? 'At least this many: the best single live, {day}, {account}' : 'At least this many: the best single day, {day}, {account}') : cell.how === 'top' ? 'The highest live of the period: {day}, {account}' : isMetric(key) ? addingOf(key) : ADDING.ratio
       const change = cell.fair && cell.fair.before ? Math.round(((cell.fair.now - cell.fair.before) / Math.abs(cell.fair.before)) * 1000) / 10 : null
-      const said = [cell.value === null ? w('Nobody reported this.') : w(how, cell.best ? { account: who(cell.best.account), day: cell.best.day, n: cell.best.days ?? 1 } : undefined), ...(cell.typed ? [w('Partly typed in: {names}.', { names: cell.typed.map(who).join(', ') })] : []), ...careful.map((text) => w(text))]
+      const said = [cell.value === null ? w('Nobody reported this.') : w(how, cell.best ? { account: who(cell.best.account), day: cell.best.day, n: cell.best.days ?? 1 } : undefined), ...(cell.lives?.all ? [w('{n} of {of} lives have this number.', { n: cell.lives.known, of: cell.lives.all })] : []), ...(cell.typed ? [w('Partly typed in: {names}.', { names: cell.typed.map(who).join(', ') })] : []), ...careful.map((text) => w(text))]
       table.push([label, w(unitOf(unit, key)), plain(cell.value, unit, key), plain(cell.before, unit, key), change, cell.of ? cell.days : null, cell.of || null, missing.map((a) => who(a.id)).join(', '), said.join(' ')])
     }
     for (const group of GROUPS) for (const key of group.keys) if (shown.totals[key]) used.add(key), line(key, w(METRICS[key].label), METRICS[key].unit, shown.totals[key])

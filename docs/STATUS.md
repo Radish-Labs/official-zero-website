@@ -11,6 +11,8 @@ State of 28 December 2026. Everything here was tested with invented data on one 
 | Landing pages and articles: made by a person or by Claude, reviewed, published, taken back, older version again | With the real code of both websites, also while this dashboard is down or switched off |
 | Live streams: plan, readiness, start, state, end, results | Stand-ins take the place of YouTube and Facebook |
 | A sale counts once: double clicks, repeated payment messages, lost answers, refunds, orders with two brands | Every figure on the profit page was compared with Executive's own Profit and Loss |
+| Every number is what its explanation says | Every amount and every rate of the demo is worked out a second time from the records, for brands, campaigns, accounts and all brands together |
+| Results of ads: a file of Meta, TikTok, Google or Shopee Ads, or typed in | In a browser, on a computer and a phone, with invented files in the shape of these exports, in English and Indonesian. **A real export was not tried yet**: look at the preview of the first one with care |
 | Teams stay apart | People and connected apps, on every address. A brand that somebody does not have answers like one that does not exist |
 
 The commands for these tests are in the [README](../README.md#checks).
@@ -32,6 +34,7 @@ The commands for these tests are in the [README](../README.md#checks).
 - **TikTok, Instagram and Shopee** let no other program start a live stream. Plan it here, go live in their app, and enter the results afterwards.
 - **Nobody else makes the picture of a live stream.** You need OBS, a phone app or a switcher for that.
 - **Numbers of Instagram and TikTok** come through Buffer or from a file. What a network does not tell stays "–".
+- **Results of ads** come from a file or are typed in. There is no direct line to an ad account. What the ads cost comes from Executive.
 - **Marketplaces and WhatsApp** do not say who bought. Clicks to them are counted as handed over, never as sales.
 
 ## Good to know

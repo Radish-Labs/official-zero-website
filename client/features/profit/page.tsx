@@ -15,6 +15,7 @@ import { Figure } from '../../charts/figure.tsx'
 import { ColumnChart } from '../../charts/plot.tsx'
 import type { CampaignResult, DayRow, Fresh, ProfitPage, Remark, Result, SourceResult } from '../../../shared/profit.ts'
 import { comparison } from '../../../shared/analytics.ts'
+import { METRICS } from '../../../shared/metrics.ts'
 import { addDays, addMonths, monthStart, weekStart } from '../../../shared/time.ts'
 import { MISSING, idr, idrShort, num, percent, times } from '../../../shared/money.ts'
 import { Calculator } from './calculator.tsx'
@@ -286,7 +287,7 @@ export function bridgeOf(r: Result, { page, open }: { page?: ProfitPage; open: (
     { key: 'packing', label: t('Packing'), amount: minus(r.packing), kind: 'change', why: t('The packing cost per sold product, the same as in Profit and Loss.'), onOpen: () => open('products') },
     { key: 'variable', label: t('Other costs per order'), amount: fees && !r.variable_costs ? null : minus(r.variable_costs), kind: 'change', note: !fees ? undefined : r.variable_costs ? tn(fees, 'not known yet for one order', 'not known yet for {n} orders', { n: num(fees) }) : t('payment fee not known yet'), why: t('What else every order costs, such as payment fees. The fees of a marketplace are not here, because they are already taken off what was sold.'), onOpen: () => open('orders') },
     { key: 'ads', label: t('Ad spend'), amount: minus(r.ad_spend), kind: 'change', note: open_ ? t('{amount} without a campaign', { amount: idrShort(open_) }) : undefined, why: t('Ads that were really paid. Topping up an ad wallet is not spending, and a bill counts once, when it is paid.'), onOpen: () => open('costs-ads') },
-    { key: 'costs', label: t('Other campaign costs'), amount: minus(r.campaign_costs), kind: 'change', why: t('Creators, samples, print and everything else that was paid for campaigns.'), onOpen: () => open('costs-campaign') },
+    { key: 'costs', label: t('Other campaign costs'), amount: minus(r.campaign_costs), kind: 'change', why: t(METRICS.campaign_costs.about), onOpen: () => open('costs-campaign') },
     { key: 'left', label: t('Contribution'), amount: r.contribution ?? null, kind: 'total', why: t('What is left of the sales for salaries, operations, tax and profit. It is not the net profit of the company.') },
   ]
 }

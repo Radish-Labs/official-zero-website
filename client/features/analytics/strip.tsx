@@ -7,7 +7,7 @@ import { Typed } from '../../ui/data.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { toastError } from '../../ui/toast.tsx'
-import { DEFAULT_STRIP, GROUPS, STRIP_MAX, isProfitKey, type Report } from '../../../shared/analytics.ts'
+import { DEFAULT_STRIP, GROUPS, SINGLE_KEYS, STRIP_MAX, isProfitKey, type Report } from '../../../shared/analytics.ts'
 import { Behind, Change, Info, Part, shortName, signed, whyNone, wordOf, type Filters } from './bits.tsx'
 
 /** The numbers on top. A press on one shows it in the chart below. */
@@ -95,7 +95,7 @@ function Chooser({ report, close }: { report: Report; close: () => void }) {
         {GROUPS.map((g) => (
           <fieldset key={g.id}>
             <legend>{t(g.label)}</legend>
-            {g.keys.filter((k) => !isProfitKey(k) || can('profit')).map((k) => row(k, wordOf(k).label))}
+            {g.keys.filter((k) => !SINGLE_KEYS.includes(k) && (!isProfitKey(k) || can('profit'))).map((k) => row(k, wordOf(k).label))}
           </fieldset>
         ))}
         {!!own.length && (

@@ -69,6 +69,8 @@ export type How =
   | 'period'
   /** People cannot be added, so this is the highest single value: at least this many. */
   | 'best'
+  /** The highest of several lives, and exactly that: nobody asked for a sum. */
+  | 'top'
   /** Worked out again from its parts. */
   | 'ratio'
 
@@ -80,9 +82,11 @@ export type Cell = {
   before: number | null
   /** Like with like: only the days and accounts that both periods know. This is what the change is worked out from. */
   fair: { now: number; before: number; days: number; all: boolean } | null
-  /** Days of all accounts together that are in the value, and how many there could be. */
+  /** Days of all accounts together that are in the value, and how many there could be. Both are zero for a number that comes from lives. */
   days: number
   of: number
+  /** For a number that comes from lives: how many of them have it, and how many could. */
+  lives?: { known: number; all: number }
   /** The accounts that are in the value. */
   from: string[]
   /** Accounts whose network does not report this at all. */
@@ -115,7 +119,8 @@ export type ReportAccount = {
   newest: Day | null
   readAt: number | null
   sources: string[]
-  posts: number
+  /** null, and no cells: the filters leave this account out, so nobody counted. */
+  posts: number | null
   cells: Partial<Record<string, Cell>>
 }
 
@@ -281,12 +286,20 @@ export const COUNTING_CHANGES: { platform: Platform; day: Day; metrics: MetricKe
   { platform: 'youtube', day: '2026-11-16', metrics: ['views', 'plays', 'watch_ms'], text: 'YouTube also counts people who watch together since 16 November 2026.' },
 ]
 
+/** Numbers that only lives have. They come from the lives of a period and never from the days of an account. */
+export const STREAM_KEYS: MetricKey[] = ['live_viewers', 'live_peak', 'live_minutes', 'est_orders', 'est_sales']
+export const isStreamKey = (key: string) => (STREAM_KEYS as string[]).includes(key)
+/** Only a single post has these, and nothing puts the ones of two posts together. So they are no number of a period. */
+export const SINGLE_KEYS: MetricKey[] = ['retention']
+/** Costs, and what is worked out from them, belong to campaigns. A link brings visits, orders and sales, and it has no costs of its own. */
+export const COST_KEYS: MetricKey[] = ['ad_spend', 'campaign_costs', 'product_cost', 'packing', 'variable_costs', 'contribution', 'cost_per_order', 'cac', 'roas', 'margin']
+
 /** The numbers in the order in which people look for them. */
 export const GROUPS: { id: string; label: string; keys: MetricKey[] }[] = [
   { id: 'people', label: 'People', keys: ['reach', 'followers', 'growth', 'follows', 'unfollows', 'profile_visits'] },
   { id: 'content', label: 'Content', keys: ['views', 'impressions', 'interactions', 'engagement', 'likes', 'comments', 'shares', 'saves', 'clicks', 'ctr'] },
   { id: 'video', label: 'Video', keys: ['watch_ms', 'avg_watch_ms', 'plays', 'completion', 'completions', 'retention'] },
-  { id: 'live', label: 'Live streams', keys: ['live_viewers', 'live_peak', 'live_minutes', 'est_orders', 'est_sales'] },
+  { id: 'live', label: 'Live streams', keys: STREAM_KEYS },
   { id: 'site', label: 'Website', keys: ['visits', 'carts', 'checkouts', 'handoffs', 'cart_rate', 'order_rate'] },
   { id: 'money', label: 'Orders and money', keys: ['orders', 'new_customers', 'repeat_customers', 'net_sales', 'aov', 'refunds', 'ad_spend', 'campaign_costs', 'cost_per_order', 'cac', 'roas', 'product_cost', 'packing', 'variable_costs', 'contribution', 'margin'] },
 ]
