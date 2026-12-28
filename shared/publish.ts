@@ -90,6 +90,29 @@ export const platformOfService = (service: string) => (Object.keys(BUFFER_SERVIC
 export const remindsOnly = (service: string, type: string) =>
   (service === 'instagram' && type.toLowerCase() === 'profile') || (service === 'facebook' && type.toLowerCase() === 'group')
 
+/**
+ * What `options` of a post may say. Everything is optional, and without it a post gets the careful choice in brackets. Nothing else
+ * in `options` reaches Buffer.
+ */
+export type PublishOptions = {
+  /** Instagram, TikTok, YouTube, X: made with AI (no). */
+  aiGenerated?: boolean
+  /** TikTok: somebody paid for this post (no), or it promotes the own business (no). */
+  paidPartnership?: boolean
+  ownBusiness?: boolean
+  /** Instagram: a Reel is in the grid as well (yes). */
+  shareToFeed?: boolean
+  /** Instagram and TikTok: the moment of the video that is its cover (the start). */
+  coverMs?: number
+  /** YouTube: who can see it (public), its category as a number (26, how-to and style), made for children (no), tell subscribers (yes). */
+  privacy?: 'public' | 'unlisted' | 'private'
+  category?: string
+  madeForKids?: boolean
+  notifySubscribers?: boolean
+  /** Threads: its topic. */
+  topic?: string
+}
+
 export type Channel = {
   id: string
   organizationId: string

@@ -201,7 +201,10 @@ function AccountRow({ account, connected, phone, open, done }: { account: Accoun
         </span>
         {mode.note && <small>{mode.note}</small>}
       </div>
-      <div className="cn-slots mono">{account.slots.length ? account.slots.join('  ') : <span className="faint">–</span>}</div>
+      <div className="cn-slots mono">
+        <span className="cn-label">{t('Usual times')}</span>
+        <span>{account.slots.length ? account.slots.join('  ') : <span className="faint">–</span>}</span>
+      </div>
       {connected && (
         <div className={cx('cn-auto', !publishes && 'is-empty')}>
           {phone && publishes && <span>{t('Auto-publish')}</span>}
@@ -209,6 +212,7 @@ function AccountRow({ account, connected, phone, open, done }: { account: Accoun
         </div>
       )}
       <div className="cn-last">
+        {account.last && <span className="cn-label">{t('Last post')}</span>}
         {account.last ? (
           <>
             {account.last.url ? <a href={account.last.url} target="_blank" rel="noreferrer" className="clip">{account.last.title}</a> : <span className="clip">{account.last.title}</span>}
@@ -231,7 +235,7 @@ function RemoveAccount({ account, close, done }: { account: AccountView; close: 
     done()
     close()
   }, toastError)
-  return <Confirm danger title={t('Remove {handle}?', { handle: account.handle })} note={t('Nobody can plan for it any more. Its old posts and results stay, and nothing changes on {network} itself.', { network: PLATFORMS[account.platform].name })} yes={t('Remove')} busy={busy} onYes={() => void remove()} close={close} />
+  return <Confirm danger title={t('Remove {handle}?', { handle: account.handle })} note={t('Nobody can plan for it any more. Its old posts and results stay, and nothing changes on {network} itself.', { network: PLATFORMS[account.platform].name })} yes={t('Remove account')} busy={busy} onYes={() => void remove()} close={close} />
 }
 
 /* ---- Services ---- */
