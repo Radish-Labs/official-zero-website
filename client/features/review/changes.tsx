@@ -98,7 +98,7 @@ export function Changes({ post, before, live, looking, onLook, onSlide }: Props)
   return (
     <section className="rv-part" id="rv-changes" tabIndex={-1}>
       <div className="rv-part-head">
-        <h2>{live ? t('What changed just now') : t('What changed')}</h2>
+        <h3>{live ? t('What changed just now') : t('What changed')}</h3>
         <Segmented
           label={t('Which version to show')}
           value={looking ? 'before' : 'now'}

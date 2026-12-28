@@ -43,6 +43,7 @@
 .pv-sound svg.ic { width: 16px; height: 16px; stroke-width: 2.2; }
 .pv[data-full] .pv-sound { top: 62px; right: 14px; bottom: auto; }
 .pv[data-full][data-device='computer'] .pv-sound { top: 14px; }
+.pv[data-full][data-device='computer'] .pv-player:has(.pv-story-head) .pv-sound { top: 58px; }
 .pv-bar { position: absolute; right: 0; bottom: 0; left: 0; z-index: 7; height: 16px; cursor: pointer; touch-action: none; }
 .pv-bar::before { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 3px; background: rgba(255, 255, 255, 0.28); transition: height 0.2s; }
 .pv-bar > i { position: absolute; bottom: 0; left: 0; height: 3px; background: #fff; transition: height 0.2s; }

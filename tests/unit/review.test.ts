@@ -8,6 +8,7 @@ import * as posts from '../../server/modules/posts/service.ts'
 import { changeAsset } from '../../server/modules/media/service.ts'
 import type { Problem } from '../../server/core/errors.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
+import { arrange, nextToReview, undoable, wayBack } from '../../client/features/review/order.ts'
 import { compare, compareMedia } from '../../client/features/review/diff.ts'
 
 /** Who may decide, and what exactly a decision covers. */
@@ -250,4 +251,39 @@ test('the comparison marks words and slides', () => {
   assert.deepEqual(compareMedia([item('a'), item('b'), item('c')], [item('c'), item('a'), item('b')]).map((s) => s.kind), ['moved', 'same', 'same'])
   assert.deepEqual(compareMedia([item('a'), item('b')], [item('a')]).map((s) => s.kind), ['same', 'gone'])
   assert.deepEqual(compareMedia([item('a')], [item('a', 'Kopi')]).map((s) => s.kind), ['alt'])
+})
+
+test('the row of posts keeps its order, and the next post to review comes after this one first', () => {
+  const card = (id: string, at: number | null, board = 'review') => ({ id, board, scheduledAt: at, liveAt: null }) as any
+  const cards = new Map([card('a', 10), card('b', 20), card('c', 30), card('d', null)].map((one) => [one.id, one]))
+  const all = [...cards.values()]
+  const order = arrange([], cards, [all[3], all[1], all[0]], () => false)
+  assert.deepEqual(order, ['a', 'b', 'd'], 'by time, and without a date at the end')
+  assert.deepEqual(arrange(order, cards, all, () => false), ['a', 'b', 'c', 'd'], 'a new one goes to its place')
+  cards.set('a', card('a', 99))
+  assert.deepEqual(arrange(['a', 'b', 'c'], cards, [card('a', 99), all[1], all[2]], () => false), ['a', 'b', 'c'], 'nothing jumps when a time changes')
+  assert.deepEqual(arrange(['a', 'b', 'c'], cards, [all[2]], (id) => id === 'b'), ['b', 'c'], 'a decided one stays, others leave')
+
+  const row = [card('a', 1), card('b', 2, 'approved'), card('c', 3), card('d', 4, 'sent_back')]
+  assert.equal(nextToReview(row, 'b')?.id, 'c')
+  assert.equal(nextToReview(row, 'c')?.id, 'a', 'then the ones before')
+  assert.equal(nextToReview([card('a', 1)], 'a'), undefined, 'never the same post again')
+})
+
+test('Undo is only offered for your own fresh decision', () => {
+  const event = (kind: string, id: string, at = Date.now()) => ({ kind, at, by: { id } }) as any
+  const post = (events: any[], delivery = 'none') => ({ events, delivery }) as any
+  assert.ok(undoable(post([event('approved', 'me')]), 'me'))
+  assert.ok(undoable(post([event('scheduled', ''), event('approved', 'me')], 'scheduled'), 'me'), 'Buffer may have it already')
+  assert.equal(undoable(post([event('approved', 'you')]), 'me'), null)
+  assert.equal(undoable(post([event('moved', 'me'), event('approved', 'me')]), 'me'), null, 'something else happened since')
+  assert.equal(undoable(post([event('approved', 'me', Date.now() - 11 * 60_000)]), 'me'), null)
+  assert.equal(undoable(post([event('approved', 'me')], 'live'), 'me'), null)
+})
+
+test('closing the review never leads out of the brand', () => {
+  assert.equal(wayBack('zero', 'calendar'), '/zero/calendar')
+  assert.equal(wayBack('zero', 'campaigns/ca_1'), '/zero/campaigns/ca_1')
+  assert.equal(wayBack('zero', '/zero/calendar?view=list'), '/zero/calendar?view=list')
+  for (const from of [null, '', 'https://example.com', '//example.com', '/zfit/calendar', '/zero/review/po_1', 'review', '../zfit', '\\\\example.com']) assert.equal(wayBack('zero', from), '/zero/calendar', String(from))
 })

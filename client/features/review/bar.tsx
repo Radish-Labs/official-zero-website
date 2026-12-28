@@ -119,7 +119,7 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
       <div className="rv-acts">
         {line(
           post.status === 'approved'
-            ? t('{name} approved it {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })
+            ? t('Approved by {name}, {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })
             : approvers.length
               ? t('{names} can approve this post.', { names: names(approvers) })
               : t('Only an approver of this brand can decide about this post.'),
@@ -143,7 +143,7 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
       <div className="rv-acts">
         {line(
           <>
-            {t('{name} approved it {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })}
+            {t('Approved by {name}, {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })}
             {takeBack}
           </>,
         )}

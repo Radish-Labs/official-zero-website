@@ -12,7 +12,7 @@ import type { Account } from '../../../shared/types.ts'
 import { rich } from '../previews/parts.tsx'
 import { Changes, type Before } from './changes.tsx'
 import { Publishing, type Step } from './publishing.tsx'
-import { STATUS, away, eventWords, formatWords, momentWords, networkName } from './words.ts'
+import { STATUS, away, eventWords, formatWords, momentIn, momentOn, momentWords, networkName } from './words.ts'
 
 export const State = ({ board }: { board: PostFull['board'] }) => (
   <span className="rv-state">
@@ -74,7 +74,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
           {post.changed && <span className="tag">{t('Changed')}</span>}
           <span className="rv-version mono">{t('Version {n}', { n: post.revision })}</span>
         </div>
-        <h1>{post.title}</h1>
+        <h2>{post.title}</h2>
         <p className="rv-where">
           <PlatformIcon platform={post.platform} size={18} />
           <strong className="clip">{post.handle}</strong>
@@ -138,7 +138,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
                   ? t('It goes out by itself as soon as it has a date and time.')
                   : past
                     ? t('It cannot go out by itself, because its time has passed. Choose a new one.')
-                    : t('It goes out by itself on {when}.', { when: momentWords(post.scheduledAt, now) })
+                    : t('It goes out by itself {when}.', { when: momentOn(post.scheduledAt, now) })
                 : t('Approving does not publish it. You schedule it or post it afterwards.')}
             </dd>
           </div>
@@ -146,7 +146,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
       </dl>
 
       {post.proposal && !settled && (
-        <Alert icon="clock" title={t('Suggested: {when}', { when: momentWords(post.proposal.at, now) })}>
+        <Alert icon="clock" title={t('Suggested: {when}', { when: momentIn(post.proposal.at, now) })}>
           {nameOf(post.proposal.by)}
           {post.proposal.note && `: ${post.proposal.note}`}
           {can.approve && (
@@ -167,7 +167,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
       {post.note && (
         <section className="rv-part">
           <div className="rv-part-head">
-            <h2>{post.status === 'hold' ? t('Why it waits') : t('What should change')}</h2>
+            <h3>{post.status === 'hold' ? t('Why it waits') : t('What should change')}</h3>
           </div>
           {post.note.text ? <blockquote>{post.note.text}</blockquote> : <p className="soft">{t('Nobody wrote a reason.')}</p>}
           <small>
@@ -233,7 +233,7 @@ export function Details({ post, account, replaced, onSeen, looking, onLook, onSl
 const Part = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
   <section className="rv-part">
     <div className="rv-part-head">
-      <h2>{title}</h2>
+      <h3>{title}</h3>
       {aside && <span className="faint">{aside}</span>}
     </div>
     {children}
@@ -273,7 +273,7 @@ function History({ post, looking, onLook }: { post: PostFull; looking: Props['lo
   return (
     <section className="rv-part" id="rv-history" tabIndex={-1}>
       <div className="rv-part-head">
-        <h2>{t('History')}</h2>
+        <h3>{t('History')}</h3>
       </div>
       <Timeline items={all ? items : items.slice(0, SHORT)} />
       {items.length > SHORT && !all && (

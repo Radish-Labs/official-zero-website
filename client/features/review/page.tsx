@@ -20,8 +20,9 @@ import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type De
 import { CopyDialog, DateDialog, KeysDialog } from './dialogs.tsx'
 import { Details, State } from './details.tsx'
 import type { Step } from './publishing.tsx'
-import { nextToReview, useQueue } from './queue.ts'
-import { away, momentWords, networkName, undoable } from './words.ts'
+import { nextToReview, undoable, wayBack } from './order.ts'
+import { useQueue } from './queue.ts'
+import { away, momentIn, momentOn, momentWords, networkName } from './words.ts'
 import './review.css'
 
 type Device = 'phone' | 'computer'
@@ -32,12 +33,6 @@ const keptDevice = (): Device => {
   } catch {
     return 'phone'
   }
-}
-
-/** Where “close” goes: `from=calendar`, `from=campaigns/ca_1` or a whole address inside this brand. Nothing outside of it. */
-export function wayBack(brand: string, from: string | null): string {
-  const path = !from || /[:\\]|\/\//.test(from) ? '' : from.startsWith('/') ? from : `/${brand}/${from}`
-  return (path === `/${brand}` || path.startsWith(`/${brand}/`)) && !path.startsWith(`/${brand}/review`) ? path : `/${brand}/calendar`
 }
 
 type Shown = Pick<PostContent, 'accountId' | 'format' | 'title' | 'caption' | 'firstComment' | 'link' | 'media' | 'options'>
@@ -240,7 +235,7 @@ export default function Place({ rest }: PlaceProps) {
       if (kind === 'release' || kind === 'submit') return void toast(kind === 'submit' ? t('Sent for review') : saved.status === 'approved' ? t('Off hold, and approved as before') : t('Off hold'), kind === 'submit' ? {} : { action: { label: t('Undo'), run: () => undo(post.id, saved.version) } })
       setTally((old) => ({ ...old, [post.id]: kind }))
       toast(t(STAMPS[kind]!), {
-        note: kind === 'approve' ? (saved.delivery === 'none' ? t('Not published yet: {title}', { title: post.title }) : t('It goes out by itself on {when}.', { when: momentWords(saved.scheduledAt) })) : post.title,
+        note: kind === 'approve' ? (saved.delivery === 'none' ? t('Not published yet: {title}', { title: post.title }) : t('It goes out by itself {when}.', { when: momentOn(saved.scheduledAt) })) : post.title,
         action: { label: t('Undo'), run: () => undo(post.id, saved.version) },
       })
       setDoing('done')
@@ -273,7 +268,7 @@ export default function Place({ rest }: PlaceProps) {
     void act(accept ? 'proposal-yes' : 'proposal-no', async () => {
       const saved = await send<PostFull>('POST', at(`/posts/${post.id}/proposal`), { version: post.version, accept })
       settle(saved)
-      toast(accept ? t('Moved to {when}', { when: momentWords(saved.scheduledAt) }) : t('It keeps its time'))
+      toast(accept ? t('Moved to {when}', { when: momentIn(saved.scheduledAt) }) : t('It keeps its time'))
     })
   const remove = () =>
     post &&
@@ -317,7 +312,7 @@ export default function Place({ rest }: PlaceProps) {
     const old = time.current
     time.current = { id: post.id, at: post.scheduledAt }
     const by = post.events[0]
-    if (old?.id === post.id && old.at !== post.scheduledAt && by?.kind === 'moved' && by.by.id !== me.id) toast(t('{name} moved this post to {when}.', { name: by.by.name, when: momentWords(post.scheduledAt) }), { tone: 'info', icon: 'calendar' })
+    if (old?.id === post.id && old.at !== post.scheduledAt && by?.kind === 'moved' && by.by.id !== me.id) toast(t('{name} moved this post to {when}.', { name: by.by.name, when: momentIn(post.scheduledAt) }), { tone: 'info', icon: 'calendar' })
   }, [post?.id, post?.scheduledAt])
 
   /* ---- Without an address: the first post that waits, or the end of the work ---- */
@@ -563,12 +558,10 @@ export default function Place({ rest }: PlaceProps) {
             <button type="button" className="icb is-bare is-close" onClick={close} aria-label={t('Close')} title={`${t('Close')} (Esc)`}>
               <Icon name="close" />
             </button>
-            {!phone && (
-              <div>
-                <h1>{t('Review')}</h1>
-                {queue.ready && <p>{left(waiting.length)}</p>}
-              </div>
-            )}
+            <div className={phone ? 'rv-unseen' : undefined}>
+              <h1>{t('Review')}</h1>
+              {queue.ready && <p>{left(waiting.length)}</p>}
+            </div>
           </div>
           <div className="so-tools">
             {position && (
@@ -776,7 +769,7 @@ function Finished({ tally, more, onMore, onClose, back, children }: { tally: Rec
       <i>
         <Icon name="check" />
       </i>
-      <h1>{done.length ? t('Everything is reviewed') : t('Nothing to review')}</h1>
+      <h2>{done.length ? t('Everything is reviewed') : t('Nothing to review')}</h2>
       <p>{done.length ? `${words.join(', ')}. ${t('Thank you.')}` : t('New and changed posts show up here as soon as somebody sends them for review.')}</p>
       <div className="row">
         {more > 0 && <Button tall onClick={onMore}>{tn(more, '{n} new post came in', '{n} new posts came in')}</Button>}
