@@ -33,7 +33,7 @@ const ShellContext = createContext<{ openSettings: (tab?: SettingsTab) => void }
 export const useShell = () => useContext(ShellContext)
 
 /** Watches the small numbers of the server and loads only what changed. */
-function usePulse(brand: string) {
+export function usePulse(brand: string) {
   const seen = useRef<Record<string, number> | null>(null)
   useEffect(() => {
     let stop = false

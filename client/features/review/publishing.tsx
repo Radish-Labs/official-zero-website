@@ -1,0 +1,154 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { t } from '../../app/i18n.ts'
+import { Button, TextField } from '../../ui/controls.tsx'
+import { Dot } from '../../ui/data.tsx'
+import { MomentField, useNow } from '../../ui/dates.tsx'
+import { Confirm, Dialog } from '../../ui/overlay.tsx'
+import type { PostFull } from '../../../shared/posts.ts'
+import type { Account } from '../../../shared/types.ts'
+import { away, momentWords, networkName } from './words.ts'
+
+/** What a person asks for after the approval. The page sends it and shows the answer. */
+export type Step = 'schedule' | 'publish-now' | 'retry' | 'take-back' | 'mark-posted' | 'let-go'
+type Props = { post: PostFull; account?: Account; may: boolean; doing: string; onStep: (step: Step, body?: object) => void; onDate: () => void }
+
+/** Codes of a post at Buffer that wait for a person to post it by hand, or to look whether it is there. */
+const BY_HAND = ['reminded', 'no-link', 'unknown', 'off']
+/** Codes that are part of the normal way to Buffer. With any other code something is in the way. */
+const ON_ITS_WAY = ['', 'files', 'preparing', 'sending', 'recall']
+
+/**
+ * Everything that happens after the approval, apart from the decision itself. It only says what is really known: a post is “live”
+ * when the network confirmed it, and without a clear answer it says that too.
+ */
+export function Publishing({ post, account, may, doing, onStep, onDate }: Props) {
+  const now = useNow()
+  const [asking, setAsking] = useState<'now' | 'mark' | null>(null)
+  const network = networkName(post.platform)
+  const note = post.deliveryNote ? t(post.deliveryNote) : ''
+  const ahead = post.scheduledAt !== null && post.scheduledAt > now + 60_000
+  const busy = !!doing
+  const step = (name: Step, label: string, main = false, act: () => void = () => onStep(name)) => (
+    <Button key={name} kind={main ? 'main' : 'ghost'} busy={doing === name} disabled={busy && doing !== name} onClick={act}>
+      {label}
+    </Button>
+  )
+  const postNow = (main = false) => step('publish-now', t('Post now'), main, () => setAsking('now'))
+  const mark = () => step('mark-posted', t('Mark as posted'), false, () => setAsking('mark'))
+
+  let tone: 'mint' | 'cyan' | 'amber' | 'red' | undefined
+  let beat = false
+  let title: string
+  let text: ReactNode = note
+  let buttons: ReactNode[] = []
+  switch (post.delivery) {
+    case 'live':
+      title = post.liveAt ? t('Live since {when}', { when: momentWords(post.liveAt, now) }) : t('This post is live')
+      break
+    case 'scheduled':
+      tone = 'cyan'
+      title = t('Buffer has it')
+      if (post.deliveryCode && post.deliveryCode !== 'sending') tone = 'amber'
+      text = (
+        <>
+          {post.scheduledAt && ahead ? t('It goes out by itself on {when}, {away}.', { when: momentWords(post.scheduledAt, now), away: away(post.scheduledAt, now) }) : t('It should go out any moment now. We keep looking until {network} confirms it.', { network })} {note}
+        </>
+      )
+      if (post.deliveryCode === 'off') buttons = [mark(), step('let-go', t('I removed it in Buffer'))]
+      else if (BY_HAND.includes(post.deliveryCode)) buttons = [mark(), step('take-back', t('Take it back'))]
+      else if (post.deliveryCode !== 'sending') buttons = [step('take-back', t('Take it back')), ahead && postNow()]
+      break
+    case 'waiting':
+    case 'sending':
+      tone = ON_ITS_WAY.includes(post.deliveryCode) ? 'cyan' : 'amber'
+      beat = true
+      title = post.delivery === 'waiting' ? t('In line for Buffer') : t('On its way to Buffer')
+      text = note || t('This usually takes less than a minute. You can go on with something else.')
+      if (post.delivery === 'waiting') buttons = [tone === 'amber' && step('retry', t('Try again')), step('take-back', t('Take it back'))]
+      break
+    case 'unsure':
+      tone = 'amber'
+      beat = true
+      title = t('Checking whether it went out')
+      text = note || t('Buffer gave no clear answer. We look there before anything is sent again, so it never goes out twice.')
+      break
+    case 'failed':
+      tone = 'red'
+      title = t('It did not go out')
+      text = note || t('Buffer did not say why.')
+      buttons = [step('retry', t('Try again'), true), mark()]
+      break
+    default:
+      tone = 'mint'
+      title = t('Approved, not published yet')
+      if (!post.canPublish.ok) {
+        text = post.canPublish.why ? t(post.canPublish.why) : t('This account is only for planning, so nothing goes out from here.')
+        buttons = [mark()]
+      } else if (ahead) {
+        text = account?.auto ? t('It goes in line by itself in a moment.') : t('Buffer sends it on {when}, {away}.', { when: momentWords(post.scheduledAt, now), away: away(post.scheduledAt!, now) })
+        buttons = [step('schedule', t('Schedule'), true), postNow()]
+      } else {
+        text = post.scheduledAt === null ? t('It has no date yet. Choose one, or post it now.') : t('Its time has passed. Choose a new one, or post it now.')
+        buttons = [<Button key="date" onClick={onDate}>{t('Choose a time')}</Button>, postNow(true)]
+      }
+  }
+  return (
+    <section className="rv-part rv-out" aria-live="polite">
+      <div className="rv-part-head">
+        <h2>{t('Publishing')}</h2>
+      </div>
+      <p className="rv-out-state">
+        <Dot tone={tone} beat={beat} />
+        <strong className={tone === 'red' ? 't-red' : undefined}>{title}</strong>
+      </p>
+      {text && <p className="soft">{text}</p>}
+      <div className="rv-out-acts">
+        {post.delivery === 'live' && post.liveUrl && (
+          <Button icon="open" href={post.liveUrl}>
+            {t('Open on {network}', { network })}
+          </Button>
+        )}
+        {may && buttons}
+      </div>
+      {asking === 'now' && (
+        <Confirm
+          title={t('Post it on {network} now?', { network })}
+          note={t('Everybody can see it on {handle} a moment later. It cannot be taken back from here.', { handle: post.handle })}
+          yes={t('Post now')}
+          onYes={() => (setAsking(null), onStep('publish-now'))}
+          close={() => setAsking(null)}
+        />
+      )}
+      {asking === 'mark' && <MarkPosted post={post} close={() => setAsking(null)} onDone={(body) => (setAsking(null), onStep('mark-posted', body))} />}
+    </section>
+  )
+}
+
+/** For posts that a person put online by hand, for example on Shopee. */
+function MarkPosted({ post, close, onDone }: { post: PostFull; close: () => void; onDone: (body: object) => void }) {
+  const [opened] = useState(() => Date.now())
+  const [url, setUrl] = useState('')
+  const [when, setWhen] = useState<number | null>(() => (post.scheduledAt && post.scheduledAt < opened ? post.scheduledAt : opened))
+  useEffect(() => {
+    if (when === null) setWhen(opened)
+  }, [when, opened])
+  const late = !!when && when > Date.now() + 60_000
+  return (
+    <Dialog
+      title={t('Mark as posted')}
+      note={t('For a post that somebody put on {network} by hand.', { network: networkName(post.platform) })}
+      close={close}
+      footer={
+        <>
+          <Button onClick={close}>{t('Cancel')}</Button>
+          <Button kind="main" disabled={late || !when} onClick={() => onDone({ url: url.trim(), at: Math.min(when!, Date.now()) })}>
+            {t('It is live')}
+          </Button>
+        </>
+      }
+    >
+      <TextField label={t('Link to the post')} hint={t('Not required, but it helps to find the post and its results later.')} value={url} onChange={setUrl} type="url" inputMode="url" placeholder="https://" data-autofocus />
+      <MomentField label={t('Went live')} value={when} onChange={setWhen} wrong={late ? t('Choose a time in the past.') : null} />
+    </Dialog>
+  )
+}

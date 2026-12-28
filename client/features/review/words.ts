@@ -1,0 +1,102 @@
+import { lang, t, tn } from '../../app/i18n.ts'
+import { today } from '../../ui/dates.tsx'
+import type { IconName } from '../../ui/icons.tsx'
+import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
+import type { BoardStatus, PostContent, PostEvent, PostFull } from '../../../shared/posts.ts'
+import { HOUR, MINUTE, addDays, clockOf, dayLabel, dayOf, daysBetween } from '../../../shared/time.ts'
+
+type Tone = 'amber' | 'orange' | 'mint' | 'cyan' | 'red'
+/** The first four say what people decided, the others what happened to the post afterwards. */
+export const STATUS: Record<BoardStatus, { label: string; tone?: Tone; ring?: boolean }> = {
+  review: { label: 'To review', ring: true },
+  sent_back: { label: 'Sent back', tone: 'orange' },
+  hold: { label: 'On hold', tone: 'amber' },
+  draft: { label: 'Draft' },
+  approved: { label: 'Approved', tone: 'mint' },
+  scheduled: { label: 'Scheduled', tone: 'cyan' },
+  live: { label: 'Live' },
+  failed: { label: 'Not sent', tone: 'red' },
+}
+
+/** 'Today, 19:00' or 'Wed, 30 Dec, 19:00', in Jakarta. */
+export function momentWords(moment: number | null, now = Date.now()): string {
+  if (moment === null) return t('No date yet')
+  const day = dayOf(moment)
+  const here = dayOf(now)
+  const word = day === here ? t('Today') : day === addDays(here, 1) ? t('Tomorrow') : day === addDays(here, -1) ? t('Yesterday') : dayLabel(day, lang(), here, true)
+  return `${word}, ${clockOf(moment)}`
+}
+
+/** 'in 2 days', 'in 40 minutes', '3 days ago'. */
+export function away(moment: number, now = Date.now()): string {
+  const gap = moment - now
+  const days = daysBetween(dayOf(now), dayOf(moment))
+  if (gap < 0) {
+    if (days < 0) return tn(-days, '{n} day ago', '{n} days ago')
+    const hours = Math.floor(-gap / HOUR)
+    return hours ? tn(hours, '{n} hour ago', '{n} hours ago') : tn(Math.max(1, Math.floor(-gap / MINUTE)), '{n} minute ago', '{n} minutes ago')
+  }
+  if (days > 0 && gap > 12 * HOUR) return tn(days, 'in {n} day', 'in {n} days')
+  const hours = Math.floor(gap / HOUR)
+  return hours ? tn(hours, 'in {n} hour', 'in {n} hours') : tn(Math.max(1, Math.ceil(gap / MINUTE)), 'in {n} minute', 'in {n} minutes')
+}
+
+/** 'Carousel, 3 files' */
+export function formatWords(platform: Platform, content: Pick<PostContent, 'format' | 'media'>): string {
+  const label = t(formatRule(platform, content.format)?.label ?? 'Post')
+  return content.media.length > 1 ? t('{format}, {n} files', { format: label, n: content.media.length }) : label
+}
+
+const EVENTS: Record<string, [icon: IconName, words: string]> = {
+  created: ['plus', 'Written'],
+  submitted: ['eye', 'Sent for review'],
+  revised: ['edit', 'Changed'],
+  approval_lost: ['alert', 'The approval no longer counts, because the post changed'],
+  approved: ['check', 'Approved'],
+  sent_back: ['undo', 'Sent back'],
+  held: ['hold', 'Put on hold'],
+  released: ['next', 'Taken off hold'],
+  proposal_dismissed: ['close', 'Suggested time turned down'],
+  deleted: ['trash', 'Deleted'],
+  restored: ['refresh', 'Restored'],
+  undone: ['undo', 'Took the decision back'],
+  // What publishing writes into the same history.
+  queued: ['clock', 'Waits for Buffer'],
+  scheduled: ['clock', 'Buffer has it'],
+  reminded: ['phone', 'Buffer sent a reminder'],
+  live: ['globe', 'Published'],
+  failed: ['alert', 'Not published'],
+  taken_back: ['undo', 'Taken back from Buffer'],
+}
+export function eventWords(event: PostEvent): { icon: IconName; title: string } {
+  const to = event.data?.to
+  if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentWords(to) }) : t('Date taken away') }
+  if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentWords(to) }) : t('Suggested another time') }
+  const [icon, words] = EVENTS[event.kind] ?? ['info', 'Updated']
+  return { icon, title: t(words) }
+}
+
+/** 'Dimas, Sari and Branda' */
+export function names(list: string[], most = 3): string {
+  const shown = list.slice(0, most)
+  if (list.length > most) return t('{names} and {n} more', { names: shown.join(', '), n: list.length - most })
+  return shown.length < 2 ? (shown[0] ?? '') : t('{names} or {last}', { names: shown.slice(0, -1).join(', '), last: shown.at(-1)! })
+}
+
+export const networkName = (platform: Platform) => PLATFORMS[platform].name
+export const dayShort = (moment: number | null) => (moment === null ? '–' : dayLabel(dayOf(moment), lang(), today()).replace(/ \d{4}$/, ''))
+
+/** The start of a note, short enough for one line and without its full stop. */
+export function brief(text: string, most = 90): string {
+  const line = text.trim().split('\n')[0].replace(/[.\s]+$/, '')
+  return line.length > most ? line.slice(0, most).replace(/\s+\S*$/, '') + '…' : line
+}
+
+const DECISIONS = ['approved', 'sent_back', 'held', 'released']
+/** What Buffer reports. It does not change what people decided. */
+const REPORTS = ['queued', 'scheduled', 'reminded', 'live', 'failed', 'taken_back']
+/** Your own last decision, while the server still lets you take it back. */
+export function undoable(post: Pick<PostFull, 'events' | 'delivery'>, person: string) {
+  const last = post.events.find((event) => !REPORTS.includes(event.kind))
+  return last && DECISIONS.includes(last.kind) && last.by.id === person && Date.now() - last.at < 9.5 * MINUTE && post.delivery !== 'live' ? last : null
+}
