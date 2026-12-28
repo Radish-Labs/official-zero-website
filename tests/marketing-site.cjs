@@ -448,6 +448,11 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
         }).map((block) => block.outerHTML.slice(0, 90));
       }));
       assert.deepEqual(loose, [], `${address}: every block stands in the middle of the page.`);
+      const looks = await page.evaluate(() => [...new Set([...document.querySelectorAll('.mk-page .mk-button')].map((button) => button.parentElement))]
+        .map((row) => [...row.querySelectorAll('.mk-button')].map((button) => `${button.textContent.trim()}: ${getComputedStyle(button).backgroundColor === 'rgb(255, 255, 255)' ? 'outlined' : 'filled'}`))
+        .filter((row) => row.length > 1));
+      assert.ok(looks.every((row) => row.filter((look) => look.endsWith('filled')).length <= 1), `${address}: one button of a row is the first choice. ${JSON.stringify(looks)}`);
+      if (address === landing) assert.deepEqual(looks.slice(0, 2), [['Tambah ke keranjang: filled', 'Beli di Shopee: outlined'], ['Lihat hasil lab: outlined', 'Pilih rasa: filled']], 'The buy button is the first choice, wherever it stands.');
     }
     // An article can sell too: it gets the dialog and a cart button.
     await page.goto(`${site.base}/articles/healthy-eating/es-kopi-susu/`);

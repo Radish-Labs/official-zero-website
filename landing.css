@@ -49,11 +49,18 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
 .mk-page a:not([class]) { color: var(--mk-deep); font-weight: 700; text-underline-offset: 3px; }
 .mk-page :is(a, button, summary):focus-visible { outline: 3px solid var(--mk-deep); outline-offset: 3px; }
 
-/* Buttons: the shop's main button, and an outlined one for a marketplace. */
+/* Buttons: the first choice is filled. That is the buy button, or else the first one of the row. The others are outlined,
+   and so is a marketplace button right below the products, which have buy buttons of their own. */
 .mk-button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 3.1rem; padding: .9rem 1.5rem; border: 1px solid var(--mk-button); border-radius: 999px; background: var(--mk-button); color: #fff; font-size: .8rem; font-weight: 800; letter-spacing: .06rem; line-height: 1.25; text-align: center; text-decoration: none; text-transform: uppercase; cursor: pointer; box-shadow: 0 10px 24px rgba(15,23,42,.08); transition: background var(--transition), border-color var(--transition), transform var(--transition); }
 .mk-button:hover { background: var(--mk-button-hover); transform: translateY(-1px); }
-.mk-button[data-mk-handoff] { border-color: rgba(17,24,39,.16); background: #fff; color: var(--text); box-shadow: none; }
-.mk-button[data-mk-handoff]:hover { border-color: rgba(17,24,39,.34); background: #fff; }
+.mk-button ~ a.mk-button:not([data-mk-buy]),
+a.mk-button:not([data-mk-buy]):has(~ :is(button, [data-mk-buy])),
+.mk-products + a.mk-button[data-mk-handoff],
+.mk-products + p > a.mk-button[data-mk-handoff] { border-color: rgba(17,24,39,.16); background: #fff; color: var(--text); box-shadow: none; }
+.mk-button ~ a.mk-button:not([data-mk-buy]):hover,
+a.mk-button:not([data-mk-buy]):has(~ :is(button, [data-mk-buy])):hover,
+.mk-products + a.mk-button[data-mk-handoff]:hover,
+.mk-products + p > a.mk-button[data-mk-handoff]:hover { border-color: rgba(17,24,39,.34); background: #fff; }
 .mk-button:disabled { cursor: default; opacity: .5; transform: none; }
 /* Buttons in one paragraph are a row. As a block of their own they stand in the middle of the page. */
 .mk-page p:has(> .mk-button) { display: flex; flex-wrap: wrap; gap: .7rem .5rem; }
