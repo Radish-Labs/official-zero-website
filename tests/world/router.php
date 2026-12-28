@@ -72,7 +72,9 @@ if ($refused) {
 $file = realpath($root . '/' . $target);
 if ($file !== false && is_dir($file)) {
     if (!str_ends_with($path, '/') && $target === ltrim($path, '/')) {
-        header('Location: ' . $path . '/', true, 301);
+        // Like Apache: what stands behind the question mark comes along.
+        $query = (string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_QUERY);
+        header('Location: ' . $path . '/' . ($query === '' ? '' : '?' . $query), true, 301);
         return true;
     }
     $file = realpath($file . '/index.php') ?: realpath($file . '/index.html');

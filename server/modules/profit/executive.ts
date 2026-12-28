@@ -14,8 +14,9 @@ export type ExecutiveLink = { url: string; read: string; write: string }
 
 export function linkOf(app: Pick<App, 'config'>): ExecutiveLink | null {
   const fake = app.config.endpoints.executive
-  if (fake) return { url: fake, read: 'demo-read-token', write: 'demo-write-token' }
   const { url, readToken, writeToken } = app.config.executive
+  // The stand-in of the demo takes these keys. tests/world runs the real Executive at such an address and brings its own.
+  if (fake) return { url: fake, read: readToken || 'demo-read-token', write: writeToken || 'demo-write-token' }
   return url && readToken ? { url, read: readToken, write: writeToken } : null
 }
 export const resolvePage = (app: Pick<App, 'config'>) => {

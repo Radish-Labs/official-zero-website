@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
+import { buildWeb } from '../../scripts/build.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
@@ -62,7 +63,7 @@ function copyRepo(from, to) {
 }
 
 export async function startWorld({ home = process.env.WORLD_HOME || join(tmpdir(), 'zfm-world'), port = 4300, marketing = true, env = {} } = {}) {
-  const at = { marketing: port, executive: port + 50, zero: port + 51, jg: port + 52, database: port + 53 }
+  const at = { marketing: port, executive: port + 50, zero: port + 51, jg: port + 52, database: port + 53, payments: port + 54 }
   const url = Object.fromEntries(Object.entries(at).map(([name, p]) => [name, `http://localhost:${p}`]))
   rmSync(home, { recursive: true, force: true })
   for (const folder of ['tmp', 'sessions', 'log']) mkdirSync(join(home, folder), { recursive: true })
@@ -103,9 +104,21 @@ export async function startWorld({ home = process.env.WORLD_HOME || join(tmpdir(
     const ini = ['-d', 'variables_order=EGPCS', '-d', `session.save_path=${join(home, 'sessions')}`, '-d', `sys_temp_dir=${join(home, 'tmp')}`, '-d', 'display_errors=0', '-d', 'log_errors=1']
     const site = (name, folder, more = {}) => run(name, 'php', [...ini, '-d', `error_log=${join(home, 'log', `${name}-errors.log`)}`, '-S', `localhost:${at[name]}`, '-t', folder, join(here, 'router.php')], { cwd: folder, env: { ...php, WORLD_KIND: name, ...more } })
 
-    // 3. Executive, with invented products.
+    // 3. Executive, with invented products. Its own stand-in plays DOKU and the couriers: no money, no parcel, no internet.
     const executive = join(home, 'executive')
     copyRepo(find('EXECUTIVE_DIR', 'jenang-gemi-executive-dashboard'), executive)
+    const payments = join(executive, 'tests/fixtures/fake-payment-company.php')
+    const online = existsSync(payments)
+    if (online) {
+      mkdirSync(join(home, 'payments'))
+      run('payments', 'php', ['-S', `localhost:${at.payments}`, payments], { cwd: home, env: { PATH: php.PATH, PHP_CLI_SERVER_WORKERS: '8', FAKE_PAYMENT_HOME: join(home, 'payments'), FAKE_DOKU_CLIENT_ID: 'WORLD-SHOP', FAKE_DOKU_SECRET: 'world-doku-secret' } })
+      Object.assign(php, {
+        JG_ZERO_COMMERCE_ENABLED: 'true', JG_ZERO_COMMERCE_MODE: 'sandbox', JG_ZERO_COMMERCE_SIGNING_SECRET: 'world-signing-secret-000000000000000', JG_ZERO_PUBLIC_SITE_URL: url.zero, JG_ZERO_COMMERCE_API_URL: `${url.executive}/api/zero-commerce/`,
+        // Test payments behave like real ones here, because this Executive has databases of its own.
+        JG_ZERO_TEST_PAYMENTS_COUNT: 'true', JG_ZERO_PAYMENT_PROVIDER: 'doku', JG_ZERO_PAYMENT_HELD_BY: 'EZkart', JG_DOKU_CLIENT_ID: 'WORLD-SHOP', JG_DOKU_SECRET_KEY: 'world-doku-secret', JG_DOKU_TEST_URL: url.payments,
+        JG_BITESHIP_API_TOKEN: 'biteship_test.world', JG_BITESHIP_TEST_URL: url.payments, JG_BITESHIP_WEBHOOK_SECRET: 'world', JG_BITESHIP_ORIGIN_AREA_ID: 'TESTAREA1', JG_BITESHIP_ORIGIN_CONTACT_NAME: 'Test', JG_BITESHIP_ORIGIN_CONTACT_PHONE: '081200000000', JG_BITESHIP_ORIGIN_ADDRESS: 'Test address 1',
+      })
+    }
     const seed = execFileSync('php', [...ini, join(here, 'executive-seed.php'), executive], { env: php, encoding: 'utf8' })
     if (!/products/.test(seed)) throw new Error(`The products were not created: ${seed.slice(0, 400)}`)
     site('executive', executive)
@@ -116,7 +129,8 @@ export async function startWorld({ home = process.env.WORLD_HOME || join(tmpdir(
       copyRepo(find(...SITES[name]), to)
       symlinkSync(join(packages(name), 'node_modules'), join(to, 'node_modules'))
       await new Promise((done, failed) => {
-        const child = run(`${name}-build`, 'npm', ['run', 'build', '--silent'], { cwd: to })
+        const pay = name === 'zero' && online ? { VITE_ZERO_COMMERCE_ENABLED: 'true', VITE_ZERO_COMMERCE_API_URL: `${url.executive}/api/zero-commerce/` } : {}
+        const child = run(`${name}-build`, 'npm', ['run', 'build', '--silent'], { cwd: to, env: { ...process.env, ...pay } })
         child.once('exit', (code) => (code ? failed(new Error(`${name} could not be built, see ${join(home, 'log', `${name}-build.log`)}`)) : done()))
       })
       const dist = join(to, 'dist')
@@ -139,12 +153,16 @@ export async function startWorld({ home = process.env.WORLD_HOME || join(tmpdir(
       if (!answer.ok) throw new Error(`${path} answered ${answer.status}: ${(await answer.text()).slice(0, 300)}`)
     }
     openShops(sql)
+    // Executive makes the tables of a part when somebody opens that part. What Marketing reads never makes any.
+    const { ask } = await adminOf(url.executive)
+    for (const path of ['/api/accounting/?action=accounts', '/api/whatsapp-orders/', '/api/website-orders/', '/api/orders/?start=2026-12-01&end=2026-12-01']) await ask(path)
 
-    const world = { home, url, sql, stop, tokens: TOKENS, admin: () => adminOf(url.executive) }
+    const world = { home, url, sql, stop, online, tokens: TOKENS, admin: () => adminOf(url.executive) }
     if (marketing) {
+      await buildWeb(join(home, 'web'))
       run('marketing', process.execPath, [...NODE, 'dev/demo.ts'], {
         cwd: root,
-        env: { ...process.env, PORT: String(at.marketing), APP_ORIGIN: url.marketing, APP_HOME: join(home, 'marketing'), SITE_ZERO: url.zero, SITE_JENANG_GEMI: url.jg, SITE_ZFIT: url.zero,
+        env: { ...process.env, PORT: String(at.marketing), APP_ORIGIN: url.marketing, APP_HOME: join(home, 'marketing'), APP_WEB: join(home, 'web'), SITE_ZERO: url.zero, SITE_JENANG_GEMI: url.jg, SITE_ZFIT: url.zero,
           ENDPOINT_EXECUTIVE: url.executive, EXECUTIVE_URL: url.executive, EXECUTIVE_READ_TOKEN: TOKENS.read, EXECUTIVE_WRITE_TOKEN: TOKENS.write, ...env },
       })
       await until('Marketing', async () => (await fetch(`${url.marketing}/health`)).ok, 60)
@@ -158,6 +176,13 @@ export async function startWorld({ home = process.env.WORLD_HOME || join(tmpdir(
     }
     throw error
   }
+}
+
+/** The same handles for a world that somebody else started. */
+export function joinWorld({ home = process.env.WORLD_HOME || join(tmpdir(), 'zfm-world'), port }) {
+  const url = Object.fromEntries(Object.entries({ marketing: 0, executive: 50, zero: 51, jg: 52, payments: 54 }).map(([name, more]) => [name, `http://localhost:${port + more}`]))
+  const sql = (text, database = 'world_exec') => execFileSync('mariadb', ['--no-defaults', '-uroot', '-S', join(home, 'm.sock'), '-N', '-B', database, '-e', text], { encoding: 'utf8' }).trim()
+  return { home, url, sql, online: existsSync(join(home, 'payments')), tokens: TOKENS, admin: () => adminOf(url.executive), stop: async () => {} }
 }
 
 /** Every size is for sale at an invented price. */
