@@ -47,7 +47,8 @@ export async function run({ as, demo, phone, picture }) {
       await day.scrollIntoViewIfNeeded()
       await drop(putri, day, [folder, photo('kopi-hari.jpg', 'a')])
       await says.waitFor()
-      await until('the photo is in the form', async () => (await form.locator('.cmp-tile img').count()) === 1, { timeout: 5000 })
+      // A file on its way shows its picture too, and nothing can be saved until it is there.
+      await until('the photo is in the form', async () => (await form.locator('.cmp-tile:not(.is-arriving) img').count()) === 1, { timeout: 5000 })
       check((await form.getByText('did not arrive').count()) === 0, 'nothing is missing')
       await picture(putri, '1-folder')
       check(await form.getByRole('button', { name: 'Save as draft' }).isEnabled(), 'she can go on at once')
@@ -99,6 +100,16 @@ export async function run({ as, demo, phone, picture }) {
       await until('it is on the page', async () => (await page.clock.runFor(1000), lost > 1 && (await tile(page, 'kopi-dua').count()) === 1 && (await page.locator('.lib-tile.is-arriving').count()) === 0), { timeout: 15_000 })
       check(calls.filter((one) => one.startsWith('PUT')).length === 1 && (await held(putri, 'kopi-dua')).length === 1, 'nothing is sent twice', calls)
       await page.close()
+    },
+
+    async 'a file goes away while it is on its way'() {
+      await library(putri)
+      const path = photo('stik-usb.jpg', Buffer.alloc(10 * 1024 ** 2, 6))
+      await putri.route(/from=8388608/, async (route) => (writeFileSync(path, 'something else'), route.abort()))
+      await choose(putri, [path])
+      await tile(putri, 'stik-usb.jpg').getByText('This file cannot be read any more. Choose it again.').waitFor()
+      check((await tile(putri, 'stik-usb.jpg').getByRole('button', { name: 'Again' }).count()) === 0, 'and trying again is not offered, because it cannot help')
+      await putri.unroute(/from=8388608/)
     },
 
     async 'a picture among the numbers'() {
