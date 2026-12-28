@@ -83,6 +83,30 @@ export function wordVars(vars: Record<string, string | number> = {}): Record<str
   )
 }
 
+/** Executive writes its reasons in English, some of them with days and amounts inside. */
+export const EXECUTIVE_SAYS = [
+  'No wallet entries from {a} to {b}. The import of this month may not be complete.',
+  '{a} was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.',
+  '{a} was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs. Other {b} ads booked in this month: {c}.',
+  'The sales per day are {a} lower than Profit and Loss for this month.',
+  'The sales per day are {a} higher than Profit and Loss for this month.',
+  'The sales in Profit and Loss were last updated on {a}.',
+  'The sales were last updated on {a}, before the month was over.',
+  'Executive has no complete sales summary for {a} yet. Open its dashboard once.',
+  '{a} wallet: {b}',
+]
+const SHAPES = EXECUTIVE_SAYS.map((text) => ({ text, shape: new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w\}/g, '(.+?)')}$`) }))
+
+/** Such a sentence with its days and amounts apart, so that it can be translated. */
+export function executiveWords(text: string): { text: string; vars: Record<string, string> } {
+  const line = text.replace(/\bRp (?=\d)/g, 'Rp')
+  for (const { text: found, shape } of SHAPES) {
+    const parts = shape.exec(line)
+    if (parts) return { text: found, vars: Object.fromEntries(parts.slice(1).map((value, i) => ['abc'[i], value])) }
+  }
+  return { text: line, vars: {} }
+}
+
 export type CampaignResult = {
   id: string
   code: string

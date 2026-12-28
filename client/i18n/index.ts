@@ -8,8 +8,9 @@ import { calendar } from './calendar.ts'
 import { campaigns } from './campaigns.ts'
 import { composer } from './composer.ts'
 import { live } from './live.ts'
+import { profit } from './profit.ts'
 import { publish } from './publish.ts'
 import { review } from './review.ts'
 
 /** Each part of the dashboard has its own file, so that two people never edit the same one. */
-export const indonesian: Record<string, string> = Object.assign({}, shell, server, metrics, overview, agents, analytics, calendar, campaigns, composer, live, publish, review)
+export const indonesian: Record<string, string> = Object.assign({}, shell, server, metrics, overview, agents, analytics, calendar, campaigns, composer, live, profit, publish, review)

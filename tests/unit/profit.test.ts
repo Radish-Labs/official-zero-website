@@ -1,6 +1,6 @@
 import { after, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openSeed, type Seed } from '../../dev/seed/kit.ts'
@@ -16,8 +16,10 @@ import * as profit from '../../server/modules/profit/service.ts'
 import { countsOn, coveredFrom, freshnessOf, shareCampaigns, slices, syncExecutive } from '../../server/modules/profit/sync.ts'
 import type { Scope } from '../../shared/access.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
-import type { Result } from '../../shared/profit.ts'
+import { EXECUTIVE_SAYS, executiveWords, type Result } from '../../shared/profit.ts'
 import { DAY, HOUR, addDays, addMonths, at, monthOf, type Day } from '../../shared/time.ts'
+import { profit as indonesian } from '../../client/i18n/profit.ts'
+import { averageOrder, breakEven } from '../../client/features/profit/sums.ts'
 
 const NOW = at('2026-07-20', '15:00')
 const TODAY = '2026-07-20'
@@ -543,7 +545,42 @@ describe('the copy of Executive', () => {
     assert.equal((await sync()).state, 'ok')
     const remarks = profit.profitPage(kit.ctx('zero', 'manager'), week).remarks.filter((r) => r.key.startsWith('gap:'))
     assert.deepEqual(remarks.map((r) => [r.key, r.level]), [['gap:wallet:zero-shopee:2026-07', 'missing'], ['gap:payment-fees', 'note']])
+    assert.deepEqual(remarks[0].vars, { source: 'Shopee wallet', month: '2026-07', note: 'Nothing of this wallet was imported for this month.' })
     assert.ok(kit.app.attention.flatMap((look) => look(kit.ctx('zero', 'manager'))).some((a) => a.key === 'gap:wallet:zero-shopee:2026-07'))
+  })
+  it('keeps days and amounts apart in a reminder, so that it can be translated', async () => {
+    const { kit, sync, world } = await room()
+    world.gaps.push({ id: 'wallet:zero-shopee:2026-07', brand: 'zero', source: 'Shopee wallet', month: '2026-07', note: 'No wallet entries from 3 Jul 2026 to 11 Jul 2026. The import of this month may not be complete.' })
+    await sync()
+    const gap = kit.app.attention.flatMap((look) => look(kit.ctx('zero', 'manager'))).find((a) => a.key === 'gap:wallet:zero-shopee:2026-07')!
+    assert.equal(gap.note, EXECUTIVE_SAYS[0])
+    assert.deepEqual(gap.vars, { a: '3 Jul 2026', b: '11 Jul 2026', month: '07/2026' })
+  })
+  it('says that the link is gone, and keeps showing the last numbers', async () => {
+    const { kit, sync } = await room()
+    await sync()
+    kit.app.config.endpoints.executive = ''
+    const page = profit.profitPage(kit.ctx('zero', 'manager'), week)
+    assert.ok(page.remarks.some((r) => r.key === 'off' && r.level === 'missing'))
+    assert.ok(page.result.net_sales > 0)
+  })
+  it('lists refunds that add up to the result, and those without a brand apart', async () => {
+    const { kit, sync, world } = await room()
+    world.refunds.push(
+      { id: 'txn:r2', order_id: '', brand: 'zero', day: TODAY, amount: 15_000, label: 'Refund without an order number' },
+      { id: 'txn:r3', order_id: '', brand: '', day: TODAY, amount: 7_000, label: 'Refund' },
+      { id: 'txn:r4', order_id: 'Z-2', brand: '', day: TODAY, amount: 207_000, label: '' },
+    )
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    const all = profit.listRefunds(ctx, week)
+    assert.equal(all.total, 30_000 + 15_000 + 89_000)
+    assert.equal(all.total, profit.profitPage(ctx, week).result.refunds)
+    assert.deepEqual(all.items.filter((r) => !r.mine).map((r) => r.id), ['txn:r3'])
+    const open = profit.listRefunds(ctx, { ...week, kind: 'open' })
+    assert.deepEqual([open.items.map((r) => r.id), open.total], [['txn:r2'], 15_000])
+    const shared = profit.listRefunds(ctx, { ...week, kind: 'shared' })
+    assert.deepEqual([shared.items.map((r) => r.id), shared.total], [['txn:r3'], 7_000])
   })
   it('two people who refresh at once share one run', async () => {
     const { sync, fake } = await room()
@@ -763,5 +800,60 @@ describe('the demo world', () => {
     const shared = sum(world.months.map((m) => m.payroll + m.operations + m.fees))
     const left = (r: Result) => r.net_sales - (r.product_cost ?? 0) - (r.packing ?? 0) - r.ad_spend - r.campaign_costs
     assert.equal(sum(brands.map(left)) + left(nobody) - shared, sum(world.months.map((m) => m.net_profit)))
+  })
+})
+
+describe('the break-even calculator', () => {
+  it('rounds the orders up, and needs the ROAS at which nothing is left', () => {
+    assert.deepEqual(breakEven(150_000, 70_000, 1_000_000, null), { left: 80_000, need: 13, roas: 1.875, result: null })
+    assert.equal(breakEven(150_000, 70_000, 1_000_000, 13).result, 40_000)
+    assert.equal(breakEven(150_000, 70_000, 1_000_000, 12).result, -40_000)
+  })
+  it('has no answer when an order costs more than it brings, or when something is not filled in', () => {
+    assert.deepEqual(breakEven(50_000, 70_000, 1_000_000, 10), { left: -20_000, need: null, roas: null, result: -1_200_000 })
+    assert.deepEqual(breakEven(null, 70_000, 1_000_000, 10), { left: null, need: null, roas: null, result: null })
+  })
+  it('starts from the website orders of the period, and does not guess a cost that is not known', async () => {
+    const { kit, sync, world } = await room()
+    await sync()
+    const ctx = kit.ctx('zero', 'manager')
+    // Four orders: 100.000 + 89.000 + 68.000 + 79.000, of which the last has no product cost.
+    assert.deepEqual(averageOrder(profit.profitPage(ctx, week)), { price: 84_000, cost: 26_700, spend: 40_000 })
+    world.orders = world.orders.filter((o: any) => o.order_id === 'Z-4')
+    await sync()
+    assert.equal(averageOrder(profit.profitPage(ctx, { from: TODAY, to: TODAY })).price, null)
+  })
+})
+
+describe('the words', () => {
+  const folder = new URL('../../client/features/profit/', import.meta.url)
+  const client = readdirSync(folder).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(new URL(f, folder), 'utf8')).join('\n')
+  const server = ['service', 'attention', 'contribution', 'executive', 'sync'].map((f) => readFileSync(new URL(`../../server/modules/profit/${f}.ts`, import.meta.url), 'utf8')).join('\n')
+  const TEXT = String.raw`'((?:[^'\\\n]|\\.)+)'`
+  const plain = (raw: string) => raw.replace(/\\'/g, "'")
+  const missing = (texts: string[]) => [...new Set(texts)].filter((text) => /[a-z]/i.test(text) && !(text in indonesian))
+  it('exist in Indonesian for every text of the page', () => {
+    const texts = [
+      ...[...client.matchAll(new RegExp(String.raw`\bt\(${TEXT}`, 'g'))].map((m) => plain(m[1])),
+      ...[...client.matchAll(new RegExp(String.raw`\btn\([^']*?,\s*${TEXT},\s*${TEXT}`, 'g'))].flatMap((m) => [plain(m[1]), plain(m[2])]),
+      ...[...client.matchAll(new RegExp(String.raw`(?:\?|:|\[|,)\s*${TEXT}`, 'g'))].map((m) => plain(m[1])).filter((x) => /^[A-Z{“].* .*[.a-z}]$/.test(x)),
+    ]
+    assert.ok(texts.length > 250, String(texts.length))
+    assert.deepEqual(missing(texts), [])
+  })
+  it('exist in Indonesian for every sentence of the server and of Executive', () => {
+    const texts = [...server.matchAll(new RegExp(TEXT, 'g'))].map((m) => plain(m[1])).filter((x) => /^[A-Z{“][^=<>]* [^=<>]*[.}]$/.test(x) && !/\b(SELECT|INSERT|UPDATE|DELETE|WHERE)\b/.test(x))
+    assert.ok(texts.length > 45, String(texts.length))
+    assert.deepEqual(missing([...texts, ...EXECUTIVE_SAYS]), [])
+  })
+  it('keep the same amounts and names inside', () => {
+    const holes = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join()
+    assert.deepEqual(Object.entries(indonesian).filter(([english, other]) => holes(english) !== holes(other) || !other.trim()), [])
+  })
+  it('recognise a sentence of Executive with its days and amounts', () => {
+    assert.deepEqual(executiveWords('Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.'), { text: EXECUTIVE_SAYS[1], vars: { a: 'Rp875.000' } })
+    assert.deepEqual(executiveWords('Rp 875.000 was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs. Other Shopee ads booked in this month: Rp 12.000.').vars, { a: 'Rp875.000', b: 'Shopee', c: 'Rp12.000' })
+    assert.deepEqual(executiveWords('Something new (that nobody knows).'), { text: 'Something new (that nobody knows).', vars: {} })
+    for (const text of EXECUTIVE_SAYS) assert.equal(executiveWords(text.replace('{a}', '1 Jul 2026').replace('{b}', '9 Jul 2026').replace('{c}', 'Rp1')).text, text)
   })
 })

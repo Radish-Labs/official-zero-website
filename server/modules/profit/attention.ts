@@ -1,6 +1,6 @@
 import type { Ctx } from '../../core/ctx.ts'
 import type { Attention } from '../../../shared/types.ts'
-import { wordVars } from '../../../shared/profit.ts'
+import { executiveWords, wordVars } from '../../../shared/profit.ts'
 import { addDays, dayOf, monthOf } from '../../../shared/time.ts'
 import { linkOf } from './executive.ts'
 import { bookOf, brandResult, campaignResults, seesProfit, unassignedOf } from './service.ts'
@@ -31,7 +31,18 @@ export function profitAttention(ctx: Ctx): Attention[] {
       out.push({ key: `campaign-loss:${c.id}`, level: c.status === 'active' ? 'red' : 'amber', title: '“{name}” loses money: {loss} in 4 weeks.', vars: { name: c.name, ...wordVars({ loss: -(c.result.contribution ?? -(c.result.ad_spend + c.result.campaign_costs)) }) }, to: `/profit?campaign=${c.id}`, action: 'Look', need: 'profit' })
   const missing = brandResult(book.mine).no_cost!
   if (missing.units) out.push({ key: 'no-cost', level: 'amber', title: '{units} sold products have no product cost in Executive, so the profit looks too good.', vars: wordVars({ units: missing.units }), to: '/profit?open=products', action: 'Look', need: 'profit' })
-  for (const g of ctx.db.all("SELECT * FROM ex_gaps WHERE id LIKE 'wallet:%' AND brand_id IN (?, '') AND month >= ? ORDER BY month", ctx.brand, monthOf(addDays(today, -60))))
-    out.push({ key: `gap:${g.id}`, level: 'amber', title: 'The {source} of {month} is not complete in Executive, so ad costs can be missing.', vars: wordVars({ source: g.source, month: g.month }), note: g.note, to: '/profit?open=costs', action: 'Look', need: 'profit' })
+  for (const g of ctx.db.all("SELECT * FROM ex_gaps WHERE id LIKE 'wallet:%' AND brand_id IN (?, '') AND month >= ? ORDER BY month", ctx.brand, monthOf(addDays(today, -60)))) {
+    const said = executiveWords(String(g.note))
+    out.push({
+      key: `gap:${g.id}`,
+      level: 'amber',
+      title: /shopee/i.test(String(g.source)) ? 'The Shopee wallet of {month} is not complete in Executive, so ad costs can be missing.' : 'A wallet of {month} is not complete in Executive, so ad costs can be missing.',
+      vars: { ...said.vars, ...wordVars({ month: g.month }) },
+      note: said.text,
+      to: '/profit?open=costs',
+      action: 'Look',
+      need: 'profit',
+    })
+  }
   return out
 }
