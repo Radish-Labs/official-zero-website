@@ -5,7 +5,8 @@ import { Page } from '../../app/shell.tsx'
 import { t } from '../../app/i18n.ts'
 import { Search } from '../../ui/controls.tsx'
 import { Empty, Ready } from '../../ui/data.tsx'
-import { GROUPS } from '../../../shared/analytics.ts'
+import { GROUPS, isStreamKey } from '../../../shared/analytics.ts'
+import { LIVE_PLATFORMS, LIVE_RULES } from '../../../shared/live.ts'
 import { REPORTED, type MetricKey } from '../../../shared/metrics.ts'
 import { inWords, platformName } from './bits.tsx'
 
@@ -14,7 +15,7 @@ type Data = { metrics: { key: string; label: string; about: string; adding: stri
 const RULES: [string, string][] = [
   ['Unknown is not zero', 'A dash means that nobody reported the number. Zero means that it was counted and nothing happened.'],
   ['People are never added', 'The same person can see two posts and follow you on two networks. For reach you see the number of the network itself, or the highest single value with “≥”.'],
-  ['Rates come from totals', 'A rate for a month is all clicks divided by all impressions, not the average of the daily rates.'],
+  ['Rates come from totals', 'A rate for a month is all clicks divided by all impressions, not the average of the daily rates. Only the days and accounts that report both are in it.'],
   ['Like with like', 'A change only uses the days and accounts that both periods know. A missing week never looks like a drop.'],
   ['Days are complete later', 'Networks need one to three days until a day is final. Until then the line is dashed.'],
   ['Whose day it is', 'Website and orders use the day in Jakarta. Instagram, Facebook and YouTube end their day in California, 14 or 15 hours later, and TikTok uses world time. A post late in the evening can therefore count on another day.'],
@@ -53,7 +54,8 @@ export function Definitions() {
                   <h2>{t(g.label)}</h2>
                   <dl>
                     {g.rows.map((m) => {
-                      const networks = Object.keys(REPORTED).filter((p) => REPORTED[p].includes(m.key as MetricKey))
+                      const key = m.key as MetricKey
+                      const networks = isStreamKey(key) ? LIVE_PLATFORMS.filter((p) => LIVE_RULES[p].gives.includes(key)) : Object.keys(REPORTED).filter((p) => REPORTED[p].includes(key))
                       return (
                         <div key={m.key}>
                           <dt>{t(m.label)}</dt>
@@ -62,6 +64,7 @@ export function Definitions() {
                             <small>
                               {t(m.adding)}
                               {m.from === 'platform' && networks.length > 0 && <> {t('Reported by {names}.', { names: networks.map(platformName).join(', ') })}</>}
+                              {isStreamKey(key) && <> {t('For the others somebody writes it down after the live.')}</>}
                               {m.from === 'site' && <> {t('Counted on our own website.')}</>}
                               {m.from === 'executive' && <> {t('From Executive.')}</>}
                               {m.estimate && <> {t('The platform’s own claim.')}</>}

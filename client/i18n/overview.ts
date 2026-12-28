@@ -43,6 +43,7 @@ export const overview: Record<string, string> = {
   'A total appears only when every brand has the number. An order with products of two brands counts for both, and once in the total. Reach is not here, because the same person can follow two brands.':
     'Total hanya muncul kalau semua brand punya angkanya. Pesanan dengan produk dua brand dihitung di keduanya, dan sekali di total. Jangkauan tidak ada di sini, karena satu orang bisa mengikuti dua brand.',
   'Without a brand': 'Tanpa brand',
+  'A product without a brand has no product cost, so the real result is lower.': 'Produk tanpa brand tidak punya harga pokok, jadi hasil sebenarnya lebih rendah.',
   '1 post in the next 7 days': '1 posting dalam 7 hari ke depan',
   '{n} posts in the next 7 days': '{n} posting dalam 7 hari ke depan',
   'Review 1 post': 'Tinjau 1 posting',

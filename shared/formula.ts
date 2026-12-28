@@ -106,7 +106,8 @@ export function runFormula(node: Node, values: Values): number | null {
 export function formulaNotes(node: Node): string[] {
   const names = namesIn(node)
   const notes: string[] = []
-  if (names.some((key) => METRICS[key].sum === 'never')) notes.push('Reach and viewers cannot be added up, so this only works for a single post or live.')
+  // The most viewers at once is the highest of several lives, and that is exact.
+  if (names.some((key) => METRICS[key].sum === 'never' && key !== 'live_peak')) notes.push('Reach and viewers cannot be added up, so this only works for a single post or live.')
   if (names.some((key) => METRICS[key].estimate)) notes.push('This uses numbers that a platform reports about itself. They are not confirmed sales.')
   return notes
 }

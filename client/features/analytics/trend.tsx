@@ -7,7 +7,7 @@ import { Empty, Ready, Table, type Column } from '../../ui/data.tsx'
 import { Figure, type Mark } from '../../charts/figure.tsx'
 import { LineChart, type Series } from '../../charts/plot.tsx'
 import { REST } from '../../charts/scale.ts'
-import { GROUPS, isProfitKey, type Report, type SeriesReport } from '../../../shared/analytics.ts'
+import { GROUPS, SINGLE_KEYS, isProfitKey, type Report, type SeriesReport } from '../../../shared/analytics.ts'
 import { METRICS, isMetric } from '../../../shared/metrics.ts'
 import { MISSING } from '../../../shared/money.ts'
 import { askText, beforeLabel, colourOf, isBrandWide, plainDay, shortName, signed, whyNone, wordOf, type Filters } from './bits.tsx'
@@ -22,7 +22,7 @@ export function Trend({ report, filters, metric, onMetric, split, onSplit }: { r
   const wide = isBrandWide(metric)
   const never = isMetric(metric) && METRICS[metric].sum === 'never'
   const options = [
-    ...GROUPS.flatMap((g) => g.keys.filter((k) => METRICS[k].sum !== 'never' || k === 'reach').filter((k) => g.id !== 'live' && (!isProfitKey(k) || can('profit'))).map((k) => ({ value: k as string, label: t(METRICS[k].label), group: t(g.label) }))),
+    ...GROUPS.flatMap((g) => g.keys.filter((k) => !SINGLE_KEYS.includes(k) && (!isProfitKey(k) || can('profit'))).map((k) => ({ value: k as string, label: t(METRICS[k].label), group: t(g.label) }))),
     ...report.custom.filter((m) => !m.archived).map((m) => ({ value: m.id, label: m.name, group: t('Own formulas') })),
   ]
   const several = !wide && (series.data?.accounts.length ?? 0) > 1

@@ -489,10 +489,12 @@ export function closedOn(grid: Grid, accounts: AccountRef[], keys: MetricKey[]):
   return known.length && last >= 0 ? grid.days[last] : null
 }
 
-const hasData = (grid: Grid, id: string, key: MetricKey) => {
-  const line = grid.lines.get(id)?.get(key)
-  return !!line && (line.sum !== null || line.last !== null || line.covered.some(Boolean))
-}
+/** Does this account have the number, or for a rate everything that it is worked out from? A file can hold more than its network reports by itself. */
+const hasData = (grid: Grid, id: string, key: MetricKey) =>
+  basics(key).every((part) => {
+    const line = grid.lines.get(id)?.get(part)
+    return !!line && (line.sum !== null || line.last !== null || line.covered.some(Boolean))
+  })
 
 function peopleCell(cell: Cell, key: MetricKey, now: Grid, before: Grid | null, accounts: AccountRef[]): Cell {
   const pick = (grid: Grid, how: How) => {

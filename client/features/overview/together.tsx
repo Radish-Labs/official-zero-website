@@ -145,10 +145,21 @@ const ROWS: MetricKey[] = ['net_sales', 'ad_spend', 'campaign_costs', 'roas', 'o
 /** The same numbers in one table. Only things that can be added get a total; people never do. */
 function Side({ all }: { all: Together }) {
   const everyProfit = all.brands.every((b) => b.profit)
-  // A product without a brand has no known cost either, so what is left of it is unknown and the total is an upper limit.
-  const complete = all.brands.every((b) => b.money.complete) && all.nobody?.contribution !== null
+  // A product without a brand has no known cost, so what is left of it is an upper limit, and so is the total.
+  const costless = all.nobody?.product_cost === null
+  const complete = all.brands.every((b) => b.money.complete) && !costless
   const rows = ROWS.filter((k) => k !== 'contribution' || everyProfit)
-  const of = (values: Values, key: MetricKey) => (key in values ? show(key, values[key]) : null)
+  const nobody = (key: MetricKey, values: Values) =>
+    !(key in values) ? null : key !== 'contribution' || !costless ? show(key, values[key]) : (
+      <Toned>
+        <span>{show(key, values[key])}</span>
+        <small>
+          <span className="t-amber">
+            {t('Not complete yet')} <Why label={t('Not complete yet')}>{t('A product without a brand has no product cost, so the real result is lower.')}</Why>
+          </span>
+        </small>
+      </Toned>
+    )
   const columns: Column<MetricKey>[] = [
     { key: 'what', label: t('Number'), first: true, render: (key) => <span>{t(METRICS[key].label)} <Why label={t(METRICS[key].label)}>{t(METRICS[key].about)}</Why></span> },
     ...all.brands.map(
@@ -170,7 +181,7 @@ function Side({ all }: { all: Together }) {
       }),
     ),
     // Only money can be without a brand. Everything else is counted on an account or on a website.
-    ...(all.nobody ? [{ key: 'nobody', label: t('Without a brand'), num: true, render: (key: MetricKey) => of(all.nobody!, key) }] : []),
+    ...(all.nobody ? [{ key: 'nobody', label: t('Without a brand'), num: true, render: (key: MetricKey) => nobody(key, all.nobody!) }] : []),
     {
       key: 'total',
       label: t('Together'),

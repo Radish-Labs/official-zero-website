@@ -134,7 +134,10 @@ export function together(app: App, actor: Actor, input: { from?: string; to?: st
       nextPost: planned[0] ?? null,
     }
   })
-  return { now, ...period, before, brands, all: { ...addUp(brands.map((b) => valuesOf(b.numbers))), ...money.values }, nobody: money.nobody }
+  const all: Values = { ...addUp(brands.map((b) => valuesOf(b.numbers))), ...money.values }
+  // What is left of one brand can be unknown although its sales are not. A total beside it would not be the sum of what stands there.
+  if (brands.some((b) => b.numbers.contribution?.value === null)) all.contribution = all.margin = null
+  return { now, ...period, before, brands, all, nobody: money.nobody }
 }
 
 /* ---- The checks of the content calendar itself ---- */

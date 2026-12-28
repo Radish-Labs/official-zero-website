@@ -1,7 +1,7 @@
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { json, type Row } from '../../core/db.ts'
 import { METRICS, METRIC_KEYS, isTyped, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { POST_KEYS, type Cell } from '../../../shared/analytics.ts'
+import { POST_KEYS, isStreamKey, type Cell } from '../../../shared/analytics.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { PARTS, basics } from './grid.ts'
@@ -18,12 +18,13 @@ export type Span = { from: Day; to: Day }
 
 /**
  * Every number of a brand for a period, with its change against the period before: the same cells as on the Analytics page, so that two
- * pages never say something else about the same days. Numbers of people that cannot be added over networks are not in it.
+ * pages never say something else about the same days. Numbers of people that cannot be added over networks are not in it, and neither is
+ * what only lives have: a platform's claim must not stand next to paid orders.
  */
 export function cellsOf(ctx: Ctx, span: Span): Partial<Record<MetricKey, Cell>> {
   guard(ctx, 'view', 'read')
   const { totals } = totalsFor(ctx, readScope(ctx, span))
-  return Object.fromEntries(METRIC_KEYS.filter((key) => totals[key] && METRICS[key].sum !== 'never').map((key) => [key, totals[key]]))
+  return Object.fromEntries(METRIC_KEYS.filter((key) => totals[key] && METRICS[key].sum !== 'never' && !isStreamKey(key)).map((key) => [key, totals[key]]))
 }
 
 /** Which numbers somebody typed, and who. */

@@ -198,6 +198,28 @@ test('all brands together count an order once, and hold what belongs to no brand
   assert.deepEqual([two.all.orders, two.all.net_sales, two.all.campaign_costs, two.nobody], [2, 180_000, 0, null])
 })
 
+test('the row Contribution adds up, also when a product without a brand has no cost yet', () => {
+  books.executive(ago(39))
+  books.sold(ago(3), { zero: 100_000, zfit: 50_000 })
+  books.sold(ago(3), 70_000, { brand: 'jenang-gemi' })
+  books.sold(ago(2), { '': 246_000 }, { costKnown: false })
+  books.spent(ago(2), 600_000, null, '', { kind: 'campaign_cost' })
+  const all = together(kit.app, actorFor('zero', 'owner'))
+  // Its product cost stays unknown, and what is certain about it is in the row.
+  assert.equal(all.nobody!.product_cost, null)
+  assert.ok(all.nobody!.contribution! < 0)
+  assert.equal(all.brands.reduce((sum, b) => sum + b.numbers.contribution!.value!, all.nobody!.contribution!), all.all.contribution)
+  // A brand that does not know its own result has none, and then nobody can add the four up.
+  books.clear()
+  books.executive(ago(39))
+  books.sold(ago(3), 100_000)
+  books.sold(ago(3), 70_000, { brand: 'jenang-gemi', costKnown: false })
+  books.sold(ago(3), 50_000, { brand: 'zfit' })
+  const part = together(kit.app, actorFor('zero', 'owner'))
+  assert.equal(part.brands.find((b) => b.id === 'jenang-gemi')!.numbers.contribution!.value, null)
+  assert.deepEqual([part.all.contribution, part.all.margin, part.all.net_sales], [null, null, 220_000])
+})
+
 test('ads that cost more than they sell are a loss for everybody, without an amount', () => {
   books.executive(ago(39))
   const [lost, early, over] = [running('Iklan mahal', { targetRoas: 3 }), running('Baru mulai'), running('Sudah berakhir mahal')]

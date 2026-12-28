@@ -21,7 +21,7 @@ import { FormulaError, formulaNotes, parseFormula, runFormula } from '../../shar
 import { percent, plain } from '../../shared/money.ts'
 import { dateOrder, decimalMark, decodeText, momentIn, readCsv, readDate, readDuration, readNumber, toCsv } from '../../shared/csv.ts'
 import type { ImportSettings } from '../../shared/imports.ts'
-import { againstUsual, postValues, saveCoverage, savePoints, siteValues } from '../../server/modules/metrics/facade.ts'
+import { againstUsual, cellsOf, postValues, saveCoverage, savePoints, siteValues } from '../../server/modules/metrics/facade.ts'
 import { growthOf } from '../../server/modules/metrics/grid.ts'
 import { report, saveStrip, series } from '../../server/modules/metrics/service.ts'
 import { content, lives, postReport, works } from '../../server/modules/metrics/content.ts'
@@ -247,6 +247,23 @@ describe('adding up', () => {
     assert.deepEqual(cell.from, [ZERO.ig])
     assert.notEqual(cell.value, (10 / 1000 + 5 / 10) / 2)
   })
+  it('knows a rate as soon as its parts are known, also on a network that reports no rate itself', () => {
+    // A file from Facebook with impressions and link clicks. Its views have no clicks, and Instagram has no impressions.
+    bring(file('Date,Impressions,Link clicks', '2026-12-01,1000,20', '2026-12-02,3000,20', '2026-12-03,5000,'), 'fb.csv', { accountId: ZERO.fb })
+    days(ZERO.ig, 'clicks', '2026-12-01', [500, 500, 500, 500])
+    const { totals, accounts } = report(ctx(), span)
+    assert.deepEqual([totals.ctr.value, totals.ctr.from, totals.ctr.days], [40 / 4000, [ZERO.fb], 2])
+    assert.equal(accounts.find((a) => a.id === ZERO.fb)!.cells.ctr!.value, 40 / 4000)
+    assert.deepEqual(series(ctx(), { ...span, accounts: [ZERO.fb] }, 'ctr').accounts[0].values, [0.02, 20 / 3000, null, null])
+    const own = addCustom(ctx(), { name: 'Klik per tayangan', formula: 'clicks / impressions' })
+    assert.equal(report(ctx(), span).totals[own.id].value, 40 / 4000)
+  })
+  it('says nothing about an account that the filters leave out, not even “0 posts”', () => {
+    post({ live: at('2026-12-02', '10:00') })
+    const posts = (ask: object) => report(ctx(), { ...span, ...ask }).accounts.map((a) => a.posts)
+    assert.deepEqual(posts({}), [1, 0, 0, 0])
+    assert.deepEqual(posts({ accounts: [ZERO.ig, ZERO.fb] }), [1, null, 0, null])
+  })
   it('leaves a day out of the interactions when one of its kinds is missing, and does not wait for a kind that came only once', () => {
     days(ZERO.fb, 'likes', '2026-12-01', [10, 10, 10, 10])
     days(ZERO.fb, 'comments', '2026-12-01', [2, null, 2, 2])
@@ -290,6 +307,71 @@ describe('adding up', () => {
     const line = series(ctx(), span, 'views')
     assert.deepEqual(line.together!.values, [110, null, 110, 110])
     assert.deepEqual(line.missing, { '2026-12-02': ['TikTok'] })
+  })
+})
+
+describe('numbers that only lives have', () => {
+  const span = { from: '2026-12-01', to: '2026-12-14', compare: 'before' as const }
+  const by = { type: 'user', id: 'sari', name: 'Sari' }
+  /** A live of one hour with what the platform or a person said about it. */
+  const aired = (day: Day, results: Record<string, number>, account = ZERO.tt, typed = false) => {
+    const id = live(at(day, '19:00'), 'Live', null, account)
+    db().run('UPDATE streams SET results=? WHERE id=?', JSON.stringify(Object.fromEntries(Object.entries(results).map(([key, value]) => [key, typed ? { value, source: 'person', by } : { value, source: 'test' }]))), id)
+    return id
+  }
+  it('adds up time on air and claims, and takes the highest live for viewers', () => {
+    aired('2026-12-02', { live_viewers: 1800, live_peak: 130, est_orders: 20, est_sales: 1_900_000 }, ZERO.tt, true)
+    aired('2026-12-09', { live_viewers: 700, live_peak: 180, est_orders: 5, est_sales: 400_000 })
+    aired('2026-12-10', { live_peak: 60 }, ZERO.yt)
+    const { totals } = report(ctx(), span)
+    assert.deepEqual(['live_viewers', 'live_peak', 'live_minutes', 'est_orders', 'est_sales'].map((k) => totals[k].value), [1800, 180, 3 * HOUR, 25, 2_300_000])
+    assert.deepEqual([totals.live_peak.how, totals.live_peak.best], ['top', { account: ZERO.tt, day: '2026-12-09' }])
+    // The same person can watch two lives, so this is at least what the best one had.
+    assert.deepEqual([totals.live_viewers.how, totals.live_viewers.lives], ['best', { known: 2, all: 3 }])
+    // YouTube has no shop, so its live does not lack orders.
+    assert.deepEqual([totals.est_orders.lives, totals.est_orders.typed], [{ known: 2, all: 2 }, [ZERO.tt]])
+    assert.equal(report(ctx(), { ...span, accounts: [ZERO.yt] }).totals.est_orders.value, null)
+    assert.equal(report(ctx(), { ...span, accounts: [ZERO.yt] }).totals.live_peak.value, 60)
+    // A period without a live knows nothing about lives. That is not zero.
+    assert.deepEqual([report(ctx(), { from: '2026-12-03', to: '2026-12-05' }).totals.live_peak.value, report(ctx(), { from: '2026-12-03', to: '2026-12-05' }).totals.live_minutes.lives], [null, { known: 0, all: 0 }])
+  })
+  it('compares lives with lives that have the number too, and draws them on their day', () => {
+    aired('2026-11-10', { est_orders: 10, live_peak: 100 })
+    aired('2026-12-02', { est_orders: 15, live_peak: 150 })
+    const { totals } = report(ctx(), span)
+    assert.deepEqual([totals.est_orders.before, totals.est_orders.fair!.now, totals.est_orders.fair!.before], [10, 15, 10])
+    aired('2026-12-03', {})
+    assert.deepEqual([report(ctx(), span).totals.est_orders.value, report(ctx(), span).totals.est_orders.fair], [15, null])
+    const line = series(ctx(), { ...span, to: '2026-12-05' }, 'est_orders')
+    // Nothing was sold live on a day without a live. On the day of a live that nobody wrote down it is not known.
+    assert.deepEqual(line.accounts[0].values, [0, 15, null, 0, 0])
+    assert.deepEqual(line.missing, { '2026-12-03': ['TikTok'] })
+    assert.deepEqual(series(ctx(), { ...span, to: '2026-12-05' }, 'live_peak').accounts[0].values, [null, 150, null, null, null])
+  })
+  it('works in own formulas, over the lives that know every part', () => {
+    aired('2026-12-02', { est_orders: 20, est_sales: 2_000_000 })
+    aired('2026-12-03', { est_orders: 30 })
+    const own = addCustom(ctx(), { name: 'Nilai per pesanan live', formula: 'est_sales / est_orders', unit: 'idr' })
+    const cell = report(ctx(), span).totals[own.id]
+    assert.deepEqual([cell.value, cell.lives], [100_000, { known: 1, all: 2 }])
+    assert.deepEqual(testFormula(ctx(), { ...span, formula: 'est_sales / est_orders' }).parts, [{ key: 'est_sales', value: 2_000_000 }, { key: 'est_orders', value: 20 }])
+    assert.deepEqual(series(ctx(), { ...span, to: '2026-12-04' }, own.id).together!.values, [null, 100_000, null, null])
+    // With numbers of accounts only those count that have both.
+    days(ZERO.tt, 'views', '2026-12-01', Array(14).fill(1000))
+    days(ZERO.ig, 'views', '2026-12-01', Array(14).fill(9000))
+    assert.equal(testFormula(ctx(), { ...span, formula: 'est_orders / views' }).value, 50 / 14_000)
+    assert.deepEqual(testFormula(ctx(), { ...span, formula: 'est_orders / views' }).silent.find((s) => s.account.startsWith('Instagram'))!.lacks, ['est_orders'])
+  })
+  it('answers a question about them, and keeps what a platform claims away from the overview', () => {
+    aired('2026-12-02', { live_viewers: 1800, est_orders: 20 })
+    const found = ask(ctx(), { ...span, measures: ['live_viewers', 'est_orders', 'live_peak'], by: 'platform' })
+    const tiktok = found.rows.find((r) => r.key === 'tiktok')!.values
+    assert.deepEqual([tiktok.live_viewers.value, tiktok.live_viewers.lives, tiktok.est_orders.value], [1800, { known: 1, all: 1 }, 20])
+    assert.match(tiktok.live_viewers.about!, /best single live/)
+    assert.equal(tiktok.live_peak.value, null)
+    assert.match(found.rows.find((r) => r.key === 'instagram')!.values.est_orders.about!, /no live/)
+    assert.ok(found.warnings.some((w) => /not confirmed money/.test(w.text)))
+    assert.equal('est_orders' in cellsOf(ctx(), span), false)
   })
 })
 
@@ -1534,6 +1616,51 @@ describe('website and money', () => {
     // Before the website counted anything the number is unknown.
     assert.equal(report(ctx(), { from: '2026-11-01', to: '2026-11-30', compare: 'none' }).totals.visits.value, null)
     assert.deepEqual(series(ctx(), { ...span, from: '2026-11-30' }, 'visits').together!.values, [null, 50, 5, 0])
+  })
+  it('answers by account exactly what the filter for that account shows', () => {
+    executive('2026-12-01')
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const [ig, tt] = [link(launch, 'abc12', ZERO.ig), link(launch, 'tik34', ZERO.tt)]
+    visits('2026-12-01', '', 40)
+    visits('2026-12-01', 'abc12', 10)
+    visits('2026-12-02', 'abc12', 3, 'cart')
+    visits('2026-12-02', 'tik34', 20)
+    sold('2026-12-02', 90_000, { campaign: launch, link: ig })
+    sold('2026-12-03', 50_000, { campaign: launch, link: tt })
+    sold('2026-12-03', 70_000)
+    spent('2026-12-02', 60_000, launch)
+    days(ZERO.ig, 'views', '2026-12-01', [500, 500, 0])
+    const own = addCustom(ctx(), { name: 'Kunjungan per tayangan', formula: 'visits / views' })
+    const measures = ['visits', 'carts', 'checkouts', 'orders', 'net_sales', 'ad_spend', own.id]
+    const found = ask(ctx(), { ...span, measures, by: 'account' })
+    for (const account of [ZERO.ig, ZERO.tt, ZERO.yt]) {
+      const { totals } = report(ctx(), { ...span, accounts: [account] })
+      const row = found.rows.find((r) => r.key === account)!.values
+      assert.deepEqual(measures.map((k) => row[k].value), measures.map((k) => totals[k].value), account)
+    }
+    const of = (id: string) => measures.map((k) => found.rows.find((r) => r.key === id)!.values[k].value)
+    assert.deepEqual(of(ZERO.ig), [10, 3, 0, 1, 90_000, null, 0.01])
+    assert.deepEqual(of(ZERO.tt).slice(0, 5), [20, 0, 0, 1, 50_000])
+    // No link of YouTube, so nobody can know. And what ads cost belongs to a campaign, which the answer says.
+    assert.deepEqual(of(ZERO.yt), [null, null, null, null, null, null, null])
+    assert.match(found.rows[0].values.ad_spend.about!, /belong to campaigns/)
+    assert.ok(found.warnings.some((w) => /came through its links/.test(w.text)))
+    assert.equal(ask(ctx(), { ...span, measures: ['orders'], by: 'platform' }).rows.find((r) => r.key === 'instagram')!.values.orders.value, 1)
+  })
+  it('works an own formula out for each post, and for the middle post of a group', () => {
+    const list = [10, 20, 30, 40, 50].map((likes) => {
+      const id = post({ live: at('2026-12-01', '10:00') })
+      collected(id, 'views', { 1: 1000 })
+      collected(id, 'likes', { 1: likes })
+      return id
+    })
+    const own = addCustom(ctx(), { name: 'Suka per 100', formula: 'likes / views * 100' })
+    const money = addCustom(ctx(), { name: 'Penjualan per tayangan', formula: 'net_sales / views' })
+    const found = ask(ctx(), { ...span, measures: [own.id, money.id], by: 'post' })
+    assert.deepEqual(new Map(found.rows.map((r) => [r.key, r.values[own.id].value])), new Map(list.map((id, i) => [id, i + 1])))
+    assert.equal(found.rows[0].values[money.id].value, null)
+    assert.ok(found.warnings.some((w) => /single post has no visits, orders or money/.test(w.text)))
+    assert.equal(ask(ctx(), { ...span, measures: [own.id], by: 'weekday' }).rows.find((r) => r.posts === 5)!.values[own.id].value, 3)
   })
   it('knows a click on a link to a marketplace, and never a visit', () => {
     const launch = campaign('Peluncuran', 'ZERO-0001')
