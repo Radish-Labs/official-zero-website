@@ -7,7 +7,7 @@ import { daysFrom, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { freshness } from '../profit/facade.ts'
 import { basics, cellOf, loadGrid, type Grid } from './grid.ts'
-import { accountsOf, belongsToBrand, brandCells, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type Scope } from './scope.ts'
+import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type Scope } from './scope.ts'
 import { customCell, listCustom, mixesChannels, ownPart, valuesOf } from './custom.ts'
 import { countedSince } from './facade.ts'
 
@@ -19,9 +19,8 @@ export function totalsFor(ctx: Ctx, scope: Scope) {
   const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
   const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
   const totals: Record<string, Cell> = {}
-  // With a format or a campaign, accounts without such a post have nothing to report. That is not a gap.
-  const talk = scope.choice ? scope.accounts.filter((a) => scope.choice!.owners.has(a.id)) : scope.accounts
-  for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, talk)
+  const list = inPlay(scope)
+  for (const key of PLATFORM_KEYS) totals[key] = cellOf(key, now, old, list)
   const brand = brandCells(ctx, scope)
   Object.assign(totals, brand.cells)
   const custom = listCustom(ctx)

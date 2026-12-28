@@ -153,9 +153,8 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
       else if (runs?.has(key)) lines.set(key, make(growthOf(runs.get(key)!, before('account', id, key), period)))
     }
     if (wanted.has('interactions') && !lines.has('interactions')) {
-      const parts = PARTS.map((k) => lines.get(k)).filter((l): l is Line => !!l)
-      // Likes alone are not all the interactions, so at least one more kind has to be known.
-      if (lines.has('likes') && parts.length > 1) lines.set('interactions', addLines(parts, stay))
+      const line = addParts(lines, stay)
+      if (line) lines.set('interactions', line)
     }
     if (wanted.has('growth') && !lines.has('growth')) {
       const [won, lost] = [lines.get('follows'), lines.get('unfollows')]
@@ -201,13 +200,21 @@ function put2(map: Map<MetricKey, Set<string>>, key: MetricKey): Set<string> {
   return found
 }
 
-function addLines(parts: Line[], open: boolean[]): Line {
-  const values = open.map((_, i) => {
-    const known = parts.map((p) => p.values[i]).filter((v): v is number => v !== null)
-    return known.length ? known.reduce((s, v) => s + v, 0) : null
-  })
-  const sums = parts.map((p) => p.sum).filter((v): v is number => v !== null)
-  return { values, covered: open.map((_, i) => parts.some((p) => p.covered[i])), open, sum: sums.length ? sums.reduce((s, v) => s + v, 0) : null, last: null, posts: false }
+/**
+ * All interactions of an account from their kinds. Likes alone are not enough, so one more kind has to come about as regularly. A day
+ * on which one of them is missing would look like a drop, so it stays unknown.
+ */
+function addParts(lines: Map<MetricKey, Line>, open: boolean[]): Line | null {
+  const likes = lines.get('likes')
+  if (!likes) return null
+  const often = (l: Line | undefined): l is Line => !!l && count(l.covered.map((v, i) => v && likes.covered[i])) * 2 >= count(likes.covered)
+  const parts = [likes, ...PARTS.slice(1).map((k) => lines.get(k)).filter(often)]
+  if (parts.length < 2 || !likes.covered.some(Boolean)) return null
+  const values = open.map((_, i) => parts.reduce<number | null>((s, p) => (s === null || p.values[i] === null ? null : s + p.values[i]!), 0))
+  // Two readings some days apart are only known together. That works when all kinds were read on the same days.
+  const same = parts.every((p) => p.sum !== null && p.covered.every((v, i) => v === likes.covered[i]))
+  const known = values.filter((v): v is number => v !== null)
+  return { values, covered: same ? likes.covered : values.map((v) => v !== null), open, sum: same ? parts.reduce((s, p) => s + p.sum!, 0) : known.length ? known.reduce((s, v) => s + v, 0) : null, last: null, posts: false }
 }
 
 function openDays(ctx: Base, period: Period, days: Day[], today: Day): Map<string, boolean[]> {

@@ -2,8 +2,11 @@ import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
 import { METRICS, ratio, type MetricKey } from '../../../shared/metrics.ts'
 import { ENOUGH, median } from '../../../shared/analytics.ts'
-import { dayOf, daysBetween, type Day } from '../../../shared/time.ts'
+import { DAY, dayOf, daysBetween, type Day } from '../../../shared/time.ts'
 import { basics, reports } from './grid.ts'
+
+/** An account grows, so a post is only compared with posts of half a year before and after it. */
+const AROUND = 180 * DAY
 
 /**
  * A post from yesterday has fewer views than one from last month, so posts are only compared at the same age. This keeps the running
@@ -14,17 +17,19 @@ export class History {
   tracks = new Map<MetricKey, Map<string, { days: number[]; values: number[] }>>()
   posts: { id: string; account: string; platform: string; format: string; bornAt: number; born: Day; start: number; duration: number | null }[]
   ctx: Pick<Ctx, 'db' | 'brand' | 'now'>
-  /** Only posts of this account, when one post is the question. */
   account: string
-  constructor(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, account = '') {
+  since: Day
+  /** For posts that went live between `from` and `to`, with the posts of half a year around them. `account` is for one account only. */
+  constructor(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, { from, to = ctx.now, account = '' }: { from: number; to?: number; account?: string }) {
     this.ctx = ctx
     this.account = account
+    this.since = dayOf(from - AROUND)
     this.posts = ctx.db
       .all<Row>(
         `SELECT p.id, p.account_id, p.format, p.live_at, a.platform,
            (SELECT max(v.duration_ms) FROM post_media m JOIN assets v ON v.id=m.asset_id WHERE m.post_id=p.id AND v.kind='video') AS duration
-         FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.brand_id=? AND p.delivery='live' AND p.live_at IS NOT NULL AND p.deleted_at IS NULL AND ? IN ('', p.account_id) ORDER BY p.live_at`,
-        ctx.brand, account,
+         FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.brand_id=? AND p.delivery='live' AND p.live_at BETWEEN ? AND ? AND p.deleted_at IS NULL AND ? IN ('', p.account_id) ORDER BY p.live_at`,
+        ctx.brand, from - AROUND, to + AROUND, account,
       )
       .map((p) => ({ id: p.id, account: p.account_id, platform: p.platform, format: p.format, bornAt: p.live_at, born: dayOf(p.live_at), start: number(dayOf(p.live_at)), duration: p.duration }))
   }
@@ -32,7 +37,7 @@ export class History {
     let found = this.tracks.get(key)
     if (found) return found
     found = new Map()
-    for (const row of this.ctx.db.all<{ subject_id: string; day: Day; value: number }>("SELECT subject_id, day, value FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND kind='total' AND ? IN ('', account_id) ORDER BY subject_id, day", this.ctx.brand, key, this.account)) {
+    for (const row of this.ctx.db.all<{ subject_id: string; day: Day; value: number }>("SELECT subject_id, day, value FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND kind='total' AND day>=? AND ? IN ('', account_id) ORDER BY subject_id, day", this.ctx.brand, key, this.since, this.account)) {
       let track = found.get(row.subject_id)
       if (!track) found.set(row.subject_id, (track = { days: [], values: [] }))
       track.days.push(number(row.day))
@@ -100,7 +105,7 @@ export function usualOf(history: History, id: string, key: MetricKey): { times: 
     const value = history.at(post, key, a)
     if (value === null) continue
     const peers = history.posts
-      .filter((p) => p.id !== id && p.account === post.account && p.format === post.format && Math.abs(p.bornAt - post.bornAt) < 180 * 86_400_000)
+      .filter((p) => p.id !== id && p.account === post.account && p.format === post.format && Math.abs(p.bornAt - post.bornAt) < AROUND)
       .map((p) => history.at(p, key, a))
       .filter((v): v is number => v !== null)
     const middle = median(peers)

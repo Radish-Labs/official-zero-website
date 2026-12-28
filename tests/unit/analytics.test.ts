@@ -124,7 +124,7 @@ after(async () => {
 beforeEach(() => {
   asked = []
   answers = () => ({ status: 500, body: {} })
-  for (const table of ['metric_points', 'metric_coverage', 'sync_runs', 'custom_metrics', 'site_counts', 'links', 'posts', 'campaigns', 'jobs']) db().run(`DELETE FROM ${table}`)
+  for (const table of ['metric_points', 'metric_coverage', 'sync_runs', 'custom_metrics', 'site_counts', 'streams', 'links', 'posts', 'campaigns', 'jobs']) db().run(`DELETE FROM ${table}`)
   db().run("DELETE FROM settings WHERE name LIKE 'strip:%' OR name LIKE 'undo:%' OR name LIKE 'metrics:%'")
   db().run('UPDATE accounts SET connection_id=NULL, external_id=NULL, archived_at=NULL')
   db().run('DELETE FROM connections')
@@ -139,11 +139,13 @@ describe('periods', () => {
     assert.deepEqual(comparison({ from: '2026-02-01', to: '2026-02-28' }, 'before'), { from: '2026-01-01', to: '2026-01-31' })
   })
   it('compares a month that is still running with the same days of the month before', () => {
-    assert.deepEqual(comparison({ from: '2026-12-01', to: '2026-12-28' }, 'before'), { from: '2026-11-01', to: '2026-11-28' })
+    assert.deepEqual(comparison({ from: '2026-12-01', to: '2026-12-27' }, 'before'), { from: '2026-11-01', to: '2026-11-27' })
     assert.deepEqual(comparison({ from: '2026-03-01', to: '2026-03-30' }, 'before'), { from: '2026-02-01', to: '2026-02-28' })
   })
   it('compares everything else with the same number of days just before, or a year earlier', () => {
     assert.deepEqual(comparison({ from: '2026-12-22', to: '2026-12-28' }, 'before'), { from: '2026-12-15', to: '2026-12-21' })
+    // The last 28 days, on a day on which they begin with the month.
+    assert.deepEqual(comparison({ from: '2026-12-01', to: '2026-12-28' }, 'before'), { from: '2026-11-03', to: '2026-11-30' })
     assert.deepEqual(comparison({ from: '2028-02-01', to: '2028-02-29' }, 'year'), { from: '2027-02-01', to: '2027-02-28' })
     assert.deepEqual(comparison({ from: '2026-12-22', to: '2026-12-28' }, 'year'), { from: '2025-12-22', to: '2025-12-28' })
     assert.equal(comparison({ from: '2026-12-22', to: '2026-12-28' }, 'none'), null)
@@ -216,6 +218,13 @@ describe('adding up', () => {
     assert.equal(cell.value, 15 / 1010)
     assert.deepEqual(cell.from, [ZERO.ig])
     assert.notEqual(cell.value, (10 / 1000 + 5 / 10) / 2)
+  })
+  it('leaves a day out of the interactions when one of its kinds is missing, and does not wait for a kind that came only once', () => {
+    days(ZERO.fb, 'likes', '2026-12-01', [10, 10, 10, 10])
+    days(ZERO.fb, 'comments', '2026-12-01', [2, null, 2, 2])
+    days(ZERO.fb, 'shares', '2026-12-04', [50])
+    const found = report(ctx(), { from: '2026-12-01', to: '2026-12-04', accounts: [ZERO.fb], compare: 'none' }).totals.interactions
+    assert.deepEqual([found.value, found.days], [36, 3])
   })
   it('adds likes, comments, shares and saves when a network has no number for all interactions', () => {
     days(ZERO.tt, 'likes', '2026-12-01', [10, 20])
@@ -686,7 +695,10 @@ describe('importing', () => {
     assert.ok(both.problems.some((p) => p.text.startsWith('Several rows could be the same post.') && p.n === 2))
   })
   it('opens a workbook at the sheet with the numbers and reads the days of Excel', () => {
-    const done = bring(workbook({ Catatan: [['Dibuat oleh tim & admin']], Data: [['Date', 'Video views', 'Watch time (hours)'], [46357, 1200, 3.5], [46358, 1300, 4]] }), 'tiktok.xlsx', { accountId: ZERO.tt })
+    const book = workbook({ Catatan: [['Dibuat oleh tim & admin']], Data: [['Date', 'Video views', 'Watch time (hours)'], [46357, 1200, 3.5], [46358, 1300, 4]] })
+    // The examples show the dates that people see in Excel, not the numbers behind them.
+    assert.deepEqual(previewImport(ctx(), book, 'tiktok.xlsx', {}).columns.map((c) => c.samples), [['2026-12-01', '2026-12-02'], ['1200', '1300'], ['3.5', '4']])
+    const done = bring(book, 'tiktok.xlsx', { accountId: ZERO.tt })
     assert.equal(done.values, 4)
     assert.equal(point('account', ZERO.tt, 'views', '2026-12-01'), 1200)
     assert.equal(point('account', ZERO.tt, 'watch_ms', '2026-12-02'), 4 * 3_600_000)
@@ -763,6 +775,21 @@ describe('exporting', () => {
     collected(id, 'views', { 1: 1500 })
     const { csv } = exportCsv(ctx(), { from: '2026-12-01', to: '2026-12-03' }, 'posts', 'en')
     assert.ok(csv.includes("\r\n'=1+1;"))
+  })
+  it('is Indonesian to the last word, and only holds accounts that have posts of the chosen campaign', () => {
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const id = post({ campaign: launch, account: ZERO.tt, format: 'video', live: at('2026-12-02', '10:00') })
+    collected(id, 'views', { 0: 100, 1: 300 })
+    collected(id, 'watch_ms', { 0: 3_600_000, 1: 7_200_000 })
+    saveCoverage(ctx('zero', 'system'), ZERO.tt, 'test', [{ day: '2026-12-03', part: true }])
+    db().run("INSERT INTO streams (id, brand_id, account_id, title, campaign_id, starts_at, started_at, ended_at, state, created_by, created_at, updated_at) VALUES ('st_1', 'zero', ?, 'Masak malam', ?, ?, ?, ?, 'ended', '{}', ?, ?)", ZERO.tt, launch, at('2026-12-02', '19:00'), at('2026-12-02', '19:00'), at('2026-12-02', '20:00'), NOW, NOW)
+    const span = { from: '2026-12-01', to: '2026-12-03', campaign: launch }
+    for (const what of ['overview', 'days', 'posts', 'lives'] as const) {
+      const { csv } = exportCsv(ctx(), span, what, 'id')
+      assert.doesNotMatch(csv, /\b(yes|not yet|no numbers|Complete|minutes|hours|seconds|Live streams|Possible days|Exported|Nobody|Account|Newest day|Good to know)\b/, what)
+    }
+    const byDay = rows(exportCsv(ctx(), span, 'days', 'id').csv).filter((r) => r[1] === 'zerofoods.demo')
+    assert.deepEqual(byDay.map((r) => r.slice(0, 5)), [['2026-12-01', 'zerofoods.demo', 'TikTok', 'ya', '0'], ['2026-12-02', 'zerofoods.demo', 'TikTok', 'ya', '100'], ['2026-12-03', 'zerofoods.demo', 'TikTok', 'belum', '200']])
   })
   it('is written down, and holds no margin for people without the permission', () => {
     addCustom(ctx(), { name: 'Laba per kunjungan', formula: 'contribution / visits', unit: 'idr' })

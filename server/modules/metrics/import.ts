@@ -292,7 +292,7 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
     file: { name, sheets: table.sheets, rows: body.length },
     settings,
     unsure,
-    columns: Array.from({ length: width }, (_, i) => ({ index: i, name: heads[i] ?? '', samples: body.map((r) => r[i] ?? '').filter((v) => !isBlank(v)).slice(0, 3), role: roles[i] })),
+    columns: Array.from({ length: width }, (_, i) => ({ index: i, name: heads[i] ?? '', samples: body.map((r) => r[i] ?? '').filter((v) => !isBlank(v)).slice(0, 3).map((v) => asSeen(v, roles[i])), role: roles[i] })),
     rows,
     counts,
     problems: [...problems.values()].sort((a, b) => b.n - a.n).slice(0, 12),
@@ -301,6 +301,12 @@ function work(ctx: Ctx, bytes: Buffer, name: string, wish: Partial<ImportSetting
     old,
     days: [...days].sort(),
   }
+}
+
+/** Excel keeps a date as a number of days. People know 19 December, not 46375. */
+function asSeen(text: string, role: Role): string {
+  const read = (role === 'day' || role === 'posted') && /^\s*\d{5}([.,]\d+)?\s*$/.test(text) ? readDate(text, 'dmy') : null
+  return read ? [read.day, read.clock].filter(Boolean).join(' ') : text
 }
 
 const plainHandle = (a: AccountRow) => a.handle.replace(/^@/, '').toLowerCase()

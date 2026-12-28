@@ -61,7 +61,7 @@ export function content(ctx: Ctx, ask: ContentAsk): { rows: ContentRow[]; total:
     .all(POSTS + ' AND p.live_at>=? AND p.live_at<? ORDER BY p.live_at DESC', ctx.brand, ...inPeriod(scope))
     .filter((r) => scope.accounts.some((a) => a.id === r.account_id) && (!only || only.has(r.id)) && (!q || `${r.title} ${r.caption}`.toLocaleLowerCase('id').includes(q)))
   const values = postValues(ctx, rows.map((r) => r.id))
-  const history = new History(ctx)
+  const history = new History(ctx, { from: rows.at(-1)?.live_at ?? ctx.now, to: rows[0]?.live_at ?? ctx.now })
   const list = rows.map((r) => {
     const usual = usualOf(history, r.id, mainKey(r.platform))
     return toRow(r, values.get(r.id) ?? {}, usual && { times: usual.times, n: usual.n, age: usual.age })
@@ -94,12 +94,12 @@ export function works(ctx: Ctx, ask: Ask & { metric?: string }): Works {
   const scope = readScope(ctx, ask)
   const metric = (ask.metric ?? 'views') as MetricKey
   check(WORKS_KEYS.includes(metric), 'This number cannot be compared post by post.')
-  const history = new History(ctx)
   const today = dayOf(ctx.now)
   // A brand posts ten or twenty times a month, which is too little for a pattern. So this looks back at least 90 days and says so.
   const early = addDays(scope.period.to, 1 - LOOK_BACK)
   const period = { from: early < scope.period.from ? early : scope.period.from, to: scope.period.to }
   const [start, end] = inPeriod({ ...scope, period })
+  const history = new History(ctx, { from: start, to: end })
   const only = scope.choice?.ids
   const old = history.posts.filter((p) => daysBetween(p.born, today) > AGE && scope.accounts.some((a) => a.id === p.account))
   let sameAge = true
@@ -212,7 +212,7 @@ const CURVE_DAYS = 60
 export function postReport(ctx: Ctx, id: string): PostReport {
   guard(ctx, 'view', 'read')
   const row = ctx.db.get(POSTS + ' AND p.id=?', ctx.brand, id) ?? fail(404, '{what} is not here any more.', { what: 'This post' }, 'missing')
-  const history = new History(ctx, row.account_id)
+  const history = new History(ctx, { from: row.live_at, to: row.live_at, account: row.account_id })
   const values = postValues(ctx, [id]).get(id) ?? {}
   const post = history.posts.find((p) => p.id === id)!
   const age = daysBetween(post.born, dayOf(ctx.now))

@@ -29,7 +29,9 @@ export function postValues(ctx: Ctx, postIds: string[]): Map<string, Values> {
 export function againstUsual(ctx: Ctx, postIds: string[]): Map<string, { times: number; n: number; age: number; metric: MetricKey; value: number; median: number }> {
   const out = new Map<string, { times: number; n: number; age: number; metric: MetricKey; value: number; median: number }>()
   if (!postIds.length) return out
-  const history = new History(ctx)
+  const age = ctx.db.get<{ first: number | null; last: number | null }>(`SELECT min(live_at) AS first, max(live_at) AS last FROM posts WHERE brand_id=? AND id IN (${postIds.map(() => '?').join(',')})`, ctx.brand, ...postIds)
+  if (age?.first == null || age.last == null) return out
+  const history = new History(ctx, { from: age.first, to: age.last })
   for (const id of new Set(postIds)) {
     const post = history.posts.find((p) => p.id === id)
     const usual = post && usualOf(history, id, mainKey(post.platform))

@@ -14,7 +14,8 @@ const monthEnd = (day: Day): Day => addDays(addMonths(monthStart(day), 1), -1)
  * The period to compare with.
  * – Whole months are compared with the whole months before them, also when those are longer or shorter.
  * – A month that is still running is compared with the same days of the month before.
- * – Everything else is compared with the same number of days right before it.
+ * – Everything else is compared with the same number of days right before it, and so are 28 days: four weeks have the same weekdays,
+ *   and the last 28 days should not get another partner on the day on which they happen to begin with a month.
  */
 export function comparison(period: Period, compare: Compare): Period | null {
   if (compare === 'none') return null
@@ -28,7 +29,7 @@ export function comparison(period: Period, compare: Compare): Period | null {
     const months = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1
     return { from: addMonths(from, -months), to: addDays(from, -1) }
   }
-  if (from === monthStart(from) && monthStart(from) === monthStart(to)) return { from: addMonths(from, -1), to: addMonths(to, -1) }
+  if (from === monthStart(from) && monthStart(from) === monthStart(to) && lengthOf(period) !== 28) return { from: addMonths(from, -1), to: addMonths(to, -1) }
   return { from: addDays(from, -lengthOf(period)), to: addDays(from, -1) }
 }
 

@@ -4,7 +4,7 @@ import { METRICS, isMetric, type MetricKey, type Unit, type Values } from '../..
 import { ACCOUNT_KEYS, ENOUGH, HOURS, POST_KEYS, SITE_KEYS, hourPart, isProfitKey, median, type Cell, type Note, type Period } from '../../../shared/analytics.ts'
 import { addDays, addMonths, dayLabel, dayOf, monthName, monthOf, monthStart, weekStart, weekday, weekdayNames, type Day } from '../../../shared/time.ts'
 import { cellOf, loadGrid } from './grid.ts'
-import { belongsToBrand, brandValues, readScope, seesProfit, type Ask, type Scope } from './scope.ts'
+import { belongsToBrand, brandValues, inPlay, readScope, seesProfit, type Ask, type Scope } from './scope.ts'
 import { coverageOf, nameOf, optionsOf, series, totalsFor } from './service.ts'
 import { listCustom } from './custom.ts'
 import { content, formatName } from './content.ts'
@@ -83,12 +83,11 @@ export function ask(ctx: Ctx, question: Question): Answer {
         }]
       }),
     )
-  const withPosts = (part: Scope) => part.accounts.filter((a) => part.choice!.owners.has(a.id))
   const plain = (values: Values): Record<string, AnswerCell> => Object.fromEntries(keys.map((key) => [key, { value: values[key as MetricKey] ?? null }]))
   const accountOnly = keys.filter((k) => !isMetric(k) || belongsToBrand(k))
   let rows: Answer['rows'] = []
 
-  if (by === 'none') rows = [{ key: 'all', label: 'Everything together', values: tell(totalsFor(ctx, scope).totals, scope.choice ? withPosts(scope) : scope.accounts) }]
+  if (by === 'none') rows = [{ key: 'all', label: 'Everything together', values: tell(totalsFor(ctx, scope).totals, inPlay(scope)) }]
   else if (by === 'account' || by === 'platform') {
     const now = loadGrid(ctx, scope.period, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
     const old = scope.before && loadGrid(ctx, scope.before, scope.accounts, ACCOUNT_KEYS, scope.choice, scope.cache)
@@ -119,7 +118,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     rows = optionsOf(ctx).formats.filter((f) => !scope.formats.length || scope.formats.includes(f)).map((format) => {
       const part = readScope(ctx, { ...question, formats: [format] }, scope.cache)
       const platform = ctx.db.get<{ platform: string }>('SELECT a.platform FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.brand_id=? AND p.format=? LIMIT 1', ctx.brand, format)?.platform ?? 'instagram'
-      return { key: format, label: formatName(platform, format), posts: part.choice!.ids.size, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
+      return { key: format, label: formatName(platform, format), posts: part.choice!.ids.size, values: tell(totalsFor(ctx, part).totals, inPlay(part)) }
     })
     if (accountOnly.length) warnings.push({ text: 'Visits, orders and money cannot be split by format.' })
   } else if (by === 'campaign') {
@@ -127,7 +126,7 @@ export function ask(ctx: Ctx, question: Question): Answer {
     rows = list
       .map((c) => {
         const part = readScope(ctx, { ...question, campaign: c.id }, scope.cache)
-        return { key: c.id, label: `${c.code} ${c.name}`, posts: part.choice!.ids.size, values: tell(totalsFor(ctx, part).totals, withPosts(part)) }
+        return { key: c.id, label: `${c.code} ${c.name}`, posts: part.choice!.ids.size, values: tell(totalsFor(ctx, part).totals, inPlay(part)) }
       })
       .filter((r) => r.posts > 0 || Object.values(r.values).some((v) => v.value))
   } else {

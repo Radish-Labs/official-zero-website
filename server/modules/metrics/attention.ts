@@ -48,7 +48,7 @@ export function attention(ctx: Ctx): Attention[] {
     ctx.brand, ctx.now - 10 * DAY, ctx.now,
   )
   if (young.length) {
-    const history = new History(ctx)
+    const history = new History(ctx, { from: ctx.now - 10 * DAY })
     young
       .map((p) => ({ p, usual: usualOf(history, p.id, mainKey(p.platform)) }))
       .filter((x) => x.usual && x.usual.times >= FAR)

@@ -20,7 +20,7 @@ export type Scope = {
   accounts: AccountRow[]
   formats: string[]
   campaign: { id: string; code: string; name: string } | null
-  /** Set when a format or a campaign was chosen: only these posts count, and accounts without one have nothing to report. */
+  /** Set when a format or a campaign was chosen: only these posts count. */
   choice: Choice | null
   filtered: boolean
   cache: Cache
@@ -63,6 +63,9 @@ export function readScope(ctx: Ctx, ask: Ask, cache: Cache = new Map()): Scope {
   const choice = formats.length || campaign ? choose(ctx, chosen, formats, campaign?.id ?? null, cache) : null
   return { period, before: comparison(period, ask.compare ?? 'before'), today, all, accounts: chosen, formats, campaign, choice, filtered: asked.size > 0 && chosen.length < all.length, cache }
 }
+
+/** The accounts that can have numbers here. With a format or a campaign, an account without such a post has nothing to report, which is not a gap. */
+export const inPlay = (scope: Scope): AccountRow[] => (scope.choice ? scope.accounts.filter((a) => scope.choice!.owners.has(a.id)) : scope.accounts)
 
 function choose(ctx: Ctx, accounts: AccountRow[], formats: string[], campaign: string | null, cache: Cache): Choice {
   const live = once(cache, 'posts', () =>
