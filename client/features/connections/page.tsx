@@ -231,7 +231,7 @@ function RemoveAccount({ account, close, done }: { account: AccountView; close: 
     done()
     close()
   }, toastError)
-  return <Confirm danger title={t('Remove {handle}?', { handle: account.handle })} note={t('Nobody can plan for it any more. Its old posts and results stay, and nothing changes on {network} itself.', { network: PLATFORMS[account.platform].name })} yes={t('Remove')} busy={busy} onYes={() => void remove()} close={close} />
+  return <Confirm danger title={t('Remove {handle}?', { handle: account.handle })} note={t('Nobody can plan for it any more. Its old posts and results stay, and nothing changes on {network} itself.', { network: PLATFORMS[account.platform].name })} yes={t('Remove account')} busy={busy} onYes={() => void remove()} close={close} />
 }
 
 /* ---- Services ---- */

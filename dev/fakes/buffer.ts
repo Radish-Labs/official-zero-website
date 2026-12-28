@@ -93,8 +93,8 @@ export type State = ReturnType<typeof FIRST>
 export type Fake = { url: string; state: State; control(body: Record<string, any>): unknown; close(): Promise<void> }
 
 /** `now` lets a test share its own clock. `file` keeps the posts over a restart of the demo. */
-export async function start(port: number, options: { now?: () => number; file?: string } = {}): Promise<Fake> {
-  const file = options.file ?? (port ? join(process.env.APP_HOME || '.demo', 'fake-buffer.json') : '')
+export async function start(port: number, options: { now?: () => number; home?: string; file?: string } = {}): Promise<Fake> {
+  const file = options.file ?? (port ? join(options.home ?? (process.env.APP_HOME || '.demo'), 'fake-buffer.json') : '')
   let state = FIRST()
   if (file && existsSync(file)) state = { ...state, ...JSON.parse(readFileSync(file, 'utf8')), faults: [], down: false }
   const now = () => (options.now ?? Date.now)() + state.shift
