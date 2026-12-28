@@ -27,7 +27,8 @@ export type Tool = {
   destructive?: boolean
   /**
    * The same call twice within a few minutes is a repeat, because some apps send a slow call again. A repeat gets the first answer and
-   * changes nothing. Set this for a tool that has to act every time, such as one that hands out a link for one use.
+   * changes nothing, for as long as nobody touched what the first one made or changed. Set this for a tool that has to act every time,
+   * such as one that hands out a link for one use.
    */
   always?: boolean
   /** It fetches something from a place outside of this dashboard. */
@@ -72,6 +73,29 @@ export function accept<T = any>(schema: Schema, value: unknown): T {
   const issue = validate(schema, value)
   if (issue) throw new Problem(400, issue.message, issue.vars, 'invalid')
   return value as T
+}
+
+/* ---- Room for an answer ---- */
+
+/** An answer travels twice, as data and as text, and both together have to stay under 50,000 characters. */
+export const LARGEST = 22_000
+export const LARGEST_BOTH = 49_000
+export const sizeOf = (value: unknown) => JSON.stringify(value).length
+/** Is this answer shown whole? Otherwise its lists lose their last rows, and the model hears how many. */
+export const fits = (value: unknown) => sizeOf(value) <= LARGEST && sizeOf(value) + sizeOf(JSON.stringify(value)) <= LARGEST_BOTH
+
+/**
+ * As many rows from the front as fit into one answer beside the rest of it, and `least` of them in any case. `answer` also says how the
+ * model gets the others, so that it can read everything, however long it is.
+ */
+export function rowsThatFit<T>(rows: T[], answer: (some: T[]) => unknown, least = 1): T[] {
+  let [low, high] = [Math.min(least, rows.length), rows.length]
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (fits(answer(rows.slice(0, middle)))) low = middle
+    else high = middle - 1
+  }
+  return rows.slice(0, low)
 }
 
 /* ---- Words for a model ---- */

@@ -532,4 +532,8 @@ export const pages: Record<string, string> = {
   'The website still shows an older version of “{title}”.': 'Website masih menampilkan versi lama dari “{title}”.',
   '“{title}” is published, but the website does not show it.': '“{title}” sudah diterbitkan, tetapi tidak muncul di website.',
   '“{title}” was taken offline, but the website still shows it.': '“{title}” sudah diturunkan, tetapi masih muncul di website.',
+  'Block {id} is in blocks and in remove_blocks. Nothing was saved.': 'Blok {id} ada di blocks dan juga di remove_blocks. Tidak ada yang disimpan.',
+  'Your list leaves out {n} blocks of this page: {blocks}. Nothing was saved. Send a block that stays as {"id": "…"} alone, and name the ones that should go in remove_blocks.': 'Daftar Anda melewatkan {n} blok halaman ini: {blocks}. Tidak ada yang disimpan. Kirim blok yang tetap ada cukup sebagai {"id": "…"}, dan sebutkan yang harus dihapus di remove_blocks.',
+  'Block {id} has more text than fits into one answer, so its list can only be changed in the dashboard. Nothing was saved.': 'Teks blok {id} terlalu panjang untuk satu jawaban, jadi daftarnya hanya bisa diubah di dasbor. Tidak ada yang disimpan.',
+  'This page has no block {id}.': 'Halaman ini tidak punya blok {id}.',
 }

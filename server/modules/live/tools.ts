@@ -1,12 +1,12 @@
 import type { App } from '../../core/app.ts'
-import type { Tool } from '../../core/tools.ts'
+import { fits, type Tool } from '../../core/tools.ts'
 import { nameOfStamp } from '../../core/actor.ts'
-import { check } from '../../core/errors.ts'
+import { check, fail } from '../../core/errors.ts'
 import { at, clockOf, dayOf } from '../../../shared/time.ts'
 import { s } from '../../../shared/schema.ts'
 import { LIVE_RULES, nextStep, PHASE_LABEL, phaseOf, RESULT_KEYS, type LiveCard, type LiveFull, type LiveResult } from '../../../shared/live.ts'
 import { isTyped, METRICS } from '../../../shared/metrics.ts'
-import { fill } from '../../../shared/text.ts'
+import { cut, fill } from '../../../shared/text.ts'
 import * as lives from './service.ts'
 import { resultValues } from './routes.ts'
 
@@ -70,6 +70,23 @@ function full(app: App, live: LiveFull) {
   }
 }
 
+/** Everything about a live. A long plan does not fit into one answer, so its two lists can also be read alone. */
+const LISTS = ['rundown', 'checklist'] as const
+function shown(app: App, live: LiveFull, only?: (typeof LISTS)[number]) {
+  const all = full(app, live)
+  if (only) return { id: live.id, title: live.title, version: live.version, [only]: all[only] }
+  return fits(all) ? all : { ...all, there_is_more: 'This plan is long. Read its lists with live_get and only: "rundown" or only: "checklist" before you change them.' }
+}
+/** An app that saw only a part of a long list would delete the rest of it without a word. So it has to say how many points should go. */
+function keepsPoints(app: App, live: LiveFull, { rundown, checks }: { rundown?: { minute: number; what: string }[]; checks?: string[] }, gone: number) {
+  if (fits(full(app, live))) return
+  const lost = [
+    ...(rundown ? live.rundown.filter((old) => !rundown.some((one) => one.minute === old.at || one.what === old.what)).map((old) => `${old.at}′ ${cut(old.what, 40)}`) : []),
+    ...(checks ? live.checks.filter((old) => !checks.includes(old.text)).map((old) => cut(old.text, 40)) : []),
+  ]
+  if (lost.length && lost.length !== gone) fail(409, 'This plan is long, and your list leaves out {n} of its points: {points}. Nothing was saved. Read all of them with live_get and only. When they should go, repeat this with remove_points: {n}.', { n: lost.length, points: lost.slice(0, 10).join('; ') + (lost.length > 10 ? '; …' : '') }, 'lost')
+}
+
 const when = s.moment('Start in Jakarta time, YYYY-MM-DDTHH:MM')
 const words = {
   title: s.text(100, 'The public title. At most 100 characters, without < and >'),
@@ -111,8 +128,8 @@ export function liveTools(app: App) {
       title: 'Read one live stream',
       description: 'Everything about one live stream: words, rundown, checklist, what to do next, and the results with their source. A result that is missing was not reported; do not treat it as zero. It never contains the stream key.',
       scope: 'read', need: 'view', brand: 'one', readOnly: true,
-      input: s.object({ id: s.id('The id from live_list') }, ['id']),
-      run: (ctx, args) => full(app, lives.getLive(ctx, args.id)),
+      input: s.object({ id: s.id('The id from live_list'), only: s.pick(LISTS, 'One list alone and whole, when there_is_more says that the plan is long') }, ['id']),
+      run: (ctx, args) => shown(app, lives.getLive(ctx, args.id), args.only),
     },
     {
       name: 'live_plan',
@@ -120,15 +137,20 @@ export function liveTools(app: App) {
       description: 'Adds a live stream to the plan. It stays a plan: a person makes it at the platform, goes live and ends it. Take the accountId from live_list.',
       scope: 'live.write', need: 'create', brand: 'one', readOnly: false,
       input: s.object({ accountId: s.text(40, 'From live_list'), ...words }, ['accountId', 'title', 'startsAt', 'minutes']),
-      run: (ctx, args) => full(app, lives.planLive(ctx, input(args))),
+      run: (ctx, args) => shown(app, lives.planLive(ctx, input(args))),
     },
     {
       name: 'live_change',
       title: 'Change a planned live stream',
       description: 'Changes the plan, the words, the rundown or the points of the checklist. Send only what changes, with the version that you read. Once a live exists at YouTube or Facebook, only a person can change its title, description or time. This tool cannot tick points, start or end a live. To take one off the plan use live_cancel.',
       scope: 'live.write', need: 'create', brand: 'one', readOnly: false, destructive: true,
-      input: s.object({ id: s.id('The id from live_list'), version: s.int(1, 1e9, 'The version from live_get'), ...words }, ['id', 'version']),
-      run: async (ctx, { id, ...args }) => full(app, await lives.changeLive(ctx, id, input(args))),
+      input: s.object({ id: s.id('The id from live_list'), version: s.int(1, 1e9, 'The version from live_get'), ...words, remove_points: s.int(1, 90, 'Only when an answer asks for it: how many points of a long plan should go') }, ['id', 'version']),
+      run: async (ctx, { id, remove_points: gone = 0, ...args }) => {
+        const live = lives.getLive(ctx, id)
+        // With another version, the change is refused anyway and says so.
+        if (live.version === args.version) keepsPoints(app, live, args, gone)
+        return shown(app, await lives.changeLive(ctx, id, input(args)))
+      },
     },
     {
       name: 'live_cancel',
@@ -136,7 +158,7 @@ export function liveTools(app: App) {
       description: 'Takes a live stream off the plan, when the person asks for it or when you planned it by mistake. It stays in the list as cancelled and cannot come back, so use live_change for another time or other words. Once a live exists at YouTube or Facebook, or its time has come, only a person can cancel it, in the dashboard.',
       scope: 'live.write', need: 'create', brand: 'one', readOnly: false, destructive: true,
       input: s.object({ id: s.id('The id from live_list'), version: s.int(1, 1e9, 'The version from live_get') }, ['id', 'version']),
-      run: async (ctx, { id, version }) => full(app, await lives.cancelLive(ctx, id, { version })),
+      run: async (ctx, { id, version }) => shown(app, await lives.cancelLive(ctx, id, { version })),
     },
     {
       name: 'live_results_add',
@@ -148,7 +170,7 @@ export function liveTools(app: App) {
         const own = values && { ...values, ...(typeof values.live_minutes === 'number' ? { live_minutes: values.live_minutes * 60_000 } : {}) }
         const live = lives.saveResults(ctx, id, { values: own, notes })
         const kept = RESULT_KEYS.filter((key) => own?.[key] !== undefined && (live.results[key]?.value ?? null) !== own[key])
-        return { ...full(app, live), ...(kept.length ? { not_saved: kept } : {}) }
+        return { ...shown(app, live), ...(kept.length ? { not_saved: kept } : {}) }
       },
     },
   ]

@@ -96,7 +96,7 @@ export function profitTools(app: App) {
           totals: page.unassigned,
           charges: costs.items.slice(0, limit).map((c) => ({ id: c.id, day: c.day, kind: c.kind, channel: c.channel, label: c.label, amount: c.amount, without_campaign: c.left, shared_by_brands: c.shared })),
           resolve_charges_at: costs.executive,
-          orders: orders.items.map((o) => ({ id: o.id, day: o.day, net_sales: o.sold, products: o.lines.map((l) => `${l.quantity} × ${l.name}`), why: o.reason === 'late' ? 'The click was more than 30 days before the order' : o.reason === 'unknown' ? 'The link is not known here' : 'It came without a campaign link' })),
+          orders: orders.items.map((o) => ({ id: o.id, day: o.day, sold: o.sold, products: o.lines.map((l) => `${l.quantity} × ${l.name}`), why: o.reason === 'late' ? 'The click was more than 30 days before the order' : o.reason === 'unknown' ? 'The link is not known here' : 'It came without a campaign link' })),
           orders_in_total: orders.total,
           refunds: profit.listRefunds(ctx, { ...args, kind: 'open' }).items.slice(0, limit),
         }
@@ -105,7 +105,7 @@ export function profitTools(app: App) {
     {
       name: 'orders_list',
       title: 'Paid website orders',
-      description: `Paid website orders of a brand in a period, newest first: order number, day, products of this brand, net sales, the campaign and link that got the credit and why, new or repeat customer, affiliate, refunds, and how much of the same order went to other brands. There is never a name, phone number or address, because Executive does not send them. Marketplace orders are not in here: marketplaces only report totals. When total is null, nothing is known about this period, and to_know says why. ${RULES}`,
+      description: `Paid website orders of a brand in a period, newest first: order number, day, products of this brand, what they sold for, the campaign and link that got the credit and why, new or repeat customer, affiliate, refunds, and how much of the same order went to other brands. sold is before refunds. net_sales is sold minus what went back for these orders until today; the other tools take a refund off on the day it was booked. There is never a name, phone number or address. Marketplace orders are not in here: marketplaces only report totals. When total is null, nothing is known about this period, and to_know says why. ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',
@@ -119,8 +119,8 @@ export function profitTools(app: App) {
       }),
       readOnly: true,
       run(ctx, { search, ...args }) {
-        const { items, total, sold, sees, remarks } = profit.listOrders(ctx, { ...args, q: search, limit: args.limit ?? 25 })
-        return { to_know: remarks.map(sayRemark), total, net_sales: sold, orders: items.map((o) => ({ ...o, at: wib(o.at), decision: o.decision && { ...o.decision, at: wib(o.decision.at) } })), ...(sees ? {} : { hidden: HIDDEN }) }
+        const { items, total, sold, refunded, sees, remarks } = profit.listOrders(ctx, { ...args, q: search, limit: args.limit ?? 25 })
+        return { to_know: remarks.map(sayRemark), total, sold, refunds: refunded, net_sales: sold === null || refunded === null ? null : sold - refunded, orders: items.map((o) => ({ ...o, at: wib(o.at), decision: o.decision && { ...o.decision, at: wib(o.decision.at) } })), ...(sees ? {} : { hidden: HIDDEN }) }
       },
     },
     {

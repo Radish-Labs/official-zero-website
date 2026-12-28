@@ -474,4 +474,5 @@ export const campaigns: Record<string, string> = {
   '{n} approved posts and pages lead to “{place}”, and that page was deleted': '{n} posting dan halaman yang sudah disetujui mengarah ke “{place}”, padahal halaman itu sudah dihapus',
   '{name} is {amount} over its budget': '{name} melewati anggaran sebesar {amount}',
   'The budget of {name} is used up': 'Anggaran {name} sudah habis',
+  'This campaign has no link {code}.': 'Kampanye ini tidak punya link {code}.',
 }

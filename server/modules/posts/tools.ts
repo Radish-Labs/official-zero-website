@@ -427,7 +427,7 @@ export function postTools(app: App) {
       name: 'posts_delete_draft',
       title: 'Delete a draft',
       description:
-        'Deletes a draft or a sent back post that you or your person wrote. Use it for something that you wrote by mistake, or when the person asks for it. Posts in review, approved or live posts, and posts of other people cannot be deleted this way. A person can bring a deleted draft back.',
+        'Deletes a draft or a sent back post that you wrote. Use it for something that you wrote by mistake, or when the person asks for it. Posts in review, approved or live posts, and posts that a person wrote cannot be deleted this way. A person can bring a deleted draft back on its page in the dashboard, and `open` in the answer leads there.',
       scope: 'content.write',
       need: 'create',
       brand: 'one',
@@ -438,7 +438,7 @@ export function postTools(app: App) {
         const post = posts.getPost(ctx, args.post_id)
         check(['draft', 'sent_back'].includes(post.board), 'Only drafts and posts that were sent back can be deleted here. A person can remove this one in the dashboard.', 409)
         await posts.removePost(ctx, args.post_id, { version: args.version })
-        return { deleted: true, post_id: args.post_id, title: post.title }
+        return { deleted: true, post_id: args.post_id, title: post.title, open: linkTo(ctx, post.id) }
       },
     },
   )

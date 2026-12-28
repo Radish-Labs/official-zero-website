@@ -47,7 +47,7 @@ const REFUSALS: Record<Need, string> = {
 export function requireBrand(actor: Actor, brand: BrandId | undefined, need: Need): asserts brand is BrandId {
   // A brand that somebody does not have looks the same as one that does not exist.
   if (!brand || !can(actor, brand, 'view')) throw missing('This brand')
-  if (!can(actor, brand, need)) throw new Problem(403, REFUSALS[need], {}, 'no-permission')
+  if (!can(actor, brand, need)) throw new Problem(403, REFUSALS[need], {}, need === 'profit' ? 'no-profit' : 'no-permission')
 }
 
 /**

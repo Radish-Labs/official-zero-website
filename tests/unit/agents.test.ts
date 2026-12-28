@@ -8,10 +8,11 @@ import { SCOPES } from '../../shared/access.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { sha256, digestOf } from '../../server/core/ids.ts'
 import { register as registerApp } from '../../server/modules/agents/clients.ts'
-import { fit, LARGEST } from '../../server/modules/agents/mcp.ts'
+import { fit } from '../../server/modules/agents/mcp.ts'
 import { sweepAgents } from '../../server/modules/agents/grants.ts'
 import { allowedSource, isPublic, publicLookup } from '../../server/modules/media/download.ts'
-import { WithPictures } from '../../server/core/tools.ts'
+import { LARGEST, WithPictures } from '../../server/core/tools.ts'
+import { createCampaign } from '../../server/modules/campaigns/service.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import * as accounts from '../../server/modules/accounts/service.ts'
 import * as people from '../../server/modules/people/service.ts'
@@ -459,7 +460,7 @@ describe('the tools', () => {
       'posts_revise: content.write, create, replaces',
       'posts_submit: content.write, create, adds',
     ])
-    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'c3ab023fad76')
+    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'c37186057138')
   })
 
   test('an app starts with where it is and who for', async () => {
@@ -686,6 +687,90 @@ describe('the tools', () => {
     world.clock.now += 6 * MINUTE
     const c = await agent.call('posts_create', wish)
     assert.notEqual(c.posts[0].post_id, a.result.structuredContent.posts[0].post_id)
+  })
+
+  test('a call is no repeat any more when something happened since to what it made or changed', async () => {
+    const agent = await agentFor(world, 'putri', { scopes: ['read', 'content.write', 'assets.write', 'campaigns.write', 'live.write', 'metrics.write'] })
+    const last = (action: string) => db().get<{ target_id: string }>('SELECT target_id FROM audit_log WHERE action=? ORDER BY id DESC LIMIT 1', action)!.target_id
+    const repeated = async (name: string, args: Record<string, unknown>) => (await agent.rpc('tools/call', { name, arguments: args })).result.content.length > 1
+
+    // Taken back by the app itself: planned again, it is there again.
+    const plan = { accountId: 'ac_zero_ig', title: 'Ngopi sore', startsAt: '2027-02-01T16:00', minutes: 60 }
+    const live = await agent.call('live_plan', plan)
+    assert.ok(await repeated('live_plan', plan))
+    await agent.call('live_cancel', { id: live.id, version: live.version })
+    const next = await agent.call('live_plan', plan)
+    assert.notEqual(next.id, live.id)
+    assert.equal((await agent.call('live_get', { id: next.id })).title, 'Ngopi sore')
+    assert.ok(await repeated('live_plan', plan), 'and from then on it is a repeat of the second one')
+
+    // Deleted by a person in the dashboard.
+    const wish = { accounts: [{ account_id: 'ac_zero_ig' }], title: 'Ditulis lagi', caption: 'x' }
+    const { posts: [first] } = await agent.call('posts_create', wish)
+    const ctx = { ...world.kit.ctx('zero', 'creator'), now: world.clock.now }
+    await posts.removePost(ctx, first.post_id, { version: first.version })
+    const { posts: [second] } = await agent.call('posts_create', wish)
+    assert.notEqual(second.post_id, first.post_id)
+    // Another post in between has nothing to do with it.
+    await agent.call('posts_create', { ...wish, title: 'Yang lain' })
+    assert.equal((await agent.call('posts_create', wish)).posts[0].post_id, second.post_id)
+    assert.equal(db().get("SELECT count(*) AS n FROM posts WHERE title='Ditulis lagi' AND deleted_at IS NULL")!.n, 1)
+
+    // There and back again.
+    const asset = world.kit.asset('zero', 'zero-maple')
+    for (const title of ['Tuang A', 'Tuang B', 'Tuang A']) assert.equal((await agent.call('assets_change', { asset_id: asset, title })).title, title)
+    assert.equal(db().get('SELECT title FROM assets WHERE id=?', asset)!.title, 'Tuang A')
+    const { campaign } = createCampaign({ ...world.kit.ctx('zero', 'creator'), now: world.clock.now }, { name: 'Angka iklan', landing: { kind: 'url', url: 'https://zerofoods.id/' } })
+    const add = (impressions: number) => agent.call('metrics_add', { campaign_id: campaign.code, ads_on: 'meta', day: '2026-12-20', numbers: [{ metric: 'impressions', value: impressions }] })
+    for (const n of [100, 120, 100]) await add(n)
+    assert.equal(db().get("SELECT value FROM metric_points WHERE subject='campaign' AND subject_id=?", last('metrics.typed'))!.value, 100)
+
+    // New links of one campaign made side by side are no reason to make one of them twice.
+    const [a, b] = ['bio', 'print'].map((placement) => ({ campaign: campaign.code, links: [{ placement, platform: 'instagram' }] }))
+    const [one] = await Promise.all([agent.call('links_create', a), agent.call('links_create', b)])
+    assert.equal((await agent.call('links_create', a)).links[0].code, one.links[0].code)
+    assert.equal(db().get('SELECT count(*) AS n FROM links WHERE campaign_id=?', campaign.id)!.n, 2)
+  })
+
+  test('the brand can be left out when only one of them is possible', async () => {
+    const agent = await agentFor(world, 'dimas', { brands: ['zero', 'zfit'], scopes: ['read', 'content.write'] })
+    const wish = { accounts: [{ account_id: 'ac_zero_ig' }], title: 'Tanpa nama brand', caption: 'x' }
+    assert.match(await agent.refusal('posts_create', wish), /Say which brand: zero, zfit/)
+    db().run("UPDATE memberships SET role='viewer' WHERE user_id='us_dimas' AND brand_id='zfit'")
+    const tool = (await agent.rpc('tools/list')).result.tools.find((one: any) => one.name === 'posts_create')
+    assert.deepEqual([tool.inputSchema.properties.brand.enum, tool.inputSchema.required.includes('brand')], [['zero'], false])
+    assert.ok((await agent.call('posts_create', wish)).posts[0].post_id)
+    assert.match(await agent.refusal('posts_list'), /Say which brand/, 'reading is possible in both')
+    db().run("UPDATE memberships SET role='approver' WHERE user_id='us_dimas' AND brand_id='zfit'")
+  })
+
+  test('somebody who may see profit is not sent to the owner when only the app may not', async () => {
+    const wish = { name: 'analytics_question', arguments: { brand: 'zero', measures: ['contribution'], by: 'none' } }
+    const ask = async (who: string, client?: typeof CHATGPT) => (await agentFor(world, who, { brands: ['zero'], scopes: ['read'], ...(client ? { client } : {}) })).raw({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: wish }, { 'MCP-Protocol-Version': '2025-11-25' })
+    for (const who of ['owner', 'sari']) {
+      const res = await ask(who)
+      assert.equal(res.status, 403, who)
+      assert.match(res.headers.get('www-authenticate')!, /error="insufficient_scope".*scope="read profit\.read"/)
+      assert.match((await res.json()).result.content[0].text, /“Read campaign profit”\. .+ can allow it by connecting again/)
+    }
+    const chat = (await (await ask('sari', CHATGPT)).json()).result
+    assert.match(chat._meta['mcp/www_authenticate'][0], /insufficient_scope/)
+    // Putri may not see it herself, so no sign-in helps.
+    const putri = await ask('putri')
+    assert.equal(putri.status, 200)
+    assert.match((await putri.json()).result.content[0].text, /You cannot see profit for this brand/)
+  })
+
+  test('a text that was cut in an answer does not come back in the place of the whole one', async () => {
+    const ctx = { ...world.kit.ctx('zero', 'creator'), now: world.clock.now }
+    const caption = 'Kalimat yang panjang. '.repeat(1500)
+    const id = posts.createPosts(ctx, { posts: [{ accountId: 'ac_zero_fb', title: 'Panjang sekali', caption }] }).ids[0]
+    const agent = await agentFor(world, 'putri')
+    const seen = await agent.call('posts_get', { post_id: id })
+    const cut = seen.caption ?? seen.post?.caption
+    assert.match(cut, /… \(\d+ more characters\)$/)
+    assert.match(await agent.refusal('posts_revise', { post_id: id, version: seen.version, note: 'Judul saja', caption: cut }), /rest of it would be lost\. Nothing was saved/)
+    assert.equal(posts.getPost(ctx, id).caption, caption.trim())
   })
 
   test('a connection that calls too often has to slow down', async () => {

@@ -7,13 +7,15 @@ import { actorFor, openSeed } from '../../dev/seed/kit.ts'
 import { seedAll } from '../../dev/seed/index.ts'
 import { start } from '../../dev/fakes/executive.ts'
 import type { Actor } from '../../server/core/actor.ts'
-import { accept, WithPictures } from '../../server/core/tools.ts'
-import { fit, LARGEST } from '../../server/modules/agents/mcp.ts'
+import { accept, LARGEST, WithPictures } from '../../server/core/tools.ts'
+import { fit } from '../../server/modules/agents/mcp.ts'
 import { postReport } from '../../server/modules/metrics/content.ts'
 import { together } from '../../server/modules/overview/service.ts'
+import { getPage } from '../../server/modules/pages/service.ts'
 import { createPosts, getPost } from '../../server/modules/posts/service.ts'
 import { SCOPES, type Scope } from '../../shared/access.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
+import { TOPICS } from '../../shared/pages.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 
 /** What Claude and ChatGPT read and change, asked over the whole demo. */
@@ -271,4 +273,126 @@ test('a live post tells how it grew from day to day', async () => {
   assert.ok(course.days.length <= 23 && JSON.stringify(course).length < 5000)
   const draft = db().get("SELECT id FROM posts WHERE brand_id='zero' AND status='draft' LIMIT 1")!.id
   assert.equal('results_by_day' in (await run('posts_get', { post_id: draft })), false)
+})
+
+/** The answer as an app gets it: with everything that is said about what is missing. */
+const seen = async (name: string, args: Record<string, unknown>): Promise<any> => {
+  const whole = await run(name, args)
+  assert.deepEqual(fit(whole), whole, `${name} says itself what is missing, so nothing is cut afterwards`)
+  assert.ok(JSON.stringify(whole).length + JSON.stringify(JSON.stringify(whole)).length <= 49_000)
+  return whole
+}
+
+test('a long article is read to its end, and nothing of it is lost when an app saves it', async () => {
+  const long = Array.from({ length: 11 }, (_, i) => ({ type: 'text', text: `Bagian ${i + 1}. ${'Kopi "enak" tanpa gula.\n\n'.repeat(110)}`.trim() }))
+  const made = await run('pages_create', { kind: 'article', title: 'Panduan kopi yang sangat panjang', summary: 'Semua tentang kopi.', topic: TOPICS[0].id, blocks: long })
+  const read = async () => {
+    let part = await seen('pages_get', { page_id: made.id })
+    const blocks = [...part.page.blocks]
+    assert.equal(part.blocks_in_total, 11)
+    assert.match(part.there_is_more, new RegExp(`These are blocks 1 to ${blocks.length} of 11\\. Read on with pages_get and from_block ${part.next_block}\\.`))
+    for (let i = 0; part.next_block; i++) {
+      assert.ok(i < 12)
+      part = await seen('pages_get', { page_id: made.id, from_block: part.next_block })
+      blocks.push(...part.page.blocks)
+    }
+    return { version: part.version as number, blocks }
+  }
+  const { version, blocks } = await read()
+  assert.deepEqual(blocks.map((one: any) => one.text), long.map((one) => one.text))
+
+  // An app that only saw the first part sends it back. The others would be gone.
+  const [first] = blocks
+  const lost = await refusal('pages_save', { page_id: made.id, version, blocks: blocks.slice(0, 8) })
+  assert.deepEqual([lost.status, lost.code], [409, 'lost'])
+  // One that stays needs only its id, one that changes only what changes, and one that goes has to be named.
+  const saved = await run('pages_save', { page_id: made.id, version, blocks: [{ type: 'note', text: 'Baru di atas.' }, { id: first.id, text: 'Pembuka yang baru.' }, ...blocks.slice(1, 10).map(({ id }: any) => ({ id }))], remove_blocks: [blocks[10].id] })
+  assert.equal(saved.version, version + 1)
+  const now = (await read().catch(async () => ({ version: saved.version, blocks: (await run('pages_get', { page_id: made.id })).page.blocks }))).blocks
+  assert.deepEqual(now.map((one: any) => one.text.slice(0, 12)), ['Baru di atas', 'Pembuka yang', ...long.slice(1, 10).map((one) => one.text.slice(0, 12))])
+  assert.deepEqual(now.slice(2).map((one: any) => one.text), long.slice(1, 10).map((one) => one.text))
+
+  for (const [args, code] of [
+    [{ blocks: [{ id: 'nichtda' }] }, 'missing'],
+    [{ blocks: [...now, { id: 'nichtda', text: 'x' }] }, 'invalid'],
+    [{ remove_blocks: ['nichtda'] }, 'missing'],
+    [{ blocks: now, remove_blocks: [now[0].id] }, 'invalid'],
+  ] as const) assert.equal((await refusal('pages_save', { page_id: made.id, version: saved.version, ...args })).code, code, JSON.stringify(args).slice(0, 80))
+  assert.equal((await refusal('pages_save', { page_id: made.id, version, blocks: [] })).code, 'stale', 'an old version is told first')
+  const without = await run('pages_save', { page_id: made.id, version: saved.version, remove_blocks: now.slice(1).map((one: any) => one.id) })
+  assert.deepEqual(without.page.blocks.map((one: any) => one.text), ['Baru di atas.'])
+
+  // A list inside a block can be longer than an answer. Its title can change here, and the list stays.
+  const items = Array.from({ length: 20 }, (_, i) => ({ title: `Pertanyaan ${i + 1}?`, text: 'Jawaban yang sangat panjang. '.repeat(65).trim() }))
+  const faq = await run('pages_save', { page_id: made.id, version: without.version, blocks: [{ id: now[0].id }, { type: 'faq', title: 'Tanya', items }] })
+  const block = getPage(kit.app.ctx(appOf(), 'zero'), made.id).doc.blocks[1]
+  assert.equal((await refusal('pages_save', { page_id: made.id, version: faq.version, blocks: [{ id: now[0].id }, { id: block.id, items: items.slice(0, 8) }] })).code, 'cut')
+  await run('pages_save', { page_id: made.id, version: faq.version, blocks: [{ id: now[0].id }, { id: block.id, title: 'Tanya jawab' }] })
+  assert.deepEqual(getPage(kit.app.ctx(appOf(), 'zero'), made.id).doc.blocks[1], { ...block, title: 'Tanya jawab' })
+})
+
+test('an app gets every link of a campaign, also of one with sixty', async () => {
+  const { id, code } = await run('campaigns_create', { name: 'Enam puluh kreator', landing: { kind: 'url', url: 'https://zerofoods.id/catalog/' } })
+  const links = Array.from({ length: 60 }, (_, i) => ({ placement: 'creator', platform: 'instagram', label: `Kreator nomor ${i + 1}` }))
+  const made = await seen('links_create', { campaign: code, links })
+  const found = new Set<string>(made.links.map((one: any) => one.code))
+  assert.ok(found.size >= 10 && found.size < 60, String(found.size))
+  // What did not fit into that answer is read on from there.
+  for (let next = made.next_link, i = 0; next; i++) {
+    assert.ok(i < 10)
+    const part = await seen('campaigns_get', { campaign: id, from_link: next })
+    assert.equal(part.links_in_total, 60)
+    for (const one of part.links) found.add(one.code)
+    next = part.next_link
+  }
+  assert.equal(found.size, 60)
+  const page = await seen('campaigns_get', { campaign: id })
+  assert.deepEqual([page.links_in_total, page.links.every((one: any) => one.url.includes('mk='))], [60, true])
+  assert.equal((await refusal('campaigns_get', { campaign: id, from_link: 'AAAAAA' })).code, 'missing')
+  assert.equal((await run('campaigns_get', { campaign: 'ZERO-0002' })).next_link, undefined, 'a usual campaign fits as it is')
+})
+
+test('a long live plan is read whole, and an app cannot lose points of it unseen', async () => {
+  const rundown = Array.from({ length: 60 }, (_, i) => ({ minute: i * 2, what: `${i + 1}. ${'Tunjukkan rasanya. '.repeat(10)}`.slice(0, 200).trim() }))
+  const checks = Array.from({ length: 30 }, (_, i) => `${i + 1}. ${'Siapkan gelas dan es. '.repeat(5)}`.slice(0, 120).trim())
+  const live = await run('live_plan', { accountId: 'ac_zero_yt', title: 'Dua jam ngopi', startsAt: '2027-01-20T19:00', minutes: 120, description: 'Teks panjang. '.repeat(300).trim(), rundown, checks })
+  assert.match(live.there_is_more, /This plan is long\. Read its lists with live_get/)
+  const only = async (part: string) => (await seen('live_get', { id: live.id, only: part }))[part]
+  assert.deepEqual((await only('rundown')).map(({ minute, what }: any) => ({ minute, what })), rundown)
+  assert.ok(checks.every((text) => live.checklist.some((one: any) => one.text === text)))
+  assert.ok((await only('checklist')).length >= 30)
+
+  const change = (args: Record<string, unknown>) => ({ id: live.id, version: live.version, ...args })
+  const lost = await refusal('live_change', change({ rundown: rundown.slice(0, 48) }))
+  assert.deepEqual([lost.status, lost.code], [409, 'lost'])
+  assert.equal((await refusal('live_change', change({ rundown: rundown.slice(0, 48), remove_points: 3 }))).code, 'lost')
+  const next = await run('live_change', change({ rundown: rundown.map((one, i) => (i === 5 ? { ...one, what: 'Bagi kode promo' } : one)).slice(0, 59), remove_points: 1 }))
+  assert.equal(next.rundown.length, 59)
+  // A short plan is seen whole, so it is replaced without a question.
+  const short = await run('live_plan', { accountId: 'ac_zero_ig', title: 'Sebentar', startsAt: '2027-01-21T19:00', minutes: 30, rundown: rundown.slice(0, 3) })
+  assert.equal((await run('live_change', { id: short.id, version: short.version, rundown: [{ minute: 1, what: 'Buka' }] })).rundown.length, 1)
+})
+
+test('orders say what they sold for, what went back and what is left', async () => {
+  const all = await run('orders_list', { from: '2026-10-01', to: '2026-12-28', limit: 100 })
+  assert.ok(all.refunds > 0, 'the demo has refunds')
+  assert.equal(all.net_sales, all.sold - all.refunds)
+  assert.ok(all.orders.every((one: any) => typeof one.sold === 'number' && one.net_sales === undefined))
+  // A campaign that has nothing but its orders in this time says the same.
+  let compared = 0
+  for (const campaign of idsOf('campaigns')) {
+    const mine = await run('orders_list', { campaign, from: '2026-10-01', to: '2026-12-28', limit: 100 })
+    if (!mine.total || !mine.refunds) continue
+    const page = await run('campaigns_get', { campaign, from: '2026-10-01', to: '2026-12-28' })
+    assert.deepEqual([mine.sold - mine.refunds, mine.total], [page.confirmed_results.net_sales, page.confirmed_results.orders], page.code)
+    compared++
+  }
+  assert.ok(compared, 'at least one campaign of the demo has a refund')
+})
+
+test('posts are only sorted by numbers that a post can have', async () => {
+  for (const sort of ['orders', 'net_sales', 'visits', 'contribution', 'roas', 'followers', 'live_viewers']) assert.match((await refusal('analytics_content', { ...month, sort })).message, /A single post has no visits, orders or money/, sort)
+  for (const sort of ['views', 'saves', 'engagement', 'usual', 'live']) assert.equal((await run('analytics_content', { ...month, sort })).not_sorted, undefined, sort)
+  const nobody = await run('analytics_content', { ...month, accounts: ['ac_zero_ig'], sort: 'retention' })
+  assert.match(nobody.not_sorted, /None of these posts has the number retention/)
 })

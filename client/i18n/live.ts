@@ -752,4 +752,5 @@ export const live: Record<string, string> = {
   '{platform} does not accept this time. Choose a later one.': '{platform} tidak menerima waktu ini. Pilih yang lebih nanti.',
   '{platform} cannot be reached from this copy of the dashboard.': '{platform} tidak bisa dihubungi dari salinan dasbor ini.',
   '{platform} said no. Look there for the reason, or try again.': '{platform} menolak. Lihat alasannya di sana, atau coba lagi.',
+  'This plan is long, and your list leaves out {n} of its points: {points}. Nothing was saved. Read all of them with live_get and only. When they should go, repeat this with remove_points: {n}.': 'Rencana ini panjang, dan daftar Anda melewatkan {n} poin: {points}. Tidak ada yang disimpan. Baca semuanya dengan live_get dan only. Jika memang harus dihapus, ulangi dengan remove_points: {n}.',
 }

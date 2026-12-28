@@ -13,6 +13,7 @@ import { changeAccount } from '../../server/modules/accounts/service.ts'
 import { activity } from '../../server/modules/agents/activity.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import * as publish from '../../server/modules/publish/service.ts'
+import { createCampaign } from '../../server/modules/campaigns/service.ts'
 import * as connections from '../../server/modules/publish/connections.ts'
 import { attention } from '../../server/modules/publish/attention.ts'
 import { postInput, retryAfter } from '../../server/modules/publish/buffer.ts'
@@ -68,7 +69,8 @@ let count = 0
 async function world(options: { connect?: boolean } = {}): Promise<World> {
   const home = join(temporary, 'w' + ++count)
   cpSync(template, home, { recursive: true })
-  const clock = { now: NOW }
+  // One millisecond more than a full minute: real moments are odd as often as even, and half of one cannot be stored.
+  const clock = { now: NOW + 1 }
   const fake = await start(0, { now: () => clock.now })
   open.push(fake)
   const boot = () => {
@@ -1080,6 +1082,34 @@ describe('auto-publish', () => {
     w.approve(id)
     await w.live(MINUTE)
     assert.equal(w.post(id).delivery, 'scheduled')
+  })
+
+  test('a post that somebody stopped at Buffer waits for a person, whatever else changes about it', async () => {
+    const w = await world()
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true)
+    const id = w.approved({ scheduledAt: NOW + 3 * DAY })
+    await w.app.jobs.run()
+    assert.equal(w.post(id).delivery, 'scheduled')
+    w.fake.state.posts.length = 0
+    await w.live(DAY, 20 * MINUTE)
+    assert.deepEqual([w.post(id).delivery, w.post(id).delivery_code], ['failed', 'gone'])
+    const stays = async (why: string) => {
+      await w.live(5 * MINUTE, 20_000)
+      assert.deepEqual([w.post(id).status, w.post(id).delivery, w.fake.state.posts.length], ['approved', 'failed', 0], why)
+    }
+    // Neither of them touches what people see, so the approval stands. It is no decision to send the post after all.
+    const { campaign } = createCampaign(w.ctx('creator'), { name: 'Pekan kopi susu' })
+    await posts.revisePost(w.ctx('creator'), id, { ...version(w, id), campaignId: campaign.id })
+    await stays('a campaign from a creator')
+    await posts.revisePost(w.ctx('creator'), id, { ...version(w, id), title: 'Kopi susu, nama kerja baru' })
+    await stays('another working title')
+    connections.setAuto(w.ctx('manager'), 'ac_zero_ig', false)
+    assert.equal(connections.setAuto(w.ctx('manager'), 'ac_zero_ig', true).queued, 0)
+    await stays('switched off and on')
+    // Another time from an approver is a decision.
+    await posts.movePost(w.ctx('approver'), id, { ...version(w, id), scheduledAt: NOW + 4 * DAY })
+    await w.live(MINUTE)
+    assert.deepEqual([w.post(id).delivery, w.fake.state.posts.length], ['scheduled', 1])
   })
 
   test('switching it off also stops what it put in line and Buffer does not have yet', async () => {

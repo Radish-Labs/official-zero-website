@@ -284,6 +284,12 @@ export default function Place({ rest }: PlaceProps) {
       settle(saved)
       toast(accept ? t('Moved to {when}', { when: momentIn(saved.scheduledAt) }) : t('It keeps its time'))
     })
+  const bringBack = async (id: string) => {
+    const saved = await send<PostFull>('POST', at(`/posts/${id}/restore`))
+    refresh(at('/'))
+    if (alive.current) queue.put(saved, true), navigate(address(saved.id), { replace: true })
+    toast(t('Restored'), { note: saved.title })
+  }
   const remove = () =>
     post &&
     void act('delete', async () => {
@@ -297,14 +303,7 @@ export default function Place({ rest }: PlaceProps) {
         icon: 'trash',
         action: {
           label: t('Undo'),
-          run: () =>
-            void send<PostFull>('POST', at(`/posts/${post.id}/restore`))
-              .then((saved) => {
-                refresh(at('/'))
-                if (alive.current) queue.put(saved, true), navigate(address(saved.id), { replace: true })
-                toast(t('Restored'), { note: saved.title })
-              })
-              .catch(toastError),
+          run: () => void bringBack(post.id).catch(toastError),
         },
       })
       if (next) open(next.id)
@@ -556,11 +555,17 @@ export default function Place({ rest }: PlaceProps) {
   const form = post && (asking === 'send-back' || asking === 'hold') && (
     <NoteForm key={asking + post.id} post={post} kind={asking} phone={phone} busy={doing === asking} close={() => setAsking(null)} onSend={(note) => decide(asking, note)} />
   )
+  const deleted = gone && loaded.error?.code === 'deleted'
   const problem = gone ? (
-    <Empty icon="trash" title={t('This post is no longer here.')} note={t('Somebody deleted it, or the link belongs to another brand.')}>
+    <Empty
+      icon="trash"
+      title={deleted ? loaded.error!.message : t('This post is no longer here.')}
+      note={deleted ? (can.create ? t('Restore it, and it is where it was.') : t('Somebody who writes for this brand can restore it.')) : t('Somebody deleted it, or the link belongs to another brand.')}
+    >
       <div className="row">
         <Button onClick={close}>{t('Back')}</Button>
-        {!!waiting.length && <Button kind="main" onClick={() => open(waiting[0].id)}>{t('Go on reviewing')}</Button>}
+        {deleted && can.create && <Button kind="main" icon="undo" busy={doing === 'restore'} onClick={() => void act('restore', () => bringBack(id!))}>{t('Restore this post')}</Button>}
+        {!deleted && !!waiting.length && <Button kind="main" onClick={() => open(waiting[0].id)}>{t('Go on reviewing')}</Button>}
       </div>
     </Empty>
   ) : loaded.error && !post ? (

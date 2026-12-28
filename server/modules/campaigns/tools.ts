@@ -1,6 +1,7 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
-import { wib } from '../../core/tools.ts'
+import { Problem } from '../../core/errors.ts'
+import { rowsThatFit, wib } from '../../core/tools.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { ADS } from '../../../shared/ads.ts'
 import { GOALS, PLACEMENTS, type CampaignCard, type CampaignPageData, type Note, type TrackLink } from '../../../shared/campaigns.ts'
@@ -69,10 +70,23 @@ const brief = (link: TrackLink) => ({
 const said = (notes: Note[] = []) => notes.map((n) => sayFilled(n.text, n.vars))
 const recommended = (advice: CampaignCard['advice']) => (advice ? { recommendation: sayFilled(advice.text, advice.vars) } : {})
 const dated = <T extends { updatedAt: number }>(c: T) => ({ ...c, updatedAt: wib(c.updatedAt) })
-const whole = (data: CampaignPageData) => ({
+/** A campaign with many links does not fit into one answer. Then they come in parts, and next_link says where the next one starts. */
+function inPartsOf(links: TrackLink[], from: string | undefined, answer: (links: ReturnType<typeof brief>[]) => Record<string, unknown>) {
+  const start = from ? links.findIndex((one) => one.code === from || one.id === from) : 0
+  if (start < 0) throw new Problem(404, 'This campaign has no link {code}.', { code: from! }, 'missing')
+  const all = links.map(brief)
+  const part = (some: ReturnType<typeof brief>[]) => {
+    const next = all[start + some.length]
+    const there_is_more = next && `${some.length ? `These are links ${start + 1} to ${start + some.length} of ${all.length}` : `The ${all.length} links do not fit in here`}. Read on with campaigns_get and from_link ${next.code}.`
+    return { ...answer(some), ...(next || from ? { links_in_total: all.length, next_link: next?.code ?? null } : {}), ...(next ? { there_is_more } : {}) }
+  }
+  return part(rowsThatFit(all.slice(start), part, from ? 1 : 0))
+}
+const whole = (data: CampaignPageData, from?: string) => inPartsOf(data.links, from, (links) => (from ? { id: data.campaign.id, code: data.campaign.code, name: data.campaign.name, period: data.span, links } : about(data, links)))
+const about = (data: CampaignPageData, links: ReturnType<typeof brief>[]) => ({
   ...dated(data.campaign),
   createdAt: wib(data.campaign.createdAt),
-  links: data.links.map(brief),
+  links,
   posts: data.posts.map((p) => ({ id: p.id, title: p.title, platform: p.platform, status: p.board, scheduledAt: wib(p.scheduledAt), liveAt: wib(p.liveAt) })),
   ...(data.postCount > data.posts.length ? { all_posts: data.postCount, more_posts: 'These are the posts closest to today. posts_list finds the others, with this campaign and a from and to date.' } : {}),
   pages: data.pages,
@@ -116,13 +130,13 @@ export function campaignTools(app: App) {
       name: 'campaigns_get',
       title: 'Open a campaign',
       description:
-        'One campaign with all its tracking links (each with its full address, short address and results), posts, pages, costs that are assigned in Executive, and what the platforms estimate. Confirmed results and platform estimates are separate on purpose. Without dates you get the time from its first day until today.',
+        'One campaign with all its tracking links (each with its full address, short address and results), posts, pages, costs that are assigned in Executive, and what the platforms estimate. Confirmed results and platform estimates are separate on purpose. Without dates you get the time from its first day until today. Many links come in parts: when there is a next_link, call this again with from_link to read on.',
       scope: 'read',
       need: 'view',
       brand: 'one',
       readOnly: true,
-      input: s.object({ campaign, from: s.day(), to: s.day() }, ['campaign']),
-      run: (ctx: Ctx, args) => whole(campaigns.getCampaign(ctx, args.campaign, args)),
+      input: s.object({ campaign, from: s.day(), to: s.day(), from_link: s.text(40, 'Read on from this link of a campaign with many links, from next_link') }, ['campaign']),
+      run: (ctx: Ctx, args) => whole(campaigns.getCampaign(ctx, args.campaign, args), args.from_link),
     },
     {
       name: 'campaigns_create',
@@ -180,7 +194,7 @@ export function campaignTools(app: App) {
       brand: 'one',
       readOnly: false,
       input: s.object({ campaign, links: s.list(oneLink, 60) }, ['campaign', 'links']),
-      run: (ctx: Ctx, args) => ({ links: campaigns.createLinks(ctx, args.campaign, { links: args.links }).links.map(brief) }),
+      run: (ctx: Ctx, args) => inPartsOf(campaigns.createLinks(ctx, args.campaign, { links: args.links }).links, undefined, (links) => ({ links })),
     },
     {
       name: 'links_change',

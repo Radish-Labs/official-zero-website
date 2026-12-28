@@ -1,7 +1,7 @@
 import { audit, guard, type Ctx } from '../../core/ctx.ts'
 import { nameOfStamp } from '../../core/actor.ts'
 import { METRICS, isMetric, type MetricKey, type Unit } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, GROUPS, LIVE_KEYS, MONEY_KEYS, POST_KEYS, SITE_KEYS, isProfitKey, type Cell, type ContentRow, type LiveRow, type Report } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, GROUPS, LIVE_KEYS, MONEY_KEYS, POST_KEYS, POST_RATES, SITE_KEYS, isProfitKey, type Cell, type ContentRow, type LiveRow, type Report } from '../../../shared/analytics.ts'
 import { toCsv, type CellValue } from '../../../shared/csv.ts'
 import { clockOf, dayOf, daysFrom, type Lang } from '../../../shared/time.ts'
 import { BRANDS } from '../../../shared/brands.ts'
@@ -103,7 +103,7 @@ export function exportCsv(ctx: Ctx, ask: Ask, what: ExportWhat, lang: Lang): { n
     }
   } else if (what === 'posts') {
     const { rows } = content(ctx, { ...ask, sort: 'live', limit: Infinity })
-    const keys = ([...POST_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]).filter((k) => rows.some((r) => r.values[k] != null))
+    const keys = [...POST_KEYS, ...POST_RATES].filter((k) => rows.some((r) => r.values[k] != null))
     keys.forEach((k) => (used.add(k), basics(k).forEach((b) => used.add(b))))
     const typed = typedColumn(rows)
     table.push([w('Post'), w('Account'), w('Network'), w('Format'), w('Live since'), w('Time'), w('Campaign'), w('Length') + ` (${w('seconds')})`, ...keys.map(head), w('Compared with the usual post') + ' (×)', w('Posts in this comparison'), w('Link'), ...typed.head])

@@ -170,10 +170,13 @@ export function enqueue(ctx: Ctx, post: Row, mode: 'time' | 'now', by: Stamp, si
   return id
 }
 
-/** For accounts that publish by themselves. True when the post is in line now. What a person took back waits for a person. */
-export function autoQueue(ctx: Ctx, post: Row): boolean {
+/**
+ * For accounts that publish by themselves. True when the post is in line now. What a person took back, here or at Buffer, and what did not
+ * go out waits for a person, who can schedule it or `moved` it to another time.
+ */
+export function autoQueue(ctx: Ctx, post: Row, moved = false): boolean {
   const account = ctx.db.get('SELECT auto_publish FROM accounts WHERE id=? AND brand_id=?', post.account_id, ctx.brand)
-  if (!account?.auto_publish || post.taken_back_at || !post.scheduled_at || post.scheduled_at <= ctx.now || openRow(ctx.db, post.id) || whyNot(ctx, post, false)) return false
+  if (!account?.auto_publish || post.taken_back_at || (post.delivery !== 'none' && !moved) || !post.scheduled_at || post.scheduled_at <= ctx.now || openRow(ctx.db, post.id) || whyNot(ctx, post, false)) return false
   enqueue(ctx, post, 'time', AUTO)
   audit(ctx, 'post.auto-scheduled', { type: 'post', id: post.id, name: post.title }, '', { at: post.scheduled_at })
   return true
@@ -569,7 +572,7 @@ export function apply(app: App, before: Row, seen: Seen, asked: number) {
       change(app, d, ['handed'], { code, note: said, next_at: next }, false)
       show(app, d, 'scheduled', code, said, { external_id: seen.id })
     }
-    const slowly = (least: number) => now + Math.min(6 * HOUR, Math.max(least, past / 2))
+    const slowly = (least: number) => now + Math.min(6 * HOUR, Math.max(least, Math.round(past / 2)))
     // People can rewrite a post inside Buffer, up to the last minute. The history keeps what stood there.
     const edited = plain(seen.text, 60_000) !== wordsOf(packOf(d), 60_000)
     if (edited) {

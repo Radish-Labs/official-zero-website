@@ -4,8 +4,9 @@ import { Problem } from '../../core/errors.ts'
 import { digestOf } from '../../core/ids.ts'
 import { limit } from '../../core/limits.ts'
 import { can } from '../../core/actor.ts'
-import { accept, WithPictures, type Tool } from '../../core/tools.ts'
-import { SCOPES, type Scope } from '../../../shared/access.ts'
+import { json } from '../../core/db.ts'
+import { accept, LARGEST, LARGEST_BOTH, sizeOf as size, WithPictures, type Tool } from '../../core/tools.ts'
+import { allows, SCOPES, type Scope } from '../../../shared/access.ts'
 import { BRANDS, isBrand, type BrandId } from '../../../shared/brands.ts'
 import { s, toJsonSchema, type Schema } from '../../../shared/schema.ts'
 import { MINUTE } from '../../../shared/time.ts'
@@ -23,9 +24,6 @@ export const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26']
 const VERSIONS = [...MODERN, ...LEGACY]
 const FIRST_MODERN = '2026-07-28'
 
-/** The answer travels twice, as data and as text, and both together have to stay under 50,000 characters. */
-export const LARGEST = 22_000
-const LARGEST_BOTH = 49_000
 const LONGEST = 45_000
 const REPEAT = 5 * MINUTE
 const PER_MINUTE = 120
@@ -240,12 +238,15 @@ function withBrand(input: Schema, brands: BrandId[]): Schema {
 /** A brand that the connection does not have and one that does not exist get the same answer, word for word. */
 const NO_BRAND = 'This connection has no such brand. Call context_get to see which brands it has.'
 
-function pickBrand(live: Live, given: unknown): BrandId {
+function pickBrand(live: Live, tool: Tool, given: unknown): BrandId {
   const mine = Object.keys(live.agent.memberships) as BrandId[]
   if (!mine.length) throw new Problem(403, 'This connection has no brand any more. Its person can ask the brand manager for access.', {}, 'no-brand')
   if (given === undefined || given === null) {
-    if (mine.length > 1) throw new Problem(400, 'Say which brand: {brands}.', { brands: mine.join(', ') }, 'brand')
-    return mine[0]
+    // The list of tools only names the brands in which this one can be used, so with one of them the name can be left out.
+    const usable = brandsFor(live, tool)
+    const choice = usable.length ? usable : mine
+    if (choice.length > 1) throw new Problem(400, 'Say which brand: {brands}.', { brands: choice.join(', ') }, 'brand')
+    return choice[0]
   }
   if (!isBrand(given) || !live.agent.memberships[given]) throw new Problem(404, NO_BRAND, {}, 'missing')
   return given
@@ -273,10 +274,14 @@ const FOR_PEOPLE: Record<string, string> = {
   file: 'The file could not be fetched.',
   'too-many': 'Too many requests in a short time.',
   slow: 'It took too long.',
+  cut: 'The app had not read a text to the end, so it could not change it.',
+  lost: 'The app left something out that is still there, so nothing was saved.',
 }
 
 /** Calls that are running or just finished, so that a repeat gets the same answer. Kept in memory: a repeat comes within minutes. */
-const recent = new WeakMap<App, Map<string, { at: number; result: Promise<Json> }>>()
+const recent = new WeakMap<App, Map<string, Call>>()
+/** `about` is what the call made or changed, and `until` the newest entry of the activity log when it was done. */
+type Call = { at: number; result: Promise<Json>; about?: string[]; until?: number }
 
 async function callTool(app: App, live: Live, id: Id, params: Json, version: string): Promise<Done> {
   const started = Date.now()
@@ -296,7 +301,7 @@ async function callTool(app: App, live: Live, id: Id, params: Json, version: str
   }
   if (!live.agent.scopes.includes(tool.scope)) {
     log(false, ['This permission was not given.'])
-    return missingScope(app, live, id, tool)
+    return missingScope(app, live, id, tool.scope)
   }
   let args: Json = {}
   try {
@@ -304,12 +309,13 @@ async function callTool(app: App, live: Live, id: Id, params: Json, version: str
     if (!tool.readOnly) limit(app.db, app.now(), 'agent-write', live.agent.id, WRITES_PER_MINUTE, MINUTE)
     const { brand: given, ...rest } = isObject(params.arguments) ? params.arguments : {}
     args = withoutEmpty(tool.input, rest)
-    if (tool.brand === 'one') brand = pickBrand(live, given)
+    if (tool.brand === 'one') brand = pickBrand(live, tool, given)
     else if (given !== undefined && tool.input.properties?.brand) args.brand = given
     accept(tool.input, args)
+    if (!tool.readOnly) refuseCutTexts(args)
     const key = !tool.readOnly && !tool.always ? digestOf([live.agent.id, tool.name, brand, args]) : null
     const run = () => within(LONGEST, runTool(app, live, tool, brand, args, version))
-    const result = await (key ? once(app, key, run) : run())
+    const result = await (key ? once(app, live, key, run) : run())
     log(true, null, args)
     return { body: answer(id, result) }
   } catch (error) {
@@ -323,6 +329,8 @@ async function callTool(app: App, live: Live, id: Id, params: Json, version: str
         ? SLOWER
         : problem.text + (hint ? ' ' + hint : '')
     log(false, said, args)
+    // Its person may see profit, and only the connection may not. A new sign-in solves that, so nobody has to ask the owner.
+    if (problem?.code === 'no-profit' && brand && allows(live.person.owner ? { role: 'manager', profit: true } : live.person.memberships[brand], 'profit')) return missingScope(app, live, id, 'profit.read')
     return { body: answer(id, { content: [{ type: 'text', text }], isError: true }) }
   }
 }
@@ -342,20 +350,38 @@ async function runTool(app: App, live: Live, tool: Tool, brand: BrandId | null, 
   }
 }
 
-/** Runs something once. The same call within a few minutes gets the first answer; one that failed may be tried again. */
-function once(app: App, key: string, run: () => Promise<Json>): Promise<Json> {
+/**
+ * Runs something once. The same call within a few minutes gets the first answer; one that failed may be tried again. It is no repeat any
+ * more when something happened since to what the first one made or changed: a draft that was deleted can be written again, and a title
+ * that was changed twice can get its first words back.
+ */
+function once(app: App, live: Live, key: string, run: () => Promise<Json>): Promise<Json> {
   let calls = recent.get(app)
   if (!calls) recent.set(app, (calls = new Map()))
   const now = app.now()
   for (const [k, one] of calls) if (now - one.at > REPEAT) calls.delete(k)
   const before = calls.get(key)
-  if (before) return before.result.then((first) => ({ ...first, content: [...(first.content as unknown[]), { type: 'text', text: 'This was the same call as a moment ago. Nothing was done twice; this is the answer of the first one.' }] }))
-  const result = run()
-  calls.set(key, { at: now, result })
-  result.catch(() => calls.delete(key))
+  if (before && !touchedSince(app, before)) return before.result.then((first) => ({ ...first, content: [...(first.content as unknown[]), { type: 'text', text: 'This was the same call as a moment ago. Nothing was done twice; this is the answer of the first one.' }] }))
+  const from = newestEntry(app)
+  const call: Call = { at: now, result: run() }
+  calls.delete(key)
+  calls.set(key, call)
+  call.result.then(
+    () => {
+      call.until = newestEntry(app)
+      call.about = app.db
+        .all('SELECT action, target_id, detail FROM audit_log WHERE id>? AND id<=? AND actor_id=?', from, call.until, live.agent.id)
+        // New links are written down under their campaign, where a lot more happens.
+        .flatMap((entry) => (entry.action === 'link.created' ? (json<{ links?: { id: string }[] }>(entry.detail, {}).links ?? []).map((link) => link.id) : [entry.target_id]))
+    },
+    () => void (calls.get(key) === call && calls.delete(key)),
+  )
   if (calls.size > 200) calls.delete(calls.keys().next().value!)
-  return result
+  return call.result
 }
+const newestEntry = (app: App): number => app.db.get('SELECT max(id) AS id FROM audit_log')!.id ?? 0
+const touchedSince = (app: App, call: Call) =>
+  !!call.about?.length && !!app.db.get(`SELECT 1 FROM audit_log WHERE id>? AND target_id IN (${call.about.map(() => '?').join(',')}) LIMIT 1`, call.until!, ...call.about)
 
 function within<T>(ms: number, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout
@@ -374,18 +400,16 @@ function withoutEmpty(schema: Schema, args: Json): Json {
  * The app asked for something that the person did not give it. Claude reads a 403 and asks the person again; ChatGPT reads a field in the
  * answer. Both hear every permission that the connection should end up with, so a new sign-in does not lose the old ones.
  */
-function missingScope(app: App, live: Live, id: Id, tool: Tool): Done {
-  const label = SCOPES.find((one) => one.id === tool.scope)!.label
-  const scopes = SCOPES.map((one) => one.id).filter((one) => live.agent.scopes.includes(one) || one === tool.scope)
+function missingScope(app: App, live: Live, id: Id, scope: Scope): Done {
+  const label = SCOPES.find((one) => one.id === scope)!.label
+  const scopes = SCOPES.map((one) => one.id).filter((one) => live.agent.scopes.includes(one) || one === scope)
   const text = `This connection may not do this: “${label}”. ${live.person.name} can allow it by connecting again and choosing it there. Nothing was changed.`
-  const header = challenge(app, scopes, { error: 'insufficient_scope', about: `This needs ${tool.scope}` })
+  const header = challenge(app, scopes, { error: 'insufficient_scope', about: `This needs ${scope}` })
   const result: Json = { content: [{ type: 'text', text }], isError: true, _meta: { 'mcp/www_authenticate': [header] } }
   return live.grant.via === 'chatgpt.com' ? { body: answer(id, result) } : { body: answer(id, result), status: 403, headers: { 'WWW-Authenticate': header } }
 }
 
 /* ---- Keeping answers small ---- */
-
-const size = (value: unknown) => JSON.stringify(value).length
 
 /** First only what is far too long gives way, and at last everything: lists above this part of an answer, and texts above this length. */
 const ROUNDS = [[1 / 3, 6000], [1 / 8, 1500], [0, 200]] as const
@@ -443,10 +467,19 @@ function sayMissing(data: Json, cut: Cut, texts: number): Json {
 }
 function shorten(value: unknown, max: number): unknown {
   // Saying what is missing takes room as well, so a text that is only a little longer stays whole.
-  if (typeof value === 'string') return value.length > max + 40 ? `${value.slice(0, max)}… (${value.length - max} more characters)` : value
+  if (typeof value === 'string') return value.length > max + 40 ? value.slice(0, max) + cutMark(value.length - max) : value
   if (Array.isArray(value)) return value.map((one) => shorten(one, max))
   if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shorten(v, max)]))
   return value
+}
+
+const cutMark = (missing: number) => `… (${missing} more characters)`
+/** A text that was cut in an answer must not come back and take the place of the whole one. */
+function refuseCutTexts(value: unknown): void {
+  if (typeof value === 'string') {
+    if (/… \(\d+ more characters\)\s*$/.test(value)) throw new Problem(400, 'A text in this call ends where our own answer was cut, so the rest of it would be lost. Nothing was saved. Read the whole text first, or leave this field out.', {}, 'cut')
+  } else if (Array.isArray(value)) value.forEach(refuseCutTexts)
+  else if (isObject(value)) Object.values(value).forEach(refuseCutTexts)
 }
 
 /* ---- The history of calls ---- */

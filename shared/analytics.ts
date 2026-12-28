@@ -310,6 +310,8 @@ export const STRIP_MAX = 8
 export const POSTS_SHOWN = 500
 /** Numbers that a single post can have. */
 export const POST_KEYS: MetricKey[] = ['views', 'impressions', 'reach', 'likes', 'comments', 'shares', 'saves', 'interactions', 'clicks', 'watch_ms', 'plays', 'completions', 'retention', 'follows', 'profile_visits']
+/** What is worked out from them, for a post as well as for an account. */
+export const POST_RATES: MetricKey[] = ['engagement', 'ctr', 'avg_watch_ms', 'completion']
 /** Numbers of a whole account. */
 export const ACCOUNT_KEYS: MetricKey[] = ['views', 'impressions', 'reach', 'likes', 'comments', 'shares', 'saves', 'interactions', 'clicks', 'watch_ms', 'plays', 'completions', 'followers', 'follows', 'unfollows', 'growth', 'profile_visits']
 export const SITE_KEYS: MetricKey[] = ['visits', 'carts', 'checkouts', 'handoffs']

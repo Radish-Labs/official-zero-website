@@ -2,9 +2,9 @@ import type { App } from '../../core/app.ts'
 import { nameOfStamp } from '../../core/actor.ts'
 import { wib } from '../../core/tools.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
-import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
+import { METRICS, METRIC_KEYS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import { AD_NETWORKS } from '../../../shared/ads.ts'
-import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
+import { COMPARE, DEFAULT_STRIP, GROUPS, POST_KEYS, POST_RATES, isProfitKey } from '../../../shared/analytics.ts'
 import { decimal } from '../../../shared/money.ts'
 import { fill } from '../../../shared/text.ts'
 import { dayOf } from '../../../shared/time.ts'
@@ -83,16 +83,18 @@ export function metricTools(app: App) {
     {
       name: 'analytics_content',
       title: 'Results of posts',
-      description: `Posts that went live in a period with everything they collected until today, sorted by any number. Use sort "usual" to find posts that do better than the usual post of the same account and format at the same age. ${RULES}`,
+      description: `Posts that went live in a period with everything they collected until today, sorted by one of the numbers of posts. Visits, orders and money belong to campaigns, so ask analytics_question or campaigns_list for those. Use sort "usual" to find posts that do better than the usual post of the same account and format at the same age. ${RULES}`,
       scope: 'read',
       need: 'view',
       brand: 'one',
-      input: s.object({ ...filters, sort: s.text(30, 'A metric key such as views, interactions, saves or engagement; "usual"; or "live" for the newest first.'), order: s.pick(['down', 'up']), search: s.text(100, 'Words in the title or caption.'), limit: s.int(1, 100, 'How many posts. 20 when left out.') }),
+      input: s.object({ ...filters, sort: s.text(30, `One of ${[...POST_KEYS, ...POST_RATES].join(', ')}; "usual"; or "live" for the newest first. views when left out.`), order: s.pick(['down', 'up']), search: s.text(100, 'Words in the title or caption.'), limit: s.int(1, 100, 'How many posts. 20 when left out.') }),
       readOnly: true,
       run: (ctx, { search, ...args }) => {
         const { rows, total } = content(ctx, { ...args, q: search, limit: args.limit ?? 20 })
+        const { sort } = args
         return {
           total,
+          ...(sort && isMetric(sort) && rows.length && rows.every((r) => r.values[sort] == null) ? { not_sorted: `None of these posts has the number ${sort}, so the newest come first.` } : {}),
           posts: rows.map((r) => ({
             id: r.id,
             title: r.title,

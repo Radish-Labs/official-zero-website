@@ -304,6 +304,9 @@ test('Undo of a deletion brings the post back as it was', async () => {
   const round = async (id: string, back: 'approver' | 'creator' = 'approver') => {
     const before = read(id)
     await posts.removePost(dimas(), id, { version: before.version })
+    // Its address does not say that there is nothing: it says what happened, and offers the way back.
+    assert.throws(() => posts.getPost(dimas(), id), (error: any) => error.status === 404 && error.code === 'deleted' && error.vars.title === before.title)
+    assert.throws(() => posts.getPost(seed.ctx('jenang-gemi', 'approver'), id), (error: any) => error.status === 404 && error.code === 'missing', 'another brand hears nothing of it')
     assert.throws(() => read(id), refused(404))
     return { before, after: posts.restorePost(seed.ctx(zero, back), id) }
   }

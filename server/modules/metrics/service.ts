@@ -3,7 +3,7 @@ import { nameOfStamp } from '../../core/actor.ts'
 import { check } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { METRICS, isMetric, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { ACCOUNT_KEYS, COUNTING_CHANGES, DEFAULT_STRIP, SINGLE_KEYS, STREAM_KEYS, STRIP_MAX, isStreamKey, lengthOf, type Cell, type Note, type Period, type Report, type ReportAccount, type SeriesReport } from '../../../shared/analytics.ts'
+import { ACCOUNT_KEYS, COUNTING_CHANGES, DEFAULT_STRIP, POST_RATES, SINGLE_KEYS, STREAM_KEYS, STRIP_MAX, isStreamKey, lengthOf, type Cell, type Note, type Period, type Report, type ReportAccount, type SeriesReport } from '../../../shared/analytics.ts'
 import { daysFrom, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
@@ -15,7 +15,7 @@ import { wayDays } from './known.ts'
 import { countedSince, refusedOn } from './site.ts'
 import { streamCell, streamDays, streamsOf } from './streams.ts'
 
-export const PLATFORM_KEYS = [...ACCOUNT_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]
+export const PLATFORM_KEYS = [...ACCOUNT_KEYS, ...POST_RATES]
 export const nameOf = (platform: string) => PLATFORMS[platform as Platform]?.name ?? platform
 
 /** Every number for one part of the brand and one period. `grid` holds the days of its accounts, when somebody has already read them. */

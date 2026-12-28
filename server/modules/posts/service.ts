@@ -243,7 +243,11 @@ export function findPosts(ctx: Ctx, input: PostFilter) {
 export function getPost(ctx: Ctx, id: string): PostFull {
   guard(ctx, 'view', 'read')
   const row = ctx.db.get(`${CARD} AND p.id = ?`, ctx.brand, id)
-  if (!row) throw missing('This post')
+  if (!row) {
+    const away = ctx.db.get<{ title: string }>('SELECT title FROM posts WHERE id=? AND brand_id=? AND deleted_at IS NOT NULL', id, ctx.brand)
+    // Its page offers to bring it back.
+    throw away ? new Problem(404, '“{title}” is deleted.', { title: away.title || '…' }, 'deleted') : missing('This post')
+  }
   const full = contentOf(ctx, row)
   const { platform: _p, accountId: _a, format: _f, title: _t, ...content } = full
   const seen = row.seen_revision && row.seen_revision < row.revision ? ctx.db.get('SELECT content, revision FROM post_revisions WHERE post_id=? AND revision=?', id, row.seen_revision) : null
@@ -430,7 +434,7 @@ async function revise(ctx: Ctx, id: string, input: Revision) {
     if (moved) event(ctx, next, 'moved', '', { from: post.scheduled_at, to: when })
     if (changes.status === 'review' && post.status !== 'review') event(ctx, next, 'submitted', reply)
     if (material || moved || changes.status) audit(ctx, changes.status === 'review' && post.status !== 'review' ? 'post.submitted' : 'post.revised', { type: 'post', id, name: title }, reply, { revision })
-    delivery.autoQueue(ctx, postRow(ctx, id))
+    delivery.autoQueue(ctx, postRow(ctx, id), moved)
   })
   delivery.nudge(ctx)
   return getPost(ctx, id)
@@ -608,7 +612,7 @@ export async function movePost(ctx: Ctx, id: string, input: Versioned & { schedu
       savePost(ctx, id, { scheduled_at: when, proposed_at: null, proposed_by: null, proposed_note: '' })
       event(ctx, post as any, 'moved', '', { from: post.scheduled_at, to: when })
       audit(ctx, 'post.moved', { type: 'post', id, name: post.title }, '', { from: post.scheduled_at, to: when })
-      delivery.autoQueue(ctx, postRow(ctx, id))
+      delivery.autoQueue(ctx, postRow(ctx, id), true)
     })
     delivery.nudge(ctx)
     return getPost(ctx, id)

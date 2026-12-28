@@ -3,12 +3,12 @@ import { check, fail } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { METRICS, isMetric, type MetricKey } from '../../../shared/metrics.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { ENOUGH, HOURS, LENGTHS, LIVE_KEYS, POST_KEYS, cutTo, hourPart, lengthPart, median, type ContentRow, type LiveRow, type Period, type PostReport, type Works, type WorksGroup } from '../../../shared/analytics.ts'
+import { ENOUGH, HOURS, LENGTHS, LIVE_KEYS, POST_KEYS, POST_RATES, cutTo, hourPart, lengthPart, median, type ContentRow, type LiveRow, type Period, type PostReport, type Works, type WorksGroup } from '../../../shared/analytics.ts'
 import { addDays, at, dayOf, daysBetween, weekday, weekdayNames } from '../../../shared/time.ts'
 import { formatRule, type Format, type Platform } from '../../../shared/platforms.ts'
 import { knownDays, moneyByCampaign, moneyByLink } from '../profit/facade.ts'
 import { completed, countedSince, postResults, siteValues } from './facade.ts'
-import { reports } from './grid.ts'
+import { basics, reports } from './grid.ts'
 import { allowed, readScope, type Ask, type Scope } from './scope.ts'
 import { streamsOf } from './streams.ts'
 import { History, mainKey, usualOf } from './usual.ts'
@@ -71,6 +71,7 @@ export function content(ctx: Ctx, ask: ContentAsk): { rows: ContentRow[]; total:
   })
   const sort = ask.sort ?? 'views'
   check(sort === 'live' || sort === 'usual' || isMetric(sort), 'This number does not exist any more.')
+  check(!isMetric(sort) || basics(sort).every((key) => POST_KEYS.includes(key)), 'A single post has no visits, orders or money of its own. Ask by campaign for those.')
   const of = (row: ContentRow) => (sort === 'live' ? row.liveAt : sort === 'usual' ? row.usual?.times : row.values[sort])
   const down = ask.order !== 'up'
   // Posts without the number stay at the end in both directions: unknown is neither small nor large.
@@ -240,7 +241,7 @@ export function postReport(ctx: Ctx, id: string): PostReport {
     curves.push({ metric: key, ages, days: ages.map((a) => addDays(post.born, a)), values: mine, usual: usual.some((v) => v !== null) ? usual : null, n })
   }
   const usual: PostReport['usual'] = {}
-  for (const key of [...POST_KEYS, 'engagement', 'ctr', 'avg_watch_ms', 'completion'] as MetricKey[]) {
+  for (const key of [...POST_KEYS, ...POST_RATES]) {
     if (values[key] == null) continue
     const found = usualOf(history, id, key)
     usual[key] = found && { times: found.times, median: found.median, n: found.n, age: found.age }

@@ -1,10 +1,11 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
-import { BLOCKS, BUTTON_KINDS, KINDS, MOST_BLOCKS, PAGE_BOARD, SITE_PLACES, TOPICS, hasTopics, productsFor, siteOf, stops, type BlockField, type PageFull, type PageIssue, type PageKind } from '../../../shared/pages.ts'
+import { BLOCKS, BUTTON_KINDS, KINDS, MOST_BLOCKS, PAGE_BOARD, SITE_PLACES, TOPICS, hasTopics, piecesOf, productsFor, siteOf, stops, type Block, type BlockField, type PageFull, type PageIssue, type PageKind } from '../../../shared/pages.ts'
 import { EMPTY_TEMPLATE, TEMPLATES } from '../../../shared/page-templates.ts'
-import { Problem } from '../../core/errors.ts'
-import { wib } from '../../core/tools.ts'
+import { cut } from '../../../shared/text.ts'
+import { Problem, check, fail } from '../../core/errors.ts'
+import { fits, rowsThatFit, wib } from '../../core/tools.ts'
 import { addressOf } from './content.ts'
 import * as pages from './service.ts'
 
@@ -38,7 +39,7 @@ const FIELD: Record<BlockField['kind'], (f: BlockField) => Schema> = {
   rows: (f) => s.list(s.object({ label: s.text(120), cells: s.list(s.text(200), 4) }), f.max),
 }
 /** One shape for all blocks. Which fields belong to which type is in the guide, and a wrong one is refused with its name. */
-const block: Schema = (() => {
+const block: { properties: Record<string, Schema> } & Schema = (() => {
   const fields: Record<string, Schema> = { id: s.text(20, 'Keep the id of a block that you change. Leave it out for a new one'), type: s.pick(BLOCKS.map((b) => b.type)) }
   for (const rule of BLOCKS) {
     for (const field of rule.fields) {
@@ -52,7 +53,7 @@ const block: Schema = (() => {
       }
     }
   }
-  return s.object(fields, ['type'])
+  return { ...s.object(fields, ['type']), properties: fields }
 })()
 const content = {
   slug: s.text(80, 'The last part of the address, for example kopi-tanpa-gula. Made from the title when you leave it out. Fixed once the page has been online'),
@@ -66,12 +67,12 @@ const content = {
   }),
   topic: s.text(40, `Articles only. zero and zfit: ${TOPICS.map((t) => t.id).join(', ')}. jenang-gemi: a short topic in Indonesian`),
   author: s.text(80, 'Articles only: the person who stands behind the text'),
-  blocks: s.list(block, MOST_BLOCKS, 'The whole page from top to bottom. This replaces all blocks'),
+  blocks: s.list(block, MOST_BLOCKS, 'The whole page from top to bottom'),
 }
 
 const sayIssue = (issue: PageIssue) => ({ ...(issue.level === 'block' ? { must_fix: new Problem(0, issue.message, issue.vars).text } : { check: new Problem(0, issue.message, issue.vars).text }), ...(issue.block ? { block: issue.block } : {}) })
-/** The part of a page that helps an agent, without the whole history. */
-const say = (page: PageFull) => ({
+/** The part of a page that helps an agent, without its text and the whole history. */
+const withoutText = (ctx: Ctx, page: PageFull) => ({
   id: page.id,
   version: page.version,
   kind: page.kind,
@@ -82,11 +83,55 @@ const say = (page: PageFull) => ({
   revision: page.revision,
   reviewer_note: page.note?.text || undefined,
   preview: page.previewUrl,
-  open_in_dashboard: undefined as string | undefined,
+  open_in_dashboard: `${ctx.app.config.origin}/${ctx.brand}/editor/${page.id}`,
   checks: page.issues.map(sayIssue),
-  page: page.doc,
 })
-const linked = (ctx: Ctx, page: PageFull) => ({ ...say(page), open_in_dashboard: `${ctx.app.config.origin}/${ctx.brand}/editor/${page.id}` })
+/** A long article does not fit into one answer. Then it comes in parts, and next_block says where the next one starts. */
+function linked(ctx: Ctx, page: PageFull, from?: string) {
+  const { blocks, ...rest } = page.doc
+  const start = from ? blocks.findIndex((one) => one.id === from) : 0
+  if (start < 0) throw noBlock(from!)
+  const answer = (some: Block[]) => {
+    const next = blocks[start + some.length]
+    const part = {
+      blocks_in_total: blocks.length,
+      next_block: next?.id ?? null,
+      ...(next ? { there_is_more: `${some.length ? `These are blocks ${start + 1} to ${start + some.length} of ${blocks.length}` : 'The first block is too long to stand here'}. Read on with pages_get and from_block ${next.id}.` } : {}),
+    }
+    return from
+      ? { id: page.id, version: page.version, title: page.title, page: { blocks: some }, ...part }
+      : { ...withoutText(ctx, page), page: { ...rest, blocks: some }, ...(next ? part : {}) }
+  }
+  return answer(rowsThatFit(blocks.slice(start), answer, from ? 1 : 0))
+}
+const noBlock = (id: string) => new Problem(404, 'This page has no block {id}.', { id }, 'missing')
+
+/**
+ * The blocks of a page after a change. An app sends the page as it should be, and what it did not read to the end or forgot would be lost
+ * without a word. So whatever it leaves out stays: a field of a block that it names, and a block that it does not name in `gone`.
+ */
+function blocksAfter(page: PageFull, sent: Record<string, unknown>[] | undefined, gone: string[]): unknown[] | undefined {
+  if (!sent && !gone.length) return undefined
+  const known = new Map<unknown, Block>(page.doc.blocks.map((one) => [one.id, one]))
+  for (const id of gone) if (!known.has(id)) throw noBlock(id)
+  const next = (sent ?? page.doc.blocks.filter((one) => !gone.includes(one.id))).map((one) => {
+    const now = known.get(one.id)
+    const fields = Object.keys(one).filter((key) => key !== 'id')
+    if (!now && !fields.length) throw noBlock(String(one.id ?? ''))
+    if (!now || (one.type && one.type !== now.type)) return one
+    check(!fields.includes('items') || fits({ page: { blocks: [now] } }), 'Block {id} has more text than fits into one answer, so its list can only be changed in the dashboard. Nothing was saved.', 409, { id: now.id }, 'cut')
+    return { ...now, ...one }
+  })
+  const there = new Set<unknown>(next.map((one) => one.id))
+  const both = gone.find((id) => there.has(id))
+  if (both) fail(400, 'Block {id} is in blocks and in remove_blocks. Nothing was saved.', { id: both }, 'invalid')
+  const lost = page.doc.blocks.filter((one) => !there.has(one.id) && !gone.includes(one.id))
+  if (lost.length) {
+    const names = lost.slice(0, 12).map((one) => `${one.id} (${one.type}${piecesOf(one)[0] ? `: “${cut(piecesOf(one)[0].text, 40)}”` : ''})`)
+    fail(409, 'Your list leaves out {n} blocks of this page: {blocks}. Nothing was saved. Send a block that stays as {"id": "…"} alone, and name the ones that should go in remove_blocks.', { n: lost.length, blocks: names.join(', ') + (lost.length > names.length ? ' …' : '') }, 'lost')
+  }
+  return next
+}
 
 const FIELD_NOTE: Partial<Record<BlockField['kind'], string>> = {
   rich: 'formatted text',
@@ -111,6 +156,7 @@ function guide(ctx: Ctx) {
       'Write with pages_create or pages_save, read the checks that come back, fix every must_fix, then hand it in with pages_submit.',
       'A person reviews, approves and publishes. You cannot do that. When a page comes back, its reviewer_note says what to change.',
       'Changing an approved page takes the approval away. The version that is online stays online until a person publishes the new one.',
+      'A long page comes in parts, and next_block says where to read on. What you leave out when you save stays as it is, and a block only goes when you name it in remove_blocks.',
     ],
     addresses: { landing: example('landing'), article: example('article') },
     formatted_text: 'A small part of Markdown: empty line for a new paragraph, ## and ### for headings (only in the block “text”), - or 1. for lists, **bold**, _italic_, [words](https://…), [words](/path/). HTML is shown as plain letters.',
@@ -178,13 +224,13 @@ export function pageTools(app: App) {
     {
       name: 'pages_get',
       title: 'Read a page',
-      description: 'One page with all its blocks, the checks, the note of the reviewer, and the version number that pages_save and pages_submit need.',
+      description: 'One page with all its blocks, the checks, the note of the reviewer, and the version number that pages_save and pages_submit need. A long article comes in parts: when there is a next_block, call this again with from_block to read on.',
       scope: 'read',
       need: 'view',
       brand: 'one',
-      input: s.object({ page_id: s.id() }, ['page_id']),
+      input: s.object({ page_id: s.id(), from_block: s.text(20, 'Read on from this block of a long page, from next_block') }, ['page_id']),
       readOnly: true,
-      run: (ctx, args) => linked(ctx, pages.getPage(ctx, args.page_id)),
+      run: (ctx, args) => linked(ctx, pages.getPage(ctx, args.page_id), args.from_block),
     },
     {
       name: 'pages_create',
@@ -203,16 +249,19 @@ export function pageTools(app: App) {
     {
       name: 'pages_save',
       title: 'Change a page',
-      description: 'Changes the parts that you send and leaves the rest. `blocks` replaces the whole list, so send all of them and keep the ids. Needs the version from pages_get. A page that is approved and not online yet is refused, because the approval would be lost; only when the person asks for exactly that, repeat it with give_up_approval: true.',
+      description: 'Changes the parts that you send and leaves the rest. `blocks` is the page from top to bottom: every block in its order, a block that stays with its id alone, and new ones without an id. A block only goes when you name it in remove_blocks. Needs the version from pages_get. A page that is approved and not online yet is refused, because the approval would be lost; only when the person asks for exactly that, repeat it with give_up_approval: true.',
       scope: 'pages.write',
       need: 'create',
       brand: 'one',
-      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: s.text(150), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40, 'A campaign code such as ZERO-0012, or null for none')), give_up_approval: s.bool('Only for a page that is approved and not online yet, and only when the person asked for this change'), ...content }, ['page_id', 'version']),
+      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: s.text(150), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40, 'A campaign code such as ZERO-0012, or null for none')), give_up_approval: s.bool('Only for a page that is approved and not online yet, and only when the person asked for this change'), ...content, blocks: s.list({ ...block, required: [] }, MOST_BLOCKS, 'Every block of the page in its order. With the id of a block, send only the fields that change, or none when it stays. A new one needs its type and no id'), remove_blocks: s.list(s.text(20), MOST_BLOCKS, 'The ids of the blocks that should go') }, ['page_id', 'version']),
       readOnly: false,
       destructive: true,
       run: (ctx, args) => {
-        const { page_id, campaign: campaignId, give_up_approval: giveUpApproval, ...rest } = args
-        return linked(ctx, pages.savePage(ctx, page_id, { ...rest, campaignId, giveUpApproval }))
+        const { page_id, campaign: campaignId, give_up_approval: giveUpApproval, blocks: sent, remove_blocks: gone = [], ...rest } = args
+        const page = pages.getPage(ctx, page_id)
+        // With another version, saving refuses it by itself and says so.
+        const blocks = page.version === args.version ? blocksAfter(page, sent, gone) : sent
+        return linked(ctx, pages.savePage(ctx, page_id, { ...rest, ...(blocks ? { blocks } : {}), campaignId, giveUpApproval }))
       },
     },
     {
@@ -226,7 +275,7 @@ export function pageTools(app: App) {
       readOnly: false,
       run: (ctx, args) => {
         const page = pages.submitPage(ctx, args.page_id, { version: args.version, note: args.note })
-        return { ...linked(ctx, page), page: undefined, waiting_for: stops(page.issues).length ? 'fixes' : 'a person to review it' }
+        return { ...withoutText(ctx, page), waiting_for: stops(page.issues).length ? 'fixes' : 'a person to review it' }
       },
     },
     {

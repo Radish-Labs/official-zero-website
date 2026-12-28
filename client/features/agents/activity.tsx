@@ -81,7 +81,8 @@ function Entry({ line }: { line: Line }) {
   const { said, why } = noteOf(line)
   const { by, target } = line
   const who = by.type === 'agent' ? (by.person ? t('{agent} for {person}', { agent: by.name, person: by.person }) : by.name) : by.type === 'system' ? t('By itself') : by.name
-  const place = target.id && !/\.(?:deleted|removed)$/.test(line.action) ? PLACE[target.type] : undefined
+  // A deleted post still has its page, which brings it back.
+  const place = target.id && (line.action === 'post.deleted' || !/\.(?:deleted|removed)$/.test(line.action)) ? PLACE[target.type] : undefined
   const to = place ? go(place + target.id) : null
   return (
     <li>

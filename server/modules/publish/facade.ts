@@ -13,9 +13,9 @@ export function readiness(ctx: Pick<Ctx, 'db' | 'brand' | 'now' | 'app'>, post: 
   return { ok: !why, why }
 }
 
-/** Queues an approved post when its account publishes by itself. Runs inside the caller's transaction. */
-export function autoQueue(ctx: Ctx, post: Row): void {
-  outbox.autoQueue(ctx, post)
+/** Queues an approved post when its account publishes by itself. Runs inside the caller's transaction. `moved`: it has another time now. */
+export function autoQueue(ctx: Ctx, post: Row, moved = false): void {
+  outbox.autoQueue(ctx, post, moved)
 }
 
 /** After an Undo: back in line when it stood there before, whoever had put it there. Only for a person who may schedule. */

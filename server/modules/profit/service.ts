@@ -303,7 +303,7 @@ type Known = { known: Span | null; remarks: Remark[] }
 const campaignIn = (ctx: Ctx, input: { campaign?: string | null }): string | null => (input.campaign ? campaignRow(ctx, input.campaign).id : null)
 
 /** Website orders of a period with this brand's products. Never a name, a phone number or an address: Executive does not even send them. */
-export function listOrders(ctx: Ctx, input: OrderFilter): Known & { items: OrderRow[]; total: number | null; sold: number | null; sees: boolean } {
+export function listOrders(ctx: Ctx, input: OrderFilter): Known & { items: OrderRow[]; total: number | null; sold: number | null; refunded: number | null; sees: boolean } {
   guard(ctx, 'view', 'read')
   const span = spanOf(input, ctx.now)
   const sees = seesProfit(ctx)
@@ -324,7 +324,7 @@ export function listOrders(ctx: Ctx, input: OrderFilter): Known & { items: Order
   })
   kept.sort((a, b) => b.at - a.at)
   const offset = Math.max(0, input.offset ?? 0)
-  return { items: kept.slice(offset, offset + (input.limit ?? 50)), total: known && kept.length, sold: known && kept.reduce((sum, r) => sum + r.sold, 0), sees, known, remarks: dayRemarks(ctx, span) }
+  return { items: kept.slice(offset, offset + (input.limit ?? 50)), total: known && kept.length, sold: known && kept.reduce((sum, r) => sum + r.sold, 0), refunded: known && kept.reduce((sum, r) => sum + r.refunds.reduce((all, one) => all + one.amount, 0), 0), sees, known, remarks: dayRemarks(ctx, span) }
 }
 
 export function getOrder(ctx: Ctx, id: string): OrderRow & { sees: boolean } {
