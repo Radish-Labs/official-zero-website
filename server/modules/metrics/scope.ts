@@ -7,7 +7,7 @@ import { comparison, emptyCell, lengthOf, MONEY_KEYS, SITE_KEYS, type Cell, type
 import { NO_CAMPAIGN } from '../../../shared/profit.ts'
 import { dayOf, daysBetween, daysFrom, type Day } from '../../../shared/time.ts'
 import { campaignRow } from '../campaigns/facade.ts'
-import { moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../profit/facade.ts'
+import { linksByDay, moneyByCampaign, moneyByDay, moneyByLink, moneyOfBrand } from '../profit/facade.ts'
 import { once, type Cache, type Choice } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
 import { EVENTS, countedSince } from './site.ts'
@@ -161,13 +161,18 @@ export function moneyFor(ctx: Ctx, period: Period, scope: Scope, links: { id: st
 }
 export const allowed = (ctx: Pick<Ctx, 'actor' | 'brand'>, values: Values): Values => (seesProfit(ctx) ? values : Object.fromEntries(Object.entries(values).filter(([k]) => !METRICS[k as MetricKey]?.profit)))
 
+/** The same money on each day, so that the days of an account or a campaign add up to its total. null: no day is known. */
 export function moneyDays(ctx: Ctx, period: Period, scope: Scope): Record<string, (number | null)[]> | null {
-  if (scope.formats.length || scope.filtered) return null
-  const rows = new Map(moneyByDay(ctx, period, scope.campaign?.id).map((r) => [r.day, allowed(ctx, r.values)]))
-  if (!rows.size) return null
+  if (scope.formats.length) return null
+  const links = linksOf(ctx, scope)
+  const read = scope.filtered ? linksByDay(ctx, period, new Set(links!.map((l) => l.id))) : moneyByDay(ctx, period, scope.campaign?.id)
+  if (!read.length) return null
+  const rows = new Map(read.map((r) => [r.day, allowed(ctx, r.values)]))
+  // What nobody can know about the whole period, because there is no link that could bring it, is not a zero on its days either.
+  const whole = links && moneyFor(ctx, period, scope, links).values
   const days = daysFrom(period.from, period.to)
-  const known = MONEY_RATES.filter((k) => [...rows.values()].some((v) => v[k] !== undefined))
-  return Object.fromEntries([...MONEY_KEYS, ...known].map((k) => [k, days.map((d) => rows.get(d)?.[k] ?? null)]))
+  const rates = MONEY_RATES.filter((k) => [...rows.values()].some((v) => v[k] !== undefined))
+  return Object.fromEntries([...MONEY_KEYS, ...rates].map((k) => [k, days.map((d) => (whole && whole[k] === undefined && !rates.includes(k) ? null : (rows.get(d)?.[k] ?? null)))]))
 }
 /** The website's part of the money on each day, for formulas that mix sales with visits, orders or customers. */
 export function websiteDays(ctx: Ctx, period: Period, scope: Scope): (Values | null)[] {

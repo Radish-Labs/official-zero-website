@@ -1124,6 +1124,18 @@ describe('results of ads', () => {
     const told = kit.app.tools.find('campaigns_get')!.run(ctx(), { campaign: 'ZERO-0002', from: span.from, to: span.to }) as { platform_estimates: Record<string, unknown> }
     assert.deepEqual([told.platform_estimates.ads_on, told.platform_estimates.days_of_the_ads], [['Meta Ads', 'TikTok Ads', 'Google Ads', 'Shopee Ads'], days])
   })
+  it('works a rate of ads out only over the days and networks that have both parts', () => {
+    const id = campaign('Kopi susu', 'ZERO-0002')
+    bring(file('Day,Campaign name,Impressions,Purchases,Reporting starts,Reporting ends', '2026-12-27,ZERO-0002,"100,000",2,2026-12-27,2026-12-27'), 'Meta.csv')
+    const google = (...rows: string[]) => bring(file('Hari,Kampanye,Kode mata uang,Klik,Tayangan', ...rows), 'Laporan kampanye.csv')
+    const told = () => (kit.app.tools.find('campaigns_get')!.run(ctx(), { campaign: 'ZERO-0002', from: span.from, to: span.to }) as { platform_estimates: { from_ad_accounts: Record<string, number | null> } }).platform_estimates.from_ad_accounts
+    assert.deepEqual([told().impressions, told().ctr ?? null], [100_000, null], 'Meta says nothing about clicks')
+    google('2026-12-27,ZERO-0002,IDR,50,"1.000"')
+    assert.deepEqual([told().impressions, told().clicks, told().ctr], [101_000, 50, 0.05])
+    // The clicks of a day without impressions say nothing about a rate either.
+    google('2026-12-26,ZERO-0002,IDR,40,"1.000"', '2026-12-25,ZERO-0002,IDR,30,')
+    assert.deepEqual([told().clicks, told().ctr, claims(id).ads.ctr], [120, 0.045, 0.045])
+  })
   it('knows a campaign by exactly its name, asks a person for the rest, and counts what stays out', () => {
     const [kopi, one, other] = [campaign('Kopi susu', 'ZERO-0002'), campaign('Harbolnas', 'ZERO-0004'), campaign('Harbolnas', 'ZERO-0005')]
     db().run('UPDATE campaigns SET archived_at=? WHERE id=?', NOW, one)
@@ -1853,6 +1865,47 @@ describe('website and money', () => {
     assert.match(found.rows[0].values.ad_spend.about!, /belong to campaigns/)
     assert.ok(found.warnings.some((w) => /came through its links/.test(w.text)))
     assert.equal(ask(ctx(), { ...span, measures: ['orders'], by: 'platform' }).rows.find((r) => r.key === 'instagram')!.values.orders.value, 1)
+  })
+  it('gives an account its orders and sales on the days on which they came, so that they add up to its total', () => {
+    executive('2026-12-01')
+    const launch = campaign('Peluncuran', 'ZERO-0001')
+    const [bio, story, tt] = [link(launch, 'abc12', ZERO.ig), link(launch, 'sto56', ZERO.ig), link(launch, 'tik34', ZERO.tt)]
+    visits('2026-12-01', 'abc12', 8)
+    sold('2026-12-01', 90_000, { campaign: launch, link: bio })
+    sold('2026-12-01', 30_000, { campaign: launch, link: story })
+    sold('2026-12-02', 500_000)
+    sold('2026-12-03', 50_000, { campaign: launch, link: bio })
+    sold('2026-12-03', 70_000, { campaign: launch, link: tt })
+    days(ZERO.ig, 'views', '2026-12-01', [1000, 1000, 1000])
+    const own = addCustom(ctx(), { name: 'Penjualan per tayangan', formula: 'net_sales / views' })
+    const mine = { ...span, accounts: [ZERO.ig] }
+    const line = (key: string, about: object = mine) => series(ctx(), { ...mine, ...about }, key).together!.values
+    assert.deepEqual([line('orders'), line('net_sales'), line('aov'), line('order_rate'), line(own.id)], [[2, 0, 1], [120_000, 0, 50_000], [60_000, null, 50_000], [0.25, null, null], [120, 0, 50]])
+    const { totals } = report(ctx(), mine)
+    for (const key of ['orders', 'net_sales', 'new_customers', 'refunds'] as MetricKey[]) assert.equal(line(key).reduce<number>((sum, v) => sum + v!, 0), totals[key].value, key)
+    // The question by day, each day on its own and the file say the same.
+    const measures = ['orders', 'net_sales', own.id]
+    const rows = ask(ctx(), { ...mine, measures, by: 'day' }).rows.map((r) => measures.map((k) => r.values[k].value))
+    assert.deepEqual(rows, [[2, 120_000, 120], [0, 0, 0], [1, 50_000, 50]])
+    assert.deepEqual(['2026-12-01', '2026-12-02', '2026-12-03'].map((day) => measures.map((k) => report(ctx(), { ...mine, from: day, to: day }).totals[k].value)), rows)
+    const file = readCsv(exportCsv(ctx(), mine, 'days', 'en').csv)
+    const top = file.findIndex((r) => r[0] === 'Day' && r.includes('Paid orders'))
+    assert.deepEqual(file.slice(top + 1, top + 4).map((r) => ['Paid orders', 'Net sales (Rp)'].map((name) => r[file[top].indexOf(name)])), [['2', '120000'], ['0', '0'], ['1', '50000']])
+    // What nobody can know for the whole period is not known on one day either: an account without a link, and a day before the first.
+    assert.deepEqual(line('orders', { accounts: [ZERO.yt] }), [null, null, null])
+    assert.deepEqual(line('orders', { from: '2026-11-30' }), [null, 2, 0, 1])
+    assert.deepEqual(line('ad_spend'), [null, null, null])
+    assert.deepEqual(line('orders', { accounts: [ZERO.ig, ZERO.tt], campaign: launch }), [2, 0, 2])
+  })
+  it('knows the orders of a campaign without a link on no day, as in its total', () => {
+    executive('2026-12-01')
+    sold('2026-12-01', 100_000)
+    const bare = campaign('Tanpa tautan', 'ZERO-0001')
+    const line = (key: string) => series(ctx(), { ...span, campaign: bare }, key).together!.values
+    assert.deepEqual([report(ctx(), { ...span, campaign: bare }).totals.orders.value, line('orders'), line('net_sales')], [null, [null, null, null], [null, null, null]])
+    // Its first order can only have come by its code or through a person, and then the other days are known as well.
+    sold('2026-12-02', 40_000, { campaign: bare })
+    assert.deepEqual([report(ctx(), { ...span, campaign: bare }).totals.orders.value, line('orders')], [1, [0, 1, 0]])
   })
   it('works an own formula out for each post, and for the middle post of a group', () => {
     const list = [10, 20, 30, 40, 50].map((likes) => {
