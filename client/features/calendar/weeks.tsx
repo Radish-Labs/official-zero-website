@@ -2,13 +2,13 @@ import type { ReactNode, RefObject } from 'react'
 import { Link } from '../../app/router.tsx'
 import { lang, t } from '../../app/i18n.ts'
 import { cx } from '../../ui/controls.tsx'
-import { Icon, PlatformIcon } from '../../ui/icons.tsx'
+import { Icon } from '../../ui/icons.tsx'
 import type { PostCard } from '../../../shared/posts.ts'
-import type { Platform } from '../../../shared/platforms.ts'
+import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import { clockOf, dayOf, monthName, weekdayNames, type Day } from '../../../shared/time.ts'
 import type { Held } from './carry.tsx'
 import { daysOfWeek, isOddMonth } from './plan.ts'
-import { Item, type Look } from './item.tsx'
+import { Account, Item, type Look } from './item.tsx'
 import type { PostTools } from './lead.tsx'
 import { fullDay } from './words.ts'
 
@@ -16,14 +16,15 @@ import { fullDay } from './words.ts'
 export type Stream = { id: string; title: string; startsAt: number; minutes: number; state: string; platform: Platform | null; handle: string }
 
 /** wide: in lists and on phones. tall: in the week view, where the title has room under the time. */
-export function StreamItem({ stream, link, wide, tall }: { stream: Stream; link: string; wide?: boolean; tall?: boolean }) {
+export function StreamItem({ stream, link, others, wide, tall }: { stream: Stream; link: string; others: string[]; wide?: boolean; tall?: boolean }) {
+  const { platform, handle, title } = stream
   const on = stream.state === 'live'
   return (
-    <Link to={link} className={cx('pl-stream', wide && 'is-row', tall && 'is-tall')} aria-label={[t('Live stream'), stream.title, clockOf(stream.startsAt)].join(', ')} title={stream.title} data-still>
+    <Link to={link} className={cx('pl-stream', wide && 'is-row', tall && 'is-tall')} aria-label={[t('Live stream'), title, platform && `${PLATFORMS[platform].name} ${handle}`, clockOf(stream.startsAt)].filter(Boolean).join(', ')} title={title} data-still>
       <Icon name="live" />
       <b>{clockOf(stream.startsAt)}</b>
-      <span className={tall ? 'lines2' : 'clip'}>{wide || tall ? stream.title : on ? t('Live now') : t('Stream')}</span>
-      {wide && stream.platform && <PlatformIcon platform={stream.platform} />}
+      <span className={tall ? 'lines2' : 'clip'}>{wide || tall ? title : on ? t('Live now') : t('Stream')}</span>
+      {platform && <Account of={{ platform, handle }} others={others} />}
     </Link>
   )
 }
@@ -31,6 +32,8 @@ export function StreamItem({ stream, link, wide, tall }: { stream: Stream; link:
 export type DayTools = PostTools & {
   held: string
   hover: Held | null
+  /** The day under files that somebody brings from the computer. */
+  bringing: string | null
   canCreate: boolean
   streams: Map<Day, Stream[]>
   streamLink: (stream: Stream) => string
@@ -47,10 +50,11 @@ function DayCell({ day, today, posts, tools, look, month }: { day: Day; today: D
   // One post more than fits costs the same line as saying so.
   const shown = posts.length > fit ? posts.slice(0, fit) : posts
   const hover = tools.hover?.day === day ? tools.hover.goal : undefined
+  const over = tools.bringing === day || (hover && hover.kind !== 'stay' && hover.kind !== 'trade' && hover.kind !== 'no')
   const l = lang()
   return (
     <div
-      className={cx('pl-day', isOddMonth(day) && 'is-odd', day < today && 'is-past', day === today && 'is-today', hover && hover.kind !== 'stay' && hover.kind !== 'trade' && (hover.kind === 'no' ? 'is-no' : 'is-over'))}
+      className={cx('pl-day', isOddMonth(day) && 'is-odd', day < today && 'is-past', day === today && 'is-today', over && 'is-over', hover?.kind === 'no' && 'is-no')}
       data-day={day}
       role="group"
       aria-label={fullDay(day, today) + (posts.length ? ', ' + t(posts.length === 1 ? '{n} post' : '{n} posts', { n: posts.length }) : '')}
@@ -69,10 +73,10 @@ function DayCell({ day, today, posts, tools, look, month }: { day: Day; today: D
         )}
       </header>
       {streams.map((stream) => (
-        <StreamItem key={stream.id} stream={stream} link={tools.streamLink(stream)} tall={look === 'tall'} />
+        <StreamItem key={stream.id} stream={stream} link={tools.streamLink(stream)} others={tools.others(stream)} tall={look === 'tall'} />
       ))}
       {shown.map((post) => (
-        <Item key={post.id} post={post} look={look} now={tools.now} href={tools.link(post)} named={tools.named(post)} waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
+        <Item key={post.id} post={post} look={look} now={tools.now} href={tools.link(post)} others={tools.others(post)} waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
       ))}
       {posts.length > shown.length && (
         <button type="button" className="pl-rest" data-still aria-haspopup="dialog" onClick={(event) => tools.onMore(day, event.currentTarget)}>

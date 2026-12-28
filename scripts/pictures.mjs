@@ -71,7 +71,7 @@ const COMPUTER = [
     await library.locator('.lib-grid button').nth(2).click()
     await library.getByRole('button', { name: /^Add/ }).click()
     await page.getByRole('textbox', { name: 'Caption' }).first().fill('Tiga botol, satu minggu ngopi di rumah. Nol gula, rasanya tetap manis ☕\n\n#KopiSusu #TanpaGula')
-    for (const network of ['Instagram', 'TikTok', 'Facebook']) await page.getByRole('group', { name: 'Where it goes' }).getByRole('button', { name: network }).click()
+    for (const network of ['Instagram', 'TikTok', 'Facebook']) await page.getByRole('group', { name: 'Where it goes' }).getByRole('button', { name: network }).first().click()
   }],
   ['overview', 'The overview: what needs you, what worked, and what lost money.', 'sari', '/zero'],
   ['campaigns', 'Campaigns with sales, cost and what is left.', 'sari', '/zero/campaigns'],

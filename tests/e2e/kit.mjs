@@ -74,6 +74,7 @@ export async function startDemo(web, tries = 3) {
 
 export const DEVICES = {
   computer: { viewport: { width: 1440, height: 900 } },
+  tablet: { viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true },
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' },
 }
 

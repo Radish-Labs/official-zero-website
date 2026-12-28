@@ -106,7 +106,8 @@ export function BestPosts({ items }: { items: PostResult[] }) {
               <strong className="clip">{post.title}</strong>
               <small className="row tight">
                 <PlatformIcon platform={post.platform} named />
-                {tn(value, '{views} view', '{views} views', { views: numShort(value) })}
+                <span className="clip">{post.handle}</span>
+                <span className="ov-seen">{tn(value, '{views} view', '{views} views', { views: numShort(value) })}</span>
                 {typed && <Typed by={typed} />}
               </small>
             </span>

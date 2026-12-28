@@ -9,6 +9,7 @@ import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { Dot, nameOf } from '../../ui/data.tsx'
 import { STATUS } from '../../ui/status.ts'
+import type { Platform } from '../../../shared/platforms.ts'
 import type { BoardStatus, PostCard } from '../../../shared/posts.ts'
 import { DAY } from '../../../shared/time.ts'
 import { noteWords } from '../connections/words.ts'
@@ -24,7 +25,8 @@ export type PostTools = {
   link: (post: PostCard) => string
   open: (post: PostCard) => void
   menu: (post: PostCard, at: HTMLElement | { x: number; y: number }) => void
-  named: (post: PostCard) => boolean
+  /** The names of the other accounts on the network of a post or a stream. */
+  others: (one: { platform: Platform | null; handle: string }) => string[]
   waits: (id: string) => boolean
   /** The post in somebody's hand, and the one it would trade times with. */
   held: string
@@ -35,7 +37,7 @@ export type PostTools = {
 /** What somebody does first here: a writer changes what was sent back, an approver reviews. */
 export const startWords = ({ back, approver }: { back: PostCard[]; approver: boolean }) => (back.length ? t('See what to change') : approver ? t('Start reviewing') : t('Look through them'))
 
-export function Headline({ todo, back, posts, open, filtered, tools, onNew, onStart }: { todo: PostCard[]; back: PostCard[]; posts: PostCard[]; open: Unscheduled; filtered: boolean; tools: PostTools; onNew: () => void; onStart: () => void }) {
+export function Headline({ todo, back, posts, open, filtered, tools, onNew, onStart, fold }: { todo: PostCard[]; back: PostCard[]; posts: PostCard[]; open: Unscheduled; filtered: boolean; tools: PostTools; onNew: () => void; onStart: () => void; /** The button that leaves only the calendar. Phones have none. */ fold?: ReactNode }) {
   const can = useCan()
   const approver = can('approve')
   const start = back.length > 0 || todo.length > 0
@@ -44,6 +46,7 @@ export function Headline({ todo, back, posts, open, filtered, tools, onNew, onSt
   const main = back.length > 0 || (approver && start) || ready.length > 0
   return (
     <div className="pl-head">
+      {fold}
       <div>
         <h2>{back.length ? tn(back.length, '1 post was sent back', '{n} posts were sent back') : todo.length ? tn(todo.length, '{n} post to review', '{n} posts to review') : t('Nothing to review')}</h2>
         <p>{back.length ? backWords(back, tools.now) : waitingWords(todo, posts, tools.now, approver, filtered)}</p>
@@ -179,13 +182,6 @@ function Waiting({ title, posts, tools, tone, line, foot, children }: { title: s
   )
 }
 
-const where = (post: PostCard) => (
-  <span className="pl-where">
-    <PlatformIcon platform={post.platform} />
-    {momentWords(momentOf(post))}
-  </span>
-)
-
 /** Not sent, too late, not scheduled, sent back, on hold and suggested times: everything that stops until a person does something. */
 export function Todo({ posts, open, tools }: { posts: PostCard[]; open: Unscheduled; tools: PostTools }) {
   const failed = posts.filter((post) => post.board === 'failed')
@@ -193,6 +189,13 @@ export function Todo({ posts, open, tools }: { posts: PostCard[]; open: Unschedu
   const back = posts.filter((post) => post.board === 'sent_back')
   const hold = posts.filter((post) => post.board === 'hold')
   const asked = posts.filter((post) => post.proposal && post.delivery !== 'live')
+  const where = (post: PostCard) => (
+    <span className="pl-where">
+      <PlatformIcon platform={post.platform} />
+      {momentWords(momentOf(post))}
+      {tools.others(post).length > 0 && ` · ${post.handle}`}
+    </span>
+  )
   return (
     <>
       <Waiting title={t('Not sent')} tone="red" posts={failed} tools={tools} line={(post) => (post.remark ? noteWords(post.remark, post.deliveryCode, post.platform) : t('Open it to see why, and try again.'))} />
@@ -254,7 +257,7 @@ export function Tray({ posts, tools, over }: { posts: PostCard[]; tools: PostToo
       {posts.length ? (
         <div>
           {posts.map((post) => (
-            <Item key={post.id} post={post} look="cell" now={tools.now} href={tools.link(post)} named={tools.named(post)} waits={tools.waits(post.id)} held={tools.held === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
+            <Item key={post.id} post={post} look="cell" now={tools.now} href={tools.link(post)} others={tools.others(post)} waits={tools.waits(post.id)} held={tools.held === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
           ))}
         </div>
       ) : (

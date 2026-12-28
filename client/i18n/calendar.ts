@@ -30,6 +30,7 @@ export const calendar: Record<string, string> = {
   'Look through them': 'Lihat semuanya',
   'New post': 'Posting baru',
   'Show only': 'Tampilkan hanya',
+  'Show only the calendar': 'Tampilkan kalender saja',
   'Approval': 'Persetujuan',
   'Publishing': 'Penayangan',
   'Approved and published are two things': 'Disetujui dan diterbitkan itu dua hal',
@@ -56,6 +57,8 @@ export const calendar: Record<string, string> = {
   'The old time stays.': 'Waktu lama tetap dipakai.',
   'No date yet': 'Belum ada tanggal',
   'Drop it here to take off its date.': 'Letakkan di sini untuk menghapus tanggalnya.',
+  'Drop to start a new post': 'Lepaskan untuk membuat posting baru',
+  'Drop to start a new post on {day}': 'Lepaskan untuk membuat posting baru pada {day}',
 
   // Above the weeks
   'Previous month': 'Bulan sebelumnya',

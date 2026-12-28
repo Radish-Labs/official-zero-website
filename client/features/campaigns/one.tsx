@@ -361,10 +361,11 @@ function Posts({ data, add }: { data: CampaignPageData; add?: () => void }) {
                 <strong className="lines2">{post.title || post.excerpt || t('Without text')}</strong>
                 <small>
                   <PlatformIcon platform={post.platform} size={13} named />
-                  <span className="clip">
-                    {t(STATUS[post.board].label)}
-                    {day(post) ? ` · ${dayLabel(dayOf(day(post)!), l, today())}` : ''}
-                  </span>
+                  <span className="clip">{post.handle}</span>
+                </small>
+                <small className="clip">
+                  {t(STATUS[post.board].label)}
+                  {day(post) ? ` · ${dayLabel(dayOf(day(post)!), l, today())}` : ''}
                 </small>
               </Link>
             </li>

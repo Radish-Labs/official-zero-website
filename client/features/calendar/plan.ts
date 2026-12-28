@@ -39,6 +39,25 @@ export function matches(post: PostCard, f: Filters, ids?: Set<string>): boolean 
   return words.every((word) => text.includes(word))
 }
 
+/**
+ * The name of an account in two parts: 'zerofoods.' and 'resep'. Where there is little room the first part gives way and the second one
+ * stays, because it tells this account from the others of its network. An account that is alone there needs no second part.
+ */
+export function inTwo(handle: string, others: string[]): [head: string, tail: string] {
+  const letters = [...handle]
+  /** As many letters as this name shares with the start of another one. */
+  const same = Math.max(0, ...others.map((other) => {
+    const twin = [...other]
+    const at = letters.findIndex((letter, i) => letter.toLowerCase() !== twin[i]?.toLowerCase())
+    return at < 0 ? letters.length : at
+  }))
+  // At least three letters stay, or the whole word when it begins close by. The first letter that differs is always among them.
+  const from = Math.min(same, letters.length - 3)
+  const mark = letters.findLastIndex((letter, i) => i <= from && i >= from - 4 && /[\s._-]/.test(letter))
+  const cut = mark > 0 ? Math.min(mark + 1, same) : from
+  return cut < 3 ? [handle, ''] : [letters.slice(0, cut).join(''), letters.slice(cut).join('')]
+}
+
 /** Posts by day, each day in the order of the clock. */
 export function byDay(posts: PostCard[]): Map<Day | '', PostCard[]> {
   const out = new Map<Day | '', PostCard[]>()

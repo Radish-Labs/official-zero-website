@@ -42,6 +42,7 @@
 .ov-best .thumb { flex: none; width: 46px; height: 46px; border-radius: 12px; }
 .ov-best .thumb-mark { display: none; }
 .ov-best small svg { width: 12px; height: 12px; }
+.ov-best .ov-seen { flex: none; }
 .ov-times, .ov-amount { display: flex; flex: none; flex-direction: column; align-items: flex-end; }
 .ov-times b, .ov-amount b { font: 600 14px/1.3 var(--so-mono); font-variant-numeric: tabular-nums; }
 .ov-times small, .ov-amount small { font-size: 11px; }

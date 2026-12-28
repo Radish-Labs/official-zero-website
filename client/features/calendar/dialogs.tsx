@@ -83,10 +83,10 @@ export function DayPanel({ day, posts, streams, streamLink, tools, anchor, canCr
   const list = (
     <div className="pl-list">
       {streams.map((stream) => (
-        <StreamItem key={stream.id} stream={stream} link={streamLink(stream)} wide />
+        <StreamItem key={stream.id} stream={stream} link={streamLink(stream)} others={tools.others(stream)} wide />
       ))}
       {posts.map((post) => (
-        <Item key={post.id} post={post} look="row" now={tools.now} href={tools.link(post)} named waits={tools.waits(post.id)} held={tools.held === post.id} onOpen={tools.open} onMenu={tools.menu} />
+        <Item key={post.id} post={post} look="row" now={tools.now} href={tools.link(post)} others={tools.others(post)} waits={tools.waits(post.id)} held={tools.held === post.id} onOpen={tools.open} onMenu={tools.menu} />
       ))}
       {!posts.length && !streams.length && <Empty small icon="calendar" title={day < today ? t('Nothing went out on this day.') : t('Nothing is planned on this day.')} />}
     </div>

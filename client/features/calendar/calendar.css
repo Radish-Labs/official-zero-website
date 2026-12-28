@@ -18,7 +18,11 @@
 .pl-when b { color: var(--so-ink); font: 600 1em/1 var(--so-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .pl-when.is-late b { color: var(--so-red); }
 .pl-when .spin { width: 11px; height: 11px; border-width: 1.5px; }
-.pl-handle { flex: 0 1 auto; color: var(--so-ink3); }
+/* The network and the account. In little room the name keeps its last part, which tells it from the other accounts there. */
+.pl-account { display: flex; align-items: center; min-width: 0; color: var(--so-ink3); white-space: pre; }
+.pl-account > svg { flex: none; width: 12px; height: 12px; margin-right: 4px; }
+.pl-account > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pl-account > span:not(:last-child) { flex-shrink: 1000; min-width: 1.25em; }
 .pl-title { overflow: hidden; }
 .pl-foot { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pl-more { position: absolute; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--so-raise); color: var(--so-ink); }
@@ -37,13 +41,14 @@
 .pl-post.is-cell .thumb-mark svg { width: 8px; height: 8px; }
 .pl-post.is-cell .pl-text { gap: 3px; padding-top: 1px; font-size: 11px; line-height: 1.3; }
 .pl-post.is-cell .pl-when { gap: 4px; height: 14px; font-size: 11.5px; }
-.pl-post.is-cell .pl-when > svg { width: 12px; height: 12px; }
 .pl-post.is-cell .pl-title { color: var(--so-ink2); text-overflow: ellipsis; white-space: nowrap; }
 .pl-post.is-cell .pl-foot { min-height: 15px; font-size: 10.5px; letter-spacing: -0.012em; }
 .pl-post.is-cell .pl-foot .tag { height: 15px; padding: 0 5px; border-radius: 5px; font-size: 9.5px; }
 .pl-post.is-cell .pl-state { gap: 4px; }
 .pl-post.is-cell .pl-state .dot { width: 6px; height: 6px; }
-.pl-post.is-cell .pl-code, .pl-post.is-cell .pl-handle { display: none; }
+.pl-post.is-cell .pl-code { display: none; }
+.pl-post.is-cell .pl-account { grid-column: 1 / -1; margin-top: 2px; font-size: 10.5px; line-height: 14px; letter-spacing: -0.012em; }
+.pl-post.is-cell .pl-account > svg { width: 11px; height: 11px; }
 .pl-post.is-cell .pl-ask { grid-column: 1 / -1; margin-top: 3px; font-size: 10.5px; line-height: 1.3; }
 .pl-post.is-cell .pl-ask svg { width: 11px; height: 11px; }
 /* Narrow days: the status gets a line of its own under the picture, and nothing runs over the edge. */
@@ -55,21 +60,21 @@
   .pl-post.is-cell .pl-when { gap: 3px; margin-top: 1px; }
   .pl-post.is-cell .pl-title { display: -webkit-box; overflow: hidden; font-size: 10.5px; line-height: 12.5px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .pl-post.is-cell .pl-foot { grid-column: 1 / -1; min-height: 17px; }
+  .pl-post.is-cell .pl-account { margin-top: 0; }
 }
 @container day (max-width: 93px) {
-  .pl-post.is-cell .pl-when { flex-wrap: wrap; align-content: start; height: auto; font-size: 11px; line-height: 13px; }
-  .pl-post.is-cell .pl-when > b { flex-basis: 100%; }
+  .pl-post.is-cell .pl-when { font-size: 11px; }
   .pl-post.is-cell .pl-title { display: none; }
 }
 /* A tablet with the sidebar open: the picture on top, and everything else below it. */
 @container day (max-width: 80px) {
   .pl-post.is-cell .pl-open { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .pl-post.is-cell .thumb { grid-row: auto; width: 100%; height: auto; aspect-ratio: 1; }
-  .pl-post.is-cell .pl-foot { padding-right: 0; }
   .pl-post.is-cell .pl-more { display: none; }
 }
-@container day (min-width: 158px) {
-  .pl-post.is-cell .pl-code, .pl-post.is-cell .pl-handle { display: block; }
+/* Only here is there room for the whole status and the campaign in one line. */
+@container day (min-width: 188px) {
+  .pl-post.is-cell .pl-code { display: block; letter-spacing: -0.03em; }
   .pl-post.is-cell .pl-state { flex: 1; }
 }
 
@@ -79,16 +84,25 @@
 .pl-post.is-tall .thumb-mark { top: 5px; right: 5px; }
 .pl-post.is-tall .pl-text { gap: 3px; padding: 0 3px; font-size: 11.5px; line-height: 1.35; }
 .pl-post.is-tall .pl-when { font-size: 12px; }
-.pl-post.is-tall .pl-when > svg { width: 13px; height: 13px; }
 .pl-post.is-tall .pl-title { display: -webkit-box; overflow-wrap: anywhere; color: var(--so-ink); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .pl-post.is-tall .pl-foot { flex-wrap: wrap; gap: 3px 7px; font-size: 11px; }
-.pl-post.is-tall .pl-handle { display: none; }
-.pl-post.is-tall .pl-ask { padding: 0 3px; font-size: 11px; }
-@container day (min-width: 168px) { .pl-post.is-tall .pl-handle { display: block; } }
+.pl-post.is-tall .pl-account { margin-top: -4px; padding: 0 3px; font-size: 11px; line-height: 1.35; }
+.pl-post.is-tall .pl-ask { align-items: baseline; padding: 0 3px; font-size: 11px; line-height: 1.35; }
+.pl-post.is-tall .pl-ask > svg { flex: none; translate: 0 2px; }
+.pl-post.is-tall .pl-ask > .clip { white-space: normal; }
+/* The first words of a post without a picture stand at the bottom, away from the menu button. */
+.pl-post.is-tall .pl-words { place-items: end start; }
+@container day (max-width: 115px) {
+  /* Beside the menu button there is no room for it. */
+  .pl-post.is-tall .thumb-mark { top: auto; bottom: 5px; }
+  .pl-post.is-tall .pl-account { padding-right: 0; font-size: 10.5px; letter-spacing: -0.012em; }
+  .pl-post.is-tall .pl-account > svg { width: 11px; height: 11px; margin-right: 3px; }
+}
 @container day (max-width: 93px) {
   .pl-post.is-tall .pl-open { padding: 2px 1px 6px; }
-  .pl-post.is-tall .pl-text { padding: 0; }
+  .pl-post.is-tall :is(.pl-text, .pl-account) { padding: 0; }
   .pl-post.is-tall .pl-title { font-size: 11px; }
+  .pl-post.is-tall .pl-words > span { -webkit-line-clamp: 3; }
   .pl-post.is-tall .pl-foot { font-size: 10.5px; }
   .pl-post.is-tall .pl-state { gap: 4px; }
 }
@@ -101,7 +115,7 @@
 .pl-post.is-row .pl-words > span { font-size: 9px; -webkit-line-clamp: 5; }
 .pl-post.is-row .pl-text { gap: 4px; align-self: center; font-size: 13.5px; line-height: 1.35; }
 .pl-post.is-row .pl-when { gap: 6px; font-size: 12.5px; }
-.pl-post.is-row .pl-when > svg { width: 14px; height: 14px; }
+.pl-post.is-row .pl-account > svg { width: 14px; height: 14px; margin-right: 5px; }
 .pl-post.is-row .pl-title { color: var(--so-ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .pl-post.is-row .pl-foot { gap: 9px; font-size: 12px; }
 .pl-post.is-row .pl-state { gap: 7px; }
@@ -114,12 +128,14 @@ html[data-device='computer'] .pl-open:hover, html[data-device='computer'] .pl-po
 html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { top: 6px; left: 6px; width: 20px; height: 20px; background: rgba(0, 0, 0, 0.68); color: #fff; opacity: 0; transition: opacity 0.15s; }
 html[data-device='computer'] .pl-post.is-tall .pl-more { top: 9px; left: 9px; width: 26px; height: 26px; }
 html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-more[aria-expanded='true'] { opacity: 1; }
-/* Tablets have no pointer that hovers, so the button is always there and has room for a finger. In a small day it stands beside the
-   status, where it covers nothing. */
+/* Tablets have no pointer that hovers, so the button is always there and has room for a finger. In a small day it stands where no words
+   are: beside the time, at the end of the line that a narrow day gives the status, and under the time where the title gives way. */
 @media (hover: none) {
   html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more { opacity: 1; }
-  html[data-device='computer'] .pl-post.is-cell .pl-more { inset: auto 0 2px auto; width: 22px; background: transparent; color: var(--so-ink3); }
-  .pl-post.is-cell .pl-foot { padding-right: 24px; }
+  html[data-device='computer'] .pl-post.is-cell .pl-more { top: 2px; right: 0; left: auto; width: 22px; background: transparent; color: var(--so-ink3); }
+  .pl-tray .pl-title { padding-right: 20px; }
+  @container day (max-width: 115px) { html[data-device='computer'] .pl-post.is-cell .pl-more { top: 45px; } }
+  @container day (max-width: 93px) { html[data-device='computer'] .pl-post.is-cell .pl-more { top: 22px; } }
   html[data-device='computer'] .pl-post:is(.is-cell, .is-tall) .pl-more::after { content: ''; position: absolute; inset: -8px; }
 }
 
@@ -131,10 +147,18 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
 .is-desk .pl-do .btn { flex: 1 1 auto; min-height: 42px; padding-inline: 13px; }
 
+.icb.pl-fold { color: var(--so-ink3); }
+.icb.pl-fold svg { width: 16px; height: 16px; }
+.pl-lead .pl-head { position: relative; }
+.pl-lead .pl-fold { position: absolute; top: -1px; right: -6px; }
+.pl-lead .pl-head h2 { padding-right: 30px; }
+
 /* In a narrow window the same things go above the weeks. */
-.pl.is-narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.pl:is(.is-narrow, .is-folded) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .pl-band { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-width: 0; padding: 14px 16px 12px 24px; border-bottom: 1px solid var(--so-line); }
-.pl-band .pl-head { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.pl-band .pl-head { display: flex; flex: 1 1 100%; align-items: center; gap: 7px; }
+.pl-band .pl-head > div:not(.pl-do) { flex: 1 1 auto; min-width: 0; }
+.pl-band .pl-fold { margin-left: -8px; }
 .pl-band .pl-do { flex: none; flex-wrap: nowrap; margin: 0; }
 .pl-band .pl-alert { flex: 0 1 auto; width: auto; max-width: 100%; min-height: 34px; margin: 0; padding: 0 9px 0 11px; border-radius: 999px; font-size: 12.5px; }
 .pl-band .pl-chips { flex: 1 1 340px; gap: 6px; min-width: 0; margin: 0 -16px 0 0; padding: 0 16px 0 0; scrollbar-width: none; }
@@ -145,6 +169,19 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-band:not(:has(.pl-alert)) .pl-undated { order: 3; }
 .pl-undated.is-over { border: 1px solid var(--so-ink); background: var(--so-raise); color: var(--so-ink); }
 .pl-band-wait { display: block; width: 100%; height: 88px; }
+/* Only the calendar: one line above it says what waits. In a narrow window, what is wrong and what has no date yet get a second one. */
+.is-folded .pl-band { gap: 8px 10px; padding: 9px 16px 9px 14px; }
+.is-folded .pl-band-wait { height: 40px; }
+.is-folded .pl-fold { margin-left: 0; }
+.is-folded .pl-head h2 { font-size: 17px; }
+.is-folded .pl-head p { display: none; }
+.is-desk.is-folded .pl-do .btn { min-height: 36px; }
+.is-folded .pl-alert > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl.is-folded:not(.is-narrow) .pl-band { flex-wrap: nowrap; }
+.pl.is-folded:not(.is-narrow) .pl-head { display: contents; }
+.pl.is-folded:not(.is-narrow) .pl-head > div:not(.pl-do) { flex: 1 0 auto; }
+.pl.is-folded:not(.is-narrow) .pl-undated { order: 3; margin-left: 0; }
+.pl.is-folded:not(.is-narrow) .pl-do { order: 4; }
 
 .pl-states { display: flex; flex-direction: column; gap: 10px; }
 .pl-states h3, .pl-wait h3, .pl-tray h3 { display: flex; align-items: center; gap: 7px; min-height: 22px; color: var(--so-ink3); font-size: 12px; font-weight: 500; }
@@ -184,7 +221,6 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-tray h3 { padding-left: 2px; color: var(--so-ink); font-size: 13px; font-weight: 600; }
 /* On a low screen the second row only peeks out, so that the lists above keep their room. */
 .pl-tray > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; max-height: clamp(84px, calc(100vh - 806px), 250px); margin: 4px -4px 0; overflow: hidden auto; }
-.pl-tray .pl-post.is-cell .pl-handle { display: block; font-size: 11px; }
 .pl-tray > p { padding: 16px 10px; border: 1px dashed var(--so-line2); border-radius: 14px; color: var(--so-ink3); font-size: 12.5px; text-align: center; }
 .pl-tray.is-over { background: var(--so-card); box-shadow: inset 0 0 0 1.5px var(--so-ink2); }
 .pl-bones { display: flex; flex-direction: column; gap: 10px; }
@@ -201,29 +237,25 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-month:hover { background: var(--so-card); }
 .pl-month h2 { font-size: 16.5px; font-weight: 650; letter-spacing: -0.02em; white-space: nowrap; }
 .pl-month svg { width: 14px; height: 14px; color: var(--so-ink3); }
-.pl-filters { flex: 0 1 auto; justify-content: flex-end; }
-.pl-filters .field { flex: 0 0 auto; }
-.pl-filters .select { width: 128px; min-height: 34px; padding: 0 28px 0 13px; background-position: right 9px center; border-color: var(--so-line2); }
+/* What somebody chose can have a long name. Then the lists get narrower, and so they do while somebody types. Nothing covers anything. */
+.pl-filters { flex: 0 1 auto; }
+.pl-filters .field { flex: 0 1 auto; min-width: 96px; }
+.pl-filters:has(.combo:focus-within) .field { flex-shrink: 100; }
+.pl-filters .select { width: 128px; min-height: 34px; padding: 0 25px 0 12px; background-position: right 8px center; border-color: var(--so-line2); }
 @supports (field-sizing: content) {
   .pl-filters .select { field-sizing: content; width: auto; max-width: 158px; }
 }
 .pl-filters .field.is-set .select { border-color: var(--so-ink2); font-weight: 600; }
-.pl-filters .combo { flex: 1 1 88px; min-width: 88px; max-width: 170px; }
-/* While somebody types, the field opens over its neighbour. */
-@container board (min-width: 861px) {
-  .pl-filters .combo { transition: margin-left 0.3s var(--so-ease), border-color 0.25s; }
-  .pl-filters .combo:focus-within { z-index: 2; max-width: none; margin-left: -124px; background: var(--so-panel); }
-}
+.pl-filters .combo { flex: 1 1 88px; min-width: 88px; max-width: 170px; transition: flex-basis 0.3s var(--so-ease), border-color 0.25s, box-shadow 0.25s; }
+.pl-filters .combo:focus-within { flex-basis: 170px; }
 .pl-filters .seg > button { padding: 0 12px; }
 .pl-filters .combo .icb { width: 26px; height: 26px; margin-right: -2px; }
 .pl-filters .combo input::-webkit-search-cancel-button { display: none; }
-@container board (max-width: 860px) {
+/* In less room the longer Indonesian words would be cut before anybody chooses anything. A window of 1440 px keeps one line. */
+@container board (max-width: 885px) {
   .pl-bar { flex-wrap: wrap; }
-  .pl-filters { flex: 1 1 100%; justify-content: flex-start; }
+  .pl-filters { flex: 1 1 100%; }
   .pl-filters .combo { max-width: none; }
-}
-@container board (max-width: 600px) {
-  .pl-filters { flex-wrap: wrap; }
 }
 
 .pl-found { display: flex; align-items: center; gap: 12px; flex: none; min-height: 44px; padding: 5px 16px 5px 20px; border-top: 1px solid var(--so-line); background: var(--so-card); font-size: 13px; }
@@ -272,36 +304,40 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-weeks.is-one .pl-day { gap: 4px; padding: 5px 5px 24px; border-bottom: 0; }
 @container board (max-width: 720px) { .pl-weeks.is-one .pl-day { padding-inline: 3px; } }
 
-@container board (min-width: 1180px) {
+@container board (min-width: 1200px) {
   .pl-post.is-cell .pl-open { grid-template-columns: 48px minmax(0, 1fr); }
   .pl-post.is-cell .thumb { width: 48px; height: 60px; }
   .pl-post.is-cell .pl-text { gap: 4px; padding-top: 2px; font-size: 12px; }
   .pl-post.is-cell .pl-when { font-size: 12.5px; }
-  .pl-post.is-cell .pl-foot { font-size: 11.5px; }
+  .pl-post.is-cell :is(.pl-foot, .pl-account) { font-size: 11.5px; }
   .pl-day { min-height: 144px; }
 }
 
 /* A live stream is not a post, so it looks like a note on the day. */
-.pl-stream { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; margin: 0 2px 3px; padding: 0 8px; border: 1px solid var(--so-line2); border-radius: 9px; color: var(--so-ink2); font-size: 11.5px; text-decoration: none; transition: border-color 0.2s, color 0.2s; }
+.pl-stream { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-width: 0; margin: 0 2px 3px; padding: 6px 8px; border: 1px solid var(--so-line2); border-radius: 9px; color: var(--so-ink2); font-size: 11.5px; text-decoration: none; transition: border-color 0.2s, color 0.2s; }
 .pl-stream:hover { border-color: var(--so-ink3); color: var(--so-ink); }
 .pl-stream svg { flex: none; width: 13px; height: 13px; }
 .pl-stream b { color: var(--so-ink); font: 600 11px/1 var(--so-mono); }
+.pl-stream > .clip { flex: 1; line-height: 13px; }
+.pl-stream .pl-account { flex-basis: 100%; font-size: 10.5px; line-height: 13px; }
+.pl-stream .pl-account > svg { width: 11px; height: 11px; }
 @container day (max-width: 115px) {
   .pl-date em { font-size: 11px; }
   .pl-day.is-today .pl-date i { display: none; }
-  .pl-stream { gap: 5px; margin-inline: 1px; padding: 0 6px; }
+  .pl-stream { column-gap: 5px; margin-inline: 1px; padding-inline: 6px; }
   .pl-stream > .clip { display: none; }
 }
 @container day (max-width: 93px) {
   .pl-date em, .pl-post.is-cell .pl-ask svg { display: none; }
   .pl-rest { padding: 0 4px; }
 }
-.pl-stream.is-tall { flex-wrap: wrap; gap: 4px 6px; height: auto; margin-inline: 0; padding: 6px 8px 7px; line-height: 1.3; }
+.pl-stream.is-tall { gap: 4px 6px; margin-inline: 0; padding: 6px 8px 7px; line-height: 1.3; }
 .pl-stream.is-tall > .lines2 { flex-basis: 100%; }
-.pl-stream.is-row { height: 44px; margin: 0 0 4px; padding: 0 12px; border-radius: 14px; font-size: 13.5px; }
-.pl-stream.is-row > .clip { flex: 1; }
+.pl-stream.is-row { flex-wrap: nowrap; height: 44px; margin: 0 0 4px; padding: 0 12px; border-radius: 14px; font-size: 13.5px; }
 .pl-stream.is-row b { margin-right: 4px; font-size: 12.5px; }
-.pl-stream.is-row svg { width: 16px; height: 16px; }
+.pl-stream.is-row > svg { width: 16px; height: 16px; }
+.pl-stream.is-row .pl-account { flex: 0 1 auto; max-width: 42%; font-size: 12.5px; line-height: 1.35; }
+.pl-stream.is-row .pl-account > svg { width: 14px; height: 14px; margin-right: 5px; }
 
 /* ---- Panels ---- */
 .pl-panel { width: 340px; }
@@ -332,6 +368,10 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-ghost > b { position: absolute; top: calc(100% + 11px); left: 50%; padding: 7px 12px; border-radius: 999px; background: var(--so-ink); color: var(--so-panel); font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; translate: calc(-50% + var(--nudge, 0px)) 0; }
 .pl-ghost.is-up > b { top: auto; bottom: calc(100% + 11px); }
 .pl-ghost > b.is-no { background: var(--so-danger-fill); color: #fff; }
+/* Files from the computer, above the page. */
+.pl-bring { position: fixed; right: 0; bottom: 24px; left: 0; z-index: 90; display: flex; align-items: center; gap: 9px; width: fit-content; max-width: calc(100vw - 32px); margin: 0 auto; padding: 11px 18px 11px 15px; border-radius: 999px; background: var(--so-ink); color: var(--so-panel); box-shadow: var(--so-sh2); font-size: 13.5px; font-weight: 600; pointer-events: none; animation: so-fade 0.2s both; }
+html[data-device='phone'] .pl-bring { bottom: calc(92px + var(--safe-b)); }
+.pl-bring svg { width: 16px; height: 16px; }
 html.pl-carrying, html.pl-carrying * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
 .pl-within { display: contents; }
 html.pl-carrying .pl-post .pl-more { opacity: 0 !important; }

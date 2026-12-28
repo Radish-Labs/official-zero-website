@@ -44,11 +44,13 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
   const strip = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
   const [cover, setCover] = useState(112)
+  /** With another width the days get another height, so the page is drawn again and keeps its day on top. */
+  const [, setWidth] = useState(0)
   const [away, setAway] = useState(false)
   c.scroller.current = () => null
 
   useLayoutEffect(() => {
-    const measure = () => strip.current && setCover(strip.current.offsetHeight)
+    const measure = () => strip.current && (setCover(strip.current.offsetHeight), setWidth(strip.current.offsetWidth))
     measure()
     const watcher = new ResizeObserver(measure)
     if (strip.current) watcher.observe(strip.current)
@@ -73,12 +75,12 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
     },
   })
   const frame = useRef(0)
-  const note = useRef(anchor.note)
-  note.current = anchor.note
+  const spot = useRef(anchor)
+  spot.current = anchor
   useEffect(() => {
     const scrolled = () => {
       cancelAnimationFrame(frame.current)
-      frame.current = requestAnimationFrame(() => (note.current(), (c.keep.anchor = anchor.now())))
+      frame.current = requestAnimationFrame(() => (spot.current.note(), (c.keep.anchor = spot.current.now())))
     }
     window.addEventListener('scroll', scrolled, { passive: true })
     return () => (cancelAnimationFrame(frame.current), window.removeEventListener('scroll', scrolled))
@@ -107,13 +109,14 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
   }, [c.days, today])
   const undated = c.days.get('') ?? []
 
-  const row = (post: PostCard) => <Item key={post.id} post={post} look="row" now={c.now} href={tools.link(post)} named waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
+  const row = (post: PostCard) => <Item key={post.id} post={post} look="row" now={c.now} href={tools.link(post)} others={tools.others(post)} waits={tools.waits(post.id)} held={tools.held === post.id} traded={tools.traded === post.id} from={tools.from === post.id} onOpen={tools.open} onMenu={tools.menu} />
   const section = (date: Day, posts: PostCard[], all = false) => {
     const streams = c.streams.get(date) ?? []
     const shown = all || posts.length <= FIT ? posts : posts.slice(0, FIT - 1)
     const goal = c.held?.day === date ? c.held.goal : undefined
+    const over = c.dayTools.bringing === date || (goal && goal.kind !== 'stay' && goal.kind !== 'trade' && goal.kind !== 'no')
     return (
-      <section key={date} className={cx('pl-date-row', date < today && 'is-past', date === today && 'is-today', !posts.length && !streams.length && 'is-empty', goal && goal.kind !== 'stay' && goal.kind !== 'trade' && (goal.kind === 'no' ? 'is-no' : 'is-over'))} data-mark={date} data-day={date} aria-label={fullDay(date, today)}>
+      <section key={date} className={cx('pl-date-row', date < today && 'is-past', date === today && 'is-today', !posts.length && !streams.length && 'is-empty', over && 'is-over', goal?.kind === 'no' && 'is-no')} data-mark={date} data-day={date} aria-label={fullDay(date, today)}>
         <header>
           <button type="button" data-still onClick={() => c.setMore({ day: date, anchor: null })}>
             <strong>{date === today ? t('Today') : date === addDays(today, 1) ? t('Tomorrow') : weekdayName(date, lang())}</strong>
@@ -124,7 +127,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
         {(shown.length > 0 || streams.length > 0) && (
           <div className="pl-list">
             {streams.map((stream) => (
-              <StreamItem key={stream.id} stream={stream} link={c.dayTools.streamLink(stream)} wide />
+              <StreamItem key={stream.id} stream={stream} link={c.dayTools.streamLink(stream)} others={tools.others(stream)} wide />
             ))}
             {shown.map(row)}
             {posts.length > shown.length && (
@@ -268,6 +271,7 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
     const posts = c.days.get(date) ?? []
     const streams = c.streams.get(date) ?? []
     const goal = c.held?.day === date ? c.held.goal : undefined
+    const over = c.dayTools.bringing === date || (goal && goal.kind !== 'stay' && goal.kind !== 'no')
     const [first] = posts
     const moment = first ? momentOf(first) : streams[0]?.startsAt
     return (
@@ -275,7 +279,7 @@ function Strip({ box, calendar: c, week, day, month, setMonth, to, flip }: { box
         key={date}
         type="button"
         data-day={date}
-        className={cx(date === today && 'is-today', date === day && 'is-here', date < today && 'is-past', out && 'is-out', goal && (goal.kind === 'no' ? 'is-no' : goal.kind !== 'stay' && 'is-over'))}
+        className={cx(date === today && 'is-today', date === day && 'is-here', date < today && 'is-past', out && 'is-out', over && 'is-over', goal?.kind === 'no' && 'is-no')}
         aria-label={[fullDay(date, today), tn(posts.length, '{n} post', '{n} posts'), streams.length > 0 && tn(streams.length, '{n} live stream', '{n} live streams')].filter(Boolean).join(', ')}
         aria-current={date === today ? 'date' : undefined}
         onClick={() => (setMonth(null), to(date))}

@@ -1,4 +1,5 @@
 import type { Seed } from './kit.ts'
+import { RECIPES } from './posts.ts'
 import { KEYS } from '../fakes/buffer.ts'
 import type { BrandId } from '../../shared/brands.ts'
 import type { Format, Platform } from '../../shared/platforms.ts'
@@ -51,13 +52,13 @@ export async function seed(kit: Seed) {
   const today = dayOf(kit.now)
 
   await go(kit.now - 12 * DAY)
-  const links: [BrandId, string, Record<string, Platform>][] = [
-    ['zero', addDays(today, 214), { ch_zero_ig: 'instagram', ch_zero_tt: 'tiktok', ch_zero_fb: 'facebook', ch_zero_yt: 'youtube' }],
-    ['jenang-gemi', addDays(today, 9), { ch_jg_ig: 'instagram', ch_jg_tt: 'tiktok', ch_jg_fb: 'facebook' }],
+  const links: [BrandId, string, Record<string, string>][] = [
+    ['zero', addDays(today, 214), { ch_zero_ig: 'ac_zero_ig', ch_zero_tt: 'ac_zero_tt', ch_zero_fb: 'ac_zero_fb', ch_zero_yt: 'ac_zero_yt', ch_zero_resep: RECIPES }],
+    ['jenang-gemi', addDays(today, 9), { ch_jg_ig: 'ac_jg_ig', ch_jg_tt: 'ac_jg_tt', ch_jg_fb: 'ac_jg_fb' }],
   ]
   for (const [brand, expiresOn, channels] of links) {
     const { id } = await connections.connect(kit.ctx(brand, 'manager'), { key: KEYS[brand], expiresOn })
-    connections.setChannels(kit.ctx(brand, 'manager'), id, { links: Object.entries(channels).map(([channelId, platform]) => ({ channelId, accountId: kit.account(brand, platform) })) })
+    connections.setChannels(kit.ctx(brand, 'manager'), id, { links: Object.entries(channels).map(([channelId, accountId]) => ({ channelId, accountId })) })
   }
 
   // What went out in the last two days.

@@ -75,6 +75,7 @@ const FIRST = () => ({
     ['ch_zero_tt', 'org_zero', 'tiktok', 'business', 'zerofoods.demo', 'ZERO'],
     ['ch_zero_fb', 'org_zero', 'facebook', 'page', 'ZERO Foods Demo', 'ZERO Foods'],
     ['ch_zero_yt', 'org_zero', 'youtube', 'account', 'zerofoods.demo', 'ZERO'],
+    ['ch_zero_resep', 'org_zero', 'instagram', 'business', 'zeroresep.demo', 'ZERO Resep'],
     ['ch_jg_ig', 'org_jg', 'instagram', 'business', 'jenanggemi.demo', 'Jenang Gemi'],
     ['ch_jg_tt', 'org_jg', 'tiktok', 'business', 'jenanggemi.demo', 'Jenang Gemi'],
     ['ch_jg_fb', 'org_jg', 'facebook', 'page', 'Jenang Gemi Demo', 'Jenang Gemi'],

@@ -11,7 +11,7 @@ import { Problem } from '../../server/core/errors.ts'
 import { indonesian } from '../../client/i18n/index.ts'
 import { calendar } from '../../client/i18n/calendar.ts'
 import { slotOn } from '../../shared/compose.ts'
-import { LONGEST, aim, byDay, daysOfWeek, inOrder, isLate, matches, momentOf, monthWeek, queue, stepDay, weeksBetween, widen, type Aim } from '../../client/features/calendar/plan.ts'
+import { LONGEST, aim, byDay, daysOfWeek, inOrder, inTwo, isLate, matches, momentOf, monthWeek, queue, stepDay, weeksBetween, widen, type Aim } from '../../client/features/calendar/plan.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
 import { BOARD, type PostCard } from '../../shared/posts.ts'
 import { DAY, MINUTE, addDays, at, clockOf, dayOf } from '../../shared/time.ts'
@@ -70,6 +70,10 @@ describe('the demo posts', () => {
     assert.ok(all.some((p) => p.proposal), 'somebody suggests another time')
     assert.ok(all.filter((p) => p.board === 'sent_back' || p.board === 'hold').every((p) => p.remark), 'and says why')
     assert.ok([...byDay(all).values()].some((day) => day.length >= 4 && momentOf(day[0]) !== null), 'one day is busy')
+  })
+  it('go to two accounts of the same network, so everybody sees that each post names its account', () => {
+    const instagram = new Set(wide(kit, 'zero').posts.filter((p) => p.platform === 'instagram' && p.scheduledAt! > NOW).map((p) => p.handle))
+    assert.deepEqual([...instagram].sort(), ['zerofoods.demo', 'zeroresep.demo'])
   })
   it('are live in the past, and nothing in the future is', () => {
     for (const brand of BRAND_IDS)
@@ -347,6 +351,34 @@ describe('filters and lists', () => {
     const past = '2026-12-27 10:00'
     assert.ok(isLate(post({ when: past }), NOW))
     assert.ok(!isLate(post({ when: past, delivery: 'live' }), NOW) && !isLate(post({ when: past, delivery: 'scheduled' }), NOW) && !isLate(post(), NOW))
+  })
+})
+
+describe('the name of an account where there is little room', () => {
+  it('keeps the end that tells it from the others of its network', () => {
+    assert.deepEqual(inTwo('zerofoods.resep', ['zerofoods.demo']), ['zerofoods.', 'resep'])
+    assert.deepEqual(inTwo('zerofoods.demo', ['zerofoods.resep']), ['zerofoods.', 'demo'])
+    assert.deepEqual(inTwo('ZERO Foods Bandung', ['ZERO Foods Demo', 'ZERO Foods Bali']), ['ZERO Foods ', 'Bandung'], 'whole words, also when they begin with the same letters')
+    assert.deepEqual(inTwo('kopisusu21', ['kopisusu22']), ['kopisus', 'u21'], 'at least three letters')
+    assert.deepEqual(inTwo('zerofoods', ['zerofoods.demo']), ['zerofo', 'ods'], 'one name is the start of the other')
+  })
+  it('stays in one piece when it is alone, or when its first letters are enough', () => {
+    assert.deepEqual(inTwo('zerofoods.demo', []), ['zerofoods.demo', ''])
+    assert.deepEqual(inTwo('zerofoods.demo', ['jenanggemi.demo', 'zfit.demo']), ['zerofoods.demo', ''])
+    assert.deepEqual(inTwo('zf', ['zfit']), ['zf', ''])
+  })
+  it('tells any two apart, also when nothing but the end fits', () => {
+    const names = ['zerofoods', 'zero.foods', 'zero_foods', 'zerofoods.id', 'zerofoods.demo', 'zerofoods.demo.resep', 'ZeroFoods.Resep', 'zeroresep.demo', 'ZERO Foods Demo', 'ZERO Foods Bandung', 'zero🍓', 'zero🍋', 'zfit.demo']
+    for (const name of names) {
+      const others = names.filter((other) => other !== name)
+      assert.equal(inTwo(name, others).join(''), name)
+      for (const other of others) {
+        const [[, mine], [, theirs]] = [inTwo(name, [other]), inTwo(other, [name])]
+        // Five letters fit everywhere, so such a short name is always there in full.
+        const whole = [...name].length <= 5
+        assert.ok(mine ? mine.toLowerCase() !== theirs.toLowerCase() : whole || name.slice(0, 3) !== other.slice(0, 3), `${name} and ${other} both end as “${mine}”`)
+      }
+    }
   })
 })
 
