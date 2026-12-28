@@ -100,7 +100,7 @@ Careful: this repository can go live by itself when something is merged into `ma
 
 **jenanggemi.com.** Next to the web root make `marketing-config.php` with the same line. After every new version of this website, open *Affiliate Profiles* in its admin dashboard once. That writes the affiliates' pages again; without it their buttons do nothing. This was so before, too.
 
-Then in Marketing: open a page, press **Preview**, publish it, look at it on the website. Take it offline again and check that it is gone. More in `docs/MARKETING-INTEGRATION.md` of each website.
+Then in Marketing: open a page, press **Preview**, publish it, look at it on the website. Take it offline again and check that it is gone. If the website says “Halaman belum bisa dibuka” or “Halaman sedang tidak tersedia”, look at PHP's extensions (hPanel → PHP Configuration): both websites need `dom` and `curl`. More in `docs/MARKETING-INTEGRATION.md` of each website.
 
 ## 4. Buffer
 
