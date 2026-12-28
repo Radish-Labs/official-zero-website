@@ -204,6 +204,7 @@ export function add(entries: Iterable<Entry>): Result {
   const cost = { product_cost: null as number | null, packing: null as number | null, variable_costs: null as number | null }
   const no_cost = { units: 0, net: 0 }
   const orders = new Map<string, OrderRecord>()
+  const feeless = new Set<string>()
   let goods = false
   let website = 0
   for (const e of entries) {
@@ -220,7 +221,10 @@ export function add(entries: Iterable<Entry>): Result {
       cost.packing = plus(cost.packing, e.packing)
       cost.variable_costs = plus(cost.variable_costs, e.variable_costs)
     }
-    if (e.order) orders.set(e.order.id, e.order)
+    if (e.order) {
+      orders.set(e.order.id, e.order)
+      if (e.variable_costs === null) feeless.add(e.order.id)
+    }
     if (e.channel === WEBSITE) website += e.sold - e.refunds
     if (e.source === 'sales') others = others === null || e.orders === null ? null : others + e.orders
   }
@@ -241,6 +245,7 @@ export function add(entries: Iterable<Entry>): Result {
     refunds,
     net_sales,
     ...cost,
+    unknown_fees: feeless.size,
     earned,
     ad_spend,
     campaign_costs,
@@ -278,7 +283,7 @@ export function group<K>(entries: Iterable<Entry>, key: (entry: Entry) => K | nu
 
 /** Takes away everything that shows a margin. The break-even ROAS is the margin in another form, so it goes too. */
 export function withoutCosts(result: Result): Result {
-  const { product_cost: _1, packing: _2, variable_costs: _3, earned: _4, contribution: _5, margin: _6, break_even_roas: _7, break_even_orders: _8, no_cost: _9, ...rest } = result
+  const { product_cost: _1, packing: _2, variable_costs: _3, earned: _4, contribution: _5, margin: _6, break_even_roas: _7, break_even_orders: _8, no_cost: _9, unknown_fees: _10, ...rest } = result
   return rest
 }
 

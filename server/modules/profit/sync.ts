@@ -7,7 +7,7 @@ import { BRAND_IDS } from '../../../shared/brands.ts'
 import type { Fresh } from '../../../shared/profit.ts'
 import { DAY, HOUR, MINUTE, addDays, addMonths, dayOf, monthOf, type Day } from '../../../shared/time.ts'
 import { creditOf, tagOf, campaignCode, type Known } from './attribution.ts'
-import { ExecutiveProblem, linkOf, readCompany, readOrders, readRefunds, readSales, readSpend, readStatus, sendCampaigns, type FeedCommitted, type FeedOrder, type FeedRefund, type FeedSale, type FeedSpend } from './executive.ts'
+import { ExecutiveProblem, linkOf, readCompany, readOrders, readRefunds, readSales, readSpend, readStatus, sendCampaigns, type FeedCommitted, type FeedGap, type FeedOrder, type FeedRefund, type FeedSale, type FeedSpend } from './executive.ts'
 
 /**
  * Keeps a copy of Executive's records. Nothing is added up over time: each run reads a whole period again and replaces what it covers,
@@ -71,6 +71,8 @@ async function work(app: App, { far }: { far?: boolean }): Promise<Outcome> {
         db.run('DELETE FROM ex_gaps')
         for (const g of rows) db.run('INSERT OR REPLACE INTO ex_gaps (id, brand_id, source, month, note, seen_at) VALUES (?, ?, ?, ?, ?, ?)', g.id, g.brand_id, g.source, g.month, g.note, seen)
       }
+      const start = salesStart(status.gaps)
+      if (start) setSetting(db, 'executive.sales_from', start, seen)
     })
     done('status', status.gaps.length)
   } catch (error) {
@@ -324,6 +326,17 @@ function cover(db: Db, part: PartId, from: Day, now: number) {
   all[part] = { from: joined && before.from < from ? before.from : from, at: now }
   setSetting(db, 'executive.coverage', JSON.stringify(all), now)
 }
+/**
+ * Older sales in Executive are totals that somebody typed in, and the sales per day do not have them. A gap names the first day after
+ * that. The day is remembered, because Executive stops mentioning it once those months are a year old.
+ */
+export function salesStart(gaps: Pick<FeedGap, 'id' | 'month' | 'note'>[]): Day | null {
+  const gap = gaps.find((g) => g.id === 'sales-history')
+  if (!gap) return null
+  const said = Date.parse(`${/\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/.exec(gap.note)?.[0]} UTC`)
+  if (!Number.isNaN(said)) return new Date(said).toISOString().slice(0, 10)
+  return gap.month ? addMonths(`${gap.month}-01`, 1) : null
+}
 /** The first day for which orders, refunds, sales and spend were all read, and on which Executive already knew something. */
 export function coveredFrom(db: Db): Day | null {
   const all = coverage(db)
@@ -331,7 +344,8 @@ export function coveredFrom(db: Db): Day | null {
   if (!parts.every(Boolean)) return null
   // Days before the first sale in Executive were read too, but a comparison with them would say nothing.
   const first = db.get<{ day: Day | null }>('SELECT min(day) AS day FROM (SELECT min(day) AS day FROM ex_orders WHERE gone_at IS NULL UNION ALL SELECT min(day) FROM ex_sales)')?.day
-  return [...(parts as Day[]), ...(first ? [first] : [])].reduce((a, b) => (a > b ? a : b))
+  const start = setting(db, 'executive.sales_from')
+  return [...(parts as Day[]), ...(first ? [first] : []), ...(start ? [start] : [])].reduce((a, b) => (a > b ? a : b))
 }
 
 export function freshnessOf(app: App): Fresh {

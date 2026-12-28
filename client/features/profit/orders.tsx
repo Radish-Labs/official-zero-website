@@ -163,10 +163,13 @@ function Order({ order: o, sees, start, give }: { order: OrderRow; sees: boolean
                     <th scope="row">{t('Packing')}</th>
                     <td>{o.packing == null ? idr(null) : idr(-o.packing)}</td>
                   </tr>
-                  {!!o.variable_costs && (
+                  {o.variable_costs !== 0 && (
                     <tr>
-                      <th scope="row">{t('Other costs per order')}</th>
-                      <td>{idr(-o.variable_costs)}</td>
+                      <th scope="row">
+                        {t('Other costs per order')}
+                        {o.variable_costs == null && <small className="faint">{t('payment fee not known yet')}</small>}
+                      </th>
+                      <td>{o.variable_costs == null ? idr(null) : idr(-o.variable_costs)}</td>
                     </tr>
                   )}
                   <tr className="is-total">

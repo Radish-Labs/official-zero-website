@@ -31,8 +31,10 @@ export type Result = {
   net_sales: number
   product_cost?: number | null
   packing?: number | null
-  /** null: Executive does not record payment fees and the like. */
+  /** null: nothing is known, see unknown_fees. */
   variable_costs?: number | null
+  /** Website orders whose payment fee Executive does not know yet. It is not in variable_costs. */
+  unknown_fees?: number
   /** net_sales − product cost − packing − other costs per order. Marketing is paid from this. */
   earned?: number | null
   ad_spend: number
@@ -88,6 +90,11 @@ export const EXECUTIVE_SAYS = [
   'No wallet entries from {a} to {b}. The import of this month may not be complete.',
   '{a} was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs.',
   '{a} was paid for ads from the wallet and is not booked in Accounting yet, so it is not in the costs. Other {b} ads booked in this month: {c}.',
+  '{a} was paid for affiliates from the wallet and is not booked in Accounting yet, so it is not in the costs.',
+  '{a} was paid for affiliates from the wallet and is not booked in Accounting yet, so it is not in the costs. Other {b} marketing booked in this month: {c}.',
+  'What the payment provider keeps is not recorded for {a} online orders, so it is not in the costs of those orders.',
+  'What the payment provider keeps is not recorded for 1 online order, so it is not in the costs of that order.',
+  'Sales before {a} are totals that were typed in, without orders behind them. Before that day the sales per day do not add up to Profit and Loss.',
   'The sales per day are {a} lower than Profit and Loss for this month.',
   'The sales per day are {a} higher than Profit and Loss for this month.',
   'The sales in Profit and Loss were last updated on {a}.',
