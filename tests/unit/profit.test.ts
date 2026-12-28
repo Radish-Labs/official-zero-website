@@ -301,6 +301,14 @@ describe('advice for a campaign', () => {
     assert.equal(advice.tone, 'amber')
     assert.match(advice.text, /cannot be traced/)
   })
+  it('says so when people bought only products of other brands', () => {
+    const only = (spent: number, others: number, status = 'active') => advise(add(entriesOf(records({ charges: spent ? [charge('a', spent)] : [] }))), { status, others })
+    assert.deepEqual(only(149_300, 45_000), { tone: 'amber', text: 'No order for this brand. It cost {spent} and sold {sold} for other brands.', vars: { spent: 149_300, sold: 45_000 } })
+    assert.equal(only(900_000, 45_000).tone, 'red')
+    assert.equal(only(900_000, 2_400_000).tone, 'amber')
+    assert.equal(only(149_300, 45_000, 'ended').tone, 'red')
+    assert.match(only(0, 45_000).text, /^It sold only products of other brands/)
+  })
   it('looks back at a campaign that is over', () => {
     assert.match(say(20, 100_000, 1_600_000, 'ended').text, /^Ended with a loss/)
     assert.match(say(20, 100_000, 100_000, 'ended').text, /Worth repeating/)
@@ -419,6 +427,21 @@ describe('the copy of Executive', () => {
     const other = pageOf(kit.ctx('zfit', 'manager'), week)
     assert.deepEqual(other.unassigned!.others, { count: 1, sold: 118_000 })
     assert.equal(other.campaigns.length, 0)
+  })
+  it('tells a campaign what it sold for other brands, also from an order without a product of its own', async () => {
+    const world = smallWorld()
+    world.orders = [feedOrder('Z-1', addDays(TODAY, -3), [feedLine('zfit', 118_000)], 'k7m2qd')]
+    world.refunds = []
+    const { kit, sync } = await room(world)
+    await sync(true)
+    const page = pageOf(kit.ctx('zero', 'manager'), week)
+    const [campaign] = page.campaigns
+    assert.deepEqual([campaign.code, campaign.others], ['ZERO-0002', { sold: 118_000, orders: 1 }])
+    assert.match(campaign.advice!.text, /^No order for this brand/)
+    // It stays out of the numbers of this brand, and its own brand has it.
+    assert.deepEqual([campaign.result.orders, campaign.result.sold, page.result.orders, page.result.sold], [0, 0, 0, 300_000])
+    assert.deepEqual(pageOf(kit.ctx('zfit', 'manager'), week).unassigned!.others, { count: 1, sold: 118_000 })
+    assert.equal(moneyByCampaign(kit.ctx('zero', 'manager'), week).get(campaign.id)!.advice!.text, campaign.advice!.text)
   })
   it('changes nothing when Executive says the same again', async () => {
     const { sync } = await room()

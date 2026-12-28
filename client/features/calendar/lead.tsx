@@ -70,7 +70,8 @@ export const GROUPS: { title: string; boards: BoardStatus[] }[] = [
   { title: 'Approval', boards: ['review', 'sent_back', 'hold', 'approved', 'draft'] },
   { title: 'Publishing', boards: ['scheduled', 'live', 'failed'] },
 ]
-export function States({ counts, changed, value, onChange }: { counts: Counts; changed: number; value: BoardStatus | ''; onChange: (value: BoardStatus | '') => void }) {
+/** Without `counts` nobody knows how many there are. */
+export function States({ counts, changed, value, onChange }: { counts: Counts | null; changed: number; value: BoardStatus | ''; onChange: (value: BoardStatus | '') => void }) {
   return (
     <div className="pl-states" role="group" aria-label={t('Show only')}>
       {GROUPS.map((group) => (
@@ -80,15 +81,15 @@ export function States({ counts, changed, value, onChange }: { counts: Counts; c
             {group.title === 'Publishing' && <Why label={t('Approved and published are two things')}>{t('Approving a post does not publish it. It waits until somebody schedules it, unless its account publishes approved posts by itself. “Scheduled” means that Buffer has the post and sends it at its time.')}</Why>}
           </h3>
           {group.boards.map((board) => {
-            const n = counts[board]
+            const n = counts?.[board]
             if (board === 'failed' && !n) return null
             return (
-              <button key={board} type="button" aria-pressed={value === board} disabled={!n && value !== board} onClick={() => onChange(value === board ? '' : board)}>
+              <button key={board} type="button" aria-pressed={value === board} disabled={n === 0 && value !== board} onClick={() => onChange(value === board ? '' : board)}>
                 <Dot {...STATUS[board]} />
                 <span>{statusWords(board, 'list')}</span>
-                {board === 'review' && n > 0 && changed > 0 && <em>{t('{n} changed', { n: changed })}</em>}
-                {board === 'approved' && n > 0 && <em>{t('not scheduled yet')}</em>}
-                <b>{n}</b>
+                {board === 'review' && !!n && changed > 0 && <em>{t('{n} changed', { n: changed })}</em>}
+                {board === 'approved' && !!n && <em>{t('not scheduled yet')}</em>}
+                <b>{n ?? '–'}</b>
               </button>
             )
           })}
@@ -99,14 +100,14 @@ export function States({ counts, changed, value, onChange }: { counts: Counts; c
 }
 
 /** The same as chips in one line, for phones and narrow windows. */
-export const StatusChips = ({ counts, value, onChange }: { counts: Counts; value: BoardStatus | ''; onChange: (value: BoardStatus | '') => void }) =>
+export const StatusChips = ({ counts, value, onChange }: { counts: Counts | null; value: BoardStatus | ''; onChange: (value: BoardStatus | '') => void }) =>
   GROUPS.flatMap((group) => group.boards).map(
     (board) =>
-      (counts[board] > 0 || value === board) && (
+      ((counts ? counts[board] > 0 : board !== 'failed') || value === board) && (
         <button key={board} type="button" className="chip" aria-pressed={value === board} onClick={() => onChange(value === board ? '' : board)}>
           <Dot {...STATUS[board]} />
           {statusWords(board, 'list')}
-          <b>{counts[board]}</b>
+          {counts && <b>{counts[board]}</b>}
         </button>
       ),
   )

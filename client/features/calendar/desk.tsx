@@ -209,6 +209,12 @@ export function CampaignFilter({ calendar: { campaigns, filters, setFilters }, s
   return <Select small={small} label={label} aria-label={label ? undefined : t('Campaign')} value={chosen?.id ?? ''} onChange={(campaign) => setFilters({ campaign })} options={campaigns.map((campaign) => ({ value: campaign.id, label: campaign.name }))} empty={t('All campaigns')} className={cx(filters.campaign && 'is-set')} />
 }
 
+export const SearchAgain = ({ calendar: { search } }: { calendar: Calendar }) => (
+  <Button small busy={search.loading} onClick={() => void search.reload()}>
+    {t('Try again')}
+  </Button>
+)
+
 /** What a filter found, also in weeks that are far away, and the way there. */
 function Found({ calendar: c, from, to, go }: { calendar: Calendar; from: Day; to: Day; go: (day: Day) => void }) {
   const { found, total, filters } = c
@@ -221,8 +227,10 @@ function Found({ calendar: c, from, to, go }: { calendar: Calendar; from: Day; t
   return (
     <div className="pl-found" role="status">
       <span className="clip">
-        {total === null ? (
-          (c.search.error?.message ?? t('Searching…'))
+        {c.lost ? (
+          c.search.error!.message
+        ) : total === null ? (
+          t('Searching…')
         ) : (
           <>
             <b>{total ? foundWords(filters, total) : t('No post fits these filters.')}</b>
@@ -231,6 +239,7 @@ function Found({ calendar: c, from, to, go }: { calendar: Calendar; from: Day; t
         )}
       </span>
       <span className="pl-found-go">
+        {c.lost && <SearchAgain calendar={c} />}
         <IconButton icon="up" small bare label={t('Earlier posts')} disabled={!before} onClick={() => before && go(before)} />
         <IconButton icon="down" small bare label={t('Later posts')} disabled={!after} onClick={() => after && go(after)} />
         <Button small icon="close" onClick={c.clear}>

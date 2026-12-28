@@ -6,7 +6,7 @@ import type { Remark, Result } from '../../../shared/profit.ts'
 import { NO_CAMPAIGN, WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { add, advise, againstGoal, blindSpend, entriesOf, group, withoutCosts, type Entry } from './contribution.ts'
-import { load } from './records.ts'
+import { load, soldForOthers } from './records.ts'
 import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit, unassignedOf, withoutCost } from './service.ts'
 import { comparable, freshnessOf, knownDays } from './sync.ts'
 
@@ -114,6 +114,7 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
   const until = missingAfter(ctx, span, known)
   const days = notesOf(dayRemarks(ctx, span))
   const parts = group(mine, (e) => e.campaignId ?? NO_CAMPAIGN)
+  const crossed = known ? soldForOthers(ctx.db, known, ctx.brand) : null
   const money = (id: string, status: string, goal: number | null): Money => {
     const entries = parts.get(id) ?? []
     const result = id === NO_CAMPAIGN ? brandResult(entries) : add(entries)
@@ -122,7 +123,7 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
     const out: Money = { values: known ? valuesOf(result, sees) : {}, known, until, complete: !notes.length, notes }
     if (!known) return out
     if (id === NO_CAMPAIGN) return { ...out, website: valuesOf(add(website(entries)), sees) }
-    const about = { status, blind: blindSpend(entries), until }
+    const about = { status, blind: blindSpend(entries), until, others: crossed!.get(id)?.sold }
     const advice = sees ? advise(result, about) : againstGoal(withoutCosts(result), about, goal)
     return { ...out, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) } } : {}), ...(sees ? { breakEvenRoas: result.break_even_roas } : {}) }
   }

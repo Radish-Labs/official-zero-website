@@ -70,6 +70,7 @@ const whole = (data: CampaignPageData) => ({
   ...data.campaign,
   links: data.links.map(brief),
   posts: data.posts.map((p) => ({ id: p.id, title: p.title, platform: p.platform, status: p.board, scheduledAt: p.scheduledAt, liveAt: p.liveAt })),
+  ...(data.postCount > data.posts.length ? { all_posts: data.postCount, more_posts: 'These are the posts closest to today. posts_list finds the others, with this campaign and a from and to date.' } : {}),
   pages: data.pages,
   period: data.span,
   confirmed_results: data.values,

@@ -107,7 +107,9 @@ export type CampaignEvent = { id: number; at: number; by: Stamp; action: string;
 export type CampaignPageData = {
   campaign: CampaignFull
   links: TrackLink[]
+  /** The posts closest to now, and how many there are in all. */
   posts: import('./posts.ts').PostCard[]
+  postCount: number
   pages: CampaignPage[]
   values: Values
   complete: boolean

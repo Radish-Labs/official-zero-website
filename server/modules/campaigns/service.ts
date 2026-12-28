@@ -279,7 +279,8 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
   const span = readPeriod({ from: input.from || (start < oldest ? oldest : start), to: input.to }, ctx.now, LONGEST)
   const links = linkRows(ctx, 'l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid', row.id)
   const results = resultsFor(ctx, span)
-  const posts = listPosts(ctx, { campaign: row.id, limit: 60, order: 'time' }).items
+  // The page lists the posts closest to now. What the networks say is about all of them.
+  const all = ctx.db.all<{ id: string }>('SELECT id FROM posts WHERE campaign_id=? AND brand_id=? AND deleted_at IS NULL', row.id, ctx.brand).map((p) => p.id)
   return {
     campaign: {
       ...toCard(row),
@@ -292,11 +293,12 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
       createdAt: row.created_at,
     },
     links: links.map((link) => ({ ...toLink(ctx, link), values: results.link(link) })),
-    posts,
+    posts: listPosts(ctx, { campaign: row.id, limit: 60, order: 'near' }).items,
+    postCount: all.length,
     pages: pagesOf(ctx, row.id),
     ...results.campaign(row.id, links),
     way: results.way(row.id, links),
-    estimates: estimatesOf(ctx, row.id, posts.map((p) => p.id), span),
+    estimates: estimatesOf(ctx, row.id, all, span),
     costs: costsOf(ctx, row, span),
     activity: activityOf(ctx, row.id),
     span,
