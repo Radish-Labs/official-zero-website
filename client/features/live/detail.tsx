@@ -245,7 +245,8 @@ function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number
       case 'begin':
         return can('create') ? <Button kind="main" tall icon="play" busy={busy} onClick={() => void act('clock', { on: true })}>{t('We have started')}</Button> : null
       case 'finish':
-        return can('create') ? <Button kind="main" tall icon="check" busy={busy} onClick={() => void act('clock', { on: false }, t('Good work. Write down the results while they are fresh.'))}>{t('We are done')}</Button> : null
+        // While the rundown runs, “Next step” is the main button. Towards the end this one is.
+        return can('create') ? <Button kind={live.rundown.length > 1 && now - (live.startedAt ?? now) < (live.minutes - 5) * MINUTE ? undefined : 'main'} tall icon="check" busy={busy} onClick={() => void act('clock', { on: false })}>{t('We are done')}</Button> : null
       case 'late':
         return can('create') ? (
           <>
@@ -696,9 +697,9 @@ function Rundown({ live, now, running, edit, move }: { live: LiveFull; now: numb
         {edit && !running && <IconButton icon="edit" label={t('Change the rundown')} small bare onClick={edit} />}
       </header>
       {running && from && (
-        <div className="lv-current" aria-live="polite">
+        <div className="lv-current">
           <small>{t('Now')}</small>
-          <strong>{from.what}</strong>
+          <strong aria-live="polite">{from.what}</strong>
           {from.sku && <span className="mono">{from.sku}</span>}
           <Meter value={Math.max(0, minute - from.at)} max={Math.max(1, ends - from.at)} tone={left < 0 ? 'amber' : undefined} label={t('Time for this step')} />
           <p>

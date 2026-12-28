@@ -50,7 +50,7 @@ export function useConnectAnswer() {
 
 export function ConnectionSheet({ close, only }: { close: () => void; only?: Provider }) {
   return (
-    <Sheet title={only ? t('Connect {platform}', { platform: nameOf(only) }) : t('Connections for live streams')} note={t('Only YouTube and Facebook let a dashboard run a live.')} close={close}>
+    <Sheet title={only ? t('Connect {platform}', { platform: nameOf(only) }) : t('Connections for live streams')} close={close}>
       <LiveConnections only={only} />
     </Sheet>
   )
@@ -67,6 +67,7 @@ export function LiveConnections({ only, back }: { only?: Provider; back?: string
     <Ready of={loaded}>
       {(data) => (
         <div className="stack loose">
+          <p className="lv-hint">{t('Only YouTube and Facebook let a dashboard run a live.')}</p>
           {data.services.filter((service) => !only || service.provider === only).map((service) => (
             <Service key={service.provider} service={service} back={back} />
           ))}

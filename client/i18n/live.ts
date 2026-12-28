@@ -2,6 +2,7 @@
 export const live: Record<string, string> = {
   // The list
   'Live stream': 'Live',
+  Lives: 'Live',
   'Plan a live': 'Rencanakan live',
   'Add the account first': 'Tambahkan akunnya dulu',
   'Lives work on YouTube, Facebook, TikTok, Instagram and Shopee. Add the account of this brand, then plan the first live.':
@@ -141,7 +142,6 @@ export const live: Record<string, string> = {
   'Go live': 'Mulai live',
   'A reviewer or manager goes live.': 'Penyetuju atau manajer yang memulai live.',
   'We have started': 'Kami sudah mulai',
-  'Good work. Write down the results while they are fresh.': 'Kerja bagus. Catat hasilnya selagi masih ingat.',
   'We are done': 'Kami sudah selesai',
   'Yes, write down the results': 'Ya, catat hasilnya',
   'No, it did not': 'Tidak jadi',
@@ -388,7 +388,7 @@ export const live: Record<string, string> = {
   '{time} behind the plan': 'terlambat {time}',
   'Next: {what}': 'Berikutnya: {what}',
   Back: 'Kembali',
-  'Next step': 'Langkah berikutnya',
+  'Next step': 'Lanjut',
   'Follow the clock again': 'Ikuti jam lagi',
   '{n} min': '{n} mnt',
   'There is no description yet.': 'Belum ada deskripsi.',
@@ -503,7 +503,7 @@ export const live: Record<string, string> = {
   'For example: most questions were about the taste. The bundle sold best after the tasting.': 'Contoh: kebanyakan bertanya soal rasa. Paket bundling paling laku setelah dicicipi.',
 
   // Connections
-  'Connections for live streams': 'Koneksi untuk live streaming',
+  'Connections for live streams': 'Koneksi live',
   'Only YouTube and Facebook let a dashboard run a live.': 'Hanya YouTube dan Facebook yang mengizinkan live dijalankan dari dashboard.',
   'TikTok, Instagram and Shopee': 'TikTok, Instagram, dan Shopee',
   'These lives start in the app of the platform. There is nothing to connect. Plan them here, and use the clock, the rundown and the results.':

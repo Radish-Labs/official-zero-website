@@ -31,17 +31,18 @@ function Lives() {
   const can = useCan()
   const [query, change] = useQuery()
   const list = useApi<List>(at('/live'))
+  const phone = usePhone()
   useConnectAnswer()
   const plan = query.get('plan')
   const setup = query.get('setup')
   const mayPlan = can('create') && !!list.data?.accounts
   return (
     <Page
-      title={t('Live streams')}
+      title={phone ? t('Lives') : t('Live streams')}
       actions={
         <>
           <Tool icon="plug" label={t('Connections')} onClick={() => change({ setup: 'all' }, { push: true })} />
-          {mayPlan && <Tool icon="plus" label={t('Plan a live')} main onClick={() => change({ plan: '1' }, { push: true })} />}
+          {mayPlan && <Tool icon="plus" label={t('Plan a live')} main={list.data?.next !== null} onClick={() => change({ plan: '1' }, { push: true })} />}
         </>
       }
     >

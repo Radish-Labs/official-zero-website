@@ -130,7 +130,7 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
         </>
       }
     >
-      <div className="lv-form">
+      <div className="lv-form is-numbers">
         {keys.map((key) => {
           const platform = live.results[key]?.source !== 'person' ? live.results[key] : undefined
           const label = key === 'live_minutes' ? t('Minutes on air') : t(METRICS[key].label)
