@@ -12,6 +12,9 @@ import { away, momentIn, momentOn, networkName } from './words.ts'
 export type Step = 'schedule' | 'publish-now' | 'retry' | 'take-back' | 'mark-posted' | 'let-go'
 type Props = { post: PostFull; account?: Account; may: boolean; doing: string; onStep: (step: Step, body?: object) => void; onDate: () => void }
 
+/** With this there is only one thing left to do, so nobody has to read the card first. */
+export const canSchedule = (post: PostFull, account: Account | undefined, now: number) => post.delivery === 'none' && post.canPublish.ok && !account?.auto && post.scheduledAt !== null && post.scheduledAt > now + 60_000
+
 /** Codes of a post at Buffer that wait for a person to post it by hand, or to look whether it is there. */
 const BY_HAND = ['reminded', 'no-link', 'unknown', 'off']
 /** Codes that are part of the normal way to Buffer. With any other code something is in the way. */
@@ -93,7 +96,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
       }
   }
   return (
-    <section className="rv-part rv-out" aria-live="polite">
+    <section className="rv-part rv-out" id="rv-publishing" tabIndex={-1} aria-live="polite">
       <div className="rv-part-head">
         <h3>{t('Publishing')}</h3>
       </div>

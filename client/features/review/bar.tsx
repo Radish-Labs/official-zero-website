@@ -63,12 +63,14 @@ type Props = {
   onAsk: (asking: Asking) => void
   onDecide: (decision: Decision, note?: string) => void
   onEdit: () => void
+  /** What comes after the approval. Only on a phone, where the card about publishing is below the edge of the screen. */
+  onward: { label: string; say: string; run: () => void; busy: boolean } | null
   /** Your own last decision, while it can still be taken back. */
   undo: { event: PostFull['events'][number]; run: () => void } | null
 }
 
 /** What can be decided about the post on the screen, or why not. */
-export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old, onNow, asking, onAsk, onDecide, onEdit, undo }: Props) {
+export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old, onNow, asking, onAsk, onDecide, onEdit, onward, undo }: Props) {
   const stop = blocks(post.issues)[0]
   // “done” is the short moment of the stamp: nothing can be pressed, and nothing needs to look busy.
   const busy = !!doing && doing !== 'done'
@@ -143,13 +145,18 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
       <div className="rv-acts">
         {line(
           <>
-            {t('Approved by {name}, {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })}
+            {onward ? onward.say : t('Approved by {name}, {when}.', { name: nameOf(post.approved?.by), when: post.approved ? ago(post.approved.at) : '' })}
             {takeBack}
           </>,
         )}
         <div>
           {hold}
           {back}
+          {onward && (
+            <Button key="onward" tall kind="main" busy={onward.busy} disabled={busy && !onward.busy} onClick={onward.run}>
+              {onward.label}
+            </Button>
+          )}
         </div>
       </div>
     )

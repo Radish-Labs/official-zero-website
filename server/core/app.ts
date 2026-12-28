@@ -36,7 +36,14 @@ export function createApp(config: Config, now: () => number = Date.now): App {
     attention: [],
     now,
     ctx: (actor, brand) => ({ app, db: app.db, actor, brand: brand as BrandId, now: now() }),
-    woke: () => app.jobs.wake(),
+    // The answer to a person is worth more than the background work, which gets its next chance with the next request.
+    woke: () => {
+      try {
+        app.jobs.wake()
+      } catch (error) {
+        app.log('error', 'The background work could not start', error)
+      }
+    },
     log(level, message, error) {
       if (config.mode === 'test' && level === 'info') return
       const text = error instanceof Error ? `${error.name}: ${error.message}` : error ? String(error) : ''

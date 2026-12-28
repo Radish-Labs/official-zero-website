@@ -19,7 +19,7 @@ import { PostPreview, isFull, slidesIn, togglePlay, useTheme } from '../previews
 import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type Decision } from './bar.tsx'
 import { CopyDialog, DateDialog, KeysDialog } from './dialogs.tsx'
 import { Details, State } from './details.tsx'
-import type { Step } from './publishing.tsx'
+import { canSchedule, type Step } from './publishing.tsx'
 import { nextToReview, undoable, wayBack } from './order.ts'
 import { useQueue } from './queue.ts'
 import { away, momentIn, momentOn, momentWords, networkName } from './words.ts'
@@ -496,6 +496,14 @@ export default function Place({ rest }: PlaceProps) {
       onOpen={(next) => (setPulled(false), open(next))}
     />
   )
+  const unsent = phone && can.approve && post?.status === 'approved' && (post.delivery === 'failed' || (post.delivery === 'none' && !(account?.auto && post.canPublish.ok)))
+  const onward = !unsent
+    ? null
+    : {
+        say: post.delivery === 'failed' ? t('It did not go out') : t('Approved, not published yet'),
+        busy: doing === 'schedule',
+        ...(canSchedule(post, account, Date.now()) ? { label: t('Schedule'), run: () => void publish('schedule') } : { label: t('Publishing'), run: () => go('rv-publishing') }),
+      }
   const decisions = post && (
     <Decide
       post={post}
@@ -511,6 +519,7 @@ export default function Place({ rest }: PlaceProps) {
       onAsk={(next) => Date.now() >= quiet.current && setAsking(next)}
       onDecide={decide}
       onEdit={() => setDialog('edit')}
+      onward={onward}
       undo={mineToUndo && { event: mineToUndo, run: () => undo(post.id, post.version) }}
     />
   )

@@ -59,6 +59,9 @@ async function worker() {
     } catch (error) {
       failed.push(job.name)
       console.log(`✗ ${job.name}\n    ${String(error.message ?? error).split('\n').slice(0, 14).join('\n    ')}\n    ${String(error.stack ?? '').split('\n').find((l) => l.includes('.journey.mjs'))?.trim() ?? ''}`)
+      // What the dashboard itself noticed. Without this a failure on its side looks like one of the page.
+      const noticed = (demo?.log() ?? '').split('\n').filter((l) => /error|exception/i.test(l) && !/ExperimentalWarning/.test(l)).slice(-6)
+      if (noticed.length) console.log('    The dashboard says:\n      ' + noticed.map((l) => l.slice(0, 600)).join('\n      '))
       const last = people.at(-1)
       if (last && pictures) await picture(last, resolve(pictures), `failed-${job.file.replace('.journey.mjs', '')}-${job.device}`).catch(() => {})
     } finally {
