@@ -18,17 +18,23 @@ const createStorage = (blocked = false) => {
   };
 };
 
+const ON = { status: 200, body: { ok: true, collect: COLLECT } };
+const OFF = { status: 200, body: { ok: false } };
 /** One browser: localStorage is shared by its tabs. */
-const createBrowser = ({ blocked = false, site = { status: 404 } } = {}) => ({ local: createStorage(blocked), blocked, site, beacons: [], requests: [] });
+const createBrowser = ({ blocked = false, site = OFF } = {}) => ({ local: createStorage(blocked), blocked, site, beacons: [], requests: [] });
 let copies = 0;
 
 /** Opens an address in a tab. Every page load gets its own copy of the module, like in a browser. */
-const openPage = async (browser, tab, address, { referrer = '', type = 'navigate', page = null } = {}) => {
+const openPage = async (browser, tab, address, { referrer = '', type = 'navigate', page = null, handoffs = [] } = {}) => {
   const url = new URL(address, 'https://zerofoods.id');
   tab.session ??= createStorage(browser.blocked);
   Object.assign(globalThis, {
     window: { location: url, localStorage: browser.local, sessionStorage: tab.session, crypto: globalThis.crypto, performance: { getEntriesByType: () => [{ type }] } },
-    document: { referrer, querySelector: (selector) => (selector === '[data-mk-page]' && page ? { dataset: page } : null) },
+    document: {
+      referrer,
+      querySelector: (selector) => (selector === '[data-mk-page]' && page ? { dataset: page } : null),
+      querySelectorAll: (selector) => (selector === '[data-mk-handoff]' ? handoffs : []),
+    },
     fetch: async (path) => {
       browser.requests.push(path);
       if (browser.site.status === 0) throw new TypeError('Failed to fetch');
@@ -46,17 +52,36 @@ const openPage = async (browser, tab, address, { referrer = '', type = 'navigate
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 5); });
 const stored = (browser) => JSON.parse(browser.local.values.get('mk_attribution_v1') || 'null');
 const events = async (browser) => (await Promise.all(browser.beacons.map(async ({ blob }) => JSON.parse(await blob.text()).events))).flat();
+const lines = async (browser) => (await events(browser)).map(({ event, brand, page }) => `${event} ${brand} ${page}`.trim());
 const landing = { mkPage: 'landing/kopi-tanpa-gula', mkBrand: 'zero', mkCollect: COLLECT };
 
 const tests = {
-  async 'a visit without a campaign link stores nothing and leaves the order as it was'() {
+  async 'without Marketing a visit without a campaign link stores nothing and leaves the order as it was'() {
     const browser = createBrowser();
-    const page = await openPage(browser, {}, '/?utm_source=google&utm_medium=cpc', { referrer: 'https://www.google.com/search?q=zero' });
-    assert.equal(browser.local.values.size, 0);
+    const tab = {};
+    const page = await openPage(browser, tab, '/?utm_source=google&utm_medium=cpc', { referrer: 'https://www.google.com/search?q=zero' });
+    assert.deepEqual([browser.local.values.size, tab.session.values.size], [0, 0]);
     assert.equal(page.getAttribution(), undefined);
     assert.equal(JSON.stringify({ items: [], attribution: page.getAttribution() }), '{"items":[]}');
     page.reportCart('syrup'); page.reportCheckout([{ productSlug: 'syrup' }], 'ZERO-1'); await settle();
-    assert.deepEqual([browser.requests, browser.beacons], [[], []], 'Nobody is asked and nothing is sent.');
+    assert.deepEqual([browser.requests, browser.beacons], [['/mk/site.json'], []], 'Only this website is asked, and nothing is sent.');
+    assert.deepEqual([browser.local.values.size, tab.session.values.size], [0, 0]);
+  },
+
+  async 'with Marketing every visit, cart and checkout counts, with or without a campaign link'() {
+    for (const [address, slug, brand] of [['/catalog/', 'syrup', 'zero'], ['/zfit/?utm_source=google', 'fiber-syrup', 'zfit']]) {
+      const browser = createBrowser({ site: ON });
+      const tab = {};
+      await openPage(browser, tab, address);
+      const page = await openPage(browser, tab, '/catalog/');
+      page.reportCart(slug); await settle();
+      page.reportCheckout([{ productSlug: slug }], 'ZERO-1'); await settle();
+      const sent = await events(browser);
+      for (const name of ['visit', 'cart', 'checkout']) assert.equal(sent.filter((event) => event.event === name && event.brand === brand).length, 1, `One ${name} for ${brand}.`);
+      assert.ok(sent.every((event) => event.link === '' && event.page === ''));
+      assert.equal(page.getAttribution(), undefined, 'The order says nothing, because there was no campaign.');
+      assert.deepEqual([browser.requests, browser.local.values.size], [['/mk/site.json'], 0], 'One question per tab, and nothing outlives it.');
+    }
   },
 
   async 'a campaign link is stored with every field of the agreement'() {
@@ -97,6 +122,16 @@ const tests = {
     assert.deepEqual([page.getAttribution().link, page.getAttribution().first_link], ['w4x5yz', 'k7m2qd']);
     now = START - DAY;
     assert.equal(page.getAttribution(), undefined, 'A time in the future is not trusted.');
+  },
+
+  async 'a clock that was ahead at the click does not lose the campaign'() {
+    for (const ahead of [60 * 1000, 3 * 60 * 60 * 1000, 23 * 60 * 60 * 1000]) {
+      const browser = createBrowser();
+      now = START + ahead;
+      const page = await openPage(browser, {}, '/?mk=k7m2qd');
+      now = START;
+      assert.equal(page.getAttribution()?.link, 'k7m2qd', `${ahead / 60000} minutes ahead.`);
+    }
   },
 
   async 'wrong codes, contact details and broken storage are ignored'() {
@@ -170,25 +205,51 @@ const tests = {
     for (const slug of ['fiber-syrup', 'syrup', 'acvs', 'drops']) page.reportCart(slug);
     page.reportProduct('acvs');
     page.reportCheckout([{ productSlug: 'syrup' }, { productSlug: 'fiber-syrup' }, { productSlug: 'acvs' }], 'ZERO-2'); await settle();
-    assert.deepEqual((await events(browser)).map(({ event, brand, link }) => `${event}:${brand}:${link}`), ['visit:zfit:', 'cart:zfit:', 'cart:zero:', 'product:zfit:', 'checkout:zero:', 'checkout:zfit:']);
+    assert.deepEqual((await events(browser)).map(({ event, brand, link }) => `${event}:${brand}:${link}`), ['visit:zfit:', 'cart:zfit:', 'visit:zero:', 'cart:zero:', 'product:zfit:', 'checkout:zero:', 'checkout:zfit:'],
+      'Every brand that has a cart or an order also has the visit.');
+  },
+
+  async 'a visit counts where it starts, and what follows for the landing page that was opened last'() {
+    const browser = createBrowser({ site: ON });
+    const tab = {};
+    let page = await openPage(browser, tab, '/p/kopi-tanpa-gula/', { page: landing });
+    page = await openPage(browser, tab, '/catalog/');
+    page.reportCart('acvs'); page.reportCart('syrup'); await settle();
+    page = await openPage(browser, tab, '/p/serat-harian/', { page: { ...landing, mkPage: 'landing/serat-harian', mkBrand: 'zfit' } });
+    page.reportCheckout([{ productSlug: 'acvs' }], 'ZERO-5'); await settle();
+    assert.deepEqual(await lines(browser), ['visit zero landing/kopi-tanpa-gula', 'visit zfit', 'cart zfit landing/kopi-tanpa-gula', 'cart zero landing/kopi-tanpa-gula', 'checkout zfit landing/serat-harian']);
+  },
+
+  async 'a button that leads straight to a marketplace or to WhatsApp counts here'() {
+    const browser = createBrowser();
+    const handoff = (href) => {
+      const link = new URL(href, 'https://zerofoods.id');
+      return { hostname: link.hostname, addEventListener: (type, listener) => { link[type] = listener; }, press: () => link.click() };
+    };
+    const [shop, chat, short] = ['https://www.tokopedia.com/zero', 'https://wa.me/6285842833973', '/go/k7m2qd'].map(handoff);
+    await openPage(browser, {}, '/p/serat-harian/', { page: { ...landing, mkPage: 'landing/serat-harian', mkBrand: 'zfit' }, handoffs: [shop, chat, short] });
+    for (const button of [shop, shop, chat, short]) button.press();
+    await settle();
+    assert.deepEqual(await lines(browser), ['visit zfit landing/serat-harian', ...Array(3).fill('handoff zfit landing/serat-harian')], 'The server already counts the way over /go/.');
   },
 
   async 'other pages ask this website once per tab where to report'() {
-    const browser = createBrowser({ site: { status: 200, body: { ok: true, collect: COLLECT } } });
+    const browser = createBrowser({ site: ON });
     const tab = {};
     await openPage(browser, tab, '/zfit/?mk=k7m2qd');
+    await openPage(browser, tab, '/catalog/');
     const page = await openPage(browser, tab, '/catalog/');
     page.reportCart('syrup'); await settle();
     assert.deepEqual(browser.requests, ['/mk/site.json']);
-    assert.deepEqual((await events(browser)).map(({ event, brand, page: from }) => [event, brand, from]), [['visit', 'zfit', ''], ['product', 'zfit', ''], ['cart', 'zero', '']]);
+    assert.deepEqual(await lines(browser), ['visit zfit', 'product zfit', 'visit zero', 'cart zero'], 'One visit for each brand, however many pages follow.');
     await openPage(browser, tab, '/?mk=w4x5yz');
     const sent = await events(browser);
-    assert.deepEqual([sent.length, sent.at(-1).event, sent.at(-1).link], [4, 'visit', 'w4x5yz'], 'A different campaign link starts a new visit.');
+    assert.deepEqual([sent.length, sent.at(-1).event, sent.at(-1).link], [5, 'visit', 'w4x5yz'], 'A different campaign link starts a new visit.');
     assert.notEqual(sent.at(-1).mark, sent[0].mark);
   },
 
   async 'without Marketing, or with Marketing down, the shop does not notice'() {
-    for (const status of [404, 500, 0]) {
+    for (const status of [200, 404, 500, 0]) {
       const browser = createBrowser({ site: { status, body: { ok: false } } });
       const tab = {};
       let page = await openPage(browser, tab, '/?mk=k7m2qd');

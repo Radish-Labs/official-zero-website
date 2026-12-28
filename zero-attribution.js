@@ -6,15 +6,18 @@ const STORAGE_KEY = 'mk_attribution_v1';
 const VISIT_KEY = 'mk_visit_v1';
 const SITE_ENDPOINT = '/mk/site.json';
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const CLOCK_SLACK_MS = 24 * 60 * 60 * 1000;
 const LINK_CODE = /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/;
 // Someone may put an e-mail address or a phone number in a campaign field. It is left out.
 const PERSONAL = /[^\s@]+@[^\s@]+\.[a-z]{2,}|(?:^|\D)(?:\+?62|0)8\d{7,11}(?!\d)/i;
 const ZFIT_PRODUCTS = ['fiber-syrup', 'acvs'];
 const PRODUCT_PAGES = { 'zero-syrup': 'zero', 'zero-drops': 'zero', 'zero-maple-topping': 'zero', zfit: 'zfit' };
+const ONCE_PER_VISIT = ['visit', 'product', 'cart'];
 
 // Used when the browser blocks storage: the link still counts on this page.
 let currentTouches = null;
 let currentVisit = null;
+let currentPage = '';
 let collector = Promise.resolve('');
 
 const clean = (value, length = 120) => {
@@ -46,7 +49,8 @@ const createMark = () => window.crypto?.randomUUID?.().replace(/-/g, '').slice(0
 
 const isFresh = (touch) => {
     const age = Date.now() - Number(touch?.at);
-    return age > -60000 && age < KEEP_MS;
+    // The clock of a phone can be ahead when the link is opened, and right again before the order.
+    return age > -CLOCK_SLACK_MS && age < KEEP_MS;
 };
 
 const referrerHost = () => {
@@ -103,7 +107,7 @@ export const captureAttribution = () => {
         write('localStorage', STORAGE_KEY, currentTouches);
 
         // Another campaign link in the same tab starts a new visit.
-        if (visit.links.at(-1) !== touchId(touch)) {
+        if (visit.links[visit.links.length - 1] !== touchId(touch)) {
             Object.assign(visit, { mark: createMark(), page: '', sent: [], links: [...visit.links, touchId(touch)].slice(-20) });
         }
         currentVisit = visit;
@@ -143,28 +147,38 @@ export const getAttribution = () => {
 const isAddress = (value) => typeof value === 'string' && /^https?:\/\/[^\s]+$/.test(value);
 const brandOf = (productSlug) => (ZFIT_PRODUCTS.includes(productSlug) ? 'zfit' : 'zero');
 
-// Where events go. Pages from the Marketing app carry the address. Other pages ask this website
-// once per tab, and only for a visitor who came through a campaign link. null: no reason to ask.
+// Where events go. Pages from the Marketing app carry the address. The other pages are plain files,
+// so they ask this website once per tab. An empty answer: Marketing is off.
 const findCollector = async (page, visit) => {
     if (isAddress(page?.dataset.mkCollect)) return page.dataset.mkCollect;
     if (typeof visit.collector === 'string') return visit.collector;
-    if (!getAttribution()?.link) return null;
-    const response = await fetch(SITE_ENDPOINT, { headers: { Accept: 'application/json' }, credentials: 'omit' });
+    const response = await fetch(SITE_ENDPOINT, { headers: { Accept: 'application/json' }, credentials: 'omit', priority: 'low' });
     const site = response.ok ? await response.json() : {};
     return isAddress(site.collect) ? site.collect : '';
 };
 
-const report = async (event, brands, once = true) => {
+const report = async (event, brands) => {
     try {
         const address = await collector;
         if (!address || !navigator.sendBeacon) return;
         const visit = readVisit();
-        const key = (brand) => (event === 'visit' ? event : `${event}:${brand}`);
-        const news = [...new Set(brands)].filter((brand) => !once || !visit.sent.includes(key(brand)));
-        // Without storage nobody could tell a second page from a second visit, so nothing is counted.
-        if (!news.length || !write('sessionStorage', VISIT_KEY, { ...visit, sent: once ? [...visit.sent, ...news.map(key)] : visit.sent })) return;
         const link = getAttribution()?.link || '';
-        const events = news.map((brand) => ({ event, link, page: visit.page || '', brand, mark: visit.mark }));
+        const sent = [...visit.sent];
+        const events = [];
+        const add = (name, brand, page) => {
+            const key = `${name}:${brand}`;
+            if (sent.includes(key)) return;
+            if (ONCE_PER_VISIT.includes(name)) sent.push(key);
+            events.push({ event: name, link, page: page || '', brand, mark: visit.mark });
+        };
+        // Both brands have their own numbers. Somebody who comes for ZERO and buys ZFIT is a visitor of ZFIT too,
+        // from the first thing of ZFIT that happens. A visit belongs to the page where it starts.
+        new Set(brands).forEach((brand) => {
+            add('visit', brand, currentPage);
+            add(event, brand, visit.page);
+        });
+        // Without storage nobody could tell a second page from a second visit, so nothing is counted.
+        if (!events.length || !write('sessionStorage', VISIT_KEY, { ...visit, sent })) return;
         // text/plain needs no permission request (preflight) from the browser.
         navigator.sendBeacon(address, new Blob([JSON.stringify({ events })], { type: 'text/plain' }));
     } catch {
@@ -172,21 +186,26 @@ const report = async (event, brands, once = true) => {
     }
 };
 
-// Counts this visit once per tab, and a product page when somebody opens one.
+// Counts this visit once per tab, a product page when somebody opens one, and the way to a marketplace or WhatsApp.
 export const initMarketingReports = () => {
     try {
         const page = document.querySelector('[data-mk-page]');
         const visit = readVisit();
-        if (page) visit.page = page.dataset.mkPage;
+        currentPage = page?.dataset.mkPage || '';
+        if (currentPage) visit.page = currentPage;
+        // null: no answer, so the next page asks again.
         collector = findCollector(page, visit).catch(() => null).then((address) => {
-            // Keep the answer for the next pages of this tab.
-            if (address !== null) write('sessionStorage', VISIT_KEY, { ...readVisit(), page: visit.page, collector: address });
+            // Keep the answer for the next pages of this tab. While Marketing is off, a visit without a campaign link leaves nothing behind.
+            if (address || (address === '' && read('sessionStorage', VISIT_KEY))) write('sessionStorage', VISIT_KEY, { ...readVisit(), page: visit.page, collector: address });
             return address;
         });
         const path = window.location.pathname.split('/')[1];
         const brand = page?.dataset.mkBrand || PRODUCT_PAGES[path] || 'zero';
-        report('visit', [brand]);
-        if (PRODUCT_PAGES[path]) report('product', [brand]);
+        report(PRODUCT_PAGES[path] ? 'product' : 'visit', [brand]);
+        // Links to /go/ are counted by the server. The other buttons lead straight to a marketplace or to WhatsApp.
+        document.querySelectorAll('[data-mk-handoff]').forEach((link) => link.addEventListener('click', () => {
+            if (link.hostname !== window.location.hostname) report('handoff', [brand]);
+        }));
     } catch {
         // Counting must never interrupt the storefront.
     }
@@ -198,5 +217,5 @@ export const reportCart = (productSlug) => report('cart', [brandOf(productSlug)]
 
 // Only an order that got a number counts. One order can hold products of both brands.
 export const reportCheckout = (cart, orderId) => (orderId
-    ? report('checkout', cart.map((item) => brandOf(item.productSlug)), false)
+    ? report('checkout', cart.map((item) => brandOf(item.productSlug)))
     : undefined);
