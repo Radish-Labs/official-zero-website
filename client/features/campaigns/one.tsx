@@ -203,6 +203,12 @@ function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) 
         ]}
       />
       {advice && <p className={cx('cp-advice', advice.tone && `t-${advice.tone}`)}>{say(advice)}</p>}
+      {data.others && v.orders ? (
+        <p className="soft cp-small cp-notes">
+          {t('It also sold {amount} for other brands.', { amount: idrShort(data.others.sold) })}
+          <Why label={t('Sold for other brands')}>{t('These products are not in the numbers above. They count for their own brand, and for none of its campaigns.')}</Why>
+        </p>
+      ) : null}
       {!data.complete && <p className="faint cp-small cp-notes">{data.notes.map(say).join(' ')}</p>}
     </>
   )

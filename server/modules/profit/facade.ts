@@ -40,8 +40,8 @@ export type Money = {
    * whether the campaign reaches the ROAS that the team set as its goal, and it is missing when there is none.
    */
   advice?: { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string> }
-  /** Only for a campaign, and only for people who may see profit. */
-  breakEvenRoas?: number | null
+  /** Only for a campaign: products of other brands that people bought after a click on it. They are in none of the values. */
+  others?: { sold: number; orders: number }
 }
 export type Freshness = { at: number | null; state: 'ok' | 'part' | 'failed' | 'never'; note: string }
 
@@ -123,9 +123,10 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
     const out: Money = { values: known ? valuesOf(result, sees) : {}, known, until, complete: !notes.length, notes }
     if (!known) return out
     if (id === NO_CAMPAIGN) return { ...out, website: valuesOf(add(website(entries)), sees) }
-    const about = { status, blind: blindSpend(entries), until, others: crossed!.get(id)?.sold }
+    const others = crossed!.get(id)
+    const about = { status, blind: blindSpend(entries), until, others: others?.sold }
     const advice = sees ? advise(result, about) : againstGoal(withoutCosts(result), about, goal)
-    return { ...out, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) } } : {}), ...(sees ? { breakEvenRoas: result.break_even_roas } : {}) }
+    return { ...out, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) } } : {}), ...(others ? { others } : {}) }
   }
   const campaigns = ctx.db.all<{ id: string; status: string; target_roas: number | null; archived_at: number | null }>('SELECT id, status, target_roas, archived_at FROM campaigns WHERE brand_id=?', ctx.brand)
   return new Map([...campaigns.map((c) => [c.id, money(c.id, c.archived_at ? 'ended' : c.status, c.target_roas)] as const), [NO_CAMPAIGN, money(NO_CAMPAIGN, '', null)]])

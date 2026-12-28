@@ -219,6 +219,7 @@ function resultsFor(ctx: Ctx, span: Span) {
       const gaps = [...money.notes, ...(links.length ? visits : [])]
       return { values, complete: !gaps.length, notes: money.known && values.ad_spend == null ? [...gaps, NO_SPEND] : gaps, advice: money.advice ?? null }
     },
+    others: (id: string): CampaignPageData['others'] => all.money.get(id)!.others ?? null,
     way: (id: string, links: Row[]): CampaignPageData['way'] => {
       const { visits = null, carts = null, checkouts = null, orders = null } = campaignIn(same, id, links)
       return { days, values: { visits, carts, checkouts, orders } }
@@ -297,6 +298,7 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
     postCount: all.length,
     pages: pagesOf(ctx, row.id),
     ...results.campaign(row.id, links),
+    others: results.others(row.id),
     way: results.way(row.id, links),
     estimates: estimatesOf(ctx, row.id, all, span),
     costs: costsOf(ctx, row, span),

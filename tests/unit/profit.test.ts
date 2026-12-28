@@ -441,7 +441,8 @@ describe('the copy of Executive', () => {
     // It stays out of the numbers of this brand, and its own brand has it.
     assert.deepEqual([campaign.result.orders, campaign.result.sold, page.result.orders, page.result.sold], [0, 0, 0, 300_000])
     assert.deepEqual(pageOf(kit.ctx('zfit', 'manager'), week).unassigned!.others, { count: 1, sold: 118_000 })
-    assert.equal(moneyByCampaign(kit.ctx('zero', 'manager'), week).get(campaign.id)!.advice!.text, campaign.advice!.text)
+    const money = moneyByCampaign(kit.ctx('zero', 'manager'), week).get(campaign.id)!
+    assert.deepEqual([money.advice!.text, money.others], [campaign.advice!.text, campaign.others])
   })
   it('changes nothing when Executive says the same again', async () => {
     const { sync } = await room()

@@ -76,6 +76,7 @@ const whole = (data: CampaignPageData) => ({
   confirmed_results: data.values,
   results_complete: data.complete,
   ...recommended(data.advice),
+  ...(data.others ? { also_sold_for_other_brands: data.others } : {}),
   notes: said(data.notes),
   from_visit_to_order: data.way,
   platform_estimates: { from_ad_accounts: data.estimates.ads, from_posts: data.estimates.posts, ...(data.estimates.typed.length ? { typed_by_hand: data.estimates.typed } : {}), note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.' },

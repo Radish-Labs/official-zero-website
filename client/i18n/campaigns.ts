@@ -336,6 +336,8 @@ export const campaigns: Record<string, string> = {
   'They claim more orders than we really got from these links.': 'Klaim mereka lebih banyak daripada pesanan yang benar-benar masuk dari link ini.',
   'Read {time}': 'Dibaca {time}',
   'Nothing yet. Numbers appear here once a post is live or somebody imports the results of an ad account.': 'Belum ada. Angka muncul setelah ada posting yang tayang atau hasil akun iklan diimpor.',
+  'Sold for other brands': 'Terjual untuk brand lain',
+  'These products are not in the numbers above. They count for their own brand, and for none of its campaigns.': 'Produk ini tidak masuk angka di atas. Produk ini dihitung untuk brand-nya sendiri, tetapi tidak untuk kampanye brand itu.',
   Posts: 'Posting',
   'All {n} in the calendar': 'Semua {n} di kalender',
   'Without text': 'Tanpa teks',
