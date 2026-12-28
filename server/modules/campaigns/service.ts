@@ -15,6 +15,7 @@ import { cleanUtm, defaultLabel, isLinkCode, kindOf, ownAddress, placeName, shop
 import { METRICS, isMetric, ratio, withRatios, type MetricKey, type Values } from '../../../shared/metrics.ts'
 import { isPlatform } from '../../../shared/platforms.ts'
 import { addDays, dayOf, isDay, monthOf, type Day } from '../../../shared/time.ts'
+import { cut } from '../../../shared/text.ts'
 
 const NOBODY: Stamp = { type: 'system', id: 'system', name: '' }
 const MANY = 60
@@ -627,7 +628,7 @@ function insertLinks(ctx: Ctx, campaign: Row, list: NewLink[], fixed: Fixed[] = 
     const wanted = cleanLabel(item.label ?? '') || defaultLabel({ placement, platform, creative: asset?.title })
     // Two links with one name cannot be told apart in a table.
     let label = wanted
-    for (let n = 2; taken.has(label.toLowerCase()); n++) label = `${wanted.slice(0, 76)} ${n}`
+    for (let n = 2; taken.has(label.toLowerCase()); n++) label = `${cut(wanted, 76)} ${n}`
     taken.add(label.toLowerCase())
     const utm = utmFor({ placement, platform, campaignCode: campaign.code, creative: asset?.title, account: account?.handle, label })
     if (item.utm?.source) utm.source = cleanSource(item.utm.source)

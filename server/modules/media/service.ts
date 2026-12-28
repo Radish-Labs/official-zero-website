@@ -116,7 +116,7 @@ export function changeAsset(ctx: Ctx, id: string, input: { title?: string; alt?:
     ctx.db.run(
       'UPDATE assets SET title=?, alt=?, tags=?, archived_at=? WHERE id=?',
       cut((input.title ?? row.title).trim(), 200) || row.title,
-      (input.alt ?? row.alt).trim().slice(0, 1000),
+      cut((input.alt ?? row.alt).trim(), 1000),
       input.tags ? JSON.stringify([...new Set(input.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 20)) : row.tags,
       input.archived === undefined ? row.archived_at : input.archived ? ctx.now : null,
       id,
@@ -252,7 +252,7 @@ export function addFile(ctx: Ctx, file: string, name: string, meta: { alt?: stri
       found.codec,
       found.audio == null ? null : found.audio ? 1 : 0,
       cut(meta.title || cleanName(name).replace(/\.\w{2,5}$/, ''), 200),
-      (meta.alt ?? '').slice(0, 1000),
+      cut(meta.alt ?? '', 1000),
       JSON.stringify(meta.tags ?? []),
       typeof by === 'string' ? by : JSON.stringify(by),
       ctx.now,

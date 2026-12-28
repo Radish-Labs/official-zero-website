@@ -318,7 +318,7 @@ function cleaned(ctx: Ctx, platform: LivePlatform, input: Partial<PlanInput>, be
     out.minutes = minutes
   }
   check(rule.longest === null || minutes <= rule.longest, 'A live on {platform} can last {max} minutes at most.', 400, { platform: rule.name, max: rule.longest ?? 0 })
-  if (input.host !== undefined) out.host = line(input.host).slice(0, 80)
+  if (input.host !== undefined) out.host = cut(line(input.host), 80)
   if (input.privacy !== undefined || !before) {
     const privacy = input.privacy ?? 'public'
     check(rule.privacy.includes(privacy), 'A live on {platform} is always public.', 400, { platform: rule.name })

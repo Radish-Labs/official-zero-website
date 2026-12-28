@@ -128,7 +128,7 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
               {host} › {path.split('/').filter(Boolean).join(' › ')}
             </small>
             <strong>{title ? `${size(title) > 62 ? cut(title, 60).trimEnd() + '…' : title}` : t('No title yet')}</strong>
-            <p>{about ? (size(about) > 160 ? about.slice(0, 157).trimEnd() + '…' : about) : t('No description yet')}</p>
+            <p>{about ? (size(about) > 160 ? cut(about, 157).trimEnd() + '…' : about) : t('No description yet')}</p>
           </div>
           <TextField label={t('Title for Google')} value={doc.seo.title} maxLength={150} placeholder={doc.title} count={`${size(title)} / 60`} onChange={(v) => seo({ title: v }, 'seo.title')} hint={t('Leave it empty to use the title of the page.')} />
           <TextArea label={t('Description for Google')} value={doc.seo.description} maxLength={400} rows={2} placeholder={doc.summary} count={`${size(about)} / 160`} onChange={(v) => seo({ description: v }, 'seo.description')} />
