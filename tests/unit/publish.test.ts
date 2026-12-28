@@ -236,9 +236,10 @@ describe('never twice', () => {
     const full = await publish.schedulePost(w.ctx('approver'), id, version(w, id))
     assert.equal(full.delivery, 'unsure')
     assert.equal(w.fake.state.posts.length, 1)
-    await w.live(5 * MINUTE)
-    assert.equal(w.post(id).delivery, 'scheduled')
+    await w.live(15_000)
+    assert.equal(w.post(id).delivery, 'scheduled', 'the good news does not take a minute')
     assert.equal(w.delivery(id).external_id, w.fake.state.posts[0].id)
+    await w.live(5 * MINUTE)
     assert.equal(w.asked('createPost'), 1)
   })
 
@@ -357,6 +358,40 @@ describe('only what was approved, to the account it was approved for', () => {
     await w.live(10 * MINUTE, 20_000)
     assert.equal(w.fake.state.posts.length, 0)
     assert.equal(w.post(id).delivery_code, 'unapproved')
+  })
+
+  // Several checks stand behind each other. Each one has to hold by itself.
+  for (const [what, sql] of [
+    ['is on hold', "UPDATE posts SET status='hold' WHERE id=?"],
+    ['was approved in another version', "UPDATE posts SET approved_revision=approved_revision+1 WHERE id=?"],
+    ['has another approved content', "UPDATE posts SET approved_digest='x', digest='x' WHERE id=?"],
+    ['was deleted', 'UPDATE posts SET deleted_at=1 WHERE id=?'],
+  ])
+    test(`a waiting post that ${what} is not sent`, async () => {
+      const w = await world()
+      const id = w.approved()
+      w.fake.control({ down: true })
+      await publish.schedulePost(w.ctx('approver'), id, version(w, id))
+      w.app.db.run(sql, id)
+      w.fake.control({ down: false })
+      await w.live(10 * MINUTE, 20_000)
+      assert.equal(w.fake.state.posts.length, 0)
+      assert.equal(w.asked('createPost'), 0)
+    })
+
+  test('an approval that is lost while the files are on their way counts too', async () => {
+    const w = await world()
+    const id = w.approved()
+    // Buffer takes a moment with the picture. In that moment somebody puts the post on hold.
+    w.fake.control({ fail: { op: 'upload', how: 'slow', ms: 400 } })
+    const click = publish.schedulePost(w.ctx('approver'), id, version(w, id))
+    await new Promise((done) => setTimeout(done, 150))
+    assert.equal(w.post(id).delivery, 'waiting')
+    w.app.db.run("UPDATE posts SET status='hold' WHERE id=?", id)
+    await click
+    await w.live(10 * MINUTE, 10_000)
+    assert.equal(w.asked('createPost'), 0)
+    assert.equal(w.fake.state.posts.length, 0)
   })
 
   test('an account that moved to another brand gets nothing', async () => {
@@ -610,12 +645,28 @@ describe('when Buffer says no', () => {
     await w.live(2 * HOUR + 5 * MINUTE, 30_000)
     assert.equal(w.post(id).delivery, 'failed')
     assert.equal(w.post(id).delivery_note, 'The account is restricted.')
+    const page = () => connections.page(w.ctx('manager')).deliveries.find((d) => d.postId === id)!
+    const wrong = page()
+    assert.equal(wrong.by.name, 'Dimas')
+    assert.deepEqual(wrong.steps.map((s) => s.state), ['done', 'done', 'done', 'wrong'])
+    assert.ok(wrong.steps[3].at! > wrong.steps[2].at!, 'the page says when it went wrong')
+
+    // The history belongs to whoever pressed the button, at the moment of pressing it.
     w.fake.control({ refusals: [] })
-    await publish.retryPost(w.ctx('approver'), id, version(w, id))
+    const pressed = w.app.now()
+    await publish.retryPost(w.ctx('manager'), id, version(w, id))
+    const again = page()
+    assert.equal(again.by.name, 'Sari')
+    assert.ok(again.steps[0].at! >= pressed && again.steps[2].at! >= pressed, 'no step shows the time of the first attempt')
+    assert.equal(again.steps[3].at, null)
     await w.live(2 * MINUTE)
     assert.equal(w.post(id).delivery, 'live')
     assert.equal(w.fake.state.posts.length, 1)
     assert.equal(w.asked('createPost'), 1)
+    assert.deepEqual(
+      w.app.db.all("SELECT kind, json_extract(actor, '$.name') AS name FROM post_events WHERE post_id=? AND kind IN ('queued','scheduled','failed','live') ORDER BY id", id).map((e) => `${e.kind} ${e.name}`),
+      ['queued Dimas', 'scheduled Buffer', 'failed Buffer', 'queued Sari', 'scheduled Buffer', 'live Buffer'],
+    )
   })
 
   test('Buffer is away for a while: the post waits, and goes out when Buffer is back', async () => {
@@ -693,6 +744,22 @@ describe('auto-publish', () => {
 })
 
 describe('connections', () => {
+  test('a test that finds a dead key says so on the whole page, and a new key heals it', async () => {
+    const w = await world()
+    const view = () => connections.page(w.ctx('manager'))
+    const { id } = view().connections[0]
+    w.fake.control({ key: { account: 'acc_zero', scope: 'expired' } })
+    await assert.rejects(connections.testConnection(w.ctx('manager'), id), problem('key'))
+    assert.equal(view().connections[0].state, 'trouble')
+    assert.equal(view().connections[0].trouble, 'key')
+    assert.deepEqual([...new Set(view().accounts.filter((a) => a.linked).map((a) => a.mode))], ['attention'], 'no account still says that it is connected')
+    assert.ok(attention(w.ctx('manager')).some((a) => a.key === `publish:connection:${id}`))
+    w.fake.control({ key: { account: 'acc_zero', scope: 'all' } })
+    await connections.testConnection(w.ctx('manager'), id)
+    assert.equal(view().connections[0].state, 'ok')
+    assert.deepEqual([...new Set(view().accounts.filter((a) => a.linked).map((a) => a.mode))], ['connected'])
+  })
+
   test('the key is checked first, sealed, and never shown again', async () => {
     const w = await world({ connect: false })
     await assert.rejects(connections.connect(w.ctx('manager'), { key: 'short' }), problem('key', 422))
@@ -853,6 +920,28 @@ async function uploaded(w: World): Promise<Record<string, string>> {
   w.fake.state.assets[out.video].readyAt = 0
   return out
 }
+
+test('work that is due soon does not wait for a timer that was set for later', async () => {
+  const w = await world({ connect: false })
+  const { jobs } = w.app
+  w.app.now = () => Date.now()
+  const ran: string[] = []
+  jobs.on('late', () => void ran.push('late'))
+  jobs.on('soon', () => void ran.push('soon'))
+  jobs.on('twice', () => (ran.push('twice'), ran.length < 3 ? Date.now() + 40 : undefined))
+  jobs.started = true
+  jobs.add('late', 'late', Date.now() + 40_000)
+  jobs.add('soon', 'soon', Date.now() + 30)
+  await new Promise((done) => setTimeout(done, 150))
+  assert.deepEqual(ran, ['soon'])
+  // A run that a click starts leaves something for later, and the timer picks it up.
+  jobs.add('twice', 'twice', Date.now())
+  await jobs.run()
+  await new Promise((done) => setTimeout(done, 200))
+  assert.deepEqual(ran, ['soon', 'twice', 'twice'])
+  jobs.started = false
+  clearTimeout(jobs.timer!)
+})
 
 test('every sentence of this part exists in Indonesian too, with the same blanks', async () => {
   const { publish: words } = await import('../../client/i18n/publish.ts')

@@ -346,7 +346,7 @@ function Disconnect({ connection, close, done }: { connection: ConnectionView; c
     (error) => (error.code === 'waiting' ? setLeft(error.message) : toastError(error)),
   )
   return left ? (
-    <Confirm danger title={t('Buffer still has posts')} note={left} yes={t('Let Buffer keep them')} busy={busy} onYes={() => void off(true)} close={close} />
+    <Confirm danger title={t('Buffer still has posts')} note={left} yes={t('Disconnect anyway')} busy={busy} onYes={() => void off(true)} close={close} />
   ) : (
     <Confirm danger title={t('Disconnect Buffer?')} note={t('Approved posts can then only be planned here, and auto-publish goes off. Plans, posts and results stay.')} yes={t('Disconnect')} busy={busy} onYes={() => void off(false)} close={close} />
   )

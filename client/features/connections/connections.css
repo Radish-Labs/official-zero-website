@@ -38,8 +38,8 @@
 .cn-group .setting { padding-inline: 14px 12px; }
 
 /* Deliveries */
-.cn-deliveries { display: flex; flex-direction: column; border: 1px solid var(--so-line); border-radius: 22px; background: var(--so-card); overflow: hidden; }
-.cn-delivery { position: relative; display: grid; grid-template-columns: 44px minmax(150px, 1.5fr) minmax(104px, 0.6fr) 112px minmax(190px, 1.6fr) minmax(96px, auto); align-items: center; column-gap: 16px; min-height: 68px; padding: 11px 14px; border-top: 1px solid var(--so-line); transition: background-color 0.2s; }
+.cn-deliveries { display: grid; grid-template-columns: 44px minmax(150px, 1.5fr) minmax(112px, 0.6fr) 96px minmax(190px, 1.6fr) minmax(124px, auto); column-gap: 18px; border: 1px solid var(--so-line); border-radius: 22px; background: var(--so-card); overflow: hidden; }
+.cn-delivery { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 68px; padding: 11px 14px; border-top: 1px solid var(--so-line); transition: background-color 0.2s; }
 .cn-delivery:first-child { border-top: 0; }
 .cn-delivery:hover { background: var(--so-card2); }
 .cn-hit { position: absolute; inset: 0; border: 0; border-radius: inherit; background: transparent; }
@@ -56,7 +56,7 @@
 .cn-state strong { display: block; font-size: 13px; font-weight: 600; }
 .cn-state small { margin-top: 1px; color: var(--so-ink2); font-size: 12px; line-height: 1.4; }
 .cn-act { display: flex; justify-content: flex-end; gap: 6px; }
-.cn-all { display: flex; justify-content: center; padding: 8px; border-top: 1px solid var(--so-line); }
+.cn-all { grid-column: 1 / -1; display: flex; justify-content: center; padding: 8px; border-top: 1px solid var(--so-line); }
 
 /* The way of a post, as dots on a line */
 .cn-steps { display: flex; align-items: center; width: 96px; }
@@ -112,7 +112,7 @@
 .cn-time-add .input { width: 116px; }
 
 @media (max-width: 1180px) {
-  html[data-device='computer'] .cn-delivery { grid-template-columns: 44px minmax(140px, 1.3fr) minmax(100px, 0.6fr) minmax(170px, 1.5fr) auto; }
+  html[data-device='computer'] .cn-deliveries { grid-template-columns: 44px minmax(130px, 1.3fr) minmax(100px, 0.6fr) minmax(170px, 1.5fr) auto; column-gap: 14px; }
   html[data-device='computer'] .cn-delivery .cn-steps { display: none; }
 }
 
@@ -130,12 +130,14 @@ html[data-device='phone'] .cn-auto { grid-area: auto; gap: 10px; margin-top: 10p
 html[data-device='phone'] .cn-auto.is-empty { display: none; }
 html[data-device='phone'] .cn-last { grid-area: last; display: flex; align-items: baseline; gap: 8px; margin-top: 8px; padding-right: 4px; }
 html[data-device='phone'] .cn-last small { flex: none; margin-left: auto; }
-html[data-device='phone'] .cn-delivery { grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: 'cover what act' 'cover when when' 'state state state'; column-gap: 12px; row-gap: 4px; align-items: start; padding: 14px; }
+html[data-device='phone'] .cn-deliveries { display: flex; flex-direction: column; }
+html[data-device='phone'] .cn-delivery { grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: 'cover what act' 'state state state'; column-gap: 12px; row-gap: 10px; padding: 14px; }
 html[data-device='phone'] .cn-cover { grid-area: cover; }
 html[data-device='phone'] .cn-now .cn-cover { grid-area: auto; }
 html[data-device='phone'] .cn-what { grid-area: what; }
-html[data-device='phone'] .cn-when { grid-area: when; }
-html[data-device='phone'] .cn-state { grid-area: state; margin-top: 6px; }
+html[data-device='phone'] .cn-what strong { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+html[data-device='phone'] .cn-state { grid-area: state; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+html[data-device='phone'] .cn-state small { flex-basis: 100%; }
 html[data-device='phone'] .cn-act { grid-area: act; }
 html[data-device='phone'] .cn-channels li { grid-template-columns: 36px minmax(0, 1fr); }
 html[data-device='phone'] .cn-channels li > :is(.field, span) { grid-column: 2; justify-self: stretch; text-align: left; }

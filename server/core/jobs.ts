@@ -18,6 +18,7 @@ export class Jobs {
   recurring: { key: string; kind: string; every: number }[] = []
   running: Promise<void> | null = null
   timer: NodeJS.Timeout | null = null
+  timerAt = 0
   started = false
   constructor(app: App) {
     this.app = app
@@ -69,13 +70,20 @@ export class Jobs {
   }
 
   schedule() {
-    if (this.running || this.timer) return
+    if (this.running) return
     const next = this.app.db.get<{ at: number | null }>('SELECT min(max(run_at, lease_until)) AS at FROM jobs')?.at
     if (next == null) return
-    const wait = Math.min(LONGEST_WAIT, Math.max(0, next - this.app.now()))
+    const now = this.app.now()
+    const wait = Math.min(LONGEST_WAIT, Math.max(0, next - now))
+    if (this.timer) {
+      // Work that is due sooner does not wait for a timer that was set for something later.
+      if (now + wait >= this.timerAt) return
+      clearTimeout(this.timer)
+    }
+    this.timerAt = now + wait
     this.timer = setTimeout(() => {
       this.timer = null
-      void this.run().then(() => this.schedule())
+      void this.run()
     }, wait)
     this.timer.unref?.()
   }
@@ -84,6 +92,8 @@ export class Jobs {
   run(): Promise<void> {
     this.running ??= this.drain().finally(() => {
       this.running = null
+      // Also after a run that a click started: whatever it left for later needs a timer.
+      if (this.started) this.schedule()
     })
     return this.running
   }

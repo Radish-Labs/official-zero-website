@@ -33,7 +33,7 @@ export function stateWords(d: DeliveryView): { label: string; tone: Tone; note: 
   const words = d.said && ['post', 'network', 'file', 'limit'].includes(d.code) ? d.said : t(deliveryWords(d.code))
   switch (d.state) {
     case 'sent':
-      return { label: t('Live'), tone: 'mint', note: '' }
+      return { label: t('Published'), tone: 'mint', note: '' }
     case 'failed':
       return { label: t('Not published'), tone: 'red', note: words }
     case 'unsure':
@@ -59,6 +59,8 @@ export const stepWords = (step: DeliveryStep, d: DeliveryView): string => {
     case 'scheduled':
       return step.state === 'done' ? t(DELIVERY_EVENTS.scheduled) : t('Buffer takes it')
     case 'live':
+      if (step.state !== 'done' && d.code === 'reminded') return t('Somebody posts it on the phone')
+      if (step.state !== 'done' && d.code === 'no-link') return t('Buffer sent it, without a link')
       return step.state === 'done' ? t(DELIVERY_EVENTS.live) : d.mode === 'now' ? t('Goes live as soon as possible') : t('Goes live {when}', { when: momentWords(d.dueAt) })
   }
 }

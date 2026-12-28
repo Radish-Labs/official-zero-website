@@ -73,7 +73,9 @@ export function stumble(app: App, id: string, error: Refusal | Silence): Deliver
   const misses = (info.misses ?? 0) + 1
   const checked = { checked_at: now }
   if (error instanceof Silence) {
-    saveInfo(app, id, { misses, why: 'silent', rest: now + Math.min(30, 2 ** misses / 2) * MINUTE }, { ...checked, ...(misses > 2 ? { state: 'trouble', trouble: 'silent' } : {}) })
+    // One lost answer says little, and somebody may be waiting for the news. After that the breaks grow: 1, 2, 4 minutes and so on.
+    const rest = misses === 1 ? 10_000 : Math.min(30, 2 ** (misses - 2)) * MINUTE
+    saveInfo(app, id, { misses, why: 'silent', rest: now + rest }, { ...checked, ...(misses > 2 ? { state: 'trouble', trouble: 'silent' } : {}) })
     return 'silent'
   }
   if (error.why === 'busy') {

@@ -51,7 +51,7 @@ export function AccountDialog({ account, close, done }: { account?: AccountView;
       const body = { handle, name, url, slots }
       if (account) await send('PATCH', at(`/accounts/${account.id}`), body)
       else await send('POST', at('/accounts'), { platform, ...body })
-      toast(account ? t('Saved') : t('{handle} is added', { handle }))
+      toast(account ? t('Saved') : t('{handle} is added', { handle: handle.trim().replace(/^@+/, '') }))
       done()
       close()
     },

@@ -61,7 +61,8 @@ function Steps({ d }: { d: DeliveryView }) {
   )
 }
 
-const timeOf = (d: DeliveryView) => (d.liveAt ? momentWords(d.liveAt) : d.mode === 'now' ? t('as soon as possible') : momentWords(d.dueAt))
+/** "Right away" only holds as long as it is on its way. */
+const timeOf = (d: DeliveryView) => (d.liveAt ? momentWords(d.liveAt) : d.mode === 'now' && (d.state !== 'handed' || d.code === 'sending') && d.state !== 'failed' ? t('right away') : momentWords(d.dueAt))
 
 function One({ d, open }: { d: DeliveryView; open: () => void }) {
   const can = useCan()
@@ -81,10 +82,11 @@ function One({ d, open }: { d: DeliveryView; open: () => void }) {
           <span className="clip">{d.handle}</span>
         </small>
       </div>
-      <div className="cn-when">{timeOf(d)}</div>
+      {!phone && <div className="cn-when">{timeOf(d)}</div>}
       {!phone && <Steps d={d} />}
       <div className="cn-state">
         <strong className={state.tone && `t-${state.tone}`}>{state.label}</strong>
+        {phone && <span className="cn-when">{timeOf(d)}</span>}
         {state.note && <small className="lines2">{state.note}</small>}
       </div>
       <div className="cn-act">

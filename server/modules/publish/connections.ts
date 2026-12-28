@@ -22,8 +22,8 @@ import {
   type DeliveryView,
 } from '../../../shared/publish.ts'
 import { MINUTE, at, dayOf, daysBetween, isDay } from '../../../shared/time.ts'
-import { readChannels, readPlace, type Line } from './buffer.ts'
-import { calm, clearRest, explainSetup, infoOf, learn, lineFor, purpose, restOf, saveInfo, type Info } from './line.ts'
+import { Refusal, Silence, readChannels, readPlace, type Line } from './buffer.ts'
+import { calm, clearRest, explainSetup, infoOf, learn, lineFor, purpose, restOf, saveInfo, stumble, type Info } from './line.ts'
 import { autoQueue, wake } from './outbox.ts'
 
 const LIVE = "provider='buffer' AND removed_at IS NULL"
@@ -161,6 +161,8 @@ export async function testConnection(ctx: Ctx, id: string): Promise<ConnectionsP
   try {
     await readAgain(ctx.app, id)
   } catch (error) {
+    // What the test found out counts for the whole page, not only for the person who pressed the button.
+    if (error instanceof Refusal || error instanceof Silence) stumble(ctx.app, id, error)
     explainSetup(error)
   }
   clearRest(ctx.app, id)
@@ -391,11 +393,11 @@ function stepsOf(d: Row, times: Map<string, number>): DeliveryStep[] {
   const there = !!d.external_id
   const uploaded = there || ['sending', 'unsure'].includes(d.state) || (uploads.length > 0 && uploads.every((u) => u.status === 'ready'))
   const failed = d.state === 'failed'
-  const step = (id: DeliveryStep['id'], done: boolean, reached: boolean): DeliveryStep => ({
-    id,
-    state: done ? 'done' : reached ? (failed ? 'wrong' : 'now') : 'ahead',
-    at: (id === 'queued' ? d.created_at : id === 'live' ? d.live_at : times.get(id)) ?? null,
-  })
+  const step = (id: DeliveryStep['id'], done: boolean, reached: boolean): DeliveryStep => {
+    const state = done ? 'done' : reached ? (failed ? 'wrong' : 'now') : 'ahead'
+    const when = state === 'wrong' ? times.get('failed') : id === 'live' ? d.live_at : state === 'done' ? times.get(id) : null
+    return { id, state, at: when ?? (id === 'queued' ? d.created_at : null) }
+  }
   return [step('queued', true, true), ...(files ? [step('files', uploaded, true)] : []), step('scheduled', there, uploaded || !files), step('live', d.state === 'sent', there)]
 }
 

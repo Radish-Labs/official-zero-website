@@ -746,19 +746,29 @@ export function hurry(ctx: Ctx, postId: string): Promise<void> {
     const d = await clear(app, postId)
     if (!d) return
     if (d.state === 'waiting') {
-      app.db.run("UPDATE deliveries SET mode='now', due_at=?, next_at=?, updated_at=? WHERE id=? AND state='waiting'", app.now(), app.now(), app.now(), d.id)
+      app.db.tx(() => {
+        const now = app.now()
+        if (change(app, d, ['waiting'], { mode: 'now', due_at: now, next_at: now, asked_by: JSON.stringify(stampOf(ctx.actor)) })) askedNow(ctx, d)
+      })
       return
     }
-    await pushAtBuffer(app, d)
+    await pushAtBuffer(ctx, d)
   })
 }
 
-async function pushAtBuffer(app: App, d: Row) {
+/** The history says who wanted it out right away, and when. */
+const askedNow = (ctx: Ctx, d: Row) => event({ ...ctx, now: ctx.app.now() }, { id: d.post_id, revision: d.revision }, 'queued', '', { delivery: d.id, mode: 'now' })
+
+async function pushAtBuffer(ctx: Ctx, d: Row) {
+  const { app } = ctx
   const line = personLine(app, d)
   const going = () =>
     app.db.tx(() => {
       const now = app.now()
-      if (change(app, d, ['handed', 'failed'], { state: 'handed', mode: 'now', due_at: now, next_at: now + 10_000, code: 'sending', note: '' })) show(app, d, 'scheduled', 'sending')
+      if (!change(app, d, ['handed', 'failed'], { state: 'handed', mode: 'now', due_at: now, next_at: now + 10_000, code: 'sending', note: '', asked_by: JSON.stringify(stampOf(ctx.actor)) })) return
+      show(app, d, 'scheduled', 'sending')
+      askedNow(ctx, d)
+      note(app, d, 'scheduled')
     })
   try {
     await buffer.publishNow(line, d.external_id)
@@ -775,7 +785,7 @@ async function pushAtBuffer(app: App, d: Row) {
 export function again(ctx: Ctx, d: Row): Promise<boolean> {
   return turn(d.post_id, async () => {
     try {
-      await pushAtBuffer(ctx.app, d)
+      await pushAtBuffer(ctx, d)
       return true
     } catch (error) {
       if (error instanceof Problem && error.code === 'refused') {

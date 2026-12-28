@@ -2,7 +2,7 @@
 export const publish: Record<string, string> = {
   /* The page */
   Connections: 'Koneksi',
-  'Where posts go out, and what happened to them': 'Tempat posting diterbitkan, dan apa yang terjadi padanya',
+  'Where posts go out, and what happened to them': 'Ke mana posting diterbitkan, dan bagaimana hasilnya',
   'Publish {brand} from here': 'Terbitkan {brand} dari sini',
   'The calendar, reviews and planning work already. Connect Buffer, and approved posts can go out from this dashboard too. Nothing is published before you say so.':
     'Kalender, tinjauan, dan perencanaan sudah bisa dipakai. Hubungkan Buffer, lalu posting yang disetujui juga bisa terbit dari dasbor ini. Tidak ada yang terbit sebelum Anda memintanya.',
@@ -24,7 +24,7 @@ export const publish: Record<string, string> = {
   Accounts: 'Akun',
   Account: 'Akun',
   State: 'Status',
-  'Usual times': 'Jam biasa',
+  'Usual times': 'Jam posting',
   'Auto-publish': 'Terbit otomatis',
   'Off: somebody schedules each approved post with one click. On: an approved post with a date goes to Buffer by itself. Approving always comes first.':
     'Mati: seseorang menjadwalkan setiap posting yang disetujui dengan satu klik. Nyala: posting yang disetujui dan sudah bertanggal langsung dikirim ke Buffer. Persetujuan selalu didahulukan.',
@@ -62,7 +62,7 @@ export const publish: Record<string, string> = {
   'Account name': 'Nama akun',
   'Name shown on the profile': 'Nama yang tampil di profil',
   'Link to the profile': 'Link ke profil',
-  'Usual posting times': 'Jam posting biasa',
+  'Usual posting times': 'Jam posting yang biasa dipakai',
   'Another time': 'Jam lain',
   'Remove {time}': 'Hapus {time}',
   'In Jakarta time. The calendar suggests them. Nothing goes out because of them.': 'Waktu Jakarta. Kalender menyarankan jam ini. Tidak ada yang terbit karenanya.',
@@ -146,11 +146,11 @@ export const publish: Record<string, string> = {
   'Buffer is disconnected': 'Buffer sudah diputuskan',
   'The key is deleted here. Delete it in Buffer too.': 'Kuncinya sudah dihapus di sini. Hapus juga di Buffer.',
   'Buffer still has posts': 'Buffer masih menyimpan posting',
-  'Let Buffer keep them': 'Biarkan tetap di Buffer',
+  'Disconnect anyway': 'Tetap putuskan',
 
   /* Deliveries */
   Deliveries: 'Pengiriman',
-  'Needs you': 'Perlu Anda',
+  'Needs you': 'Perlu tindakan Anda',
   'Coming up': 'Berikutnya',
   Published: 'Sudah tayang',
   'Show {n} more': 'Tampilkan {n} lagi',
@@ -160,11 +160,10 @@ export const publish: Record<string, string> = {
   'Open {title}': 'Buka {title}',
   'Open the post': 'Buka posting',
   'See it': 'Lihat',
-  'as soon as possible': 'secepatnya',
+  'right away': 'segera',
   'today, {time}': 'hari ini, {time}',
   'tomorrow, {time}': 'besok, {time}',
   'yesterday, {time}': 'kemarin, {time}',
-  Live: 'Tayang',
   'Not published': 'Tidak terbit',
   'Checking with Buffer': 'Memeriksa ke Buffer',
   'On its way to Buffer': 'Sedang dikirim ke Buffer',
@@ -172,7 +171,7 @@ export const publish: Record<string, string> = {
   'Going out now': 'Sedang diterbitkan',
   'Post it by hand': 'Posting secara manual',
   'Sent, without a link': 'Terkirim, tanpa link',
-  'Needs a look': 'Perlu dilihat',
+  'Needs a look': 'Perlu diperiksa',
   'Scheduled at Buffer': 'Terjadwal di Buffer',
   'Handed over for publishing': 'Diserahkan untuk diterbitkan',
   'Photos and videos go to Buffer': 'Foto dan video dikirim ke Buffer',
@@ -183,6 +182,8 @@ export const publish: Record<string, string> = {
   'Buffer did not take it': 'Buffer tidak menerimanya',
   'Goes live as soon as possible': 'Tayang secepatnya',
   'Goes live {when}': 'Tayang {when}',
+  'Somebody posts it on the phone': 'Seseorang mempostingnya di ponsel',
+  'Buffer sent it, without a link': 'Buffer sudah mengirimnya, tanpa link',
   'Buffer sent a reminder': 'Buffer mengirim pengingat',
   'Taken back from Buffer': 'Ditarik kembali dari Buffer',
   'Buffer says: {words}': 'Kata Buffer: {words}',
@@ -316,7 +317,7 @@ export const publish: Record<string, string> = {
   'The Buffer key stops working in {days} days': 'Kunci Buffer berhenti berlaku dalam {days} hari',
   'All brands use this key.': 'Semua merek memakai kunci ini.',
   'Make a new one in Buffer before that.': 'Buat yang baru di Buffer sebelum itu.',
-  '{handle} needs a look in Buffer': '{handle} perlu dilihat di Buffer',
+  '{handle} needs a look in Buffer': '{handle} perlu diperiksa di Buffer',
 
   /* The activity list */
   'Scheduled a post': 'Menjadwalkan posting',
@@ -339,5 +340,4 @@ export const publish: Record<string, string> = {
   Saved: 'Tersimpan',
   Cancel: 'Batal',
   Remove: 'Hapus',
-  Open: 'Buka',
 }
