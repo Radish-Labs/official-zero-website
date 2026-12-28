@@ -19,7 +19,7 @@ import { factsFor, mediaFor } from '../../server/modules/pages/content.ts'
 import { report } from '../../server/modules/metrics/service.ts'
 import { COUNTED, Tally } from '../../server/modules/site/collect.ts'
 import {
-  BLOCKS, PageProblem, articleHead, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, slugProblem, slugify, tooLong, withNames, youtubeId,
+  BLOCKS, PageProblem, articleHead, blockRule, comparePages, diffWords, emptyDoc, healthClaims, minutesOf, newBlock, newButton, pageIssues, readDoc, renderPage, sameWords, slugProblem, slugify, tooLong, withNames, youtubeId,
   type Block, type PageDoc, type PageFacts, type PageFull, type PageInput, type PageIssue, type PageKind, type RenderEnv,
 } from '../../shared/pages.ts'
 import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
@@ -28,6 +28,7 @@ import { fill } from '../../shared/text.ts'
 import { DAY, HOUR, MINUTE, dayOf } from '../../shared/time.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
 import { pages as indonesian } from '../../client/i18n/pages.ts'
+import { dropWords, keepWords, meeting, placeOf, unsaved, type Unsaved } from '../../client/features/pages/keep.ts'
 
 const PICTURE = 'as_0123456789abcdef'
 const x = (n: number) => 'x'.repeat(n)
@@ -1081,6 +1082,70 @@ describe('the editor and the demo', () => {
   })
 })
 
+describe('words that are not saved yet', () => {
+  const doc = (summary: string, more: Partial<PageDoc> = {}): PageDoc => ({ ...emptyDoc('landing'), title: 'Kopi', summary, blocks: [newBlock('text', { id: 'isi', text: 'Isi.' })], ...more })
+  const words = (id: string, at: number, summary: string): Unsaved => ({ id, at, base: doc(''), doc: doc(summary) })
+  const meet = (base: PageDoc, mine: PageDoc, next: PageDoc, sent?: PageDoc) => meeting({ base, doc: mine, sent }, next, 'landing', 'zero')
+
+  test('only words that were changed there and here need a person', () => {
+    const [base, mine, theirs] = [doc('Satu.'), doc('Satu. Dua.'), doc('Satu. Tiga.')]
+    assert.equal(meet(base, mine, doc('Satu.')), 'mine', 'a decision or a new link changes no word')
+    assert.equal(meet(base, mine, doc('Satu. Dua.')), 'saved', 'the answer got lost, the words did not')
+    assert.equal(meet(base, base, theirs), 'theirs')
+    assert.equal(meet(base, mine, theirs), 'both')
+    assert.equal(meet(base, doc('Satu. Dua. Empat.'), mine, mine), 'mine', 'what was on its way arrived, and more was written since')
+    assert.equal(meet(base, base, theirs, mine), 'both', 'taken back here, but nobody knows yet what arrived')
+  })
+  test('the server puts texts in order, and that is no change', () => {
+    const typed = doc('Satu  baris ', { blocks: [newBlock('text', { id: 'lain', text: 'Isi. \n\n\n\nLagi ' })] })
+    assert.ok(sameWords(typed, doc('Satu baris', { blocks: [newBlock('text', { text: 'Isi.\n\nLagi' })] }), 'landing', 'zero'))
+    assert.ok(!sameWords(doc('Satu'), doc('satu'), 'landing', 'zero'))
+    assert.ok(sameWords(doc(x(30_000)), doc(x(30_000)), 'landing', 'zero') && !sameWords(doc(x(30_000)), doc(x(30_001)), 'landing', 'zero'), 'also when one of them is longer than anybody writes')
+  })
+
+  const place = placeOf('us_putri', 'zero', 'pg_1')
+  const remember = () => {
+    keepWords(place, words('satu', Date.now() - 1000, 'Dari tab pertama.'))
+    keepWords(place, words('dua', Date.now(), 'Dari tab kedua.'))
+    keepWords(place, words('satu', Date.now() - 500, 'Dari tab pertama, lagi.'))
+    assert.deepEqual(unsaved(place).map((one) => one.doc.summary), ['Dari tab kedua.', 'Dari tab pertama, lagi.'], 'two tabs do not write over each other')
+    for (const other of [placeOf('us_sari', 'zero', 'pg_1'), placeOf('us_putri', 'zfit', 'pg_1'), placeOf('us_putri', 'zero', 'pg_2')]) assert.deepEqual(unsaved(other), [])
+    dropWords(place, 'dua')
+    assert.deepEqual(unsaved(place).map((one) => one.id), ['satu'])
+  }
+  const browser = (storage: object, run: () => void) => {
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
+    try {
+      run()
+    } finally {
+      delete (globalThis as { localStorage?: unknown }).localStorage
+      if (before) Object.defineProperty(globalThis, 'localStorage', before)
+    }
+  }
+  test('they stay on the device, per person, brand and page', () => {
+    const kept = new Map<string, string>()
+    browser({ getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) }, () => {
+      remember()
+      kept.set(place, JSON.stringify([words('lama', Date.now() - 61 * DAY, 'Lama sekali.'), { id: 'rusak' }, { ...words('asing', Date.now(), ''), doc: { seo: {}, blocks: [{ type: 'unknown' }] } }]))
+      assert.deepEqual(unsaved(place), [], 'nothing that is old or broken comes back')
+      kept.set(place, 'not JSON')
+      assert.deepEqual(unsaved(place), [])
+      keepWords(place, words('satu', Date.now(), 'Baru.'))
+      dropWords(place, 'satu')
+      assert.equal(kept.size, 0, 'nothing is left behind')
+    })
+  })
+  test('a browser that keeps nothing loses them only with the tab', () => {
+    const no = () => { throw new Error('QuotaExceededError') }
+    browser({ getItem: no, setItem: no, removeItem: no }, () => {
+      remember()
+      dropWords(place, 'satu')
+      assert.deepEqual(unsaved(place), [])
+    })
+  })
+})
+
 describe('Indonesian', () => {
   const plain = (node: ts.Node): string[] => {
     if (ts.isStringLiteralLike(node)) return [node.text]
@@ -1109,6 +1174,8 @@ describe('Indonesian', () => {
       ...BLOCKS.flatMap((b) => [b.name, b.about, ...b.fields.flatMap((f) => [f.label, f.hint ?? ''])]),
       ...TEMPLATES.flatMap((t) => [t.name, t.about]),
       slugProblem(''), slugProblem('ab'), slugProblem('A B'), slugProblem('api'),
+      // Why a file cannot be a picture of a page.
+      ...readFileSync('client/features/pages/pictures.tsx', 'utf8').split('function noPicture')[1].split('\n}')[0].match(/(?<=')[A-Z][^']+(?=')/g)!,
     ]
     walk('shared/pages.ts', (node) => {
       if (ts.isCallExpression(node) && ['add', 'no'].includes(node.expression.getText())) texts.push(...node.arguments.flatMap(plain).filter((x) => x.includes(' ')))

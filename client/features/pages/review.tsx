@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, useApi } from '../../app/api.ts'
 import { useAt, useBrand } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
@@ -7,12 +7,11 @@ import { Alert, Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { saysMore } from '../../../shared/text.ts'
-import { comparePages, diffWords, stops, type Change, type PageDoc, type PageFull, type PageLead, type PageMedia } from '../../../shared/pages.ts'
+import { comparePages, diffWords, type Change, type PageDoc, type PageFull, type PageLead, type PageMedia } from '../../../shared/pages.ts'
 
 type Act = { page: PageFull; busy: boolean; close: () => void }
 
-export function SubmitDialog({ page, busy, close, submit }: Act & { submit: (note: string) => void }) {
-  const [note, setNote] = useState('')
+export function SubmitDialog({ page, note, write, busy, close, submit }: Act & { note: string; write: (note: string) => void; submit: () => void }) {
   const answer = page.status === 'sent_back' && page.note
   return (
     <Dialog
@@ -22,12 +21,12 @@ export function SubmitDialog({ page, busy, close, submit }: Act & { submit: (not
       footer={
         <>
           <Button onClick={close}>{t('Cancel')}</Button>
-          <Button kind="main" icon="send" busy={busy} onClick={() => submit(note.trim())}>{t('Submit')}</Button>
+          <Button kind="main" icon="send" busy={busy} onClick={submit}>{t('Submit')}</Button>
         </>
       }
     >
       {answer && <Note page={page} />}
-      <TextArea label={answer ? t('Your answer') : t('Note for the reviewer')} value={note} onChange={setNote} maxLength={2000} rows={3} autoFocus placeholder={answer ? t('What did you change?') : t('Optional')} />
+      <TextArea label={answer ? t('Your answer') : t('Note for the reviewer')} value={note} onChange={write} maxLength={2000} rows={3} autoFocus placeholder={answer ? t('What did you change?') : t('Optional')} />
     </Dialog>
   )
 }
@@ -55,7 +54,6 @@ export function PublishDialog({ page, busy, close, publish }: Act & { publish: (
   const brand = useBrand()
   const host = new URL(brand.site).hostname
   const warnings = page.issues.filter((i) => i.level === 'warn').length
-  const blocked = stops(page.issues).length > 0
   return (
     <Dialog
       title={page.online ? t('Publish the new version?') : t('Publish this page?')}
@@ -63,7 +61,7 @@ export function PublishDialog({ page, busy, close, publish }: Act & { publish: (
       footer={
         <>
           <Button onClick={close}>{t('Cancel')}</Button>
-          <Button kind="main" busy={busy} disabled={blocked} onClick={publish} data-autofocus>{t('Publish on {site}', { site: host })}</Button>
+          <Button kind="main" busy={busy} onClick={publish} data-autofocus>{t('Publish on {site}', { site: host })}</Button>
         </>
       }
     >
@@ -172,8 +170,8 @@ export function CompareDialog({ page, now, from: first, to: second, versions, cl
   )
 }
 
-/** What somebody else changed since this person read the page. A decision waits until they have looked at it. */
-export function ChangedDialog({ read, page, close, seen }: { read: PageFull; page: PageFull; close: () => void; seen: () => void }) {
+/** What somebody else changed since this person read the page or began to write. The buttons say what can be done about it. */
+export function ChangedDialog({ from, page, close, children }: { from: { doc: PageDoc; media: PageMedia }; page: PageFull; close: () => void; children: ReactNode }) {
   return (
     <Dialog
       title={t('What changed just now')}
@@ -181,14 +179,9 @@ export function ChangedDialog({ read, page, close, seen }: { read: PageFull; pag
       size="wide"
       close={close}
       className="pg-diff"
-      footer={
-        <>
-          <Button onClick={close}>{t('Close')}</Button>
-          <Button kind="main" onClick={seen} data-autofocus>{t('I have seen it')}</Button>
-        </>
-      }
+      footer={children}
     >
-      <ChangeList changes={comparePages(read.doc, page.doc)} media={{ ...read.media, ...page.media }} />
+      <ChangeList changes={comparePages(from.doc, page.doc)} media={{ ...from.media, ...page.media }} />
     </Dialog>
   )
 }
