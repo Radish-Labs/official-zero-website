@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { MomentField } from '../../ui/dates.tsx'
+import { useEffect } from 'react'
+import { DayField } from '../../ui/dates.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { Dot } from '../../ui/data.tsx'
 import { useApi } from '../../app/api.ts'
@@ -12,42 +12,43 @@ import { gather, slotsOf, startMoment, usualMoment, type Checked, type Draft } f
 import { Remarks, platformNames } from './bits.tsx'
 
 /** What is already planned on a day. Empty until the calendar answers, and also when it cannot. */
-export function useDay(when: number | null): PostCard[] {
+function useDay(when: number | null): PostCard[] {
   const at = useAt()
   const day = when === null ? null : dayOf(when)
   return useApi<{ posts: PostCard[] }>(day ? at(`/board?from=${day}&to=${day}`) : null).data?.posts.filter((post) => post.scheduledAt !== null) ?? []
 }
-/** Moments that one account has already given away. */
-export const busyFor = (planned: PostCard[], accountId: string | undefined, notId?: string) => planned.filter((post) => post.accountId === accountId && post.id !== notId).map((post) => post.scheduledAt!)
 
 /** Day and time in Jakarta, with the usual times of the chosen accounts as one-press choices, or no date at all. */
 export function When({ draft, setDraft, checked, now, touched, setTouched, postId, label }: { draft: Draft; setDraft: (change: (draft: Draft) => Draft) => void; checked: Checked[]; now: number; touched: boolean; setTouched: (touched: boolean) => void; postId?: string; label: string }) {
   const { when } = draft.shared
   const targets = checked.map((one) => one.target)
-  const planned = useDay(when)
+  const planned = useDay(when).filter((post) => post.id !== postId)
   const slots = slotsOf(targets)
   const differ = targets.length > 1 && new Set(targets.map((one) => one.slots.join())).size > 1 && slots.length > 1
   const clock = when === null ? null : clockOf(when)
   const set = (next: number | null, usual = false) => setDraft((old) => ({ ...old, usual, shared: { ...old.shared, when: next } }))
-  const clashes = useMemo(
-    () => checked.filter(({ target, version }) => version.when !== null && planned.some((post) => post.id !== postId && post.accountId === target.id && Math.abs(post.scheduledAt! - version.when!) < 30 * MINUTE)),
-    [checked, planned, postId],
-  )
+  const clashes = checked.filter(({ target, version }) => version.when !== null && planned.some((post) => post.accountId === target.id && Math.abs(post.scheduledAt! - version.when!) < 30 * MINUTE))
+  // Until somebody picks a time, it is the first usual time of the first account that nothing else uses.
+  const first = targets[0]
+  const day = when === null ? null : dayOf(when)
+  const busy = planned.filter((post) => post.accountId === first?.id).map((post) => post.scheduledAt!)
+  useEffect(() => {
+    if (touched || !day || !first || draft.usual) return
+    const free = startMoment(day, [first], Date.now(), busy)
+    if (free !== null && free !== when) set(free)
+  }, [touched, day, first?.id, busy.join()])
   return (
     <div className="stack tight" data-spot="when">
-      <MomentField
-        label={label}
-        value={when}
-        min={now}
-        onChange={(next) => {
-          if (next === null) return set(null)
-          const newDay = when === null || dayOf(next) !== dayOf(when)
-          // Until somebody picks a time, a new day comes with the usual time of the first account.
-          if (newDay && !touched) return set(startMoment(dayOf(next), targets, now, busyFor(planned, targets[0]?.id, postId)) ?? next, draft.usual)
-          if (!newDay) setTouched(true)
-          set(next, newDay && draft.usual)
-        }}
-      />
+      <div className="cmp-when">
+        <DayField
+          label={label}
+          value={day}
+          empty={t('No date yet')}
+          min={dayOf(now)}
+          onChange={(next) => set(next === null ? null : touched && clock ? momentAt(next, clock) : (startMoment(next, targets, now) ?? now), draft.usual)}
+        />
+        {when !== null && !draft.usual && <input className="input mono" type="time" aria-label={t('Time in Jakarta')} value={clock!} onChange={(event) => event.target.value && (setTouched(true), set(momentAt(dayOf(when), event.target.value)))} />}
+      </div>
       {when !== null && slots.length > 0 && (
         <div className="chips" role="group" aria-label={t('Usual times')}>
           {slots.map((slot) => {
@@ -61,7 +62,7 @@ export function When({ draft, setDraft, checked, now, touched, setTouched, postI
             )
           })}
           {differ && (
-            <button type="button" className="chip" aria-pressed={draft.usual} onClick={() => (setTouched(true), set(when, !draft.usual))}>
+            <button type="button" className="chip" aria-pressed={draft.usual} onClick={() => set(when, !draft.usual)}>
               {t('Each at its usual time')}
             </button>
           )}

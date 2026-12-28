@@ -54,7 +54,7 @@ import { AccountChips, AccountRow, accountName, sharing } from './accounts.tsx'
 import { Counters, Label, Remarks, names, platformNames } from './bits.tsx'
 import { Campaign, LinkField, LinkPlaces } from './campaign.tsx'
 import { Files } from './files.tsx'
-import { When, busyFor, useDay } from './when.tsx'
+import { When } from './when.tsx'
 import { dropKept, keep, kept, lastAccounts, rememberAccounts, type Kept } from './keep.ts'
 import './composer.css'
 
@@ -309,16 +309,6 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
     return () => removeEventListener('beforeunload', stay)
   }, [coming > 0])
 
-  /* ---- Where and when ---- */
-  const planned = useDay(draft.shared.when)
-  const choose = (ids: string[]) =>
-    setDraft((old) => {
-      const next = { ...old, accountIds: ids }
-      const first = list.find((one) => one.id === ids[0])
-      if (touched || old.shared.when === null || !first || first.id === old.accountIds[0]) return next
-      return { ...next, shared: { ...next.shared, when: startMoment(dayOf(old.shared.when), [first], Date.now(), busyFor(planned, first.id)) } }
-    })
-
   /* ---- Saving ---- */
   const loud = checked.flatMap(({ issues, version }) => blocks(issues).filter((issue) => asked || !isMissing(issue, version)))
   const show = (spot: string) =>
@@ -356,7 +346,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
     if (held(submit)) return
     const { ids } = await send<{ ids: string[] }>('POST', at('/posts'), { posts: checked.map(({ version }) => bodyOf(version)), campaignId: draft.campaignId, submit })
     await Promise.all(ids.map((id, i) => checked[i].version.linkId && send('PATCH', at(`/posts/${id}`), { version: 1, linkId: checked[i].version.linkId }).catch(() => null)))
-    toast(submit ? tn(ids.length, 'Sent for review', '{n} posts sent for review') : tn(ids.length, 'Draft saved', '{n} drafts saved'), { note: checked[0].version.when === null ? t('Without a date') : momentLabel(checked[0].version.when, lang(), today()) })
+    toast(submit ? tn(ids.length, 'Sent for review', '{n} posts sent for review') : tn(ids.length, 'Draft saved', '{n} drafts saved'), { note: spread(checked.map(({ version }) => version.when)) })
     done(ids)
   }, toastError)
   const [save, saving] = useAction(
@@ -385,7 +375,8 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
     },
   )
   const ask = (submit: boolean) => {
-    if (outcome && (outcome.losesApproval || outcome.takesBack) && !held(true)) return setQuestion('change')
+    // The button says that a new approval is needed. Only taking something back from Buffer deserves a question.
+    if (outcome?.takesBack && !held(true)) return setQuestion('change')
     void save(submit)
   }
   const leave = () => (dirty && !finished.current ? setQuestion('close') : coming ? setQuestion('close') : (finished.current = true, close()))
@@ -400,6 +391,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
   const looking = checked.find(({ target }) => target.id === looked) ?? checked[0]
   const oneTitle = checked.filter(({ target }) => PLATFORMS[target.platform].title).length === 1
   const answers = !!post && post.status !== 'draft' && (post.status === 'sent_back' || post.seenRevision > 0)
+  const asking = outcome?.suggests ? t('Why this time?') : t('What did you change?')
   const busy = creating || saving
   const others = post ? accounts.filter((one) => one.id !== draft.accountIds[0] && !one.archived) : []
   return (
@@ -411,7 +403,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
       className={cx('cmp', phone && view === 'look' && 'is-looking')}
       footer={
         <>
-          {answers && <TextField className="cmp-reply" aria-label={t('What did you change?')} placeholder={t('What did you change?')} value={reply} onChange={setReply} maxLength={500} />}
+          {answers && <TextField className="cmp-reply" aria-label={asking} placeholder={asking} value={reply} onChange={setReply} maxLength={500} />}
           <Hint coming={coming} lost={uploads.items.length - coming} wrong={asked ? loud.length + (checked.length ? 0 : 1) : loud.length} />
           {post ? <Actions post={post} changed={changes.length > 0 || relinked || !!reply.trim()} material={isMaterial(changes)} suggests={!!outcome?.suggests} busy={busy} waiting={coming > 0} go={ask} /> : (
             <>
@@ -515,7 +507,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
           <section className="stack tight" data-spot="accounts">
             {!post &&
               (accounts.length ? (
-                <AccountChips accounts={accounts} chosen={draft.accountIds} media={draft.shared.media} onChange={choose} wrong={asked && !checked.length ? t('Choose at least one account.') : null} />
+                <AccountChips accounts={accounts} chosen={draft.accountIds} media={draft.shared.media} onChange={(accountIds) => setDraft((old) => ({ ...old, accountIds }))} wrong={asked && !checked.length ? t('Choose at least one account.') : null} />
               ) : (
                 <Empty small icon="connections" title={t('There is no account yet.')} note={t('Add the accounts of this brand first.')}>
                   <Button to={`/${brand.id}/connections`}>{t('Add an account')}</Button>
@@ -599,7 +591,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
       )}
       {question === 'change' && post && outcome && (
         <Dialog
-          title={outcome.takesBack ? t('Take it back and change it?') : t('This needs a new approval')}
+          title={t('Take it back and change it?')}
           close={() => setQuestion(null)}
           footer={
             <>
@@ -609,7 +601,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
           }
         >
           <p className="soft">
-            {outcome.takesBack && (post.scheduledAt ? t('Buffer already has this post for {when}. It is taken back there first.', { when: momentLabel(post.scheduledAt, lang(), today()) }) : t('Buffer already has this post. It is taken back there first.')) + ' '}
+            {post.scheduledAt ? t('Buffer already has this post for {when}. It is taken back there first.', { when: momentLabel(post.scheduledAt, lang(), today()) }) : t('Buffer already has this post. It is taken back there first.')}{' '}
             {post.approved ? t('{name} approved the version from before, so this one goes back to review.', { name: nameOf(post.approved.by) }) : t('Then it goes back to review.')}
           </p>
         </Dialog>
@@ -619,6 +611,15 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
 }
 
 /* ---- Pieces ---- */
+
+/** One moment, or only the day when the accounts go out at different times. */
+const spread = (moments: (number | null)[]) => {
+  const [first] = moments
+  if (first === null) return t('Without a date')
+  if (moments.every((moment) => moment === first)) return momentLabel(first, lang(), today())
+  const days = [...new Set(moments.filter((moment) => moment !== null).map((moment) => dayOf(moment)))].sort()
+  return names(days.map((day) => dayLabel(day, lang(), today(), true)))
+}
 
 const excerpt = (draft: Draft) => {
   const text = [draft.shared.caption, ...Object.values(draft.own).map((one) => one.caption ?? '')].find((one) => one.trim())?.trim().split('\n')[0]
@@ -683,7 +684,13 @@ function NewsAlert({ news, take, close }: { news: News; take: (part: Change) => 
   }
   return (
     <Alert tone="amber" title={title} action={<Button small onClick={close}>{news.clashes.length ? t('Keep mine') : t('OK')}</Button>}>
-      {news.clashes.length ? t('Everything you typed is still here. You both changed this:') : news.taken.length ? t('Everything you typed is still here. Their change is in too: {parts}.', { parts: names(news.taken.map((part) => t(CHANGE_WORD[part]))) }) : t('Everything you typed is still here. Look once more and save again.')}
+      {[
+        t('Everything you typed is still here.'),
+        news.taken.length > 0 && t('Their change is in too: {parts}.', { parts: names(news.taken.map((part) => t(CHANGE_WORD[part]).toLowerCase())) }),
+        news.clashes.length ? t('You both changed this:') : t('Look once more and save again.'),
+      ]
+        .filter(Boolean)
+        .join(' ')}
       {news.clashes.length > 0 && (
         <span className="cmp-clashes">
           {news.clashes.map((part) => (

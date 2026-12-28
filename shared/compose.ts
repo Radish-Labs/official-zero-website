@@ -165,10 +165,10 @@ export function adapt(draft: Draft, target: Target, patch: Own, now: number): Dr
   return withOwn(draft, target.id, own)
 }
 
-/** Back to what everybody has: one part, or everything. */
+/** Back to what everybody has: one part, or everything. A tracking link is made for one account, so only its own button takes it out. */
 export function shareAgain(draft: Draft, accountId: string, part?: Part): Draft {
-  if (!part) return withOwn(draft, accountId, {})
   const own = { ...draft.own[accountId] }
+  if (!part) return withOwn(draft, accountId, own.linkId ? { link: own.link, linkId: own.linkId } : {})
   delete own[part]
   if (part === 'link') delete own.linkId
   return withOwn(draft, accountId, own)
@@ -181,8 +181,9 @@ function withOwn(draft: Draft, accountId: string, own: Own): Draft {
 }
 
 const PART_ORDER: Part[] = ['caption', 'media', 'format', 'title', 'firstComment', 'link', 'when']
-/** What this account has for itself, in the order of the form. */
-export const ownParts = (draft: Draft, accountId: string): Part[] => PART_ORDER.filter((part) => draft.own[accountId]?.[part] !== undefined)
+/** What this account has for itself, in the order of the form. Its tracking link is no difference that anybody chose. */
+export const ownParts = (draft: Draft, accountId: string): Part[] =>
+  PART_ORDER.filter((part) => draft.own[accountId]?.[part] !== undefined && !(part === 'link' && draft.own[accountId].linkId))
 
 /** Changing the files can make a format impossible that somebody chose for the old ones. Those go back to the automatic one. */
 export function setMedia(draft: Draft, media: MediaItem[], targets: Target[]): Draft {
