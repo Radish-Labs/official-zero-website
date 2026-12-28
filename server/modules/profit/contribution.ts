@@ -344,14 +344,18 @@ export function advise(result: Result, campaign: Judged): Advice {
 }
 
 /**
- * The same for somebody who may not see margins: only against the ROAS that the team set as its goal, because a margin must not leak
- * through a sentence. null: the campaign has no goal, or no ads that could reach it.
+ * The same for somebody who may not see margins: only what sales and ads say for themselves, and the ROAS that the team set as its goal,
+ * because a margin must not leak through a sentence. null: neither of them says anything.
  */
 export function againstGoal(result: Result, campaign: Judged, goal: number | null): Advice | null {
   const { roas, orders } = result
   const first = beforeSales(result, campaign, roas == null || !goal || roas < goal)
   if (first) return first
-  if (roas == null || !goal) return null
+  if (roas == null) return null
+  // Sales that do not even pay for their ads are a loss with every margin.
+  if (roas < 1 && campaign.status === 'ended') return say('red', 'Ended with ROAS {roas}, so the ads cost more than they sold. Change it before you repeat it.', { roas })
+  if (roas < 1 && orders >= FEW_ORDERS) return say('red', 'The ads cost more than they sell: ROAS {roas}. Change it or stop it.', { roas })
+  if (!goal) return roas < 1 ? say('amber', 'Too early to say. Paid orders so far: {n}.', { n: orders }) : null
   const words = { roas, need: goal }
   if (campaign.status === 'ended') return roas < goal ? say('red', 'Ended with ROAS {roas}. Its goal was {need}.', words) : say('mint', 'Ended with ROAS {roas}, and its goal was {need}. Worth repeating.', words)
   if (orders < FEW_ORDERS) return say('amber', 'Too early to say. Paid orders so far: {n}.', { n: orders })

@@ -26,6 +26,7 @@
 .cp-brief { max-width: 82ch; font-size: 13px; line-height: 1.5; }
 .cp-dates { display: none; }
 .cp-notes { margin-top: -6px; }
+.cp-advice { margin-top: -4px; font-size: 13px; line-height: 1.45; }
 .cp-one .section-head { align-items: center; margin-top: 8px; }
 .cp-sub { margin-top: 10px; }
 .cp-sub h3 { font-size: 13px; font-weight: 600; }

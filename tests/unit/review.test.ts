@@ -11,7 +11,7 @@ import { addAccount } from '../../server/modules/accounts/service.ts'
 import { addFile, changeAsset } from '../../server/modules/media/service.ts'
 import type { Problem } from '../../server/core/errors.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
-import { arrange, nextToReview, undoable, wayBack } from '../../client/features/review/order.ts'
+import { arrange, nextToReview, undoable, unscheduled, wayBack } from '../../client/features/review/order.ts'
 import { compare, compareMedia } from '../../client/features/review/diff.ts'
 
 /** Who may decide, and what exactly a decision covers. */
@@ -408,6 +408,16 @@ test('Undo is only offered for your own fresh decision', () => {
   assert.equal(undoable(post([event('moved', 'me'), event('approved', 'me')]), 'me'), null, 'something else happened since')
   assert.equal(undoable(post([event('approved', 'me', Date.now() - 11 * 60_000)]), 'me'), null)
   assert.equal(undoable(post([event('approved', 'me')], 'live'), 'me'), null)
+})
+
+test('approved posts are offered for scheduling, and the ones for an account without a connection are told apart', () => {
+  const NOW = seed.now
+  const card = (id: string, more: object) => ({ id, board: 'approved', accountId: 'ig', scheduledAt: NOW + 5 * HOUR, liveAt: null, ...more }) as any
+  const accounts = [{ id: 'ig', linked: true, connection: { id: 'cn' } }, { id: 'shop', linked: false, connection: null }, { id: 'gone', linked: true, connection: null }] as any
+  const posts = [card('b', {}), card('a', { scheduledAt: NOW + HOUR }), card('review', { board: 'review' }), card('there', { board: 'scheduled' }), card('late', { scheduledAt: NOW - HOUR }), card('never', { scheduledAt: null }), card('shop', { accountId: 'shop' }), card('gone', { accountId: 'gone' }), card('removed', { accountId: 'no such account' })]
+  const ids = (open: ReturnType<typeof unscheduled>) => [open.ready, open.hand, open.timeless].map((list) => list.map((post) => post.id))
+  assert.deepEqual(ids(unscheduled(posts, accounts, NOW)), [['a', 'b'], ['gone', 'shop'], ['late', 'never']])
+  assert.deepEqual(ids(unscheduled(posts, undefined, NOW)), [[], [], ['late', 'never']], 'nothing is offered before the accounts are known')
 })
 
 test('closing the review never leads out of the brand', () => {

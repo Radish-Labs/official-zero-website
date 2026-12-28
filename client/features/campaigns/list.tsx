@@ -67,14 +67,15 @@ export function List() {
   const sums = total(rows)
   const profit = can('profit')
 
+  const known = (key: MetricKey, format: (value: number) => string, c: CampaignCard) => (
+    <Value of={c.values?.[key]} format={format} why={phaseOf(c, now) === 'draft' || phaseOf(c, now) === 'planned' ? t('This campaign has not started yet.') : reason(key, { links: c.links, fresh: all.data?.fresh, spend: c.values?.ad_spend, orders: c.values?.orders })} />
+  )
   const number = (key: MetricKey, label: string, format: (value: number) => string, more: Partial<Column<CampaignCard>> = {}): Column<CampaignCard> => ({
     key,
     label,
     num: true,
     sort: (c) => c.values?.[key],
-    render: (c) => (
-      <Value of={c.values?.[key]} format={format} why={phaseOf(c, now) === 'draft' || phaseOf(c, now) === 'planned' ? t('This campaign has not started yet.') : reason(key, { links: c.links, fresh: all.data?.fresh, spend: c.values?.ad_spend, orders: c.values?.orders })} />
-    ),
+    render: (c) => known(key, format, c),
     ...more,
   })
   const columns: Column<CampaignCard>[] = [
@@ -96,7 +97,18 @@ export function List() {
     number('orders', t('Paid orders'), num),
     number('net_sales', t('Net sales'), idrShort),
     number('ad_spend', t('Ad spend'), idrShort),
-    number('roas', t('ROAS'), times),
+    number('roas', t('ROAS'), times, {
+      render: (c) => {
+        const value = known('roas', times, c)
+        if (c.advice?.tone !== 'red') return value
+        return (
+          <span className="t-red" title={say(c.advice)}>
+            {value}
+            <span className="sr">. {say(c.advice)}</span>
+          </span>
+        )
+      },
+    }),
     ...(profit ? [number('contribution', t('Contribution'), idrShort)] : []),
   ]
   const context = { links: rows.reduce((n, c) => n + c.links, 0), fresh: all.data?.fresh, spend: sums.ad_spend, orders: sums.orders }

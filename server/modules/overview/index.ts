@@ -1,14 +1,15 @@
 import type { App } from '../../core/app.ts'
+import { say, todoVars } from '../../core/tools.ts'
 import { s } from '../../../shared/schema.ts'
 import { METRICS, METRIC_KEYS } from '../../../shared/metrics.ts'
 import type { CampaignResult } from '../../../shared/overview.ts'
 import { sayCell } from '../metrics/facade.ts'
 import { sayFilled, seesProfit } from '../profit/facade.ts'
-import { contentChecks, overview, together } from './service.ts'
+import { contentChecks, firstSteps, overview, together } from './service.ts'
 
 export function install(app: App) {
   const read = (query: URLSearchParams) => ({ from: query.get('from') ?? undefined, to: query.get('to') ?? undefined })
-  app.attention.push(contentChecks)
+  app.attention.push(contentChecks, firstSteps)
   app.router.get('/api/b/:brand/overview', 'view', ({ ctx, query }) => overview(ctx, read(query)))
   app.router.get('/api/together', 'person', ({ actor, query }) => together(app, actor, read(query)))
 
@@ -23,7 +24,7 @@ export function install(app: App) {
     input: s.object({ from: s.day('First day, Jakarta, YYYY-MM-DD. Without it: the last 28 days'), to: s.day('Last day, Jakarta, YYYY-MM-DD. Without it: today') }),
     readOnly: true,
     run: (ctx, args) => {
-      const { now, from, to, before, numbers, money, days, worked, lost, ...rest } = overview(ctx, args)
+      const { now, from, to, before, numbers, money, days, todo, worked, lost, ...rest } = overview(ctx, args)
       const keys = METRIC_KEYS.filter((key) => numbers[key])
       const campaign = ({ advice, ...c }: CampaignResult) => ({ ...c, recommendation: sayFilled(advice.text, advice.vars) })
       return {
@@ -34,6 +35,7 @@ export function install(app: App) {
         not_reported: keys.filter((key) => numbers[key]!.value === null).map((key) => METRICS[key].label),
         money: { complete: money.complete, to_know: money.notes.map((n) => sayFilled(n.text, n.vars)) },
         sales_and_ads_per_day: days.map(({ day, values }) => ({ day, net_sales: values.net_sales ?? null, ad_spend: values.ad_spend ?? null })),
+        todo: todo.map((item) => ({ ...item, title: say(item.title, todoVars(item)), note: item.note && say(item.note, todoVars(item)) })),
         worked: { posts: worked.posts, campaigns: worked.campaigns.map(campaign) },
         [seesProfit(ctx) ? 'lost_money' : 'below_goal']: lost.map(campaign),
         ...rest,

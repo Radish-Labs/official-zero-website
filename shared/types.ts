@@ -49,9 +49,10 @@ export type Attention = {
   /** Stable, so the same thing never shows twice. */
   key: string
   level: 'red' | 'amber' | 'info'
-  /** An English sentence that is also the translation key. */
+  /** An English sentence that is also the translation key. {when} stands for `at` and {day} for `day`, written for whoever reads it. */
   title: string
   vars?: Record<string, string | number>
+  day?: string
   note?: string
   /** Where to fix it, inside the brand: '/calendar?status=failed'. */
   to: string

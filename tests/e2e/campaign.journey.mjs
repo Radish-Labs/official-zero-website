@@ -93,6 +93,11 @@ export async function run({ demo, as, phone, picture }) {
   await sari.getByText(new RegExp(`^${rest} more paid orders \\(Rp[\\d.]+\\) belong to this campaign`)).waitFor()
   const waits = await sari.getByRole('listitem').filter({ hasText: 'Waiting in Executive, not paid yet' }).innerText()
   check(waits.includes(`Rp${String(selling.costs.pending).replace(/\B(?=(\d{3})+$)/g, '.')}`), 'the page says how much waits', waits)
+  // Without the profit right nobody sees a margin. That the ads cost more than they sell is no secret, and Putri can stop them.
+  await page.goto('/zero')
+  await page.getByText('The ads of “Segar tanpa gula” cost more than they sell').waitFor()
+  await page.goto('/zero/campaigns')
+  await page.locator('.t-red', { hasText: 'The ads cost more than they sell' }).first().waitFor()
 
   // The team of another brand sees nothing of it.
   const wulan = await as('wulan')

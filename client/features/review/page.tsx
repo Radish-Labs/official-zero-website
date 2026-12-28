@@ -22,7 +22,8 @@ import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type De
 import { CopyDialog, DateDialog, KeysDialog } from './dialogs.tsx'
 import { Details, State } from './details.tsx'
 import { canSchedule, type Step } from './publishing.tsx'
-import { nextToReview, undoable, wayBack } from './order.ts'
+import { nextToReview, undoable, unscheduled, wayBack, type Unscheduled } from './order.ts'
+import { ScheduleAll } from './schedule.tsx'
 import { useQueue } from './queue.ts'
 import { away, momentIn, momentOn, momentWords, networkName } from './words.ts'
 import './review.css'
@@ -535,7 +536,7 @@ export default function Place({ rest }: PlaceProps) {
   ) : null
   const end = !id && (
     finished ? (
-      <Finished tally={tally} more={waiting.length} onMore={() => waiting[0] && open(waiting[0].id)} onClose={close} back={back}>
+      <Finished tally={tally} open={unscheduled(items.filter((one) => tally[one.id] === 'approve'), accounts, Date.now())} onScheduled={(saved) => saved.forEach((one) => queue.put(one, true))} more={waiting.length} onMore={() => waiting[0] && open(waiting[0].id)} onClose={close} back={back}>
         {!!items.length && strip}
       </Finished>
     ) : queue.error ? (
@@ -762,8 +763,8 @@ function Pull({ open, onOpen, head, children }: { open: boolean; onOpen: (open: 
   )
 }
 
-/** Everything is decided. */
-function Finished({ tally, more, onMore, onClose, back, children }: { tally: Record<string, Decision>; more: number; onMore: () => void; onClose: () => void; back: string; children: ReactNode }) {
+/** Everything is decided. What was approved here still has to be scheduled, so that is the next thing to press. */
+function Finished({ tally, open, onScheduled, more, onMore, onClose, back, children }: { tally: Record<string, Decision>; open: Unscheduled; onScheduled: (saved: PostFull[]) => void; more: number; onMore: () => void; onClose: () => void; back: string; children: ReactNode }) {
   const done = Object.values(tally)
   const count = (kind: Decision) => done.filter((one) => one === kind).length
   const words = [
@@ -778,9 +779,15 @@ function Finished({ tally, more, onMore, onClose, back, children }: { tally: Rec
       </i>
       <h2>{done.length ? t('Everything is reviewed') : t('Nothing to review')}</h2>
       <p>{done.length ? `${words.join(', ')}. ${t('Thank you.')}` : t('New and changed posts show up here as soon as somebody sends them for review.')}</p>
+      {open.ready.length > 0 && <p>{t('Approved posts go out only when somebody schedules them.')}</p>}
+      {open.hand.length > 0 && (
+        <p>{tn(open.hand.length, '{n} post is for an account without a connection. Post it by hand at its time, then mark it as posted.', '{n} posts are for accounts without a connection. Post them by hand at their time, then mark them as posted.')}</p>
+      )}
+      {open.timeless.length > 0 && <p>{tn(open.timeless.length, '{n} post still needs a date and time.', '{n} posts still need a date and time.')}</p>}
       <div className="row">
+        <ScheduleAll posts={open.ready} onDone={onScheduled} tall main />
         {more > 0 && <Button tall onClick={onMore}>{tn(more, '{n} new post came in', '{n} new posts came in')}</Button>}
-        <Button tall kind="main" onClick={onClose}>
+        <Button tall kind={open.ready.length ? 'ghost' : 'main'} onClick={onClose}>
           {back.endsWith('/calendar') ? t('Back to the calendar') : t('Back')}
         </Button>
       </div>

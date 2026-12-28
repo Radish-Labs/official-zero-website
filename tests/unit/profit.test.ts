@@ -617,6 +617,19 @@ describe('the copy of Executive', () => {
     assert.match(profit.exportCsv(ctx, 'campaigns', early).text, /Good to know\r\nSales and costs are only known from/)
     assert.doesNotMatch(profit.exportCsv(ctx, 'campaigns', early).text, /ZERO, all channels/)
   })
+  it('tells everybody who can act that the ads of a campaign cost more than they sell, and nobody else a margin', async () => {
+    const { kit, sync, world } = await room()
+    for (let i = 0; i < 4; i++) world.orders.push(feedOrder(`Z-1${i}`, addDays(TODAY, -2), [feedLine('zero', 89_000)], 'k7m2qd'))
+    world.spend.push(feedCharge('txn:big', addDays(TODAY, -1), 900_000, { allocations: [{ campaign: 'ZERO-0002', brand: 'zero', amount: 900_000 }] }))
+    await sync()
+    const id = kit.app.db.get("SELECT id FROM campaigns WHERE code='ZERO-0002'")!.id
+    const of = (who: 'creator' | 'manager') => kit.app.attention.flatMap((look) => look(kit.ctx('zero', who)))
+    const told = of('creator').find((a) => a.key === `campaign-loss:${id}`)!
+    assert.deepEqual([told.title, told.level, told.need, told.to, Object.keys(told.vars!)], ['The ads of “{name}” cost more than they sell', 'red', 'create', `/campaigns/${id}`, ['name']])
+    assert.equal(of('manager').find((a) => a.key === `campaign-loss:${id}`)!.need, 'profit')
+    // Costs without a campaign get theirs in Executive, so only people who work with the money are asked.
+    assert.ok(of('creator').filter((a) => a.key === 'spend-open').every((a) => a.need === 'profit'))
+  })
   it('counts an invoice in the month of Profit and Loss, also when it was paid later', async () => {
     assert.equal(countsOn('2026-07-02', '2026-06'), '2026-06-30')
     assert.equal(countsOn('2026-05-30', '2026-06'), '2026-06-01')
@@ -826,7 +839,9 @@ describe('who sees what', () => {
       assert.equal(page.result.sold, 636_000)
       assert.equal(page.result.roas, 606_000 / 50_000)
       assert.equal(page.company, null)
-      assert.ok(page.campaigns.every((c) => c.advice === null))
+      // What is said about a campaign comes from its sales, its ads and its goal, the same as on the overview.
+      assert.deepEqual(page.campaigns.map((c) => c.advice?.text), page.campaigns.map((c) => moneyByCampaign(ctx, week).get(c.id)!.advice?.text))
+      assert.ok(page.campaigns.every((c) => !/break-even|loses|loss|left|earns/i.test(c.advice?.text ?? '')))
       const everything = JSON.stringify([page, profit.listOrders(ctx, week), profit.getOrder(ctx, 'Z-2'), profit.listProducts(ctx, week), profit.profitDays(ctx, week), profit.campaignProfit(ctx, 'ca_zero_kopi', week), moneyOfBrand(ctx, week), [...moneyByCampaign(ctx, week)], [...moneyByLink(ctx, week)], moneyByDay(ctx, week)])
       assert.equal(COSTS.exec(everything)?.[0], undefined)
       for (const kind of profit.EXPORTS) assert.doesNotMatch(profit.exportCsv(ctx, kind, week).text, /Product cost|Contribution|Margin/)

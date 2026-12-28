@@ -1,5 +1,6 @@
 import type { Stamp } from './types.ts'
 import type { MetricKey, Values } from './metrics.ts'
+import type { Advice } from './profit.ts'
 import type { Day } from './time.ts'
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'ended'
@@ -38,6 +39,8 @@ export type CampaignCard = {
   /** False when Executive says that a part is missing. */
   complete?: boolean
   notes?: Note[]
+  /** What to do with it, by its results in the chosen period: the same sentence as on the overview and in Profit. null: nothing can be said. */
+  advice?: Advice | null
 }
 
 export type LinkKind = 'page' | 'url' | 'marketplace' | 'whatsapp'
@@ -109,6 +112,7 @@ export type CampaignPageData = {
   values: Values
   complete: boolean
   notes: Note[]
+  advice: Advice | null
   /** From a visit to a paid order, counted over the days for which both are known. null: there is no such day. */
   way: { days: { from: Day; to: Day } | null; values: Values }
   /** What the networks and ad accounts say themselves. Never added to confirmed sales. `typed` has the numbers of posts that somebody typed, at least in part. */

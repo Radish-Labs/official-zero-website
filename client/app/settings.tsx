@@ -17,7 +17,9 @@ import { dayLabel, dayOf, momentLabel } from '../../shared/time.ts'
 import { AgentSettings } from '../features/agents/settings.tsx'
 import type { Connection } from '../features/agents/connection.tsx'
 
-export type SettingsTab = 'look' | 'language' | 'team' | 'agents' | 'account'
+const TABS = ['look', 'language', 'team', 'agents', 'account'] as const
+export type SettingsTab = (typeof TABS)[number]
+export const isTab = (id: string): id is SettingsTab => (TABS as readonly string[]).includes(id)
 
 export function Settings({ start, close }: { start: SettingsTab; close: () => void }) {
   const me = useMe()

@@ -665,7 +665,7 @@ export const live: Record<string, string> = {
   '“{title}” is live now on {platform}': '“{title}” sedang live di {platform}',
   '“{title}” has a problem at {platform}': '“{title}” bermasalah di {platform}',
   'Did “{title}” take place?': 'Apakah “{title}” jadi dilakukan?',
-  '“{title}” starts at {time} and is not ready': '“{title}” mulai pukul {time} dan belum siap',
+  '“{title}” starts {when} and is not ready': '“{title}” mulai {when} dan belum siap',
   'Write down the results of “{title}”': 'Catat hasil “{title}”',
   '{platform} is not connected for live streams any more': '{platform} tidak lagi terhubung untuk live streaming',
 

@@ -13,6 +13,7 @@ import { BOARD, stands, type BoardStatus, type PostCard } from '../../../shared/
 import type { Account } from '../../../shared/types.ts'
 import { addDays, clockOf, dayOf, isDay, weekStart, type Day } from '../../../shared/time.ts'
 import type { Anchor } from './anchor.ts'
+import { unscheduled } from '../review/order.ts'
 import { Ghost, useCarry, useGlide } from './carry.tsx'
 import { DayPanel, MoveDialog } from './dialogs.tsx'
 import type { Counts, PostTools } from './lead.tsx'
@@ -121,6 +122,10 @@ export function useCalendar() {
 
   const inFilter = useMemo(() => posts.filter((post) => matches(post, { ...filters, status: '', q: '' })), [posts, filters])
   const todo = useMemo(() => queue(inFilter), [inFilter])
+  /** A writer changes what came back before anything else. Whoever approves starts with what waits for a review. */
+  const back = useMemo(() => (writer && !approver ? queue(inFilter, 'sent_back') : []), [inFilter, writer, approver])
+  const work = back.length ? back : todo
+  const open_ = useMemo(() => unscheduled(approver ? inFilter : [], accountList, now), [inFilter, accountList, approver, now])
 
   /* ---- Opening ---- */
 
@@ -142,13 +147,13 @@ export function useCalendar() {
     },
     [link],
   )
-  /** One after the other through everything that waits, for the account and the campaign that the page shows. */
-  const review = () => {
-    if (!todo.length) return
-    const only = new URLSearchParams({ board: 'review' })
+  /** One after the other through everything that waits for this person, for the account and the campaign that the page shows. */
+  const start = () => {
+    if (!work.length) return
+    const only = new URLSearchParams({ board: work[0].board })
     if (filters.account) only.set('account', filters.account)
     if (filters.campaign) only.set('campaign', filters.campaign)
-    open(todo[0], undefined, `${link(todo[0])}&${only}`)
+    open(work[0], undefined, `${link(work[0])}&${only}`)
   }
   useEffect(() => {
     // The review screen loads ahead of time, so that the picture has somewhere to go.
@@ -354,10 +359,10 @@ export function useCalendar() {
   return {
     brand, now, today, writer, approver, query, change,
     filters, setFilters, filtered, clear: () => setFilters(NONE), found, search,
-    board, accounts, campaigns, posts, shown, days, counts, todo, inFilter, streams: filtered ? NO_STREAMS : streams,
+    board, accounts, campaigns, posts, shown, days, counts, todo, back, work, unscheduled: open_, inFilter, streams: filtered ? NO_STREAMS : streams,
     window: window_, reach, keep: keep.current, memory,
     tools, dayTools: filtered ? { ...dayTools, streams: NO_STREAMS } : dayTools, held: carry.held, layers, tip,
-    setMore, onNew, review, scroller, root,
+    setMore, onNew, start, scroller, root,
     /** Everything that the root of the page listens to. */
     listen: { onPointerDown: press, onPointerOver: over, onPointerLeave: out, onKeyDown: keys },
   }

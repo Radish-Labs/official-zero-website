@@ -59,11 +59,11 @@ function campaignChecks(ctx: Ctx, told: Set<string | null>): Attention[] {
   for (const c of active) {
     const to = `/campaigns/${c.id}`
     const over = !!c.endsOn && c.endsOn < today
-    if (over) out.push({ key: `campaign.over:${c.id}`, level: 'amber', title: '{name} should have ended on {day}', vars: { name: c.name, day: c.endsOn! }, note: 'End it, or choose a later last day.', to, action: 'Open' })
-    if (!c.links && !over) out.push({ key: `campaign.links:${c.id}`, level: 'amber', title: '{name} has no tracking link yet', vars: { name: c.name }, note: 'Without a link, no order can be matched with it.', to: `${to}?links=1`, action: 'Add links' })
+    if (over) out.push({ key: `campaign.over:${c.id}`, level: 'amber', title: '{name} should have ended on {day}', vars: { name: c.name }, day: c.endsOn!, note: 'End it, or choose a later last day.', to, action: 'Open', need: 'create' })
+    if (!c.links && !over) out.push({ key: `campaign.links:${c.id}`, level: 'amber', title: '{name} has no tracking link yet', vars: { name: c.name }, note: 'Without a link, no order can be matched with it.', to: `${to}?links=1`, action: 'Add links', need: 'create' })
     const page = offline.get(c.id)
     if (page && !over)
-      out.push({ key: `campaign.page:${c.id}`, level: !c.startsOn || c.startsOn <= today ? 'red' : 'info', title: page.n === 1 ? 'A link of {name} leads to a page that is not online' : '{n} links of {name} lead to a page that is not online', vars: { name: c.name, n: page.n }, note: page.page, to, action: 'Open' })
+      out.push({ key: `campaign.page:${c.id}`, level: !c.startsOn || c.startsOn <= today ? 'red' : 'info', title: page.n === 1 ? 'A link of {name} leads to a page that is not online' : '{n} links of {name} lead to a page that is not online', vars: { name: c.name, n: page.n }, note: page.page, to, action: 'Open', need: 'create' })
     if (c.budget != null && c.budget > 0 && c.spent != null && c.spent >= c.budget)
       out.push({
         key: `campaign.budget:${c.id}`,
@@ -72,6 +72,7 @@ function campaignChecks(ctx: Ctx, told: Set<string | null>): Attention[] {
         vars: { name: c.name, amount: idrShort(c.spent - c.budget) },
         to,
         action: 'Open',
+        need: 'create',
       })
   }
   return out

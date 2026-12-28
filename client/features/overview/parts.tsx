@@ -15,9 +15,13 @@ import type { CampaignResult, DayPlan, PostResult } from '../../../shared/overvi
 import type { Attention } from '../../../shared/types.ts'
 import type { PostCard } from '../../../shared/posts.ts'
 import { addDays, clockOf, dayLabel, weekdayName } from '../../../shared/time.ts'
+import { dateWords, whenWords } from '../calendar/words.ts'
 
 const TONE = { red: 'red', amber: 'amber', info: undefined } as const
 const WORD = { red: 'Urgent', amber: 'Soon', info: 'When you have time' } as const
+
+/** The moment and the day of a to-do, in the words of whoever reads it. */
+const varsOf = (item: Attention) => ({ ...item.vars, ...(item.at && { when: whenWords(item.at) }), ...(item.day && { day: dateWords(item.day) }) })
 
 /** One thing to do: a dot that says how urgent, what it is, and the button that leads there. */
 export function Todo({ items, empty, base }: { items: Attention[]; empty?: ReactNode; base?: string }) {
@@ -31,9 +35,9 @@ export function Todo({ items, empty, base }: { items: Attention[]; empty?: React
             <span className="grow">
               <strong>
                 <span className="sr">{t(WORD[item.level])}: </span>
-                {t(item.title, item.vars)}
+                {t(item.title, varsOf(item))}
               </strong>
-              {item.note && <small>{t(item.note, item.vars)}</small>}
+              {item.note && <small>{t(item.note, varsOf(item))}</small>}
             </span>
             <em>
               {t(item.action ?? 'Open')}
