@@ -37,11 +37,19 @@ export function postResults(ctx: Ctx, postIds: string[]): Map<string, { values: 
   for (const id of new Set(postIds)) {
     const values: Values = {}
     const typed: TypedBy = {}
+    const read: Partial<Record<MetricKey, Row>> = {}
     for (const key of POST_KEYS) {
-      const row = ctx.db.get<{ value: number; source: string; run: number }>("SELECT value, source, run FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND brand_id=? ORDER BY day DESC LIMIT 1", id, key, ctx.brand)
+      const row = ctx.db.get<Row>("SELECT day, value, source, run FROM metric_points WHERE subject='post' AND subject_id=? AND metric=? AND kind='total' AND brand_id=? ORDER BY day DESC LIMIT 1", id, key, ctx.brand)
       if (!row) continue
+      read[key] = row
       values[key] = row.value
       if (isTyped(row.source)) typed[key] = whoBrought(ctx, row.run)
+    }
+    // The newest reading counts: all interactions that came by hand give way when each of their kinds was read later.
+    const kinds = PARTS.flatMap((k) => read[k] ?? [])
+    if (read.interactions?.run && read.likes && kinds.length > 1 && kinds.every((r) => r.day > read.interactions!.day)) {
+      delete values.interactions
+      delete typed.interactions
     }
     if (!Object.keys(values).length) continue
     const all = completed(values)
@@ -103,7 +111,15 @@ export function savePoints(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, source: strin
         ctx.brand, p.subject, p.subjectId, p.accountId ?? null, p.metric, p.kind, p.day, p.value, source, run, ctx.now,
       )
     }
+    if (run === null) giveWay(ctx, points)
   })
+}
+/** What a network reports takes the place of what came by hand, also of what now follows from it: all interactions, and growth. */
+function giveWay(ctx: Pick<Ctx, 'db' | 'brand'>, points: Point[]): void {
+  const stored = storedNumbers(ctx)
+  for (const p of new Map(points.map((p) => [`${p.subject} ${p.subjectId}`, p])).values())
+    for (const at of ctx.db.all<Pick<Point, 'metric' | 'kind' | 'day'>>("SELECT metric, kind, day FROM metric_points WHERE subject=? AND subject_id=? AND metric IN ('interactions','growth') AND run IS NOT NULL AND brand_id=?", p.subject, p.subjectId, ctx.brand))
+      if (stored.follows({ ...p, ...at })) ctx.db.run('DELETE FROM metric_points WHERE subject=? AND subject_id=? AND metric=? AND kind=? AND day=?', p.subject, p.subjectId, at.metric, at.kind, at.day)
 }
 
 /**
@@ -123,18 +139,32 @@ export function storedNumbers(ctx: Pick<Ctx, 'db' | 'brand'>) {
     }
     return line
   }
+  const said = (p: Point): boolean => lineOf(p).byDay.get(p.day)?.run === null
+  const near = (p: Point): boolean => {
+    const { first, last } = lineOf(p)
+    return (p.kind === 'total' || p.metric.startsWith('reach:')) && !!first && p.day > first && p.day <= addDays(last, 7)
+  }
+  /** All interactions follow from their kinds. Growth follows from who came and who left, or from two readings of the followers. */
+  const follows = (p: Point, known = said): boolean => {
+    const has = (metric: string) => known({ ...p, metric })
+    if (p.metric === 'interactions') return has('likes') && PARTS.slice(1).some(has)
+    if (p.metric !== 'growth') return false
+    if (lineOf({ ...p, metric: 'unfollows' }).first) return has('follows') && has('unfollows')
+    const { first, last } = lineOf({ ...p, metric: 'followers', kind: 'total' })
+    return !!first && p.day > first && p.day <= last
+  }
   return {
     placeOf: (p: Point): Row | undefined => lineOf(p).byDay.get(p.day),
+    /** Does this number follow from what the network said about this very day? */
+    follows: (p: Point): boolean => follows(p),
     /**
-     * Did the network itself report this number? Then what it said stays, and nothing that comes by hand takes its place. That also
-     * goes for a total between two of its readings, or in the week after the newest one: it would change what they say together. When
-     * the network has been silent for more than a week, people may go on by hand.
+     * Did the network itself report this number, or the ones it follows from? Then what it said stays, and nothing that comes by hand
+     * takes its place. That also goes for a total between two of its readings, or in the week after the newest one: it would change
+     * what they say together. When the network has been silent for more than a week, people may go on by hand.
      */
     isReported(p: Point): boolean {
-      const line = lineOf(p)
-      if (line.byDay.get(p.day)?.run === null) return true
-      const level = p.kind === 'total' || p.metric.startsWith('reach:')
-      return level && !!line.first && p.day > line.first && p.day <= addDays(line.last, 7)
+      const known = (one: Point) => said(one) || near(one)
+      return known(p) || follows(p, known)
     },
   }
 }

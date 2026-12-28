@@ -1078,6 +1078,106 @@ describe('importing', () => {
     assert.deepEqual(undoImport(ctx(), done.run), { removed: 0, restored: 0 })
     assert.equal(point('account', ZERO.ig, 'clicks', '2026-12-26'), 31)
   })
+  it('lays the given days of interactions and growth over what follows from the reports, and takes no other day away', () => {
+    const app = ctx('zero', 'claude')
+    const span = { from: '2026-12-20', to: '2026-12-28', compare: 'none' as const }
+    const cell = (id: string, key: MetricKey) => {
+      const { value, days, typed } = report(ctx(), { ...span, accounts: [id] }).totals[key]
+      return [value, days, !!typed]
+    }
+    const line = (id: string, key: MetricKey) => series(ctx(), { ...span, accounts: [id] }, key).accounts[0].values
+    // TikTok gives each kind, who came and who left, all some days late, and the followers of today. Instagram gives its followers.
+    const kinds = { likes: [10, 20, 30, 40, 50, 60, 70], comments: [1, 2, 3, 4, 5, 6, 7], shares: [1, 1, 1, 1, 1, 1, 1], follows: [9, 9, 9, 9, 9, 9, 9], unfollows: [2, 2, 2, 2, 2, 2, 2] }
+    for (const [key, list] of Object.entries(kinds)) days(ZERO.tt, key, '2026-12-20', list)
+    days(ZERO.tt, 'followers', '2026-12-20', [500, 500, 500, 500, 500, 600, 600, 600, 600], { kind: 'total' })
+    days(ZERO.ig, 'followers', '2026-12-20', [1000, 1010, 1030, 1035, 1040, 1050, 1060], { kind: 'total' })
+    assert.deepEqual([cell(ZERO.tt, 'interactions'), cell(ZERO.tt, 'growth'), cell(ZERO.ig, 'growth')], [[315, 7, false], [49, 7, false], [60, 6, false]])
+    const sets = [addNumbers(ctx(), { accountId: ZERO.tt, day: '2026-12-27', values: { interactions: 30, growth: 4 } }), addNumbers(app, { accountId: ZERO.ig, day: '2026-12-27', values: { growth: 5 } })]
+    assert.deepEqual([cell(ZERO.tt, 'interactions'), cell(ZERO.tt, 'growth'), cell(ZERO.ig, 'growth')], [[345, 8, true], [53, 8, true], [65, 7, true]])
+    assert.deepEqual([line(ZERO.tt, 'interactions'), line(ZERO.ig, 'growth')], [[12, 23, 34, 45, 56, 67, 78, 30, null], [null, 10, 20, 5, 5, 10, 10, 5, null]])
+    // What follows from the reports of a day is reported too, so nobody types over it, and a file leaves it alone.
+    for (const who of [ctx(), app]) {
+      for (const key of ['interactions', 'growth']) refuses(() => addNumbers(who, { accountId: ZERO.tt, day: '2026-12-22', values: { [key]: 5 } }), /reported this itself/)
+      refuses(() => addNumbers(who, { accountId: ZERO.ig, day: '2026-12-22', values: { growth: 5 } }), /reported this itself/)
+    }
+    const week = file('Tanggal,Interaksi,Pertumbuhan pengikut', ...[22, 23, 24, 25, 26, 27, 28].map((day) => `2026-12-${day},6,1`))
+    const look = previewImport(ctx(), week, 'TikTok.csv', { accountId: ZERO.tt })
+    assert.deepEqual([look.counts.values, look.counts.replaced, look.problems.map((p) => [p.vars!.column, p.n])], [4, 2, [['Interaksi', 5], ['Pertumbuhan pengikut', 5]]])
+    bring(week, 'TikTok.csv', { accountId: ZERO.tt })
+    assert.deepEqual([cell(ZERO.tt, 'interactions'), cell(ZERO.tt, 'growth')], [[327, 9, false], [51, 9, false]])
+    // Who came and who left can come from a file for a few days. The followers still say what happened on the others.
+    bring(file('Tanggal,Pengikut baru,Berhenti mengikuti', '2026-12-21,3,1', '2026-12-28,8,2'), 'Instagram.csv', { accountId: ZERO.ig })
+    assert.deepEqual([cell(ZERO.ig, 'growth'), line(ZERO.ig, 'growth')], [[71, 8, true], [null, 10, 20, 5, 5, 10, 10, 5, 6]])
+    // Then the network reports these days as well, and what came by hand for them gives way.
+    for (const [key, value] of Object.entries({ likes: 80, comments: 8, shares: 1, follows: 9, unfollows: 2 })) days(ZERO.tt, key, '2026-12-27', [value])
+    days(ZERO.ig, 'followers', '2026-12-27', [1075], { kind: 'total' })
+    assert.deepEqual([cell(ZERO.tt, 'interactions'), cell(ZERO.tt, 'growth'), cell(ZERO.ig, 'growth')], [[315 + 89 + 6, 9, false], [49 + 7 + 1, 9, false], [75 + 6, 8, false]])
+    assert.deepEqual([report(ctx(), span).notes.some((n) => n.text.includes('typed in by')), undoImport(ctx(), sets[1].run)], [false, { removed: 0, restored: 0 }])
+    // Likes alone are not all interactions, so here nobody knows them yet.
+    days(ZERO.yt, 'likes', '2026-12-21', [5])
+    addNumbers(ctx(), { accountId: ZERO.yt, day: '2026-12-21', values: { interactions: 9 } })
+    assert.deepEqual(cell(ZERO.yt, 'interactions'), [9, 1, true])
+  })
+  it('keeps what two readings of the followers say together when somebody types the growth of a day between them', () => {
+    const span = { from: '2026-12-01', to: '2026-12-28', compare: 'none' as const, accounts: [ZERO.ig] }
+    const growth = () => {
+      const { value, days } = report(ctx(), span).totals.growth
+      return [value, days, series(ctx(), span, 'growth').accounts[0]?.values.slice(0, 10)]
+    }
+    const type = (day: Day, values: Record<string, number>) => addNumbers(ctx(), { accountId: ZERO.ig, day, values })
+    type('2026-12-01', { followers: 1000 })
+    type('2026-12-08', { followers: 1070 })
+    assert.deepEqual(growth(), [70, 7, undefined])
+    type('2026-12-05', { growth: 30 })
+    assert.deepEqual(growth(), [70, 7, [null, null, null, null, 30, null, null, null, null, null]])
+    type('2026-12-10', { growth: 4 })
+    assert.deepEqual(growth(), [74, 8, [null, null, null, null, 30, null, null, null, null, 4]])
+    // When every one of these days is given on its own, those count as given, and the next week as before.
+    for (const day of ['02', '03', '04', '06', '07', '08']) type(`2026-12-${day}`, { growth: 5 })
+    assert.deepEqual(growth(), [30 + 6 * 5 + 4, 8, [null, 5, 5, 5, 30, 5, 5, 5, null, 4]])
+    type('2026-12-15', { followers: 1100 })
+    assert.deepEqual(growth(), [30 + 6 * 5 + 30, 14, [null, 5, 5, 5, 30, 5, 5, 5, null, 4]])
+  })
+  it('knows all interactions of a post from its kinds, and takes the newest of both', () => {
+    const app = ctx('zero', 'claude')
+    const span = { from: '2026-12-01', to: '2026-12-28', compare: 'none' as const, accounts: [ZERO.tt] }
+    const shown = (id: string) => {
+      const { values, typed } = content(ctx(), span).rows.find((r) => r.id === id)!
+      return [values.interactions, !!typed.interactions, postReport(ctx(), id).curves.find((c) => c.metric === 'interactions')!.values.findLast((v) => v !== null)]
+    }
+    const video = post({ account: ZERO.tt, format: 'video', live: at('2026-12-20', '10:00') })
+    const counts = { views: 12_300, likes: 1118, comments: 54, shares: 62, saves: 118 }
+    for (const [key, value] of Object.entries(counts)) collected(video, key, { 1: value / 2, 5: value })
+    for (const day of ['2026-12-24', '2026-12-26', '2026-12-28']) for (const who of [ctx(), app]) refuses(() => addNumbers(who, { postId: video, day, values: { interactions: 5 } }), /reported this itself/)
+    assert.deepEqual(shown(video), [1352, false, 1352])
+    // Weeks after the last reading people go on by hand. The older days stay as the network told them.
+    const old = post({ account: ZERO.tt, format: 'video', live: at('2026-12-01', '10:00') })
+    collected(old, 'likes', { 1: 100, 5: 300 })
+    collected(old, 'comments', { 1: 10, 5: 30 })
+    const { totals } = report(ctx(), span)
+    const [total, line] = [totals.interactions.value!, series(ctx(), span, 'interactions').accounts[0].values]
+    const typed = addNumbers(app, { postId: old, day: '2026-12-26', values: { interactions: 500 } })
+    assert.deepEqual([shown(old), report(ctx(), span).totals.interactions.value], [[500, true, 500], total + 170])
+    assert.deepEqual(series(ctx(), span, 'interactions').accounts[0].values.slice(0, 6), line.slice(0, 6))
+    // The network speaks again: its kinds are newer than what was typed.
+    collected(old, 'likes', { 27: 620 })
+    collected(old, 'comments', { 27: 62 })
+    assert.deepEqual([shown(old), report(ctx(), span).totals.interactions.value], [[682, false, 682], total + 352])
+    undoImport(ctx(), typed.run)
+    assert.deepEqual([shown(old), report(ctx(), span).totals.interactions.value], [[682, false, 682], total + 352])
+    // A number typed in the morning gives way when the network reports the same day later on.
+    const young = post({ account: ZERO.tt, format: 'video', live: at('2026-12-27', '10:00') })
+    addNumbers(app, { postId: young, values: { interactions: 5 } })
+    collected(young, 'likes', { 1: 40 })
+    collected(young, 'comments', { 1: 3 })
+    assert.deepEqual(shown(young), [43, false, 43])
+    // Where the network counts all of them itself, a few kinds that somebody types are never the whole.
+    const reel = post({ account: ZERO.tt, format: 'video', live: at('2026-12-20', '10:00') })
+    collected(reel, 'interactions', { 1: 400, 7: 650 })
+    const sum = report(ctx(), span).totals.interactions.value
+    addNumbers(ctx(), { postId: reel, day: '2026-12-28', values: { likes: 10, comments: 2 } })
+    assert.deepEqual([shown(reel), report(ctx(), span).totals.interactions.value], [[650, false, 650], sum])
+  })
   it('marks growth that starts from a typed number, and leaves the room between two readings alone', () => {
     addNumbers(ctx(), { accountId: ZERO.ig, day: '2026-11-30', values: { followers: 10 } })
     days(ZERO.ig, 'followers', '2026-12-01', [10_000, 10_010], { kind: 'total' })

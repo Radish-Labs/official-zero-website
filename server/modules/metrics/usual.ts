@@ -3,7 +3,7 @@ import type { Row } from '../../core/db.ts'
 import { METRICS, ratio, type MetricKey } from '../../../shared/metrics.ts'
 import { ENOUGH, median } from '../../../shared/analytics.ts'
 import { DAY, dayOf, daysBetween, type Day } from '../../../shared/time.ts'
-import { basics, reports } from './grid.ts'
+import { PARTS, basics, reports } from './grid.ts'
 
 /** An account grows, so a post is only compared with posts of half a year before and after it. */
 const AROUND = 180 * DAY
@@ -13,8 +13,8 @@ const AROUND = 180 * DAY
  * totals of every post of the brand and answers "how many after n days?".
  */
 export class History {
-  /** Per number and post: the days as whole numbers, and what was read on them. Rising, so a day is found quickly. */
-  tracks = new Map<MetricKey, Map<string, { days: number[]; values: number[] }>>()
+  /** Per number and post: the days as whole numbers, and what was read on them. Rising, so a day is found quickly. `hand`: the newest came by hand. */
+  tracks = new Map<MetricKey, Map<string, { days: number[]; values: number[]; hand: boolean }>>()
   posts: { id: string; account: string; platform: string; format: string; bornAt: number; born: Day; start: number; duration: number | null }[]
   ctx: Pick<Ctx, 'db' | 'brand' | 'now'>
   account: string
@@ -37,27 +37,29 @@ export class History {
     let found = this.tracks.get(key)
     if (found) return found
     found = new Map()
-    for (const row of this.ctx.db.all<{ subject_id: string; day: Day; value: number }>("SELECT subject_id, day, value FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND kind='total' AND day>=? AND ? IN ('', account_id) ORDER BY subject_id, day", this.ctx.brand, key, this.since, this.account)) {
+    for (const row of this.ctx.db.all<{ subject_id: string; day: Day; value: number; run: number | null }>("SELECT subject_id, day, value, run FROM metric_points WHERE brand_id=? AND subject='post' AND metric=? AND kind='total' AND day>=? AND ? IN ('', account_id) ORDER BY subject_id, day", this.ctx.brand, key, this.since, this.account)) {
       let track = found.get(row.subject_id)
-      if (!track) found.set(row.subject_id, (track = { days: [], values: [] }))
+      if (!track) found.set(row.subject_id, (track = { days: [], values: [], hand: false }))
       track.days.push(number(row.day))
       track.values.push(row.value)
+      track.hand = row.run !== null
     }
     this.tracks.set(key, found)
     return found
   }
   has = (post: { id: string }, key: MetricKey): boolean => this.of(key).has(post.id) || (key === 'interactions' && this.of('likes').has(post.id))
   /** Numbers that follow from others: rates, and interactions when the network only gives likes, comments, shares and saves. */
-  private derived(post: { id: string }, key: MetricKey, read: (key: MetricKey) => number | null): number | null | undefined {
+  private derived(post: { id: string }, key: MetricKey, read: (key: MetricKey) => number | null): number | null {
     if (METRICS[key].parts) return ratio(key, Object.fromEntries(basics(key).map((k) => [k, read(k)])))
-    if (key !== 'interactions' || this.of(key).has(post.id)) return undefined
-    const parts = (['likes', 'comments', 'shares', 'saves'] as MetricKey[]).filter((k) => this.of(k).has(post.id)).map(read)
+    if (key !== 'interactions' || this.of(key).get(post.id)?.hand === false) return null
+    const parts = PARTS.filter((k) => this.of(k).has(post.id)).map(read)
     return parts.length < 2 || !this.of('likes').has(post.id) || parts.includes(null) ? null : parts.reduce<number>((s, v) => s + v!, 0)
   }
   /** The value n days after the day of posting. Between two readings it is estimated; after the newest one it is unknown. */
   at(post: { id: string; start: number }, key: MetricKey, age: number): number | null {
-    const derived = this.derived(post, key, (k) => this.at(post, k, age))
-    if (derived !== undefined) return derived
+    return this.own(post, key, age) ?? this.derived(post, key, (k) => this.at(post, k, age))
+  }
+  private own(post: { id: string; start: number }, key: MetricKey, age: number): number | null {
     const track = this.of(key).get(post.id)
     const day = post.start + age
     if (!track || track.days.at(-1)! < day) return null
@@ -75,8 +77,11 @@ export class History {
     return gap > 8 ? null : value + ((track.values[low] - value) * (day - before)) / gap
   }
   newest(post: { id: string }, key: MetricKey): number | null {
+    const own = this.of(key).get(post.id)
     const derived = this.derived(post, key, (k) => this.newest(post, k))
-    return derived !== undefined ? derived : (this.of(key).get(post.id)?.values.at(-1) ?? null)
+    if (!own || derived === null) return own?.values.at(-1) ?? derived
+    // The newest reading counts: all interactions that came by hand give way when each of their kinds was read later.
+    return PARTS.every((k) => (this.of(k).get(post.id)?.days.at(-1) ?? Infinity) > own.days.at(-1)!) ? derived : own.values.at(-1)!
   }
 }
 /** Days as whole numbers, because comparing thousands of dates as texts is slow. */
