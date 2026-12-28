@@ -1,0 +1,101 @@
+/* Profit. Everything else comes from the kit. */
+.pf-top { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.pf-top > .range { width: 100%; justify-content: center; }
+.pf-fresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.pf-top > .pf-fresh { padding: 0 4px; color: var(--so-ink2); font-size: 12.5px; }
+
+.pf-answer { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+.pf-lead { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; text-wrap: balance; }
+.pf-lead b { font-weight: 600; letter-spacing: -0.04em; white-space: nowrap; }
+.pf-lead + .soft { margin-top: 4px; }
+.pf-hint { display: flex; align-items: center; gap: 8px; }
+.pf-hint > svg { flex: none; }
+.pf-small { font-size: 12px; }
+.pf-sub { margin: 16px 0 2px; color: var(--so-ink3); font-size: 11.5px; font-weight: 500; }
+.sheet-body .pf-sub { margin: 8px 0 -8px; font-size: 14px; font-weight: 600; color: var(--so-ink); }
+
+/* Amounts with a word beside them: what has no campaign, what an order brought. */
+.pf-lines { display: flex; flex-direction: column; }
+.pf-lines > li:not(:last-child) { border-bottom: 1px solid var(--so-line); }
+.pf-lines > li > :is(button, div) { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 7px 0; border: 0; background: none; font-size: 13px; text-align: left; }
+.pf-lines > li > button:hover .grow { text-decoration: underline; text-decoration-color: var(--so-line2); text-underline-offset: 3px; }
+.pf-lines small { display: block; color: var(--so-ink3); font-size: 12px; }
+.pf-lines small.t-amber { color: var(--so-amber); }
+.pf-lines b { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pf-lines svg { flex: none; width: 13px; height: 13px; color: var(--so-ink3); }
+.pf-solve { margin-top: 10px; }
+
+.pf-notes { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.pf-notes > li { display: flex; align-items: flex-start; gap: 10px; }
+.pf-notes > li > .dot { margin-top: 6px; }
+.pf-notes > li > span:nth-child(2) { flex: 1; min-width: 0; }
+.pf-notes .btn { min-height: 28px; margin: -4px 0; padding-inline: 12px; }
+html[data-device='phone'] .pf-notes .btn { min-height: 44px; margin: -12px 0; }
+
+/* Tables: the advice belongs to its campaign, so it is under the name and may take two lines. */
+.pf-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 5px 0; }
+.pf-name em { margin-left: 8px; color: var(--so-ink3); font-style: normal; font-size: 12px; }
+.pf-advice { color: var(--so-ink2); font-size: 12px; line-height: 1.4; }
+.pf-advice.faint { color: var(--so-ink3); }
+.pf-advice.mono { font-size: 11px; }
+.pf-advice.t-red { color: var(--so-red); }
+.pf-advice.t-amber { color: var(--so-amber); }
+.pf-advice.t-mint { color: var(--so-mint); }
+.pf-verdict { font-size: 14px; }
+.pf-verdict > .pf-advice { font-size: 14px; }
+
+/* Records behind a number. */
+.pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pf-tools > .combo { min-width: 200px; }
+html[data-device='phone'] .pf-tools > * { width: 100%; }
+html[data-device='phone'] .sheet .seg { overflow-x: auto; }
+.pf-orders, .pf-costs { display: flex; flex-direction: column; }
+.pf-orders > li { border-top: 1px solid var(--so-line); }
+.pf-order { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 0; border: 0; background: none; text-align: left; }
+.pf-order > svg { flex: none; width: 14px; height: 14px; color: var(--so-ink3); transition: transform 0.25s var(--so-ease); }
+.pf-orders > li.is-open .pf-order > svg { transform: rotate(180deg); }
+.pf-order strong { display: block; font-size: 13px; font-weight: 600; }
+.pf-order small { display: block; color: var(--so-ink3); font-size: 12px; }
+.pf-order small .mono { font-size: 11.5px; }
+.pf-orders > li.is-open .pf-order strong { white-space: normal; }
+.pf-sum { display: flex; flex: none; flex-direction: column; align-items: flex-end; }
+.pf-sum b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.pf-sum small { font-size: 11.5px; }
+.pf-detail { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; padding: 14px 16px; border: 1px solid var(--so-line); border-radius: 16px; background: var(--so-card); }
+.pf-detail table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.pf-detail th { padding: 4px 12px 4px 0; font-weight: 400; text-align: left; }
+.pf-detail th small { display: block; font-size: 11.5px; }
+.pf-detail td { padding: 4px 0; font-family: var(--so-mono); font-variant-numeric: tabular-nums; text-align: right; vertical-align: top; white-space: nowrap; }
+.pf-detail tr.is-total > * { border-top: 1px solid var(--so-line2); font-weight: 600; }
+.pf-facts { display: flex; flex-direction: column; gap: 6px; color: var(--so-ink2); font-size: 12.5px; }
+.pf-facts > li { display: flex; gap: 9px; }
+.pf-facts svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--so-ink3); }
+.pf-costs > li { display: flex; align-items: flex-start; gap: 14px; padding: 11px 0; border-top: 1px solid var(--so-line); }
+.pf-costs strong { display: block; font-size: 13px; font-weight: 600; }
+.pf-costs small { display: block; color: var(--so-ink3); font-size: 12px; }
+.pf-costs small.t-amber, .pf-costs .t-amber { color: var(--so-amber); }
+.pf-costs b { font-weight: 600; font-size: 13px; white-space: nowrap; }
+.pf-costs > li.is-out .pf-sum b { color: var(--so-ink3); font-weight: 400; text-decoration: line-through; }
+.pf-parts { display: flex !important; flex-wrap: wrap; gap: 1px 16px; margin-top: 3px; }
+.pf-parts b { font-size: 11.5px; font-weight: 500; }
+
+/* The company is another question than the brand, so it stands apart. */
+.pf-company { margin-top: 14px; padding: 20px; }
+.pf-company .card-head { align-items: flex-start; }
+.pf-company-body { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 32px; }
+.pf-company .pf-lead { font-size: 18px; }
+html[data-device='phone'] .pf-company-body { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+.pf-calc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.pf-outcome { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+html[data-device='phone'] .pf-calc { grid-template-columns: minmax(0, 1fr); }
+html[data-device='phone'] .pf-outcome { order: -1; }
+
+.pf-mark { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border: 1px solid var(--so-line2); border-radius: 13px; color: var(--so-ink2); }
+.pf-mark svg { width: 18px; height: 18px; }
+.pf-link h2 { font-size: 15px; font-weight: 600; }
+.pf-link .state { margin-top: 4px; white-space: normal; }
+.pf-gaps > summary { color: var(--so-ink2); font-size: 13px; cursor: pointer; }
+.pf-gaps[open] > summary { margin-bottom: 10px; }
+html[data-device='phone'] .pf-lead { font-size: 20px; }
+html[data-device='phone'] :is(.pf-answer, .pf-company) { padding: 16px; }
