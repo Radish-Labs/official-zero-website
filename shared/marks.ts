@@ -6,12 +6,15 @@ type Mark = { find: RegExp; left: string | ((...found: string[]) => string); nam
 
 /** A mark around words stands before a word, and not inside one. So __/__/____, (*_*) and @__zero__ stay. */
 const AROUND = (mark: string, inside: string) =>
-  new RegExp(String.raw`(?<![\p{L}\p{N}_*\\/@#.&=?%-])${mark}(?=[\p{L}\p{N}\p{Extended_Pictographic}“"‘'(#@])(${inside}{0,500}?[^\s_*])${mark}(?![\p{L}\p{N}_*])`, 'gu')
+  new RegExp(String.raw`(?<![\p{L}\p{N}_*\\/@#.&=?%-])${mark}(?=[\p{L}\p{N}\p{Extended_Pictographic}“"‘'(#@\uffff])(${inside}{0,500}?[^\s_*])${mark}(?![\p{L}\p{N}_*])`, 'gu')
 
-/** Where bold words can begin. The stars of a footnote stand right behind 50% or before a comma. */
-const BOLD = String.raw`(?<![\p{L}\p{N}*%)\]”’])(\*{2,3})(?=[^\s*,;)\]”’])`
+/** Where bold words can begin. The stars of a footnote stand right behind 50% or before a comma, and those of a hidden price before .000 or %. */
+const BOLD = String.raw`(?<![\p{L}\p{N}*%)\]”’])(\*{2,3})(?=[^\s*,;%)\]”’])(?!\.\d)`
 /** Anything in a paragraph that is no such mark. */
 const PLAIN = String.raw`(?:[^*\n]|\*(?!\*)|\n(?![ \t]*\n))`
+
+/** What can stand between bold words and the edge of their line: an emoji, a quote, a full stop. */
+const EDGE = String.raw`[^\p{L}\p{N}\n]{0,12}`
 
 /** Nobody writes these for another reason. */
 const SURE: Mark[] = [
@@ -25,10 +28,10 @@ const SURE: Mark[] = [
   { find: /^[ \t]{0,3}(?:#(?=[^#\n]*$)|#{2,6}(?![^\n]*#[ \t]*$))[ \t]+(?=\S)/gm, left: '' },
   // The winners of a giveaway are @si**ta and 0812**5678, so these are no marks inside a word either. They may stand around anything.
   { find: new RegExp(String.raw`${BOLD}([^\n]{0,500}?\S)\1(?!\*)`, 'gu'), left: '$2' },
-  // Bold words can go on in the next line, but not over an empty line or into a list. When one of the stars in a paragraph has no partner,
-  // all of them belong to footnotes.
+  // Bold words can go on in the next line, but not over an empty line or into a list. They fill their lines then: a star in the middle of
+  // one is part of a hidden name or price. When one of the stars in a paragraph has no partner, all of them belong to footnotes.
   {
-    find: new RegExp(String.raw`(?<=^|\n[ \t]*\n)(?:${PLAIN}*${BOLD}(?!${PLAIN}*\n[ \t]*(?:[-+*•]|\d+[.)])[ ])${PLAIN}+(?<=\S)\1(?!\*))+${PLAIN}*(?=\n[ \t]*\n|$)`, 'gu'),
+    find: new RegExp(String.raw`(?<=^|\n[ \t]*\n)(?:${PLAIN}*(?<=(?:^|\n)${EDGE})${BOLD}(?!${PLAIN}*\n[ \t]*(?:[-+*•]|\d+[.)])[ ])${PLAIN}+(?<=\S)\1(?!\*)(?=${EDGE}(?:\n|$)))+${PLAIN}*(?=\n[ \t]*\n|$)`, 'gu'),
     left: (paragraph) => paragraph.replace(/\*{2,3}/g, ''),
     name: '**',
   },

@@ -23,7 +23,8 @@ import { Composer } from '../composer/composer.tsx'
 import { noteWords } from '../connections/words.ts'
 import { calm } from '../previews/parts.tsx'
 import { PostPreview, isFull, slidesIn, togglePlay, useTheme } from '../previews/preview.tsx'
-import { Decide, NoteForm, Scope, Strip, forgetDraft, left, type Asking, type Decision, type Which } from './bar.tsx'
+import { Decide, NoteForm, Scope, Strip, carryDraft, forgetDraft, left, type Asking, type Decision, type Which } from './bar.tsx'
+import { carryKept } from '../composer/keep.ts'
 import { CopyDialog, DateDialog, KeysDialog } from './dialogs.tsx'
 import { Details, Since, State } from './details.tsx'
 import { canSchedule, type Step } from './publishing.tsx'
@@ -66,6 +67,15 @@ export default function Place({ rest }: PlaceProps) {
   const loaded = useApi<PostFull>(id ? at(`/posts/${id}`) : null)
   const gone = loaded.error?.status === 404
   const post = gone ? undefined : loaded.data
+  const deleted = gone && loaded.error?.code === 'deleted'
+  /** The post that took the place of this one, while its reader may be in the middle of a note or a change. */
+  const next = deleted && loaded.error?.vars.next ? String(loaded.error.vars.next) : ''
+  const [carried, setCarried] = useState('')
+  useEffect(() => {
+    if (!next) return
+    const [note, change] = [carryDraft(id!, next), carryKept(me.id, brand.id, id!, next)]
+    if (note || change) setCarried(next)
+  }, [next])
   const queue = useQueue({ id: gone ? undefined : id, current: post, filter })
   const { items } = queue
   const place = items.findIndex((one) => one.id === id)
@@ -558,18 +568,16 @@ export default function Place({ rest }: PlaceProps) {
   const form = post && (asking === 'send-back' || asking === 'hold') && (
     <NoteForm key={asking + post.id} post={post} kind={asking} phone={phone} busy={doing === asking} close={() => setAsking(null)} onSend={(note) => decide(asking, note)} />
   )
-  const deleted = gone && loaded.error?.code === 'deleted'
-  const next = deleted && loaded.error!.vars.next
   const problem = gone ? (
     <Empty
       icon="trash"
       title={deleted ? loaded.error!.message : t('This post is no longer here.')}
-      note={next ? t('The next try took its place.') : deleted ? (can.create ? t('Restore it, and it is where it was.') : t('Somebody who writes for this brand can restore it.')) : t('Somebody deleted it, or the link belongs to another brand.')}
+      note={next ? [t('The next try took its place.'), carried === next && t('What you wrote here goes along.')].filter(Boolean).join(' ') : deleted ? (can.create ? t('Restore it, and it is where it was.') : t('Somebody who writes for this brand can restore it.')) : t('Somebody deleted it, or the link belongs to another brand.')}
     >
       <div className="row">
         {!next && <Button onClick={close}>{t('Back')}</Button>}
         {deleted && can.create && <Button kind={next ? 'ghost' : 'main'} icon="undo" busy={doing === 'restore'} onClick={() => void act('restore', () => bringBack(id!))}>{t('Restore this post')}</Button>}
-        {next && <Button kind="main" onClick={() => open(String(next))}>{t('Open it')}</Button>}
+        {next && <Button kind="main" onClick={() => open(next)}>{t('Open it')}</Button>}
         {!deleted && !!waiting.length && <Button kind="main" onClick={() => open(waiting[0].id)}>{t('Go on reviewing')}</Button>}
       </div>
     </Empty>

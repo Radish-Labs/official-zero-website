@@ -169,6 +169,35 @@ test('of one draft only what was sent last stays, also when somebody went back t
   assert.deepEqual((await say('Teh lemon', 'warm')).body.ids, [ids[2]], 'and the same once more is that one')
 })
 
+test('a try that a corrected one overtook on its way does not take its place', async () => {
+  const pressed = Date.now()
+  const say = (caption: string, key: string, after: number) =>
+    sari.send('POST', '/api/b/zero/posts', { ...draft, posts: [{ ...draft.posts[0], caption }], draft: 'overtaken' }, { 'X-ZFM-Once': key, 'X-ZFM-At': String(pressed + after) }).then(async (res) => ({ status: res.status, body: await res.json() }))
+  const right = await say('Kopi tubruk tanpa ampas', 'second-try', 9000)
+  const late = await say('Kopi tubruk tnapa ampas', 'first-try', 0)
+  assert.deepEqual([late.status, late.body.error], [409, 'A newer version of this post was sent already.'])
+  assert.equal((await sari.json('GET', `/api/b/zero/posts/${right.body.ids[0]}`)).caption, 'Kopi tubruk tanpa ampas')
+  // The first words again, but pressed now: that is what she wants.
+  const again = await say('Kopi tubruk tnapa ampas', 'first-try', 12_000)
+  assert.equal(again.status, 200, JSON.stringify(again.body))
+  assert.equal((await sari.send('GET', `/api/b/zero/posts/${right.body.ids[0]}`)).status, 404)
+})
+
+test('whoever changed what they made knows that it is there, so the same again is another one', async () => {
+  const { id } = await sari.json('POST', '/api/b/zero/pages', { kind: 'landing', template: 'promo', title: 'Paket hemat' })
+  const copy = () => once(sari, 'POST', '/api/b/zero/pages', { kind: 'landing', from: id, title: 'Paket hemat (salinan)' }, 'a-copy')
+  const first = await copy()
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  const rename = (who: Browser, title: string) => who.json('GET', `/api/b/zero/pages/${first.body.id}`).then((page) => who.json('PATCH', `/api/b/zero/pages/${first.body.id}`, { version: page.version, title }))
+  await rename(owner, 'Paket hemat Solo')
+  assert.equal((await copy()).body.id, first.body.id, 'somebody else changed it, and she still does not know')
+  await rename(sari, 'Paket hemat Bandung')
+  const second = await copy()
+  assert.notEqual(second.body.id, first.body.id)
+  assert.equal((await sari.json('GET', `/api/b/zero/pages/${first.body.id}`)).title, 'Paket hemat Bandung', 'the first copy stays as it is')
+  assert.equal((await copy()).body.id, second.body.id)
+})
+
 test('what the clock reports in between takes nothing back', async () => {
   const id = await approved('approved')
   const approve = () => once(sari, 'POST', `/api/b/zero/posts/${id}/approve`, { version: 1, revision: 1 }, 'approved')

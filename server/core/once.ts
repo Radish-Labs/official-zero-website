@@ -11,7 +11,7 @@ import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
  *
  * The key is written down before the work begins. That way it also counts for a second try that reaches another process, or this one after
  * a restart. A refusal is not kept: what was missing may be there the next time. The first answer is not given out any more when somebody
- * deleted what it made, or changed what it set. Then the work is done again.
+ * deleted what it made, when the same person changed it since, or when somebody changed what it set. Then the work is done again.
  */
 type Change = {
   who: string
@@ -43,7 +43,7 @@ async function attempt(app: App, { who, rights, method, address, key: given }: C
   if (!db.run('INSERT OR IGNORE INTO answers (place, key, at) VALUES (?, ?, ?)', place, key, app.now())) {
     const before = db.get<{ at: number; answer: string | null }>('SELECT at, answer FROM answers WHERE place=? AND key=?', place, key)
     const kept = before?.answer ? (JSON.parse(unseal(config.key, before.answer, purpose)) as Kept) : null
-    const state = kept && holds(db, kept.trace)
+    const state = kept && holds(db, kept.trace, who)
     if (kept && state === 'yes' && kept.rights === rights) return kept.body
     // The process ended in the middle of it, so nobody knows how far it came. Or a part of it is gone, or this person now sees other things.
     // The page takes a new key for the next try.

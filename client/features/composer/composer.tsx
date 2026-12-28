@@ -245,12 +245,17 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   // writes over an older draft that still waits for an answer, or over what stands in another window.
   const [keepId, setKeepId] = useState(freshKey)
   const finished = useRef(false)
+  /**
+   * What this form sent to the post, and what the press was for. When the answer got lost, it comes back with the next version, and nobody
+   * should read there that they changed their own post.
+   */
+  const sent = useRef<{ shot: Shot; aim: Aim }[]>([])
   const latest = useRef<Kept & { dirty: boolean }>(null!)
   latest.current = { id: keepId, at: Date.now(), draft, reply, dirty, ...(post && base ? { postId: post.id, base: base.shot } : {}) }
   const store = () => {
     const { dirty: worth, ...one } = latest.current
     if (finished.current || !worth) return
-    keep(me.id, brand.id, one)
+    keep(me.id, brand.id, { ...one, sent: sent.current.map(({ shot }) => shot) })
   }
   useEffect(() => {
     if (!dirty) return
@@ -269,10 +274,10 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   /** Whether the post does not have all of this yet. A suggested time and the words for the reviewer stand beside its content. */
   const lacks = (from: PostFull, one: Shot, words: string) =>
     changesOf(shot(from), one).some((part) => part !== 'when' || !isMe(from.proposal?.by) || from.proposal!.at !== one.when) ||
-    (!!words.trim() && !(isMe(from.reply?.by) && from.reply!.text === words.trim()))
+    (!!words.trim() && !(isMe(from.reply?.by) && from.reply!.text === words.trim()) && !(isMe(from.proposal?.by) && from.proposal!.note === words.trim()))
   /** A kept draft of this post, together with what happened to the post since. */
   const together = (post: PostFull, one: Kept) =>
-    mergeTheirs(one.base ?? shot(post), { ...versionOf(one.draft, accountOf(one.draft.accountIds[0]) ?? targets[0], 0), campaignId: one.draft.campaignId }, shot(post))
+    mergeTheirs(one.base ?? shot(post), { ...versionOf(one.draft, accountOf(one.draft.accountIds[0]) ?? targets[0], 0), campaignId: one.draft.campaignId }, shot(post), one.sent)
   const [unsent, setUnsent] = useState<Kept | null>(
     // What was saved after all and only never got its answer is not offered again.
     () => kept(me.id, brand.id).find((one) => (post ? one.postId === post.id && (lacks(post, together(post, one).merged, one.reply ?? '') || forget(one.id)) : !one.postId)) ?? null,
@@ -293,11 +298,6 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
     setUnsent(null)
   }
 
-  /**
-   * What this form sent to the post, and what to say once it is there. When the answer got lost, it comes back with the next version, and
-   * nobody should read there that they changed their own post.
-   */
-  const sent = useRef<{ shot: Shot; said: string }[]>([])
   /** What the last press on a button failed with. It is not true any more once everything is there after all. */
   const failed = useRef('')
   const fail = (problem: ApiError) => ((failed.current = problem.message), toastError(problem))
@@ -315,10 +315,11 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
         setReply('')
         forget(keepId)
         const last = sent.current.at(-1)
-        if (last && !lacks(post, last.shot, '')) {
+        // The words can be there from the press before, while the one on “Send for review” never arrived. Then its error stays true.
+        if (last && (last.aim !== 'review' || post.status === 'review') && !lacks(post, last.shot, '')) {
           sent.current = []
           dropToast(failed.current)
-          if (!saving) toast(last.said)
+          if (!saving) toast(t(AIMS[last.aim]))
         }
       }
     }
@@ -342,6 +343,8 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
   // draft. Whoever adds files right here, or writes, has begun the new post, and then the older draft stays for the next time. Taken out of
   // the list, the files do not go into another post that is opened from here as well. What is live takes none, but its copy does.
   const undecided = !!unsent && !dirty && (!!post || !uploads.items.length)
+  const waits = useRef(false)
+  waits.current = undecided && post?.delivery !== 'live'
   useEffect(() => {
     if (!undecided && post?.delivery !== 'live') addFiles((files ?? []).splice(0))
   }, [undecided])
@@ -364,6 +367,10 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
     refresh(at('/assets'))
     if (there.length) toast(tn(there.length, '“{title}” is in the library', '{n} files are in the library', { title: there[0].title }))
   }
+  // Whoever closes the form before that question is answered finds the files there too.
+  useEffect(() => () => {
+    if (waits.current) void shelve((files ?? []).splice(0))
+  }, [])
   const pick = () => (form.current?.closest('.cmp-zone')?.querySelector('input[type=file]') as HTMLInputElement | null)?.click()
   const paste = useRef(addFiles)
   paste.current = addFiles
@@ -460,13 +467,13 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
       const put = async (from: PostFull, old: Shot) => {
         const { suggests, losesApproval } = outcomeOf(from, changesOf(old, mine), can('approve'))
         const { scheduledAt, ...patch } = patchOf(old, mine, from.title)
-        const said = suggests ? t('New time suggested') : submit || losesApproval ? t('Sent for review') : t('Saved')
-        sent.current.push({ shot: mine, said })
+        const aim: Aim = suggests ? 'time' : submit || losesApproval ? 'review' : 'saved'
+        sent.current.push({ shot: mine, aim })
         if (suggests) {
           const { version } = Object.keys(patch).length ? await send<PostFull>('PATCH', at(`/posts/${post.id}`), { version: from.version, ...patch }) : from
           await send('POST', at(`/posts/${post.id}/propose`), { version, scheduledAt, ...words })
         } else await send('PATCH', at(`/posts/${post.id}`), { version: from.version, ...patch, ...(scheduledAt === undefined ? {} : { scheduledAt }), ...words, ...(submit ? { submit } : {}) })
-        toast(said, suggests ? { note: t('Somebody who approves posts decides about it.') } : {})
+        toast(t(AIMS[aim]), suggests ? { note: t('Somebody who approves posts decides about it.') } : {})
       }
       await put({ ...post, version: base.version }, base.shot).catch(async (problem: ApiError) => {
         // What she pressed before did arrive, only its answer got lost. When nobody else did anything since, the rest follows at once.
@@ -743,6 +750,10 @@ function Window({ start, accounts: list, timed, files, post, reload, close, onSa
 }
 
 /* ---- Pieces ---- */
+
+/** What a press on one of the buttons of an existing post does, and what it says when it is done. */
+type Aim = 'saved' | 'review' | 'time'
+const AIMS: Record<Aim, string> = { saved: 'Saved', review: 'Sent for review', time: 'New time suggested' }
 
 /** One moment, or only the day when the accounts go out at different times. */
 const spread = (moments: (number | null)[]) => {

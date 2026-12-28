@@ -36,9 +36,13 @@ export function noted(db: Db, action: string, id: string, detail?: { new?: boole
   else (BEGINS.has(action) || detail?.new ? trace.made : trace.changed).push(id)
 }
 
-/** Whether things still are as the first answer says. `partly` is for several new things of which some are gone. */
-export function holds(db: Db, { made, changed, last }: Trace): 'yes' | 'no' | 'partly' {
+/**
+ * Whether things still are as the first answer says. `partly` is for several new things of which some are gone. `who` is the person who
+ * sends the same again: once they changed what they made, they know that it is there, so now they want another one.
+ */
+export function holds(db: Db, { made, changed, last }: Trace, who?: string): 'yes' | 'no' | 'partly' {
   if (made.length) {
+    if (who && db.get(`SELECT 1 FROM audit_log WHERE id>? AND actor_type='user' AND actor_id=? AND target_id IN (${made.map(() => '?').join(',')}) LIMIT 1`, last, who, ...made)) return 'no'
     const gone = made.filter((id) => ENDS.has(db.get<{ action: string }>('SELECT action FROM audit_log WHERE id>? AND target_id=? ORDER BY id DESC LIMIT 1', last, id)?.action ?? ''))
     return !gone.length ? 'yes' : gone.length === made.length ? 'no' : 'partly'
   }

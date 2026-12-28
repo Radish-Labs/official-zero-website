@@ -14,6 +14,7 @@ import { blocks, issuesOf, type MediaItem } from '../../shared/posts.ts'
 import type { TrackLink } from '../../shared/campaigns.ts'
 import { CATEGORIES, optionWords, optionsOf, tidyOptions } from '../../shared/publish.ts'
 import { indonesian } from '../../client/i18n/index.ts'
+import { carryKept, keep, kept } from '../../client/features/composer/keep.ts'
 import { DAY, HOUR, at, clockOf } from '../../shared/time.ts'
 import {
   BAD_LINK,
@@ -383,6 +384,32 @@ test('my own words are no news when only the answer to them got lost', () => {
   // Somebody else worked on what I sent.
   const theirs = { ...sent, caption: 'Teh lemon hangat', campaignId: 'ca_1' }
   assert.deepEqual(mergeTheirs(base, now, theirs, [sent]), { merged: { ...now, campaignId: 'ca_1' }, taken: ['campaignId'], clashes: ['caption'] })
+})
+
+test('how the server tidies a text is no news either', () => {
+  const base = shot({ caption: 'Awal', title: '' })
+  // As an iPhone can send it: the accent is a letter of its own, and there are two spaces in the title.
+  const sent = { ...base, title: 'Menu  kafe\u0301 ', caption: 'Menu kafe\u0301 baru ' }
+  const there = { ...sent, title: 'Menu kaf\u00e9', caption: 'Menu kaf\u00e9 baru ' }
+  assert.deepEqual(changesOf(sent, there), [])
+  assert.deepEqual(mergeTheirs(base, { ...sent, caption: 'Menu baru' }, there, [sent]).clashes, [])
+  assert.deepEqual(changesOf(sent, { ...there, title: 'Menukafe' }), ['title'], 'another title is still another one')
+})
+
+test('a kept change remembers what was sent, and goes along when its post gives way', (t) => {
+  const store = new Map<string, string>()
+  Object.assign(globalThis, { localStorage: { getItem: (name: string) => store.get(name) ?? null, setItem: (name: string, value: string) => void store.set(name, value), removeItem: (name: string) => void store.delete(name) } })
+  t.after(() => delete (globalThis as any).localStorage)
+  const one = { id: 'k1', at: Date.now(), draft: draftFrom(shot({ caption: 'Sirup' })), postId: 'po_1', base: shot(), sent: [shot({ caption: 'Srup' })] }
+  keep('us_putri', 'zero', one)
+  assert.deepEqual(kept('us_putri', 'zero')[0].sent?.map((shot) => shot.caption), ['Srup'])
+  assert.equal(carryKept('us_putri', 'zero', 'po_other', 'po_2'), false)
+  assert.equal(carryKept('us_putri', 'zero', 'po_1', 'po_2'), true)
+  assert.equal(carryKept('us_putri', 'zero', 'po_1', 'po_2'), false, 'once is enough')
+  assert.deepEqual(kept('us_putri', 'zero').map(({ id, postId, draft }) => [id, postId, draft.shared.caption]), [['k1', 'po_2', 'Sirup']])
+  // What an older version of the page kept, or somebody broke by hand, does no harm.
+  store.set([...store.keys()][0], JSON.stringify([{ ...one, sent: 'x' }, { ...one, id: 'k2', sent: [null, {}] }]))
+  assert.deepEqual(kept('us_putri', 'zero').map(({ sent }) => sent), [[], []])
 })
 
 test('saving says beforehand what it does to an approval', () => {

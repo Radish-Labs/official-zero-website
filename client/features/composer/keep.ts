@@ -12,6 +12,8 @@ export type Kept = {
   /** Set when an existing post was being changed: which one, and how it looked when the change began. */
   postId?: string
   base?: Shot
+  /** What was sent to that post before, without hearing that it arrived. */
+  sent?: Shot[]
   reply?: string
 }
 const MOST = 8
@@ -37,7 +39,8 @@ export function kept(person: string, brand: string): Kept[] {
     .filter((one) => one && typeof one.id === 'string' && Date.now() - one.at < 60 * DAY)
     .flatMap((one) => {
       const draft = readDraft(one.draft)
-      return draft ? [{ ...one, draft, base: Array.isArray(one.base?.media) ? one.base : undefined }] : []
+      const whole = (shot?: Shot) => Array.isArray(shot?.media)
+      return draft ? [{ ...one, draft, base: whole(one.base) ? one.base : undefined, sent: Array.isArray(one.sent) ? one.sent.filter(whole) : [] }] : []
     })
     .sort((a, b) => b.at - a.at)
 }
@@ -46,6 +49,14 @@ export function keep(person: string, brand: string, one: Kept) {
 }
 export function dropKept(person: string, brand: string, id: string) {
   write(place(person, brand), kept(person, brand).filter((one) => one.id !== id))
+}
+
+/** A post gave way to the next try of the same draft, and what somebody was changing in it goes along. Says whether there was something. */
+export function carryKept(person: string, brand: string, from: string, to: string): boolean {
+  const all = kept(person, brand)
+  const some = all.some((one) => one.postId === from)
+  if (some) write(place(person, brand), all.map((one) => (one.postId === from ? { ...one, postId: to } : one)))
+  return some
 }
 
 /**

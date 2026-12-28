@@ -304,15 +304,15 @@ export type NewPost = PostInput & { accountId: string; scheduledAt?: number | nu
 
 /**
  * One piece of content for one or more accounts. Each account gets its own post, because each needs its own look and approval. `draft` names
- * what somebody writes in the form until the answer arrives there.
+ * what somebody writes in the form until the answer arrives there, and `pressed` is when they sent it, by the clock of their browser.
  */
-export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: string | null; submit?: boolean; note?: string; setId?: string; draft?: string }) {
+export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: string | null; submit?: boolean; note?: string; setId?: string; draft?: string; pressed?: number }) {
   guard(ctx, 'create', 'content.write')
   check(input.posts.length >= 1 && input.posts.length <= 20, 'Choose at least one account.')
   const campaign = campaignFor(ctx, input.campaignId)
   const reply = note(input.note)
   return ctx.db.tx(() => {
-    const before = input.draft ? lastTry(ctx, input.draft) : []
+    const before = input.draft ? lastTry(ctx, input.draft, input.pressed) : []
     if (input.setId) check(ctx.db.get('SELECT 1 FROM posts WHERE set_id=? AND brand_id=?', input.setId, ctx.brand), 'This group of posts is not here any more.', 404)
     const setId = input.setId ?? newId('se')
     const ids = input.posts.map((item) => {
@@ -333,7 +333,7 @@ export function createPosts(ctx: Ctx, input: { posts: NewPost[]; campaignId?: st
       saveMedia(ctx, id, content.media)
       saveRevision(ctx, id, 1, digest, { ...content, title }, reply)
       event(ctx, { id, revision: 1 }, input.submit ? 'submitted' : 'created', reply)
-      audit(ctx, input.submit ? 'post.submitted' : 'post.created', { type: 'post', id, name: title }, '', { new: true, ...(input.draft && { draft: input.draft }) })
+      audit(ctx, input.submit ? 'post.submitted' : 'post.created', { type: 'post', id, name: title }, '', { new: true, ...(input.draft && { draft: input.draft, pressed: input.pressed }) })
       return id
     })
     for (const post of before) markDeleted(ctx, post, ids[0])
@@ -347,12 +347,13 @@ const DRAFT_STAYS = 60 * DAY
 /**
  * What this person sent from the same draft before, without ever hearing that it arrived. A corrected word or the other button makes no
  * second post then: the new ones take the place of these. Only what somebody did something with stays, and the form says that it is there.
+ * A try that was on its way for so long that a corrected one overtook it changes nothing.
  */
-function lastTry(ctx: Ctx, draft: string): Row[] {
-  const made: string[] = ctx.db
-    .all("SELECT target_id FROM audit_log WHERE brand_id=? AND at>? AND actor_id=? AND json_extract(detail, '$.draft')=? ORDER BY id DESC", ctx.brand, ctx.now - DRAFT_STAYS, stampOf(ctx.actor).id, draft)
-    .map((line) => line.target_id)
+function lastTry(ctx: Ctx, draft: string, pressed = 0): Row[] {
+  const lines = ctx.db.all("SELECT target_id, json_extract(detail, '$.pressed') AS pressed FROM audit_log WHERE brand_id=? AND at>? AND actor_id=? AND json_extract(detail, '$.draft')=? ORDER BY id DESC", ctx.brand, ctx.now - DRAFT_STAYS, stampOf(ctx.actor).id, draft)
+  const made: string[] = lines.map((line) => line.target_id)
   if (!made.length) return []
+  check(!pressed || pressed >= (lines[0].pressed ?? 0), 'A newer version of this post was sent already.', 409)
   // An earlier try gave way to the one after it, so only the last one counts.
   const all = ctx.db.all('SELECT * FROM posts WHERE set_id=(SELECT set_id FROM posts WHERE id=?) ORDER BY rowid', made[0])
   const mine = all.filter((post) => made.includes(post.id))

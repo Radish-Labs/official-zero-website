@@ -419,11 +419,13 @@ function ownOf(accountId: string, platform: Platform, media: Shape[], format: Fo
 export type Shot = Version & { campaignId: string | null }
 export type Change = Exclude<keyof Shot, 'platform' | 'linkId'>
 const CHANGES: Change[] = ['accountId', 'media', 'caption', 'format', 'title', 'firstComment', 'link', 'when', 'campaignId', 'options']
+/** As the server keeps a text, so that nobody reads about a change that only it made: letters in one piece, and a title without extra spaces. */
+const settled = (part: Change, value: string) => (part === 'title' ? value.normalize('NFC').replace(/\s+/g, ' ').trim() : value.normalize('NFC').trimEnd())
 const same = (part: Change, a: Shot, b: Shot) => {
   if (part === 'media') return sameMedia(a.media, b.media)
   if (part === 'options') return JSON.stringify(a.options) === JSON.stringify(b.options)
   const [x, y] = [a[part], b[part]]
-  return typeof x === 'string' && typeof y === 'string' ? x.trimEnd() === y.trimEnd() : x === y
+  return typeof x === 'string' && typeof y === 'string' ? settled(part, x) === settled(part, y) : x === y
 }
 export const changesOf = (before: Shot, now: Shot): Change[] => CHANGES.filter((part) => !same(part, before, now))
 /** The date and the campaign are not part of what a reviewer approved. */

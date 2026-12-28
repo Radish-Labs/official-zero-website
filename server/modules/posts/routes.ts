@@ -52,7 +52,8 @@ export function postRoutes(app: App) {
       s.object({ posts: s.list(s.object(fields, ['accountId']), 20), campaignId: s.orNull(s.text(40)), submit: s.bool(), note: s.text(2000), setId: s.id(), draft: s.text(64) }, ['posts']),
       { ...body, posts: extras.map((e: any) => e.rest) },
     )
-    return posts.createPosts(call.ctx, { ...input, posts: input.posts.map((p: any, i: number) => ({ ...p, options: extras[i].extra })) })
+    const pressed = Number(call.req.headers['x-zfm-at']) || 0
+    return posts.createPosts(call.ctx, { ...input, pressed, posts: input.posts.map((p: any, i: number) => ({ ...p, options: extras[i].extra })) })
   })
   r.get('/api/b/:brand/posts/:id', 'view', ({ ctx, params }) => posts.getPost(ctx, params.id))
   r.get('/api/b/:brand/posts/:id/revisions/:n', 'view', ({ ctx, params }) => posts.getRevision(ctx, params.id, Number(params.n)))

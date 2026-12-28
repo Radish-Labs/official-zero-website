@@ -127,6 +127,8 @@ export async function run({ as, demo, phone, picture }) {
         await putri.goto(`/zero/review/${ids[0]}`)
         await putri.getByRole('button', { name: /^Edit/ }).first().click()
         await change.waitFor()
+        // “Save” can lie where “Edit” was, and a second press there within half a second does not count.
+        await putri.waitForTimeout(500)
       }
       putri.expect(/409 PATCH .*\/posts/)
       await edit()
@@ -155,6 +157,104 @@ export async function run({ as, demo, phone, picture }) {
       await change.waitFor({ state: 'detached' })
       await edit()
       check((await change.getByText('You changed this post earlier and did not save it.').count()) === 0, 'nothing is left over')
+    },
+
+    async 'only what arrived is said'() {
+      const account = (await putri.api('/api/b/zero/accounts')).body.find((one) => one.platform === 'facebook').id
+      const { ids: [id] } = (await putri.api('/api/b/zero/posts', 'POST', { posts: [{ accountId: account, caption: 'Bir pletok' }] })).body
+      const change = putri.getByRole('dialog', { name: 'Change post', exact: true })
+      const press = (name) => change.getByRole('button', { name, exact: true }).click()
+      const text = change.getByLabel('Caption')
+      const news = change.getByText(/changed this post while you were writing|This post changed in the meantime/)
+      const edit = async () => {
+        await putri.goto(`/zero/review/${id}`)
+        await putri.getByRole('button', { name: /^Edit/ }).first().click()
+        await change.waitFor()
+        // “Save” can lie where “Edit” was, and a second press there within half a second does not count.
+        await putri.waitForTimeout(500)
+      }
+      const hear = () => putri.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      const POST = `**/api/b/zero/posts/${id}`
+
+      // The words arrive, but the press on “Send for review” after it does not.
+      await edit()
+      await text.fill('Bir pletok tanpa gula')
+      let lost = await lose(POST, 'PATCH')
+      await press('Save')
+      await lost()
+      const nothing = (route) => (route.request().method() === 'PATCH' ? route.abort() : route.fallback())
+      await putri.route(POST, nothing)
+      await press('Send for review')
+      await putri.getByText('No connection. Check your internet and try again.').first().waitFor()
+      await putri.unroute(POST, nothing)
+      await hear()
+      await putri.waitForTimeout(900)
+      check((await putri.getByText('Sent for review', { exact: true }).count()) === 0 && (await read(id)).status === 'draft', 'nobody reads that it was sent, because it was not')
+      await picture(putri, '4-not-sent')
+      await press('Send for review')
+      await change.waitFor({ state: 'detached' })
+      check((await read(id)).status === 'review', 'and the next press sends it')
+
+      // Her own first save is no news either after the page was loaded again.
+      await edit()
+      await text.fill('Bir pletok tnapa gula, hangat')
+      lost = await lose(POST, 'PATCH')
+      await press('Save changes')
+      await lost()
+      await text.fill('Bir pletok tanpa gula, hangat')
+      await until('it is kept', () => putri.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('zfm-unsent') && localStorage[key].includes('tanpa gula, hangat'))))
+      await edit()
+      await press('Continue')
+      check((await text.inputValue()) === 'Bir pletok tanpa gula, hangat' && (await news.count()) === 0, 'her words are back, and nobody changed anything', await news.allInnerTexts())
+      await press('Save changes')
+      await change.waitFor({ state: 'detached' })
+
+      // Somebody approved it, so she can only suggest a time. Its reason stands with the suggestion.
+      const { version, revision } = await read(id)
+      check((await dimas.api(`/api/b/zero/posts/${id}/move`, 'POST', { version, scheduledAt: Date.now() + 3 * 86_400_000 })).status === 200, 'Dimas gives it a date')
+      const now = await read(id)
+      check((await dimas.api(`/api/b/zero/posts/${id}/approve`, 'POST', { version: now.version, revision })).status === 200, 'and approves it')
+      await edit()
+      await change.getByLabel('Time in Jakarta', { exact: true }).fill('14:45')
+      await change.getByRole('textbox', { name: 'Why this time?' }).fill('Setelah rapat, lebih ramai')
+      lost = await lose(`${POST}/propose`, 'POST')
+      await press('Suggest this time')
+      await lost()
+      await hear()
+      await putri.getByText('New time suggested', { exact: true }).waitFor()
+      await change.getByRole('button', { name: 'Close' }).click()
+      await change.waitFor({ state: 'detached' })
+      check((await read(id)).events.filter((one) => one.kind === 'proposed').length === 1, 'it was suggested once')
+    },
+
+    async 'a note for a post that gives way'() {
+      await start('Wedang jahe tnapa gula')
+      const lost = await lose(POSTS, 'POST')
+      await button('Send for review').click()
+      await lost()
+      const [first] = await until('the post is there, and nobody said so', async () => { const all = await found('Wedang jahe'); return all.length && all })
+      const words = 'Fotonya terlalu gelap, tolong yang siang.'
+      const send = dimas.locator('.rv-bar, main').getByRole('button', { name: 'Send back' }).first()
+      const note = dimas.locator('.rv-note, [role=dialog]').getByRole('textbox')
+      await dimas.goto(`/zero/review/${first.id}`)
+      await send.click()
+      await note.fill(words)
+      await caption.fill('Wedang jahe tanpa gula')
+      await button('Send for review').click()
+      await form.waitFor({ state: 'detached' })
+      dimas.expect(/404 GET .*\/posts\//)
+      await dimas.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await dimas.getByText('What you wrote here goes along.').waitFor()
+      await picture(dimas, '5-note')
+      await fits(dimas, 'the page of a post that gave way')
+      await dimas.waitForTimeout(500)
+      await dimas.getByRole('button', { name: 'Open it' }).click()
+      const [other] = await found('Wedang jahe')
+      await dimas.waitForURL(`**/zero/review/${other.id}`)
+      await dimas.getByText('Wedang jahe tanpa gula').locator('visible=true').first().waitFor()
+      await dimas.waitForTimeout(500)
+      await send.click()
+      check((await note.inputValue()) === words, 'his note is there again', await note.inputValue())
     },
 
     async 'the same network twice'() {
@@ -222,6 +322,15 @@ export async function run({ as, demo, phone, picture }) {
       check((await putri.api('/api/b/zero/assets?q=zero-coffee-hari')).body.items.length === 1, 'it is in the library')
       await button('Close').click()
       await putri.getByRole('button', { name: 'Keep and close' }).click()
+
+      // She closes the form without an answer. The file is not lost.
+      const third = join(demo.home, 'zero-tea-hari.jpg')
+      writeFileSync(third, Buffer.concat([readFileSync(join(root, 'dev/media/zero-coffee.jpg')), Buffer.from('third')]))
+      await drop(putri, cell(day), [third])
+      await form.getByText('You did not finish this one').waitFor()
+      await button('Close').click()
+      await form.waitFor({ state: 'detached' })
+      await putri.getByText('“zero-tea-hari” is in the library').waitFor()
 
       // The older draft goes, and the file goes into the new post on its day.
       await drop(putri, cell(day), [second])

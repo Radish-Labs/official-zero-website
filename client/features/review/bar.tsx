@@ -266,6 +266,14 @@ export function Decide({ post, can, approvers, phone, doing, unread, onSeen, old
 /** Words that somebody started for a post stay here until they are sent. */
 const drafts = new Map<string, string>()
 export const forgetDraft = (id: string) => ['send-back', 'hold'].forEach((kind) => drafts.delete(kind + id))
+/** The words for a post that gave way to another one are for that one now. Says whether there were some. */
+export const carryDraft = (from: string, to: string) =>
+  ['send-back', 'hold'].filter((kind) => {
+    const words = drafts.get(kind + from)?.trim()
+    drafts.delete(kind + from)
+    if (words && !drafts.get(kind + to)?.trim()) drafts.set(kind + to, words)
+    return !!words
+  }).length > 0
 
 /** The note for a post that goes back or waits. Beside the preview on computers, so that both stay in view. */
 export function NoteForm({ post, kind, phone, busy, close, onSend }: { post: PostFull; kind: 'send-back' | 'hold'; phone: boolean; busy: boolean; close: () => void; onSend: (note: string) => void }) {

@@ -32,6 +32,9 @@ test('the marks go and every word stays, in captions as ChatGPT writes them', ()
     // Bold words that go on in the next line.
     ['**Kopi Susu Tanpa Gula\nManisnya Dapat, Gulanya Nol!**', 'Kopi Susu Tanpa Gula\nManisnya Dapat, Gulanya Nol!', '**'],
     ['**Promo Gajian**\n🔥 **Beli 2 gratis 1  \nsampai *Minggu*\\*,\nselama masih ada** 🔥\n\n- **Kopi**\n- Teh', 'Promo Gajian\n🔥 Beli 2 gratis 1  \nsampai Minggu*,\nselama masih ada 🔥\n\n- Kopi\n- Teh', '** \\'],
+    ['“**Kopi susu\ntanpa gula?**” Tentu!\n\n**...dan ternyata**\n**enak**', '“**Kopi susu\ntanpa gula?**” Tentu!\n\n...dan ternyata\nenak', '**'],
+    // The star of a footnote inside of slanted words.
+    ['**Promo Gajian!**\nDiskon **50%**\\* untuk semua varian.\n\n*\\*Syarat & ketentuan berlaku.*\n_\\*khusus hari ini_', 'Promo Gajian!\nDiskon 50%* untuk semua varian.\n\n*Syarat & ketentuan berlaku.\n*khusus hari ini', '** \\'],
   ]) {
     assert.equal(withoutMarks(pasted), clean)
     assert.equal(marksIn(pasted).join(' '), marks, pasted)
@@ -52,6 +55,11 @@ test('what only looks like a mark stays exactly as it is', () => {
     'Gratis ongkir (se-Jawa)**; cicilan 0%**, hanya hari ini**\n**Khusus member',
     '**S&K berlaku\n\nGratis ongkir** hari ini',
     'Pemenang minggu ini:\n1. **ri dari Solo\n2. Sa** dari Kudus',
+    'Selamat kepada pemenang!\n🎁 **ri dari Solo\n🎁 Sa** dari Kudus',
+    'Harga promo Rp **.000\nHemat sampai 6**',
+    'Diskon sampai **% hari ini\nKode: KOPI**',
+    'Diskon sampai **% hari ini, kode KOPI**',
+    'Harga promo Rp ***.000, WA 0812****5678',
     'Cihuy \\*o*/ \\*^o^*/ akhirnya libur',
     'Gratis ongkir* se-Jawa, cicilan 0%* (*min. belanja Rp200.000)',
     '*) Harga dapat berubah.\n**) Khusus pembelian di website.',

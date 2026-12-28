@@ -106,6 +106,7 @@ export const server: Record<string, string> = {
   'This note is too long. {max} characters is the limit.': 'Catatan ini terlalu panjang. Batasnya {max} karakter.',
   'Choose at least one account.': 'Pilih minimal satu akun.',
   'The first version arrived after all.': 'Versi pertama ternyata sudah sampai.',
+  'A newer version of this post was sent already.': 'Versi yang lebih baru dari posting ini sudah dikirim.',
   'This group of posts is not here any more.': 'Kelompok posting ini sudah tidak ada.',
   'Choose a date and time.': 'Pilih tanggal dan jam.',
   'This time has passed. Choose a later one.': 'Waktu ini sudah lewat. Pilih waktu lain.',

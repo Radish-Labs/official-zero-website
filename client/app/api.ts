@@ -33,7 +33,7 @@ export async function api<T = any>(path: string, { method, body, signal, raw, he
   try {
     response = await fetch(path, {
       method: verb,
-      headers: { 'X-ZFM': '1', ...(key ? { 'X-ZFM-Once': key } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+      headers: { 'X-ZFM': '1', ...(key ? { 'X-ZFM-Once': key, 'X-ZFM-At': String(Date.now()) } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal,
       credentials: 'same-origin',
