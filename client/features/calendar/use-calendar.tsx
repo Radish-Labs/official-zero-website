@@ -9,7 +9,7 @@ import { useNow } from '../../ui/dates.tsx'
 import { Menu, isPhone, layerOpen } from '../../ui/overlay.tsx'
 import { lastUndo, toast, toastError } from '../../ui/toast.tsx'
 import { PLATFORMS } from '../../../shared/platforms.ts'
-import { BOARD, isApproved, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
+import { BOARD, stands, type BoardStatus, type PostCard } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { addDays, clockOf, dayOf, isDay, weekStart, type Day } from '../../../shared/time.ts'
 import type { Anchor } from './anchor.ts'
@@ -284,7 +284,7 @@ export function useCalendar() {
 
   const menuFor = (post: PostCard) => {
     const free = writer && !isSettled(post)
-    const suggests = isApproved(post) && !approver
+    const suggests = stands(post) && !approver
     return (
       <Menu
         label={post.title}
@@ -292,7 +292,7 @@ export function useCalendar() {
         close={closeMenu}
         items={[
           { label: post.board === 'review' && approver ? t('Review it') : t('Open it'), icon: 'eye', onClick: () => open(post) },
-          free && { label: t('Change the content'), icon: 'edit', note: isApproved(post) ? t('It needs a new approval afterwards.') : undefined, onClick: () => setCompose({ postId: post.id }) },
+          free && { label: t('Change the content'), icon: 'edit', note: stands(post) ? t('It needs a new approval afterwards.') : undefined, onClick: () => setCompose({ postId: post.id }) },
           free && { label: suggests ? t('Suggest another time') : t('Change date and time'), icon: 'clock', onClick: () => setMoving(post) },
           free && !suggests && post.scheduledAt !== null && { label: t('Take off the date'), icon: 'minus', onClick: () => act(post, { kind: 'move', at: null }) },
           !!post.liveUrl && { label: t('See it on {platform}', { platform: PLATFORMS[post.platform].name }), icon: 'open', href: post.liveUrl },

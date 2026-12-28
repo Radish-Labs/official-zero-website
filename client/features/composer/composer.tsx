@@ -9,7 +9,7 @@ import { today, useNow } from '../../ui/dates.tsx'
 import { api, refresh, send, useAction, useApi } from '../../app/api.ts'
 import { useAt, useBrand, useBrandId, useCan, useMe } from '../../app/session.tsx'
 import { lang, t, tn } from '../../app/i18n.ts'
-import { PLATFORMS, showsTitle } from '../../../shared/platforms.ts'
+import { PLATFORMS, showsTitle, takesComment } from '../../../shared/platforms.ts'
 import { blocks, type PostFull } from '../../../shared/posts.ts'
 import { dayOf, momentLabel, weekdayName, dayLabel } from '../../../shared/time.ts'
 import type { Account, Asset } from '../../../shared/types.ts'
@@ -38,7 +38,6 @@ import {
   solved,
   spotOf,
   startMoment,
-  takesComment,
   toMedia,
   versionOf,
   type Change,
@@ -509,8 +508,10 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
                 onChange={(firstComment) => change({ firstComment })}
                 placeholder={t('For example more hashtags')}
                 rows={2}
+                data-spot="firstComment"
               />
             )}
+            {more.comment && <Remarks list={gather(sharing(draft, comment, 'firstComment'), 'firstComment', !asked)} checked={checked} all={checked.length} />}
             {more.link && <LinkField value={draft.shared.link} onChange={(link) => change({ link, linkId: null })} asked={asked} autoFocus={!start.shared.link} />}
             {more.link && linked.length > 0 && <LinkPlaces checked={linked} />}
             {((!more.comment && comment.length > 0) || !more.link) && (

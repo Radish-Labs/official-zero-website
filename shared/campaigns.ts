@@ -73,6 +73,8 @@ export type TrackLink = {
   approved: boolean
   /** Opened, or some page, post or live has it. Then it can be switched off, but not deleted. */
   used: boolean
+  /** Only after a change of where it leads: how many approved posts and pages use it. */
+  uses?: number
 }
 
 /** A page of this brand that a link can lead to. */

@@ -1,5 +1,5 @@
 import { audit, guard, touch, type Ctx } from '../../core/ctx.ts'
-import { can, isAgent, stampOf, type Stamp } from '../../core/actor.ts'
+import { can, isAgent, mayDecide, stampOf, type Stamp } from '../../core/actor.ts'
 import { Problem, check, missing } from '../../core/errors.ts'
 import { json, type Row } from '../../core/db.ts'
 import { newId, newLinkCode } from '../../core/ids.ts'
@@ -7,6 +7,7 @@ import { readPeriod } from '../../core/period.ts'
 import { listPosts } from '../posts/service.ts'
 import * as metrics from '../metrics/facade.ts'
 import * as profit from '../profit/facade.ts'
+import { approvedUses } from './leads.ts'
 import { TOPIC, destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
 import { BRANDS } from '../../../shared/brands.ts'
 import { ACCOUNT_PLACEMENTS, GOALS, LONGEST, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
@@ -658,6 +659,9 @@ export function createLinks(ctx: Ctx, campaignId: string, input: { links: NewLin
 
 export type LinkChange = { version: number; label?: string; placement?: string; platform?: string; accountId?: string | null; assetId?: string | null; to?: Destination; utm?: NewLink['utm']; budget?: number | null; active?: boolean }
 
+/** What decides where people end up. */
+const LEADS = ['dest_kind', 'dest_url', 'page_id', 'status']
+
 /**
  * Everything but the code and the campaign can change. The code is what orders are matched with, so it stays for good. Where a link
  * leads is part of what the public gets: once people use it, or something with it was approved, that is an approver's decision.
@@ -693,10 +697,11 @@ export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
   if (input.budget !== undefined) changes.budget = cleanAmount(input.budget)
   if (input.active !== undefined) changes.status = input.active ? 'active' : 'off'
   const changed = Object.keys(changes).filter((name) => changes[name] !== row[name])
-  if (!can(ctx.actor, ctx.brand, 'approve')) {
-    const moves = changed.includes('dest_url') || changed.includes('page_id')
-    check(!moves || !(row.opened || row.approved), 'This link is already in use, so only an approver can change where it leads. You can make a new link instead.', 403, {}, 'approver-only')
-    check(!changed.includes('status') || !row.approved, 'This link is part of something that was approved or waits for approval. Only an approver can switch it off or on.', 403, {}, 'approver-only')
+  const uses = changed.some((name) => LEADS.includes(name)) ? approvedUses(ctx, row) : 0
+  if (!mayDecide(ctx)) {
+    const moves = changed.some((name) => name !== 'status' && LEADS.includes(name))
+    check(!moves || !(row.opened || row.approved || uses), 'This link is already in use, so only an approver can change where it leads. You can make a new link instead.', 403, {}, 'approver-only')
+    check(!changed.includes('status') || !(row.approved || uses), 'This link is part of something that was approved or waits for approval. Only an approver can switch it off or on.', 403, {}, 'approver-only')
   }
   if (changed.length)
     ctx.db.tx(() => {
@@ -711,7 +716,7 @@ export function changeLink(ctx: Ctx, id: string, input: LinkChange): TrackLink {
         after: Object.fromEntries(changed.map((name) => [name, changes[name]])),
       })
     })
-  return toLink(ctx, linkRow(ctx, row.id))
+  return { ...toLink(ctx, linkRow(ctx, row.id)), uses }
 }
 
 /** For a mistake that nobody has used yet. Any other link can only be switched off, so its results keep their name and buttons their target. */
@@ -720,7 +725,7 @@ export function removeLink(ctx: Ctx, id: string, input: { version: number }): vo
   check(!isAgent(ctx.actor), 'Only a person can delete a link. Switch it off instead.', 403, {}, 'person-only')
   const row = linkRow(ctx, id)
   if (row.version !== input.version) throw new Problem(409, 'Somebody changed this link in the meantime. Look at it again first.', {}, 'stale')
-  check(!row.used, 'This link was already used, so it stays with its results. Switch it off instead.', 409, {}, 'used')
+  check(!row.used && !approvedUses(ctx, row), 'This link was already used, so it stays with its results. Switch it off instead.', 409, {}, 'used')
   ctx.db.tx(() => {
     ctx.db.run('DELETE FROM links WHERE id=? AND brand_id=?', row.id, ctx.brand)
     touch(ctx, 'campaigns')

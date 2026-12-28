@@ -53,6 +53,17 @@ type Post = {
 }
 type Account = { id: string; name: string; key: string; scope: 'all' | 'no-files' | 'expired'; organizations: { id: string; name: string }[] }
 
+const LINK = /https?:\/\/\S+/g
+/** Each network counts in its own way: a line break is two on Instagram, Threads counts bytes, and links have one length on two of them. */
+function size(service: string, text: string): number {
+  if (service === 'instagram') return text.replaceAll('\n', '  ').length
+  if (service === 'threads') return Buffer.byteLength(text)
+  if (service === 'linkedin') return text.replace(LINK, 'l'.repeat(24)).length
+  if (service !== 'twitter') return text.length
+  const signs = [...new Intl.Segmenter().segment(text.replace(LINK, 'l'.repeat(23)))].map((one) => one.segment)
+  return signs.reduce((sum, sign) => sum + (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(sign) ? 2 : sign.length), 0)
+}
+
 const FIRST = () => ({
   accounts: [
     { id: 'acc_zero', name: 'Tim ZERO', key: KEYS.zero, scope: 'all', organizations: [{ id: 'org_zero', name: 'ZERO Foods' }] },
@@ -181,8 +192,9 @@ export async function start(port: number, options: { now?: () => number; home?: 
     const mine = metadata[service]
     const text = input.text ?? ''
     const videos = kinds.filter((k) => k === 'video').length
-    const longest: Record<string, number> = { instagram: 2200, facebook: 5000, tiktok: 2200, youtube: 5000, threads: 500, twitter: 280, linkedin: 3000 }
-    if ([...text].length > (longest[service] ?? 500)) return 'The text is too long for this channel.'
+    const longest: Record<string, number> = { instagram: 2196, facebook: 5000, tiktok: 2200, youtube: 5000, threads: 500, twitter: 280, linkedin: 3000 }
+    if (size(service, text) > (longest[service] ?? 500)) return 'The text is too long for this channel.'
+    if (size(service, mine?.firstComment ?? '') > ({ instagram: 2200, facebook: 5000, linkedin: 1248 }[service] ?? 0)) return 'The first comment is too long for this channel.'
     if (mine?.linkAttachment && assets.length) return 'A link attachment cannot be combined with media.'
     if (!text && !assets.length) return 'Post is empty.'
     if (service === 'instagram') {
@@ -201,6 +213,7 @@ export async function start(port: number, options: { now?: () => number; home?: 
       if (mine.type === 'story' && assets.length !== 1) return 'A story needs exactly one image or video.'
     }
     if (service === 'tiktok' && (!assets.length || (videos && assets.length > 1))) return 'TikTok posts need images or one video.'
+    if (service === 'tiktok' && assets.length > 10) return 'TikTok allows up to 10 images.'
     if (service === 'youtube' && input.schedulingType === 'automatic') {
       if (videos !== 1 || assets.length !== 1) return 'YouTube posts need one video.'
       if (!mine?.title || !mine.categoryId) return 'YouTube posts require a title and a category.'

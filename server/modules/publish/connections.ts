@@ -25,7 +25,7 @@ import {
 import { MINUTE, at, dayOf, daysBetween, isDay } from '../../../shared/time.ts'
 import { Refusal, Silence, readChannels, readPlace, type Line } from './buffer.ts'
 import { calm, clearRest, explainSetup, infoOf, learn, lineFor, purpose, restOf, saveInfo, stumble, type Info } from './line.ts'
-import { autoQueue, wake } from './outbox.ts'
+import { autoQueue, stopAuto, wake } from './outbox.ts'
 
 const LIVE = "provider='buffer' AND removed_at IS NULL"
 const SYSTEM: Stamp = { type: 'system', id: 'system', name: '' }
@@ -258,21 +258,23 @@ export function setChannels(ctx: Ctx, id: string, input: { links: { channelId: s
 
 /**
  * Off until a person switches it on. From then on an approval is the last step: the post goes to Buffer without another click.
- * Posts that were approved before and have a time ahead are scheduled too. The dialog says how many.
+ * Posts that were approved before and have a time ahead are scheduled too. The dialog says how many. Switched off, it hands nothing
+ * over any more, also not what still waited here. What Buffer already has still goes out, and so does what a person scheduled.
  */
-export function setAuto(ctx: Ctx, accountId: string, on: boolean): { queued: number; page: ConnectionsPage } {
+export function setAuto(ctx: Ctx, accountId: string, on: boolean): { queued: number; stopped: number; page: ConnectionsPage } {
   guard(ctx, 'manage')
   requirePerson(ctx.actor)
   const account = accounts.getAccount(ctx, accountId)
   check(!on || (account.linked && account.connection), 'Connect this account to Buffer first.', 409)
   let queued = 0
+  let stopped = 0
   ctx.db.tx(() => {
     accounts.changeAccount(ctx, accountId, { auto: on })
-    if (!on) return
+    if (!on) return void (stopped = stopAuto(ctx, accountId))
     for (const post of ctx.db.all("SELECT * FROM posts WHERE account_id=? AND brand_id=? AND deleted_at IS NULL AND status='approved' AND delivery='none' AND scheduled_at > ?", accountId, ctx.brand, ctx.now)) if (autoQueue(ctx, post)) queued++
   })
   if (queued) wake(ctx.app)
-  return { queued, page: page(ctx) }
+  return { queued, stopped, page: page(ctx) }
 }
 
 /* ---- What the page shows ---- */
@@ -328,7 +330,9 @@ export function troubleOf(connection: Row | undefined, channel: Partial<Channel>
 
 function accountViews(ctx: Ctx, connections: Row[]): AccountView[] {
   const waiting = tally(ctx, "delivery IN ('waiting','sending','unsure','scheduled')")
-  const ready = tally(ctx, "status='approved' AND delivery='none' AND scheduled_at > " + Math.floor(ctx.now))
+  const ready = tally(ctx, "status='approved' AND delivery='none' AND taken_back_at IS NULL AND scheduled_at > " + Math.floor(ctx.now))
+  const open = tally(ctx, "delivery<>'live'")
+  const approved = tally(ctx, "status='approved' AND delivery<>'live'")
   return accounts.listAccounts(ctx).map((account): AccountView => {
     const channel = account.channel as Partial<Channel>
     const byHand = !BUFFER_SERVICE[account.platform]
@@ -344,6 +348,8 @@ function accountViews(ctx: Ctx, connections: Row[]): AccountView[] {
       byHand,
       waiting: waiting.get(account.id) ?? 0,
       ready: ready.get(account.id) ?? 0,
+      open: open.get(account.id) ?? 0,
+      approved: approved.get(account.id) ?? 0,
       last: last ? { postId: last.id, title: last.title, at: last.live_at, url: last.live_url } : null,
     }
   })

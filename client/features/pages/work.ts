@@ -8,7 +8,7 @@ export type SaveState = 'saved' | 'waiting' | 'saving' | 'offline' | 'refused' |
 /**
  * The page that somebody is writing. Every change is saved by itself a moment later. While a save is on its way people go on typing;
  * what they typed goes with the next one. When somebody else changed the page in the meantime, nothing is overwritten: the person
- * decides which version stays.
+ * decides which version stays. Who only reads gets the new version by itself.
  */
 export function useWork(first: PageFull) {
   const at = useAt()
@@ -98,13 +98,17 @@ export function useWork(first: PageFull) {
     }
   }
   const load = () => api<PageFull>(at(`/pages/${first.id}`))
+  /** An approval or somebody else's change shows up while the page is open. */
+  const look = () => {
+    if (document.hidden || dirty() || running.current) return
+    load().then((next) => {
+      const { version, check } = now.current.page
+      if (dirty() || running.current || next.version < version || (next.version === version && next.check === check)) return
+      adopt(next)
+    }, () => {})
+  }
 
-  // An approval or somebody else's change shows up while the page is open.
   useEffect(() => {
-    const look = () => {
-      if (document.hidden || dirty() || running.current) return
-      load().then((next) => !dirty() && !running.current && next.version >= now.current.page.version && (next.version !== now.current.page.version || next.check !== now.current.page.check) && adopt(next), () => {})
-    }
     const every = setInterval(look, 20_000)
     window.addEventListener('focus', look)
     const leave = (event: BeforeUnloadEvent) => dirty() && event.preventDefault()

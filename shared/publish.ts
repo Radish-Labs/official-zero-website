@@ -22,9 +22,11 @@ export const DELIVERY_WORDS = {
   'no-link': 'Buffer sent it, but gave no link yet. Look at the account to be sure.',
   reminded: 'Buffer reminded your phone. Post it there, then mark it as posted.',
   edited: 'Somebody changed the words in Buffer. They no longer match what was approved.',
+  'not-now': 'Buffer did not publish it right away. It still waits there for its time. Press Post now to try again.',
   unknown: 'Buffer gives a state that we do not know. Look in Buffer.',
   off: 'Buffer has this post, but Buffer is not connected any more.',
   recall: 'We asked Buffer to take it back and wait for the answer.',
+  'auto-off': 'Auto-publish was switched off, so it stays here until somebody schedules it.',
   // From here on: it did not go out.
   post: 'Buffer refused this post.',
   limit: 'Buffer takes no more posts for this account right now.',
@@ -46,7 +48,7 @@ export type DeliveryCode = '' | keyof typeof DELIVERY_WORDS
 export const deliveryWords = (code: string): string => (DELIVERY_WORDS as Record<string, string>)[code] ?? ''
 
 /** Codes for which somebody has to do something, although the post is not lost. */
-export const NEEDS_PERSON = ['key', 'rights', 'page', 'plan', 'full', 'paused', 'reminded', 'edited', 'no-link', 'unknown', 'off']
+export const NEEDS_PERSON = ['key', 'rights', 'page', 'plan', 'full', 'paused', 'reminded', 'edited', 'not-now', 'no-link', 'unknown', 'off']
 
 /** What the history of a post says for each step of its delivery. */
 export const DELIVERY_EVENTS: Record<string, string> = {
@@ -65,6 +67,8 @@ export const PUBLISH_ACTIONS: Record<string, string> = {
   'post.auto-scheduled': 'Scheduled a post by itself',
   'post.taken-back': 'Took a post back from Buffer',
   'post.marked-posted': 'Marked a post as posted',
+  'post.mark-removed': 'Said that a post is not online after all',
+  'post.words-seen': 'Saw that a post went out with other words',
   'post.published': 'A post went live',
   'post.not-published': 'A post was not published',
   'connection.added': 'Connected Buffer',
@@ -227,6 +231,9 @@ export type AccountView = Account & {
   waiting: number
   /** Approved posts with a time ahead that nobody scheduled. */
   ready: number
+  /** Posts that did not go out yet, drafts too, and how many of them are approved. */
+  open: number
+  approved: number
   last: { postId: string; title: string; at: number; url: string } | null
 }
 

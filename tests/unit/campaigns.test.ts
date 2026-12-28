@@ -41,7 +41,7 @@ before(async () => {
   for (const [id, brand] of [['pg_test_article', 'zero'], ['pg_test_artikel', 'jenang-gemi']]) {
     page(id, brand, 'label-gula', 1)
     kit.app.db.run("UPDATE pages SET kind='article' WHERE id=?", id)
-    kit.app.db.run("INSERT INTO page_revisions (page_id, revision, brand_id, digest, content, actor, created_at) VALUES (?, 1, ?, '', ?, '{}', ?)", id, brand, JSON.stringify({ topic: 'nutrition' }), kit.now)
+    kit.app.db.run("INSERT INTO page_revisions (page_id, revision, brand_id, digest, content, actor, created_at) VALUES (?, 1, ?, '', ?, '{}', ?)", id, brand, JSON.stringify({ topic: 'nutrition', blocks: [] }), kit.now)
   }
 })
 after(() => {
@@ -578,6 +578,66 @@ describe('a post with a tracking link', () => {
     assert.deepEqual([renamed.caption, renamed.linkId, renamed.revision], [other.caption, second.id, other.revision])
     const without = await posts.revisePost(ctx, post.id, { version: renamed.version, link: '' })
     assert.deepEqual([without.caption, without.linkId], ['Coba sekarang', null])
+  })
+})
+
+describe('a link that something approved uses', () => {
+  const linked = (name: string, more: object = {}) => make(name, { links: [{ placement: 'print', to: { kind: 'url', url: '/lab-tests/' } }], ...more }).links[0]
+  /** A post on Facebook, where the link stands in the text, up to its approval. */
+  const approved = (link: string, more: object = {}) => {
+    const { ids } = posts.createPosts(kit.ctx('zero'), { submit: true, posts: [{ accountId: kit.account('zero', 'facebook'), title: 'Es kopi pagi', caption: 'Coba resepnya', link, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: 'Es kopi' }], ...more }] })
+    const { version, revision } = posts.getPost(kit.ctx('zero'), ids[0])
+    return posts.approvePost(kit.ctx('zero', 'approver'), ids[0], { version, revision })
+  }
+  const elsewhere = { kind: 'whatsapp' as const, phone: '0899 9999 9999', message: 'halo' }
+
+  it('is redirected or switched off by an approver only', async () => {
+    let link = linked('Dipakai posting')
+    link = campaigns.changeLink(kit.ctx('zero', 'claude'), link.id, { version: link.version, to: { kind: 'url', url: '/lab-tests/#kopi' } })
+    const post = approved(link.shortUrl)
+    const before = publicLink(kit.app, 'zero', link.code)!.url
+    for (const who of ['creator', 'claude'] as const) {
+      assert.throws(() => campaigns.changeLink(kit.ctx('zero', who), link.id, { version: link.version, to: elsewhere }), refused(403, 'approver-only'), who)
+      assert.throws(() => campaigns.changeLink(kit.ctx('zero', who), link.id, { version: link.version, active: false }), refused(403, 'approver-only'), who)
+    }
+    // An app is an app, also when the person behind it may approve.
+    const strong = { ...kit.ctx('zero', 'claude') }
+    strong.actor = { ...(strong.actor as any), memberships: { zero: { role: 'manager', profit: true } } }
+    assert.throws(() => campaigns.changeLink(strong, link.id, { version: link.version, active: false }), refused(403, 'approver-only'))
+    assert.equal(publicLink(kit.app, 'zero', link.code)!.url, before)
+    assert.throws(() => campaigns.removeLink(kit.ctx('zero'), link.id, { version: link.version }), refused(409, 'used'))
+    // What does not change where people end up stays free.
+    link = campaigns.changeLink(kit.ctx('zero'), link.id, { version: link.version, label: 'Nama lain' })
+    // On hold, the approval still stands.
+    await posts.holdPost(kit.ctx('zero', 'approver'), post.id, { version: post.version, note: 'Tunggu stok' })
+    assert.throws(() => campaigns.changeLink(kit.ctx('zero'), link.id, { version: link.version, active: false }), refused(403, 'approver-only'))
+    const moved = campaigns.changeLink(kit.ctx('zero', 'approver'), link.id, { version: link.version, to: elsewhere })
+    assert.equal(moved.uses, 1)
+    assert.equal(publicLink(kit.app, 'zero', link.code)!.url, 'https://wa.me/6289999999999?text=halo')
+  })
+  it('that leads to nothing stops a post before anybody approves it', async () => {
+    const off = linked('Mati')
+    campaigns.changeLink(kit.ctx('zero'), off.id, { version: off.version, active: false })
+    const { ids } = posts.createPosts(kit.ctx('zero'), { posts: [{ accountId: kit.account('zero', 'facebook'), title: 'Tautan mati', caption: `Lihat ${off.shortUrl}.`, media: [{ assetId: kit.asset('zero', 'zero-coffee'), alt: '' }] }] })
+    const post = posts.getPost(kit.ctx('zero'), ids[0])
+    assert.deepEqual(post.issues.filter((one) => one.level === 'block').map((one) => [one.message, one.vars?.name]), [['The link “{name}” is switched off. Choose another one, or switch it on again.', off.label]])
+    assert.throws(() => posts.submitPost(kit.ctx('zero'), post.id, { version: post.version }), refused(422))
+    // A page that comes online later is fine. The reviewer reads that it is not there yet.
+    const early = linked('Terlalu cepat', { links: [{ placement: 'print', to: { kind: 'page', pageId: 'pg_test_draft' } }] })
+    const waits = approved(early.url)
+    assert.deepEqual(waits.issues.map((one) => [one.level, one.message]).filter(([, message]) => message.includes('not online')), [['warn', 'The link leads to “{name}”, which is not online. Publish that page before this goes out.']])
+    await posts.removePost(kit.ctx('zero', 'approver'), waits.id, { version: waits.version })
+  })
+  it('that leads to nothing afterwards is on the overview until somebody repairs it', () => {
+    const link = linked('Hilang nanti')
+    const post = approved(link.url, { scheduledAt: kit.now + 3 * 3_600_000 })
+    const about = () => campaignAttention(kit.ctx('zero')).filter((one) => one.key === `lead.off:${link.id}`)
+    assert.deepEqual(about(), [])
+    const off = campaigns.changeLink(kit.ctx('zero', 'approver'), link.id, { version: link.version, active: false })
+    const [said] = about()
+    assert.deepEqual([said.level, said.title, said.vars?.title, said.to], ['red', '“{title}” uses the link “{place}”, which is switched off', 'Es kopi pagi', `/review/${post.id}`])
+    campaigns.changeLink(kit.ctx('zero', 'approver'), link.id, { version: off.version, active: true })
+    assert.deepEqual(about(), [])
   })
 })
 

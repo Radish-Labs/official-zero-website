@@ -3,6 +3,7 @@ import { today } from '../../ui/dates.tsx'
 import type { IconName } from '../../ui/icons.tsx'
 import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
 import type { BoardStatus, PostContent, PostEvent } from '../../../shared/posts.ts'
+import { deliveryWords } from '../../../shared/publish.ts'
 import { HOUR, MINUTE, addDays, clockOf, dayLabel, dayOf, daysBetween } from '../../../shared/time.ts'
 
 type Tone = 'amber' | 'orange' | 'mint' | 'cyan' | 'red'
@@ -82,13 +83,19 @@ const EVENTS: Record<string, [icon: IconName, words: string]> = {
   live: ['globe', 'Published'],
   failed: ['alert', 'Not published'],
   taken_back: ['undo', 'Taken back from Buffer'],
+  rewritten: ['edit', 'Somebody changed the words in Buffer'],
+  corrected: ['edit', 'Link or time corrected'],
+  unmarked: ['undo', 'Not online after all'],
 }
-export function eventWords(event: PostEvent): { icon: IconName; title: string } {
-  const to = event.data?.to
-  if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentIn(to) }) : t('Date taken away') }
-  if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentIn(to) }) : t('Suggested another time') }
+export function eventWords(event: PostEvent): { icon: IconName; title: string; note: string } {
+  const { to, why } = event.data ?? {}
+  if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentIn(to) }) : t('Date taken away'), note: event.note }
+  if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentIn(to) }) : t('Suggested another time'), note: event.note }
+  // It waited here, so there was nothing to take back.
+  if (why === 'auto-off') return { icon: 'undo', title: t('Taken out of the line'), note: t(deliveryWords(why)) }
   const [icon, words] = EVENTS[event.kind] ?? ['info', 'Updated']
-  return { icon, title: t(words) }
+  // People write notes in their own words. What went wrong has a sentence of ours, or one of Buffer’s.
+  return { icon, title: t(words), note: event.kind === 'failed' ? t(event.note) : event.note }
 }
 
 /** 'Dimas, Sari and Branda' */

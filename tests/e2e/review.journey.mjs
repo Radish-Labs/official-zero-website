@@ -144,7 +144,7 @@ export async function run({ demo, as, phone, picture }) {
   await picture(page, '6-scheduled')
 
   // Its time comes. It is live when the network has it, and it went out exactly once.
-  await demo.later(Math.max(0, post.scheduledAt - Date.now()) + 3600_000)
+  await demo.later(Math.max(0, approved.scheduledAt - Date.now()) + HOUR)
   const live = await until('the post is live', async () => { await demo.tick(); const p = await read(post.id); return p.delivery === 'live' && p }, { timeout: 30_000, every: 400 })
   check(live.liveUrl, 'it has the address on the network', live)
   await page.goto('/zero/calendar')

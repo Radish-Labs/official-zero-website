@@ -34,6 +34,8 @@ const RUN = 40_000
 const FILE_AGE = 30 * MINUTE
 const OPEN = ['waiting', 'sending', 'unsure', 'handed']
 const BUFFER: Actor = { type: 'system', id: 'system', name: 'Buffer' }
+/** Who asked for a post that went in line by itself. */
+const AUTO: Stamp = { type: 'system', id: 'auto', name: 'Auto-publish' }
 
 type File = { sha256: string; ext: string; bytes: number; assetId: string }
 /** Exactly what was approved, and where it goes. Kept with the delivery, so a later change of the account cannot redirect it. */
@@ -163,19 +165,25 @@ export function enqueue(ctx: Ctx, post: Row, mode: 'time' | 'now', by: Stamp, si
     id, post.id, ctx.brand, account.id, account.connection_id, post.approved_revision, post.approved_digest, mode, mode === 'now' ? ctx.now : post.scheduled_at,
     JSON.stringify(pack), since, ctx.now, JSON.stringify(by), ctx.now, ctx.now,
   )
-  ctx.db.run("UPDATE posts SET delivery='waiting', delivery_code='', delivery_note='', external_id=NULL WHERE id=?", post.id)
+  ctx.db.run("UPDATE posts SET delivery='waiting', delivery_code='', delivery_note='', external_id=NULL, taken_back_at=NULL WHERE id=?", post.id)
   event(ctx, post as any, 'queued', '', { delivery: id, mode, ...(by.type === 'system' ? { auto: true } : {}) })
   touch(ctx, 'posts')
   return id
 }
 
-/** For accounts that publish by themselves. True when the post is in line now. */
+/** For accounts that publish by themselves. True when the post is in line now. What a person took back waits for a person. */
 export function autoQueue(ctx: Ctx, post: Row): boolean {
   const account = ctx.db.get('SELECT auto_publish FROM accounts WHERE id=? AND brand_id=?', post.account_id, ctx.brand)
-  if (!account?.auto_publish || !post.scheduled_at || post.scheduled_at <= ctx.now || openRow(ctx.db, post.id) || whyNot(ctx, post, false)) return false
-  enqueue(ctx, post, 'time', { type: 'system', id: 'auto', name: 'Auto-publish' })
+  if (!account?.auto_publish || post.taken_back_at || !post.scheduled_at || post.scheduled_at <= ctx.now || openRow(ctx.db, post.id) || whyNot(ctx, post, false)) return false
+  enqueue(ctx, post, 'time', AUTO)
   audit(ctx, 'post.auto-scheduled', { type: 'post', id: post.id, name: post.title }, '', { at: post.scheduled_at })
   return true
+}
+
+/** For an Undo: `before` is the delivery that the post had. What was in line goes in line again, as if nothing had happened. */
+export function requeue(ctx: Ctx, post: Row, before = 'none') {
+  if (autoQueue(ctx, post) || !['waiting', 'scheduled'].includes(before)) return
+  if (post.scheduled_at > ctx.now && !whyNot(ctx, post, false)) enqueue(ctx, post, 'time', stampOf(ctx.actor))
 }
 
 export const wake = (app: App, at = app.now()) => app.jobs.add('publish', 'publish', at)
@@ -270,19 +278,32 @@ function objection(app: App, d: Row): DeliveryCode {
   if (!account || !connection || account.id !== post.account_id || account.brand_id !== d.brand_id || account.archived_at) return 'account'
   if (account.connection_id !== d.connection_id || account.external_id !== channel.id || BUFFER_SERVICE[content.platform] !== channel.service) return 'account'
   if (connection.brand_id && connection.brand_id !== d.brand_id) return 'account'
+  if (json<Stamp | null>(d.asked_by, null)?.id === AUTO.id && !account.auto_publish) return 'auto-off'
   return ''
 }
 
 function stopFor(app: App, d: Row, code: DeliveryCode) {
   const post = app.db.get('SELECT status FROM posts WHERE id=?', d.post_id)
-  if (code === 'unapproved' && post?.status !== 'approved') {
-    // Nobody waits for it any more, so there is nothing to complain about.
-    app.db.tx(() => {
-      if (!change(app, d, ['waiting'], { state: 'recalled', code, next_at: null })) return
-      show(app, d, 'none', '')
-      note(app, d, 'taken_back', '', { why: 'unapproved' })
-    })
-  } else giveUp(app, d, code)
+  // Nobody waits for it any more, so there is nothing to complain about.
+  if (code === 'auto-off' || (code === 'unapproved' && post?.status !== 'approved')) recall(ctxOf(app, d), d, code)
+  else giveUp(app, d, code)
+}
+
+/** Out of the line, and certain not to be at Buffer any more. The post keeps its approval. */
+function recall(ctx: Ctx, d: Row, why: string): boolean {
+  const { app } = ctx
+  return app.db.tx(() => {
+    if (!change(app, d, ['waiting', 'handed'], { state: 'recalled', code: '', note: why, next_at: null })) return false
+    show(app, d, 'none', '', '', { external_id: null })
+    event({ ...ctx, now: app.now() }, { id: d.post_id, revision: d.revision }, 'taken_back', '', { delivery: d.id, why })
+    return true
+  })
+}
+
+/** Auto-publish was switched off. What it put in line and Buffer does not have yet stays here. Returns how many posts that are. */
+export function stopAuto(ctx: Ctx, accountId: string): number {
+  const waiting = ctx.db.all("SELECT * FROM deliveries WHERE account_id=? AND brand_id=? AND state='waiting'", accountId, ctx.brand)
+  return waiting.filter((d) => objection(ctx.app, d) === 'auto-off' && recall(ctx, d, 'auto-off')).length
 }
 
 async function send(app: App, line: buffer.Line, row: Row, end: number) {
@@ -529,11 +550,19 @@ export function apply(app: App, before: Row, seen: Seen, asked: number) {
       show(app, d, 'scheduled', code, said, { external_id: seen.id })
     }
     const slowly = (least: number) => now + Math.min(6 * HOUR, Math.max(least, past / 2))
+    // People can rewrite a post inside Buffer, up to the last minute. The history keeps what stood there.
+    const edited = plain(seen.text, 60_000) !== wordsOf(packOf(d), 60_000)
+    if (edited) {
+      const last = app.db.get("SELECT note FROM post_events WHERE post_id=? AND kind='rewritten' AND json_extract(data, '$.delivery')=? ORDER BY id DESC LIMIT 1", d.post_id, d.id)
+      if (last?.note !== seen.text) note(app, d, 'rewritten', seen.text)
+    }
     switch (outcome) {
       case 'live': {
         const liveAt = seen.sentAt ?? now
-        change(app, d, ['handed'], { state: 'sent', code: '', note: '', live_at: liveAt, live_url: seen.link, next_at: null })
-        show(app, d, 'live', '', '', { live_at: liveAt, live_url: seen.link, external_id: seen.id })
+        // With other words than the approved ones, somebody has to look at it. It is live all the same.
+        const code = edited ? 'edited' : ''
+        change(app, d, ['handed'], { state: 'sent', code, note: '', live_at: liveAt, live_url: seen.link, next_at: null })
+        show(app, d, 'live', code, '', { live_at: liveAt, live_url: seen.link, external_id: seen.id })
         note(app, d, 'live', '', { url: seen.link })
         audit(ctxOf(app, d), 'post.published', { type: 'post', id: d.post_id, name: titleOf(app, d) }, '', { url: seen.link })
         // There is room again for the next one.
@@ -554,17 +583,22 @@ export function apply(app: App, before: Row, seen: Seen, asked: number) {
       case 'unknown':
         return later('unknown', slowly(5 * MINUTE))
     }
-    // Still scheduled. People can move and rewrite posts inside Buffer too.
-    if (seen.dueAt !== null && Math.abs(seen.dueAt - d.due_at) >= MINUTE && d.mode === 'time' && settledSince(d, asked)) {
-      app.db.run('UPDATE deliveries SET due_at=? WHERE id=?', seen.dueAt, d.id)
-      app.db.run('UPDATE posts SET scheduled_at=?, updated_at=?, version=version+1 WHERE id=?', seen.dueAt, now, d.post_id)
-      note(app, d, 'moved', '', { from: d.due_at, to: seen.dueAt, where: 'buffer' })
-      touch({ db: app.db, brand: d.brand_id }, 'posts')
-      d.due_at = seen.dueAt
+    // Still scheduled. People can move posts inside Buffer too.
+    let stuck = d.code === 'not-now'
+    if (seen.dueAt !== null && Math.abs(seen.dueAt - d.due_at) >= MINUTE && settledSince(d, asked) && (d.mode === 'time' || seen.dueAt > now + MINUTE)) {
+      // Somebody pressed “Post now”, and Buffer still keeps it for later. So it did not work, and the person has to know.
+      if (d.mode === 'now') stuck = true
+      const planned = app.db.get<{ at: number | null }>('SELECT scheduled_at AS at FROM posts WHERE id=?', d.post_id)?.at ?? null
+      app.db.run("UPDATE deliveries SET due_at=?, mode='time' WHERE id=?", seen.dueAt, d.id)
+      if (planned === null || Math.abs(seen.dueAt - planned) >= MINUTE) {
+        app.db.run('UPDATE posts SET scheduled_at=?, updated_at=?, version=version+1 WHERE id=?', seen.dueAt, now, d.post_id)
+        note(app, d, 'moved', '', { from: planned, to: seen.dueAt, where: 'buffer' })
+        touch({ db: app.db, brand: d.brand_id }, 'posts')
+      }
+      Object.assign(d, { due_at: seen.dueAt, mode: 'time' })
     }
-    const edited = plain(seen.text, 60_000) !== wordsOf(packOf(d), 60_000)
     const channel = json<Partial<Channel>>(app.db.get('SELECT external FROM accounts WHERE id=?', d.account_id)?.external, {})
-    const code: DeliveryCode = channel.disconnected ? 'page' : channel.locked ? 'plan' : channel.paused ? 'paused' : edited ? 'edited' : ''
+    const code: DeliveryCode = channel.disconnected ? 'page' : channel.locked ? 'plan' : channel.paused ? 'paused' : edited ? 'edited' : stuck ? 'not-now' : d.mode === 'now' ? 'sending' : ''
     later(code, d.due_at > now ? Math.min(d.due_at + MINUTE, now + 12 * HOUR) : slowly(d.mode === 'now' ? 10_000 : MINUTE))
   })
 }
@@ -634,18 +668,11 @@ export function pull(ctx: Ctx, postId: string, why: string): Promise<void> {
   const { app } = ctx
   return turn(postId, async () => {
     const d = await clear(app, postId)
-    const back = (row: Row) =>
-      app.db.tx(() => {
-        if (!change(app, row, ['waiting', 'handed'], { state: 'recalled', code: '', note: why, next_at: null })) return false
-        show(app, row, 'none', '', '', { external_id: null })
-        event({ ...ctx, now: app.now() }, { id: postId, revision: row.revision }, 'taken_back', '', { delivery: row.id, why })
-        return true
-      })
     if (!d) return void (await forget(app, postId))
     // A reminder on a phone is not a publication: nothing goes out by itself.
-    if (d.code === 'reminded' && back(d)) return
+    if (d.code === 'reminded' && recall(ctx, d, why)) return
     if (d.state === 'waiting') {
-      check(back(d), 'Buffer is taking this post right now. Try again in a minute.', 409, {}, 'sending')
+      check(recall(ctx, d, why), 'Buffer is taking this post right now. Try again in a minute.', 409, {}, 'sending')
       return
     }
     const line = personLine(app, d)
@@ -678,7 +705,7 @@ export function pull(ctx: Ctx, postId: string, why: string): Promise<void> {
         explain(app, d, error)
       }
     }
-    check(back(freshRow(app, d.id)), 'Somebody changed this post in the meantime. Look at the new version first.', 409, {}, 'stale')
+    check(recall(ctx, freshRow(app, d.id), why), 'Somebody changed this post in the meantime. Look at the new version first.', 409, {}, 'stale')
     calm(app, d.connection_id)
   })
 }
@@ -732,8 +759,9 @@ export function retime(ctx: Ctx, postId: string, at: number): Promise<void> {
       }
     }
     app.db.tx(() => {
-      const ok = change(app, d, ['handed'], { due_at: at, mode: 'time', next_at: Math.min(at + MINUTE, app.now() + 12 * HOUR) })
+      const ok = change(app, d, ['handed'], { due_at: at, mode: 'time', next_at: Math.min(at + MINUTE, app.now() + 12 * HOUR), code: d.code === 'not-now' ? '' : d.code })
       check(ok, 'Somebody changed this post in the meantime. Look at the new version first.', 409, {}, 'stale')
+      if (d.code === 'not-now') show(app, d, 'scheduled', '')
     })
     calm(app, d.connection_id)
   })
@@ -762,23 +790,29 @@ const askedNow = (ctx: Ctx, d: Row) => event({ ...ctx, now: ctx.app.now() }, { i
 async function pushAtBuffer(ctx: Ctx, d: Row) {
   const { app } = ctx
   const line = personLine(app, d)
-  const going = () =>
-    app.db.tx(() => {
-      const now = app.now()
-      if (!change(app, d, ['handed', 'failed'], { state: 'handed', mode: 'now', due_at: now, next_at: now + 10_000, code: 'sending', note: '', asked_by: JSON.stringify(stampOf(ctx.actor)) })) return
-      show(app, d, 'scheduled', 'sending')
-      askedNow(ctx, d)
-      note(app, d, 'scheduled')
-    })
   try {
     await buffer.publishNow(line, d.external_id)
-    going()
   } catch (error) {
-    // “Too late” means that it is on its way already. No answer is harmless here, because Buffer knows this post by its id.
-    if (error instanceof Silence || (error instanceof Refusal && error.why === 'late')) going()
-    else explain(app, d, error)
+    // “Too late” means that it is on its way already. Without an answer, Buffer's own list says whether it heard us.
+    const heard = error instanceof Silence ? await isLeaving(app, line, d) : error instanceof Refusal && error.why === 'late'
+    if (!heard) explain(app, d, error)
   }
+  app.db.tx(() => {
+    const now = app.now()
+    if (!change(app, d, ['handed', 'failed'], { state: 'handed', mode: 'now', due_at: now, next_at: now + 10_000, code: 'sending', note: '', asked_by: JSON.stringify(stampOf(ctx.actor)) })) return
+    show(app, d, 'scheduled', 'sending')
+    askedNow(ctx, d)
+    note(app, d, 'scheduled')
+  })
   calm(app, d.connection_id)
+}
+
+/** After “Post now” without an answer. When Buffer still waits for the old time, nothing happened, and the person can press again. */
+async function isLeaving(app: App, line: buffer.Line, d: Row): Promise<boolean> {
+  // The request may still arrive late. So we look again soon instead of at the old time.
+  change(app, d, ['handed'], { next_at: app.now() + MINUTE }, false)
+  const seen = await buffer.readPost(line, d.external_id).catch((second) => explain(app, d, second))
+  return !!seen && !['waiting', 'failed', 'drafted'].includes(buffer.outcomeOf(seen))
 }
 
 /** Tries a refused post again without making a second one at Buffer. False: Buffer does not have it, so it needs a new start. */

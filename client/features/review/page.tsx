@@ -12,7 +12,8 @@ import { Icon } from '../../ui/icons.tsx'
 import { fileUrl } from '../../ui/media.tsx'
 import { Confirm, MoreMenu, layerOpen, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { clearToasts, lastUndo, toast, toastError } from '../../ui/toast.tsx'
-import { isApproved, type PostContent, type PostFull } from '../../../shared/posts.ts'
+import { stands, type PostContent, type PostFull } from '../../../shared/posts.ts'
+import { NEEDS_PERSON } from '../../../shared/publish.ts'
 import type { Account } from '../../../shared/types.ts'
 import { Composer } from '../composer/composer.tsx'
 import { calm } from '../previews/parts.tsx'
@@ -247,7 +248,9 @@ export default function Place({ rest }: PlaceProps) {
     void act(name, async () => {
       const saved = await send<PostFull>('POST', at(`/posts/${post.id}/${name}`), { version: post.version, ...body })
       settle(saved)
-      if (saved.delivery === 'live') toast(t('It is live'))
+      if (name === 'unmark') toast(t('It does not count as live any more'))
+      else if (name === 'mark-posted' && post.delivery === 'live') toast(t('Saved'))
+      else if (name !== 'saw-words' && saved.delivery === 'live') toast(t('It is live'))
       else if (name === 'take-back' || name === 'let-go') toast(t('Taken back. It stays approved.'))
     })
   const answer = (accept: boolean) =>
@@ -400,15 +403,15 @@ export default function Place({ rest }: PlaceProps) {
   /* ---- Drawing ---- */
 
   const mineToUndo = post && can.approve && doing !== 'done' ? undoable(post, me.id) : null
+  /** What an approver decided is not for a writer to move or delete. They suggest a time instead. */
+  const guarded = !!post && stands(post) && !can.approve
   const lookNow = look ?? theme
   const settled = post?.delivery === 'live'
-  /** While an approval stands, only approvers decide when it goes out and whether it goes at all. */
-  const theirs = !!post && isApproved(post) && !can.approve
   const full = !!platform && !!shown && isFull(platform, shown.format)
   const menu: (MenuItem | false | null | undefined)[] = post
     ? [
         can.create && !settled && { label: t('Edit'), icon: 'edit', onClick: () => setDialog('edit') },
-        can.create && !settled && { label: theirs ? t('Suggest a different time') : t('Change the date'), icon: 'calendar', onClick: () => setDialog('date') },
+        can.create && !settled && { label: guarded ? t('Suggest a different time') : t('Change the date'), icon: 'calendar', onClick: () => setDialog('date') },
         can.create && { label: t('Copy to other accounts'), icon: 'copy', onClick: () => setDialog('copy') },
         { label: t('History'), icon: 'history', onClick: () => go('rv-history') },
         !!post.caption.trim() && {
@@ -426,8 +429,8 @@ export default function Place({ rest }: PlaceProps) {
         full && { label: guides ? t('Hide the safe area') : t('Show the safe area'), icon: 'grid', onClick: () => setGuides(!guides) },
         !full && { label: lookNow === 'dark' ? t('Show the post in light mode') : t('Show the post in dark mode'), icon: lookNow === 'dark' ? 'sun' : 'moon', onClick: () => setLook(lookNow === 'dark' ? 'light' : 'dark') },
         !phone && { label: t('Shortcuts'), icon: 'info', onClick: () => setDialog('keys') },
-        can.create && !settled && !theirs && 'line',
-        can.create && !settled && !theirs && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => setDialog('delete') },
+        can.create && !settled && !guarded && 'line',
+        can.create && !settled && !guarded && { label: t('Delete'), icon: 'trash', danger: true, onClick: () => setDialog('delete') },
       ]
     : []
   const scope = filter.board === 'review' ? 'review' : 'all'
@@ -486,13 +489,14 @@ export default function Place({ rest }: PlaceProps) {
       onOpen={(next) => (setPulled(false), open(next))}
     />
   )
-  const unsent = phone && can.approve && post?.status === 'approved' && (post.delivery === 'failed' || (post.delivery === 'none' && !(account?.auto && post.canPublish.ok)))
+  const waits = !!post && NEEDS_PERSON.includes(post.deliveryCode)
+  const unsent = phone && can.approve && post?.status === 'approved' && (waits || ['none', 'failed'].includes(post.delivery))
   const onward = !unsent
     ? null
     : {
-        say: post.delivery === 'failed' ? t('It did not go out') : t('Approved, not published yet'),
+        say: waits ? t(post.deliveryNote) : post.delivery === 'failed' ? t('It did not go out') : t('Approved, not published yet'),
         busy: doing === 'schedule',
-        ...(canSchedule(post, account, Date.now()) ? { label: t('Schedule'), run: () => void publish('schedule') } : { label: t('Publishing'), run: () => go('rv-publishing') }),
+        ...(canSchedule(post, Date.now()) ? { label: t('Schedule'), run: () => void publish('schedule') } : { label: t('Publishing'), run: () => go('rv-publishing') }),
       }
   const decisions = post && (
     <Decide
@@ -654,7 +658,7 @@ export default function Place({ rest }: PlaceProps) {
         <DateDialog
           post={post}
           slots={account?.slots ?? []}
-          suggest={theirs}
+          suggest={guarded}
           close={() => setDialog(null)}
           onSaved={settle}
           onFailed={() => void loaded.reload()}

@@ -5,15 +5,14 @@ import { Dot } from '../../ui/data.tsx'
 import { MomentField, useNow } from '../../ui/dates.tsx'
 import { Confirm, Dialog } from '../../ui/overlay.tsx'
 import type { PostFull } from '../../../shared/posts.ts'
-import type { Account } from '../../../shared/types.ts'
 import { away, momentIn, momentOn, networkName } from './words.ts'
 
 /** What a person asks for after the approval. The page sends it and shows the answer. */
-export type Step = 'schedule' | 'publish-now' | 'retry' | 'take-back' | 'mark-posted' | 'let-go'
-type Props = { post: PostFull; account?: Account; may: boolean; doing: string; onStep: (step: Step, body?: object) => void; onDate: () => void }
+export type Step = 'schedule' | 'publish-now' | 'retry' | 'take-back' | 'mark-posted' | 'unmark' | 'saw-words' | 'let-go'
+type Props = { post: PostFull; may: boolean; doing: string; onStep: (step: Step, body?: object) => void; onDate: () => void }
 
 /** With this there is only one thing left to do, so nobody has to read the card first. */
-export const canSchedule = (post: PostFull, account: Account | undefined, now: number) => post.delivery === 'none' && post.canPublish.ok && !account?.auto && post.scheduledAt !== null && post.scheduledAt > now + 60_000
+export const canSchedule = (post: PostFull, now: number) => post.delivery === 'none' && post.canPublish.ok && post.scheduledAt !== null && post.scheduledAt > now + 60_000
 
 /** Codes of a post at Buffer that wait for a person to post it by hand, or to look whether it is there. */
 const BY_HAND = ['reminded', 'no-link', 'unknown', 'off']
@@ -24,7 +23,7 @@ const ON_ITS_WAY = ['', 'files', 'preparing', 'sending', 'recall']
  * Everything that happens after the approval, apart from the decision itself. It only says what is really known: a post is “live”
  * when the network confirmed it, and without a clear answer it says that too.
  */
-export function Publishing({ post, account, may, doing, onStep, onDate }: Props) {
+export function Publishing({ post, may, doing, onStep, onDate }: Props) {
   const now = useNow()
   const [asking, setAsking] = useState<'now' | 'mark' | null>(null)
   const network = networkName(post.platform)
@@ -47,20 +46,38 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
   switch (post.delivery) {
     case 'live':
       title = post.liveAt ? t('Live since {when}', { when: momentIn(post.liveAt, now) }) : t('This post is live')
+      if (post.deliveryCode === 'marked') {
+        text = t('Somebody posted it by hand and marked it here.')
+        buttons = [step('mark-posted', t('Change the link or time'), false, () => setAsking('mark')), step('unmark', t('It is not online'))]
+      }
+      if (post.deliveryCode === 'edited') {
+        tone = 'amber'
+        const words = post.events.find((event) => event.kind === 'rewritten')?.note
+        text = (
+          <>
+            {note}
+            {words && <blockquote>{words}</blockquote>}
+          </>
+        )
+        buttons = [step('saw-words', t('I have seen it'))]
+      }
       break
-    case 'scheduled':
+    case 'scheduled': {
       tone = 'cyan'
       title = t('Buffer has it')
-      if (post.deliveryCode && post.deliveryCode !== 'sending') tone = 'amber'
+      const leaving = post.deliveryCode === 'sending'
+      if (post.deliveryCode && !leaving) tone = 'amber'
       text = (
         <>
-          {post.scheduledAt && ahead ? t('It goes out by itself {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt, now) }) : t('It should go out any moment now. We keep looking until {network} confirms it.', { network })} {note}
+          {/* Somebody pressed “Post now”, so the time that was planned does not count any more. */}
+          {post.scheduledAt && ahead && !leaving ? t('It goes out by itself {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt, now) }) : t('It should go out any moment now. We keep looking until {network} confirms it.', { network })} {!leaving && note}
         </>
       )
       if (post.deliveryCode === 'off') buttons = [mark(), step('let-go', t('I removed it in Buffer'))]
       else if (BY_HAND.includes(post.deliveryCode)) buttons = [mark(), step('take-back', t('Take it back'))]
-      else if (post.deliveryCode !== 'sending') buttons = [step('take-back', t('Take it back')), ahead && postNow()]
+      else if (!leaving) buttons = [step('take-back', t('Take it back')), ahead && postNow()]
       break
+    }
     case 'waiting':
     case 'sending':
       tone = ON_ITS_WAY.includes(post.deliveryCode) ? 'cyan' : 'amber'
@@ -88,7 +105,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
         text = post.canPublish.why ? t(post.canPublish.why) : t('This account is only for planning, so nothing goes out from here.')
         buttons = [mark()]
       } else if (ahead) {
-        text = account?.auto ? t('It goes in line by itself in a moment.') : t('Not scheduled yet. Press Schedule, and Buffer sends it {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt!, now) })
+        text = post.takenBack ? t('It was taken back, so it stays here until somebody schedules it.') : t('Not scheduled yet. Press Schedule, and Buffer sends it {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt!, now) })
         buttons = [step('schedule', t('Schedule'), true), postNow()]
       } else {
         text = post.scheduledAt === null ? t('It has no date yet. Choose one, or post it now.') : t('Its time has passed. Choose a new one, or post it now.')
@@ -104,7 +121,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
         <Dot tone={tone} beat={beat} />
         <strong className={tone === 'red' ? 't-red' : undefined}>{title}</strong>
       </p>
-      {text && <p className="soft">{text}</p>}
+      {text && <div className="soft">{text}</div>}
       <div className="rv-out-acts">
         {post.delivery === 'live' && post.liveUrl && (
           <Button icon="open" href={post.liveUrl}>
@@ -130,22 +147,22 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
 /** For posts that a person put online by hand, for example on Shopee. */
 function MarkPosted({ post, close, onDone }: { post: PostFull; close: () => void; onDone: (body: object) => void }) {
   const [opened] = useState(() => Date.now())
-  const [url, setUrl] = useState('')
-  const [when, setWhen] = useState<number | null>(() => (post.scheduledAt && post.scheduledAt < opened ? post.scheduledAt : opened))
+  const [url, setUrl] = useState(post.liveUrl)
+  const [when, setWhen] = useState<number | null>(() => post.liveAt ?? (post.scheduledAt && post.scheduledAt < opened ? post.scheduledAt : opened))
   useEffect(() => {
     if (when === null) setWhen(opened)
   }, [when, opened])
   const late = !!when && when > Date.now() + 60_000
   return (
     <Dialog
-      title={t('Mark as posted')}
+      title={post.liveAt ? t('Change the link or time') : t('Mark as posted')}
       note={t('For a post that somebody put on {network} by hand.', { network: networkName(post.platform) })}
       close={close}
       footer={
         <>
           <Button onClick={close}>{t('Cancel')}</Button>
           <Button kind="main" disabled={late || !when} onClick={() => onDone({ url: url.trim(), at: Math.min(when!, Date.now()) })}>
-            {t('It is live')}
+            {post.liveAt ? t('Save') : t('It is live')}
           </Button>
         </>
       }

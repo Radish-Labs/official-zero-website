@@ -124,7 +124,7 @@ export function Sheet({ title, note, close, children, footer, actions, wide, tal
   )
 }
 
-export function Confirm({ title, note, yes, danger, busy, onYes, close }: { title: string; note?: ReactNode; yes: string; danger?: boolean; busy?: boolean; onYes: () => void; close: () => void }) {
+export function Confirm({ title, note, yes, danger, busy, onYes, close, children }: { title: string; note?: ReactNode; yes: string; danger?: boolean; busy?: boolean; onYes: () => void; close: () => void; children?: ReactNode }) {
   return (
     <Dialog
       title={title}
@@ -139,6 +139,7 @@ export function Confirm({ title, note, yes, danger, busy, onYes, close }: { titl
       }
     >
       {note && <p className="soft">{note}</p>}
+      {children}
     </Dialog>
   )
 }

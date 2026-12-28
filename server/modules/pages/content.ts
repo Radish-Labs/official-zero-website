@@ -63,15 +63,24 @@ export const addressOf = (app: Pick<App, 'config'>, brand: BrandId, page: { kind
 
 /* ---- What the checks and the renderer need to know ---- */
 
+/** Which page belongs to a path of the website. */
+function pageKey(brand: BrandId, address: string): { path: string; kind: PageKind | null; slug: string } {
+  const path = address.split(/[?#]/)[0].replace(/\/?$/, '/')
+  const { landingPath, articlePath } = BRANDS[brand]
+  return { path, kind: path.startsWith(landingPath) ? 'landing' : path.startsWith(articlePath) ? 'article' : null, slug: path.split('/').at(-2) ?? '' }
+}
+/** The page at a path of the website, or the one that was there last. */
+export function pageAt(db: Db, brand: BrandId, address: string): Row | undefined {
+  const { kind, slug } = pageKey(brand, address)
+  return kind ? db.get('SELECT * FROM pages WHERE site=? AND kind=? AND slug=? ORDER BY archived_at IS NOT NULL, archived_at DESC LIMIT 1', siteOf(brand), kind, slug) : undefined
+}
+
 /** Our own page behind a path of the website. Unpublished pages of the other brand on the same website are not mentioned. */
 function pathState(db: Db, brand: BrandId, address: string): 'online' | 'offline' | 'missing' | 'other' {
   const site = siteOf(brand)
-  const path = address.split(/[?#]/)[0].replace(/\/?$/, '/')
+  const { path, kind, slug } = pageKey(brand, address)
   if (SITE_PLACES[site].some((p) => p.path.replace(/\/?$/, '/') === path)) return 'online'
-  const { landingPath, articlePath } = BRANDS[brand]
-  const kind: PageKind | null = path.startsWith(landingPath) ? 'landing' : path.startsWith(articlePath) ? 'article' : null
   if (!kind) return 'other'
-  const slug = path.split('/').at(-2) ?? ''
   const row = db.get('SELECT brand_id, live_revision FROM pages WHERE site=? AND kind=? AND slug=? AND archived_at IS NULL', site, kind, slug)
   if (row?.live_revision != null) return 'online'
   if (row?.brand_id === brand) return 'offline'

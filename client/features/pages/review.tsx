@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api } from '../../app/api.ts'
+import { api, useApi } from '../../app/api.ts'
 import { useAt, useBrand } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { Button, Select, TextArea, cx } from '../../ui/controls.tsx'
-import { Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
+import { Alert, Empty, Worm, ago, nameOf } from '../../ui/data.tsx'
 import { Dialog } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import { comparePages, diffWords, stops, type Change, type PageDoc, type PageFull, type PageMedia } from '../../../shared/pages.ts'
+import { comparePages, diffWords, stops, type Change, type PageDoc, type PageFull, type PageLead, type PageMedia } from '../../../shared/pages.ts'
 
 type Act = { page: PageFull; busy: boolean; close: () => void }
 
@@ -93,6 +93,17 @@ export function PublishDialog({ page, busy, close, publish }: Act & { publish: (
       </ul>
       {warnings > 0 && <p className="soft pg-small">{tn(warnings, 'There is {n} thing worth a look in the checks.', 'There are {n} things worth a look in the checks.')}</p>}
     </Dialog>
+  )
+}
+
+/** What still sends people to this page, so that nobody takes it away without knowing. */
+export function LeadsHere({ id }: { id: string }) {
+  const leads = useApi<PageLead[]>(useAt()(`/pages/${id}/leads`)).data
+  if (!leads?.length) return null
+  return (
+    <Alert tone="amber" title={tn(leads.length, '{n} approved post or page leads here', '{n} approved posts and pages lead here')}>
+      {t('Change this too, or people end up nowhere: {names}', { names: leads.slice(0, 5).map((one) => one.title).join(' · ') })}
+    </Alert>
   )
 }
 

@@ -162,12 +162,12 @@ describe('a post on another day', () => {
   })
   it('is only a suggestion when it is approved and somebody else decides', () => {
     // On hold, the approval of before still stands.
-    for (const p of [post({ status: 'approved', board: 'approved' }), post({ status: 'hold', holdFrom: 'approved', board: 'hold' })]) {
+    for (const p of [post({ status: 'approved', board: 'approved' }), post({ status: 'hold', heldFrom: 'approved', board: 'hold' })]) {
       assert.equal(aim(p, '2027-01-05', '', ctx([p], { approver: false })).kind, 'suggest')
       assert.equal(aim(p, '', '', ctx([p], { approver: false })).kind, 'no')
       assert.equal(aim(p, '2027-01-05', '', ctx([p])).kind, 'move')
     }
-    const waits = post({ status: 'hold', holdFrom: 'review', board: 'hold' })
+    const waits = post({ status: 'hold', heldFrom: 'review', board: 'hold' })
     assert.equal(aim(waits, '2027-01-05', '', ctx([waits], { approver: false })).kind, 'move')
   })
   it('trades times with a post of the same day', () => {
