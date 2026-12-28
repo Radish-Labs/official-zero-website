@@ -2,6 +2,7 @@ import type { App } from '../../core/app.ts'
 import { guard, type Ctx } from '../../core/ctx.ts'
 import { can, isAgent, type Actor } from '../../core/actor.ts'
 import { readPeriod } from '../../core/period.ts'
+import { personRights } from '../agents/grants.ts'
 import { board, counts, listPosts, toCard, CARD } from '../posts/service.ts'
 import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, moneyTogether, seesProfit, type Span } from '../profit/facade.ts'
 import { againstUsual, cellsOf, postResults } from '../metrics/facade.ts'
@@ -14,8 +15,20 @@ import { DAY, addDays, at, dayOf, daysFrom } from '../../../shared/time.ts'
 
 const LEVEL = { red: 0, amber: 1, info: 2 }
 
+/**
+ * An app hears what waits for the person behind it, also when only the person can do it. It stays an app, so nothing that needs a person
+ * can run, and it sees no more of the profit than its connection may.
+ */
+function forPerson(ctx: Ctx): Ctx {
+  const { actor, brand } = ctx
+  const seen = isAgent(actor) && actor.memberships[brand]
+  const right = seen && personRights(ctx)[brand]
+  return isAgent(actor) && seen && right ? { ...ctx, actor: { ...actor, memberships: { [brand]: { role: right.role, profit: seen.profit } } } } : ctx
+}
+
 /** Everything that needs a person, worst first. A check that breaks is logged and does not take the others with it. */
-export function attentionOf(ctx: Ctx): Attention[] {
+export function attentionOf(asked: Ctx): Attention[] {
+  const ctx = forPerson(asked)
   const found = new Map<string, Attention>()
   for (const ask of ctx.app.attention) {
     try {

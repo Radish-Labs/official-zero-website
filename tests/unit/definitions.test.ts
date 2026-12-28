@@ -95,7 +95,7 @@ const MONEY: Partial<Record<MetricKey, [about: string, work: (r: Records) => num
   carts: ['Visits in which somebody put something in the cart.', (r) => r.visits('cart')],
   checkouts: ['Visits in which somebody finished the checkout form and an order was made. It is not paid yet.', (r) => r.visits('checkout')],
   handoffs: ['Clicks that left for a marketplace or WhatsApp. What people buy there cannot be traced back to the click, so this is never a sale.', (r) => r.visits('handoff')],
-  orders: ['Website orders that are paid, confirmed by Executive.', (r) => distinct(r.lines)],
+  orders: ['Website orders that are paid, confirmed by Executive. An order with products of two brands counts for both, so brands cannot be added up.', (r) => distinct(r.lines)],
   new_customers: ['Paid orders that were the first of that customer. Website orders have no phone number, so most are matched by name and this is an estimate.', (r) => kindOf(r, 'new')],
   repeat_customers: ['Paid orders of somebody who bought before, matched by phone or by name.', (r) => kindOf(r, 'repeat')],
   net_sales: ['What we receive for the products after discounts, vouchers, marketplace fees and refunds, without shipping. A brand counts every channel, a campaign or an account only the orders that it brought.', net],

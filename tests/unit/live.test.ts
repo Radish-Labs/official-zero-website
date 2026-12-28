@@ -1012,7 +1012,7 @@ describe('over HTTP', () => {
 describe('tools for Claude and ChatGPT', () => {
   it('plan and prepare, and nothing that reaches a platform', async () => {
     const names = kit.app.tools.list.filter((tool) => tool.name.startsWith('live_')).map((tool) => tool.name)
-    assert.deepEqual(names, ['live_list', 'live_get', 'live_plan', 'live_change', 'live_results_add'])
+    assert.deepEqual(names, ['live_list', 'live_get', 'live_plan', 'live_change', 'live_cancel', 'live_results_add'])
     const run = async (name: string, args: Record<string, unknown>) => {
       const tool = kit.app.tools.find(name)!
       assert.equal(validate(tool.input, args), null)
@@ -1027,6 +1027,34 @@ describe('tools for Claude and ChatGPT', () => {
     assert.equal(changed.title, 'Dari asisten, revisi')
     await refuses(() => run('live_results_add', { id: made.id, values: { views: 1 } }), /after the live/)
     await refuses(() => run('live_plan', { accountId, title: 'x', startsAt: '2027-02-30T19:00', minutes: 60 }), /does not exist/)
+  })
+  it('take back a plan, and nothing that a platform has or that may be on air', async () => {
+    const claude = () => ctx('zero', 'claude')
+    /** The app of somebody who may approve. */
+    const strong = () => {
+      const { actor } = claude()
+      return kit.app.ctx({ ...actor, memberships: { zero: { role: 'manager', profit: true } } } as typeof actor, 'zero')
+    }
+    const cancel = (live: LiveFull, who = claude) => kit.app.tools.find('live_cancel')!.run(who(), { id: live.id, version: read(live.id).version }) as Promise<{ status: string }>
+    const planned = plan('zero', 'youtube', { title: 'Batal saja' })
+    await refuses(() => lives.cancelLive(claude(), planned.id, { version: 9 }), 'stale')
+    assert.equal((await cancel(planned)).status, 'Cancelled')
+    assert.deepEqual([read(planned.id).state, read(planned.id).events[0].by.type], ['cancelled', 'agent'])
+
+    const made = await control.makeLive(ctx('zero'), plan('zero', 'youtube', { title: 'Sudah di YouTube' }).id, { version: 1 })
+    for (const who of [claude, strong]) await refuses(() => cancel(made, who), 'person-only')
+    assert.ok(there(made), 'YouTube still has it')
+    await lives.cancelLive(ctx('zero'), made.id, { version: read(made.id).version })
+
+    // A person who goes live in the app of TikTok may forget to say so.
+    const app = plan('zero', 'tiktok', { title: 'Mungkin sudah mulai', startsAt: clock + 10 * MINUTE })
+    await pass(11 * MINUTE)
+    await refuses(() => cancel(app, strong), 'person-only')
+    assert.equal(read(app.id).state, 'planned')
+    lives.setClock(ctx('zero', 'creator'), app.id, { on: true })
+    await refuses(() => cancel(app, strong), /running/)
+    await pass(MINUTE)
+    lives.setClock(ctx('zero', 'creator'), app.id, { on: false })
   })
 })
 

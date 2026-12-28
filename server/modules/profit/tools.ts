@@ -1,4 +1,5 @@
 import type { App } from '../../core/app.ts'
+import { wib } from '../../core/tools.ts'
 import { s } from '../../../shared/schema.ts'
 import type { Advice, Remark } from '../../../shared/profit.ts'
 import * as profit from './service.ts'
@@ -39,7 +40,7 @@ export function profitTools(app: App) {
         return {
           period: page.span,
           known_days: page.known,
-          read_from_executive_at: page.fresh.at === null ? null : new Date(page.fresh.at).toISOString(),
+          read_from_executive_at: wib(page.fresh.at),
           known_since: page.fresh.from,
           complete: page.complete,
           to_know: page.remarks.map(sayRemark),
@@ -110,7 +111,7 @@ export function profitTools(app: App) {
       brand: 'one',
       input: s.object({
         ...period,
-        campaign: s.text(40, 'Only orders of this campaign (its id, from profit_campaigns)'),
+        campaign: s.text(40, 'Only orders of this campaign: its id or its code, for example ZERO-0012'),
         kind: s.pick(['open', 'none', 'cross', 'nocost'], 'open: no campaign and nobody looked at it. none: no campaign. cross: brought by a campaign of another brand. nocost: a product has no cost'),
         search: s.text(80, 'Order number, product or campaign'),
         limit: s.int(1, 100, 'Default 25'),
@@ -119,7 +120,7 @@ export function profitTools(app: App) {
       readOnly: true,
       run(ctx, { search, ...args }) {
         const { items, total, sold, sees, remarks } = profit.listOrders(ctx, { ...args, q: search, limit: args.limit ?? 25 })
-        return { to_know: remarks.map(sayRemark), total, net_sales: sold, orders: items.map((o) => ({ ...o, at: new Date(o.at).toISOString() })), ...(sees ? {} : { hidden: HIDDEN }) }
+        return { to_know: remarks.map(sayRemark), total, net_sales: sold, orders: items.map((o) => ({ ...o, at: wib(o.at), decision: o.decision && { ...o.decision, at: wib(o.decision.at) } })), ...(sees ? {} : { hidden: HIDDEN }) }
       },
     },
     {
@@ -133,7 +134,7 @@ export function profitTools(app: App) {
       input: s.object(
         {
           order_id: s.text(160, 'The order number, from orders_list'),
-          campaign_id: s.orNull(s.text(40, 'The id of the campaign, or null for “no campaign”')),
+          campaign_id: s.orNull(s.text(40, 'The id or the code of the campaign, for example ZERO-0012, or null for “no campaign”')),
           reason: s.text(300, 'Why, in one sentence. Needed unless you undo'),
           undo: s.bool('Take an earlier decision back'),
         },

@@ -6,6 +6,7 @@ import { ADS, AD_KEYS, adMetric, type AdNetwork } from '../../../shared/ads.ts'
 import { ACCOUNT_KEYS, POST_KEYS } from '../../../shared/analytics.ts'
 import { dayOf, isDay, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
+import { campaignRow } from '../campaigns/facade.ts'
 import { storedNumbers, type Point } from './facade.ts'
 import { addsUpPosts } from './grid.ts'
 import { bringIn, placeOfAds } from './import.ts'
@@ -31,7 +32,7 @@ type Target = { type: 'account' | 'post' | 'campaign'; id: string; accountId: st
 function targetOf(ctx: Ctx, input: ManualInput, day: Day): Target {
   check([input.accountId, input.postId, input.campaignId].filter(Boolean).length === 1, 'Say what the numbers belong to: one account, one post or one campaign.')
   if (input.campaignId) {
-    const campaign = ctx.db.get<{ id: string; code: string; name: string }>('SELECT id, code, name FROM campaigns WHERE (id=? OR code=?) AND brand_id=?', input.campaignId, input.campaignId, ctx.brand) ?? fail(404, 'This campaign is not here any more.', {}, 'missing')
+    const campaign = campaignRow(ctx, input.campaignId)
     const network = input.network ?? fail(400, 'Say where these ads ran: Meta, TikTok, Google or Shopee.')
     const { name } = ADS[network]
     return { type: 'campaign', id: campaign.id, accountId: null, scope: placeOfAds(network), platform: name, name: campaign.name, about: `${campaign.code} ${campaign.name}, ${name}`, allowed: AD_KEYS }

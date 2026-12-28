@@ -4,6 +4,7 @@ import { s, type Schema } from '../../../shared/schema.ts'
 import { BLOCKS, BUTTON_KINDS, KINDS, MOST_BLOCKS, PAGE_BOARD, SITE_PLACES, TOPICS, hasTopics, productsFor, siteOf, stops, type BlockField, type PageFull, type PageIssue, type PageKind } from '../../../shared/pages.ts'
 import { EMPTY_TEMPLATE, TEMPLATES } from '../../../shared/page-templates.ts'
 import { Problem } from '../../core/errors.ts'
+import { wib } from '../../core/tools.ts'
 import { addressOf } from './content.ts'
 import * as pages from './service.ts'
 
@@ -77,7 +78,7 @@ const say = (page: PageFull) => ({
   status: page.board,
   title: page.title,
   address: page.url,
-  online: page.online ? { revision: page.liveRevision, since: page.liveAt } : false,
+  online: page.online ? { revision: page.liveRevision, since: wib(page.liveAt) } : false,
   revision: page.revision,
   reviewer_note: page.note?.text || undefined,
   preview: page.previewUrl,
@@ -168,7 +169,7 @@ export function pageTools(app: App) {
       run: (ctx, args) => {
         const found = pages.listPages(ctx, { kind: args.kind, board: args.status, q: args.search, limit: args.limit ?? 30 })
         return {
-          pages: found.pages.map((p) => ({ id: p.id, kind: p.kind, title: p.title, status: p.board, online: p.online, address: p.url, visits: p.visits, checkouts: p.checkouts, reviewer_note: p.noted, updated_at: p.updatedAt })),
+          pages: found.pages.map((p) => ({ id: p.id, kind: p.kind, title: p.title, status: p.board, online: p.online, address: p.url, visits: p.visits, checkouts: p.checkouts, reviewer_note: p.noted, updated_at: wib(p.updatedAt) })),
           more: found.more,
           counts: found.counts,
         }
@@ -206,7 +207,7 @@ export function pageTools(app: App) {
       scope: 'pages.write',
       need: 'create',
       brand: 'one',
-      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: s.text(150), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40)), give_up_approval: s.bool('Only for a page that is approved and not online yet, and only when the person asked for this change'), ...content }, ['page_id', 'version']),
+      input: s.object({ page_id: s.id(), version: s.int(1, 1e9), title: s.text(150), note: s.text(2000, 'One or two sentences for the reviewer: what changed'), campaign: s.orNull(s.text(40, 'A campaign code such as ZERO-0012, or null for none')), give_up_approval: s.bool('Only for a page that is approved and not online yet, and only when the person asked for this change'), ...content }, ['page_id', 'version']),
       readOnly: false,
       destructive: true,
       run: (ctx, args) => {
@@ -227,6 +228,18 @@ export function pageTools(app: App) {
         const page = pages.submitPage(ctx, args.page_id, { version: args.version, note: args.note })
         return { ...linked(ctx, page), page: undefined, waiting_for: stops(page.issues).length ? 'fixes' : 'a person to review it' }
       },
+    },
+    {
+      name: 'pages_delete_draft',
+      title: 'Delete a draft of a page',
+      description: 'Deletes a draft or a sent back page that you wrote, for example by mistake or because the person does not want it any more. Pages that are online, approved or waiting for a review, pages of other people, and a page that a campaign link leads to cannot be deleted this way. still_leads_here lists what has a link to it. There is no way back for you, so ask the person first when the text took work.',
+      scope: 'pages.write',
+      need: 'create',
+      brand: 'one',
+      input: s.object({ page_id: s.id(), version: s.int(1, 1e9, 'The version from pages_get') }, ['page_id', 'version']),
+      readOnly: false,
+      destructive: true,
+      run: (ctx, args) => ({ deleted: true, page_id: args.page_id, still_leads_here: pages.archivePage(ctx, args.page_id, { version: args.version }).leads }),
     },
   )
 }

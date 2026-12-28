@@ -238,6 +238,6 @@ export function definitions(ctx: Ctx) {
     metrics: Object.entries(METRICS)
       .filter(([key]) => profit || !isProfitKey(key))
       .map(([key, m]) => ({ key, label: m.label, about: m.about, unit: m.unit, adding: addingOf(key as MetricKey), from: m.from, good: m.good ?? '', estimate: !!m.estimate, parts: m.parts && !OWN_PARTS.has(key) ? { top: m.parts.top, bottom: m.parts.bottom } : null })),
-    custom: listCustom(ctx).filter((m) => !m.archived).map((m) => ({ key: m.id, label: m.name, formula: m.formula, unit: m.unit, notes: m.notes, note: m.note })),
+    custom: listCustom(ctx).filter((m) => !m.archived).map((m) => ({ key: m.id, label: m.name, formula: m.formula, unit: m.unit, notes: m.notes, note: m.note, version: m.version })),
   }
 }

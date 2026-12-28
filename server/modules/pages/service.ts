@@ -26,6 +26,7 @@ import {
   type PageLead,
 } from '../../../shared/pages.ts'
 import { templateBlocks } from '../../../shared/page-templates.ts'
+import { campaignRow } from '../campaigns/facade.ts'
 import { leads } from '../campaigns/leads.ts'
 import { addressOf, digestPage, docAt, docOf, issuesFor, KNOWN, marks, mediaFor, mergeDoc, pageRow, revisionRow } from './content.ts'
 
@@ -288,12 +289,7 @@ function ownSlug(ctx: Ctx, kind: PageKind, slug: string, id = '') {
   if (taken(ctx, kind, slug, id) || retired(ctx, kind, slug)) throw new Problem(409, 'This address is already used on this website. Choose another one.', {}, 'address-taken')
 }
 
-function campaignFor(ctx: Ctx, id: string | null | undefined): string | null {
-  if (!id) return null
-  const row = ctx.db.get('SELECT id FROM campaigns WHERE (id=? OR code=?) AND brand_id=?', id, id.toUpperCase(), ctx.brand)
-  if (!row) throw missing('This campaign')
-  return row.id
-}
+const campaignFor = (ctx: Ctx, id: string | null | undefined): string | null => (id ? campaignRow(ctx, id).id : null)
 
 export type NewPage = { kind: PageKind; template?: string; from?: string; revision?: number; campaignId?: string | null; submit?: boolean; note?: string } & PageInput
 
@@ -534,7 +530,10 @@ export function archivePage(ctx: Ctx, id: string, input: Versioned): { leads: Pa
   const page = current(ctx, id, input.version)
   check(page.live_revision == null, 'This page is online. Take it offline first.', 409, {}, 'online')
   if (isAwaited(ctx.db, page)) check(mayDecide(ctx), 'This page is approved. Only an approver can delete it.', 403)
-  if (isAgent(ctx.actor)) check(json<Stamp>(page.created_by, NOBODY).userId === ctx.actor.userId, 'You can only put away pages that this connection wrote.', 403)
+  if (isAgent(ctx.actor)) {
+    check(json<Stamp>(page.created_by, NOBODY).userId === ctx.actor.userId, 'You can only put away pages that this connection wrote.', 403)
+    check(['draft', 'sent_back'].includes(page.status), 'Only drafts and pages that were sent back can be deleted here. A person can delete this one in the dashboard.', 409)
+  }
   const link = ctx.db.get("SELECT label FROM links WHERE page_id=? AND brand_id=? AND status='active' LIMIT 1", id, ctx.brand)
   check(!link, 'The campaign link “{label}” leads to this page. Switch it off first.', 409, { label: link?.label ?? '' }, 'linked')
   const still = leadsHere(ctx, id)

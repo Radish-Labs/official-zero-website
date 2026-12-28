@@ -357,7 +357,7 @@ test('a question about the same days means the same days on every page and in ev
   const periods: [string, (input: { from?: string; to?: string }) => { from: string; to: string }][] = [
     ['overview', (input) => overview(manager, input)],
     ['together', (input) => together(kit.app, manager.actor, input)],
-    ...['overview_get', 'profit_brand', 'profit_campaigns', 'analytics_overview', 'analytics_question'].map((name) => [name, (input: object) => use(name, name === 'analytics_question' ? { ...input, measures: ['orders'] } : input).period] as [string, any]),
+    ...['overview_get', 'overview_all_brands', 'profit_brand', 'profit_campaigns', 'analytics_overview', 'analytics_question'].map((name) => [name, (input: object) => use(name, name === 'analytics_question' ? { ...input, measures: ['orders'] } : input).period] as [string, any]),
     ['campaigns_list', (input) => use('campaigns_list', input).span],
     ['campaigns_get', (input) => use('campaigns_get', { campaign: c.id, ...input }).period],
   ]

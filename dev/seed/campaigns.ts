@@ -4,6 +4,7 @@ import type { Platform } from '../../shared/platforms.ts'
 import type { Goal, Placement } from '../../shared/campaigns.ts'
 import { DAY, HOUR, addDays, at, dayOf, weekday, type Day } from '../../shared/time.ts'
 import * as campaigns from '../../server/modules/campaigns/service.ts'
+import { campaignRow } from '../../server/modules/campaigns/facade.ts'
 
 /**
  * Twelve invented campaigns in every state, each with the links it is shared with, and what the websites counted for each link in the
@@ -302,7 +303,7 @@ export async function seed(kit: Seed) {
       campaigns.createCampaign(kit.ctx(plan.brand, 'creator'), { ...base, budget: plan.brand === 'zfit' && plan.budget ? plan.budget - 500_000 : plan.budget, links: links.slice(0, links.length - later) }, { id: plan.id, links: fixed.slice(0, links.length - later) }),
     )
     if (later) kit.at(Math.min(moment(plan.made + 1, '14:40'), kit.now - 3 * HOUR), () => campaigns.createLinks(kit.ctx(plan.brand, plan.id === CAMPAIGN.zeroKopi || plan.id === CAMPAIGN.jgSarapan ? 'claude' : 'creator'), plan.id, { links: links.slice(-1) }, fixed.slice(-1)))
-    const version = () => campaigns.campaignRow(kit.ctx(plan.brand), plan.id).version
+    const version = () => campaignRow(kit.ctx(plan.brand), plan.id).version
     if (plan.brand === 'zfit') kit.at(moment(plan.made + 2, '09:05'), () => campaigns.changeCampaign(kit.ctx(plan.brand, 'manager'), plan.id, { version: version(), budget: plan.budget }))
     for (const step of plan.steps ?? []) kit.at(moment(step.day, step.to === 'active' ? '08:30' : '17:45'), () => campaigns.setStatus(kit.ctx(plan.brand, step.who ?? 'creator'), plan.id, { version: version(), status: step.to }))
     for (const l of plan.links.filter((one) => one.off))

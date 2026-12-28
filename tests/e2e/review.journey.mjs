@@ -19,6 +19,8 @@ export async function run({ demo, as, phone, picture }) {
   const inCalendar = async (id) => {
     const day = `[data-day="${new Date((await read(id)).scheduledAt + 7 * 3600_000).toISOString().slice(0, 10)}"]`
     const shown = page.locator(`${day} [data-post="${id}"]`).first(), rest = page.locator(`${day} .pl-rest`)
+    // The lives arrive a moment after the posts and take a place on their day, so the last post of it can still go behind the button.
+    await page.locator(phone ? '.pl-agenda' : '.pl-board:not(.is-loading)').first().waitFor()
     await until('the calendar shows this day', async () => (await shown.count()) || (await rest.count()))
     if (!(await shown.count())) await rest.click()
     const found = (await shown.count()) ? shown : page.locator(`[role=dialog] [data-post="${id}"]`)

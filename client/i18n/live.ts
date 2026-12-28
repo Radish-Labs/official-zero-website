@@ -675,7 +675,6 @@ export const live: Record<string, string> = {
   'Choose a date within the next year.': 'Pilih tanggal dalam satu tahun ke depan.',
   'A live can last from 5 minutes to 12 hours.': 'Live bisa berlangsung dari 5 menit sampai 12 jam.',
   'A live on {platform} is always public.': 'Live di {platform} selalu publik.',
-  'This campaign does not belong to this brand.': 'Kampanye ini bukan milik brand ini.',
   'This link does not belong to this brand.': 'Link ini bukan milik brand ini.',
   'A cover must be a picture.': 'Cover harus berupa gambar.',
   'A rundown can have {max} steps at most.': 'Rundown maksimal {max} langkah.',

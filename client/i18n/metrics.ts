@@ -55,7 +55,8 @@ export const metrics: Record<string, string> = {
   'Handed over': 'Diteruskan',
   'Clicks that left for a marketplace or WhatsApp. What people buy there cannot be traced back to the click, so this is never a sale.': 'Klik yang menuju marketplace atau WhatsApp. Pembelian di sana tidak bisa dilacak ke kliknya, jadi ini tidak pernah dihitung sebagai penjualan.',
   'Paid orders': 'Pesanan lunas',
-  'Website orders that are paid, confirmed by Executive.': 'Pesanan website yang sudah dibayar, dipastikan oleh Executive.',
+  'Website orders that are paid, confirmed by Executive. An order with products of two brands counts for both, so brands cannot be added up.':
+    'Pesanan website yang sudah dibayar, dipastikan oleh Executive. Pesanan dengan produk dua brand dihitung di keduanya, jadi angka tiap brand tidak bisa dijumlahkan begitu saja.',
   'New customers': 'Pelanggan baru',
   'Paid orders that were the first of that customer. Website orders have no phone number, so most are matched by name and this is an estimate.': 'Pesanan lunas pertama dari seorang pelanggan. Pesanan website tidak punya nomor telepon, jadi kebanyakan dicocokkan lewat nama dan ini perkiraan.',
   'Repeat orders': 'Pesanan ulang',

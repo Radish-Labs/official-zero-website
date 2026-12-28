@@ -200,6 +200,7 @@ export function changeCustom(ctx: Ctx, id: string, input: Partial<CustomInput> &
 }
 
 export type Tested = {
+  period: Period
   value: number | null
   before: number | null
   fair: Cell['fair']
@@ -228,6 +229,7 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested 
     return METRICS[k].sum === 'never' ? !now.people.get(id)?.exact : !line || (line.sum === null && line.last === null)
   })
   return {
+    period: scope.period,
     value: cell.value,
     before: cell.before,
     fair: cell.fair,

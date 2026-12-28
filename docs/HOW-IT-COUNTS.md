@@ -37,7 +37,7 @@ Not counted as a sale:
 
 A campaign gets credit only for products of **its own brand**. When a ZERO campaign brings an order with one ZERO and one ZFIT product, the ZERO product counts for the campaign, and the ZFIT product counts for ZFIT. The campaign page mentions it as “also sold for other brands”.
 
-On the page of all brands such an order counts for both brands, and once in the total. Sales and costs that belong to no brand have a column of their own there, so every row adds up.
+On the page of all brands such an order counts for both brands, and once in the total. That is why nobody should add up the orders of the brands by hand, and connected apps are told so. Sales and costs that belong to no brand have a column of their own there, so every row adds up.
 
 ### Refunds
 

@@ -452,7 +452,29 @@ describe('approving', () => {
     refuses(() => pages.publishPage(strong, page.id, vr(page)), 403, 'person-only')
     refuses(() => pages.publishPage(kit.ctx('zero'), page.id, vr(page)), 403)
     const names = kit.app.tools.list.map((t) => t.name).filter((n) => n.startsWith('page'))
-    assert.deepEqual(names.sort(), ['page_guide', 'pages_create', 'pages_get', 'pages_list', 'pages_save', 'pages_submit'])
+    assert.deepEqual(names.sort(), ['page_guide', 'pages_create', 'pages_delete_draft', 'pages_get', 'pages_list', 'pages_save', 'pages_submit'])
+  })
+  test('an app deletes only a draft of its own', async () => {
+    const claude = kit.ctx('zero', 'claude')
+    const run = (args: object) => kit.app.tools.find('pages_delete_draft')!.run(claude, args) as any
+    const wrote = (title: string, more = {}) => pages.createPage(claude, { ...landing('zero', title), ...more } as any)
+    const draft = wrote('Salah tulis')
+    refuses(() => run({ page_id: draft.id, version: draft.version + 1 }), 409, 'stale')
+    assert.equal(run({ page_id: draft.id, version: draft.version }).deleted, true)
+    refuses(() => pages.getPage(claude, draft.id), 404)
+    // What a reviewer sent back is still being written.
+    let page = wrote('Tidak jadi', { submit: true })
+    refuses(() => run({ page_id: page.id, version: page.version }), 409)
+    page = pages.sendBackPage(kit.ctx('zero', 'approver'), page.id, { ...v(page), note: 'Tidak perlu.' })
+    assert.equal(run({ page_id: page.id, version: page.version }).deleted, true)
+    // Approved, online, or written by a person: only people take it away. A change of an approved version is no draft of the app either.
+    page = wrote('Disetujui', { submit: true })
+    page = pages.approvePage(kit.ctx('zero', 'approver'), page.id, vr(page))
+    refuses(() => run({ page_id: page.id, version: page.version }), 403)
+    page = pages.publishPage(kit.ctx('zero', 'approver'), page.id, vr(page))
+    refuses(() => run({ page_id: page.id, version: page.version }), 409, 'online')
+    const hers = pages.createPage(kit.ctx('zero'), landing('zero', 'Tulisan Putri') as any)
+    refuses(() => run({ page_id: hers.id, version: hers.version }), 403)
   })
   test('an approval belongs to one version and ends with a change', () => {
     let page = pages.createPage(kit.ctx('zero'), { ...landing('zero', 'Persetujuan'), submit: true } as any)

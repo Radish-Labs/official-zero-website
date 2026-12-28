@@ -178,7 +178,7 @@ export const shell: Record<string, string> = {
   'Write and revise posts': 'Menulis dan merevisi posting',
   'They always come back to a person for review': 'Selalu kembali ke orang untuk ditinjau',
   'Add photos and videos to the library': 'Menambahkan foto dan video ke pustaka',
-  'Up to 1 GB a file': 'Maksimal 1 GB per file',
+  'And change their names, descriptions and tags. Up to 1 GB a file': 'Juga mengubah nama, deskripsi, dan tagnya. Maksimal 1 GB per file',
   'Create campaigns and tracking links': 'Membuat kampanye dan link pelacakan',
   'Also gives an order without a link to its campaign. Budgets are plans, nothing is bought': 'Juga memasangkan pesanan tanpa link ke kampanyenya. Anggaran hanya rencana, tidak ada yang dibeli',
   'Write landing pages and articles': 'Menulis landing page dan artikel',
