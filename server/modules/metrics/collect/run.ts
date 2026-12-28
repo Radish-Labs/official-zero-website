@@ -87,7 +87,8 @@ async function visit(app: App, account: Row, route: Route, from: Day, to: Day, p
       savePoints(ctx, collector.source, found.points)
       saveCoverage(ctx, account.id, collector.source, found.days)
       end(found.notes.length || found.posts.read < found.posts.due ? 'part' : 'ok', found.notes[0] ?? '', { values: found.points.length, days: found.days.length, posts: found.posts.read, due: found.posts.due, from, to })
-      if (found.points.length) touch(ctx, 'metrics')
+      // Also without new numbers: whoever looks at the list of accounts waits for the end of the visit.
+      touch(ctx, 'metrics')
     })
     return { ok: true, found }
   } catch (error) {

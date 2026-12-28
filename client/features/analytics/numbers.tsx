@@ -293,9 +293,17 @@ export function SourcesSheet({ report, close, onImport, onType }: { report: Repo
   const sources = useApi<Source[]>(at('/analytics/sources'))
   const files = useApi<Import[]>(at('/analytics/imports'))
   const connected = sources.data?.some((s) => s.state !== 'off')
+  // The page looks for changes every 20 seconds. Whoever pressed the button is watching the list now, so it looks more often for a while.
+  const [looks, setLooks] = useState(0)
+  useEffect(() => {
+    if (!looks) return
+    const timer = setTimeout(() => void sources.reload().finally(() => setLooks(looks - 1)), 2000)
+    return () => clearTimeout(timer)
+  }, [looks])
   const [read, busy] = useAction(async () => {
     const { asked } = await send<{ asked: number }>('POST', at('/analytics/read'))
     after()
+    setLooks(10)
     toast(tn(asked, 'Reading {n} account. New numbers show by themselves.', 'Reading {n} accounts. New numbers show by themselves.'))
   }, toastError)
   const undo = async (one: Import) => {

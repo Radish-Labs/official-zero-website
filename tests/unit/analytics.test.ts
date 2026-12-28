@@ -928,6 +928,16 @@ describe('reading the networks', () => {
       const [mine] = sources(ctx())
       assert.deepEqual([mine.via, mine.state, mine.account], ['buffer', 'ok', false])
     })
+    it('tells open pages that a visit is over, also when it brought nothing new', async () => {
+      connect(ZERO.ig, 'buffer', 'ch1', { info })
+      post({ external: 'b1', live: at('2026-12-20', '10:00') })
+      const pulse = () => db().get<{ version: number }>("SELECT version FROM pulses WHERE brand_id='zero' AND area='metrics'")?.version ?? 0
+      const before = pulse()
+      answers = () => ({ body: { data: { posts: { edges: [], pageInfo: { endCursor: null, hasNextPage: false } } } } })
+      await readAccount(kit.app, ZERO.ig)
+      assert.equal(lastRun(ZERO.ig).state, 'part')
+      assert.ok(pulse() > before)
+    })
     it('waits as long as it is asked to, and tells when the key ended', async () => {
       connect(ZERO.ig, 'buffer', 'ch1', { info })
       answers = () => ({ status: 429, headers: { 'Retry-After': '1800' }, body: {} })
