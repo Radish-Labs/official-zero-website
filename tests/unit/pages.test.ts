@@ -18,7 +18,7 @@ import {
   type Block, type PageDoc, type PageFacts, type PageFull, type PageKind, type RenderEnv,
 } from '../../shared/pages.ts'
 import { TEMPLATES, templateBlocks } from '../../shared/page-templates.ts'
-import { cleanHref, parseRich, richHtml, writeRich } from '../../shared/rich.ts'
+import { cleanHref, neat, parseRich, richHtml, writeRich, type Inline } from '../../shared/rich.ts'
 import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { BRAND_IDS, type BrandId } from '../../shared/brands.ts'
 
@@ -72,6 +72,37 @@ describe('formatted text', () => {
       const again = writeRich(tree)
       assert.deepEqual(parseRich(again), tree, again)
       assert.equal(writeRich(parseRich(again)), again)
+    }
+  })
+  test('what the browser makes of an edit is put in order', () => {
+    const t = (v: string): Inline => ({ t: 'text', v })
+    const b = (...c: Inline[]): Inline => ({ t: 'b', c })
+    assert.deepEqual(neat([t('a'), b(t(' b '), b(t(''))), b(t('c')), t(''), t('d')]), [t('a '), b(t('b')), t(' '), b(t('c')), t('d')])
+    assert.deepEqual(neat([b(t('a')), b(t('b'))]), [b(t('ab'))], 'one mark, not two')
+    assert.deepEqual(neat([t('x'), { t: 'a', href: 'javascript:alert(1)', c: [t('y')] }, t('z')]), [t('xyz')])
+    assert.deepEqual(neat([b({ t: 'i', c: [b(t('a'))] })]), [b({ t: 'i', c: [t('a')] })], 'bold in bold is bold')
+    assert.equal(writeRich([{ t: 'p', c: [t('ke'), { t: 'i', c: [t('manis')] }, t('an')] }]), 'ke*manis*an', 'also in the middle of a word')
+    const kinds: (() => Inline)[] = []
+    let seed = 5
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    const some = (depth: number): Inline[] => Array.from({ length: 1 + next(4) }, () => kinds[next(depth ? kinds.length : 1)]())
+    let depth = 0
+    const deeper = () => {
+      depth++
+      const c = some(depth < 3 ? 1 : 0)
+      depth--
+      return c
+    }
+    kinds.push(() => t(['a', ' ', 'b c', ' d', 'e ', '*', '_', '1.', '(', ']'][next(10)]), () => b(...deeper()), () => ({ t: 'i', c: deeper() }), () => ({ t: 'a', href: '/lab-tests/', c: deeper() }), () => ({ t: 'br' }))
+    const words = (parts: Inline[]): string => parts.map((p) => (p.t === 'text' ? p.v : p.t === 'br' ? ' ' : words(p.c))).join('')
+    const same = (v: string) => v.replace(/\s+/g, ' ').trim()
+    for (let i = 0; i < 3000; i++) {
+      const tree = neat(some(1))
+      const text = writeRich([{ t: 'p', c: tree }])
+      const back = parseRich(text)
+      const again = writeRich(back)
+      assert.equal(writeRich(parseRich(again)), again, 'reading and writing changes nothing')
+      assert.equal(same(back.map((p) => ('c' in p ? words(p.c) : '')).join(' ')), same(words(tree)), text)
     }
   })
   test('hostile input never escapes from the tree', () => {
@@ -142,6 +173,12 @@ describe('the HTML for the websites', () => {
     assert.equal(html, '<p><a class="mk-button" data-mk-buy="syrup" href="#produk">Tambah ke keranjang</a> <a class="mk-button" href="/go/k7m2qd" data-mk-handoff="shopee">Beli di Shopee</a></p>')
     const products = renderPage({ blocks: [newBlock('products', { keys: ['syrup', 'drops', 'bubur'] })] }, env())
     assert.equal(products, '<div class="mk-products" data-mk-products="syrup,drops"></div>', 'a product of the other shop is left out')
+  })
+  test('the heading of products stands where each shop expects it', () => {
+    const block = (keys: string[]) => ({ blocks: [newBlock('products', { title: 'Pilih', text: 'Dua rasa', keys })] })
+    assert.equal(renderPage(block(['syrup']), env()), '<div class="mk-products" data-mk-products="syrup"><h2>Pilih</h2><p>Dua rasa</p></div>')
+    assert.equal(renderPage(block(['bubur']), env('landing', { site: 'jenang-gemi' })), '<section class="mk-text"><h2>Pilih</h2><p>Dua rasa</p></section><div class="mk-products" data-mk-products="bubur"></div>')
+    assert.equal(renderPage(block([]), env()), '', 'a heading over nothing stays inside')
   })
   test('the first opening is the only main title, and an article has none', () => {
     const blocks = [newBlock('hero', { title: 'A' }), newBlock('hero', { title: 'B' })]

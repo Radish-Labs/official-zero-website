@@ -42,7 +42,7 @@ export async function seed(kit: Seed) {
         eyebrow: 'Untuk peminum kopi',
         title: 'Tetap manis. Tanpa gula.',
         text: 'Satu tuang ZERO Syrup cukup untuk segelas es kopi susu. Rasanya akrab, gulanya tidak ada.',
-        image: zero('zero-coffee', 'Segelas es kopi susu di samping botol ZERO Syrup'),
+        image: zero('zero-coffee', 'Tiga botol ZERO Syrup di atas meja gelap, dikelilingi biji kopi'),
         buttons: [newButton('product', 'syrup', 'Beli ZERO Syrup'), newButton('website', '/lab-tests/', 'Lihat hasil lab')],
       }),
       newBlock('points', {
@@ -85,13 +85,13 @@ export async function seed(kit: Seed) {
         eyebrow: 'Promo',
         title: 'Satu paket untuk serumah.',
         text: 'Syrup untuk kopi, Drops untuk teh, Maple Topping untuk pancake. Semua manis, tanpa tambahan gula.',
-        image: zero('zero-group', 'Botol ZERO Syrup, ZERO Drops, dan ZERO Maple Topping berdampingan'),
+        image: zero('zero-group', 'Deretan botol ZERO Syrup dengan berbagai rasa'),
         buttons: [newButton('product', 'syrup', 'Pilih paket Anda')],
       }),
       newBlock('products', { title: 'Isi paketnya', keys: ['syrup', 'drops', 'mapleTopping'] }),
       newBlock('split', {
         side: 'right',
-        image: zero('zero-maple', 'Maple Topping dituang ke atas pancake'),
+        image: zero('zero-maple', 'Botol ZERO Maple Topping dengan latar hitam'),
         title: 'Akhir pekan juga boleh manis.',
         text: 'Maple Topping kental di atas pancake, oat, atau roti panggang. Takarannya sama seperti sirup biasa: tuang secukupnya.\n\n- 15,60 kkal per 100 gram\n- Gula tidak terdeteksi menurut uji laboratorium kami',
         buttons: [newButton('website', '/zero-maple-topping/', 'Kenali Maple Topping')],
@@ -116,11 +116,12 @@ export async function seed(kit: Seed) {
     topic: 'healthy-eating',
     author: 'Putri, tim ZERO',
     summary: 'Takaran, urutan menuang, dan tiga kesalahan kecil yang membuat kopi terasa hambar.',
+    seo: { image: kit.asset('zero', 'zero-coffee') },
     blocks: [
       newBlock('text', {
         text: 'Banyak orang berhenti di hari ketiga. Bukan karena tidak kuat tanpa gula, tetapi karena kopinya terasa berbeda. Padahal yang perlu diubah sering kali hanya takaran dan urutannya.\n\n## Mulai dari takaran yang Anda kenal\n\nSatu sendok makan gula kira-kira setara dengan **15 sampai 20 ml** ZERO Syrup dalam segelas es kopi susu. Mulailah dari 15 ml. Rasa manis lebih mudah ditambah daripada dikurangi.',
       }),
-      newBlock('image', { image: zero('zero-coffee', 'Kopi susu dingin dengan es batu dan botol ZERO Syrup'), caption: 'Tuang sirup sebelum susu, supaya rasanya merata.' }),
+      newBlock('image', { image: zero('zero-group', 'Deretan botol ZERO Syrup dengan berbagai rasa'), caption: 'Untuk kopi susu, mulai dari rasa yang paling akrab di lidah Anda.' }),
       newBlock('text', {
         text: '## Urutan yang membuat perbedaan\n\n1. Sirup lebih dulu, langsung di atas es.\n2. Susu dingin, lalu aduk pelan.\n3. Kopi terakhir, supaya lapisannya tetap terlihat.\n\n## Tiga kesalahan yang sering terjadi\n\n- Menuang terlalu banyak di hari pertama, lalu merasa kemanisan.\n- Mengganti kopi dan pemanis di hari yang sama. Ubah satu hal dulu.\n- Lupa mengaduk sampai ke dasar gelas.\n\nIngin tahu apa isi botolnya? Semua [hasil uji lab](/lab-tests/) bisa Anda baca.',
       }),
@@ -143,6 +144,7 @@ export async function seed(kit: Seed) {
     topic: 'healthy-eating',
     author: 'Putri, tim ZERO',
     summary: 'Tiga angka di belakang kemasan yang paling berguna, dan satu yang sering menipu.',
+    seo: { image: kit.asset('zero', 'zero-mini') },
     blocks: [
       newBlock('text', {
         text: 'Label gizi terlihat rumit, tetapi Anda hanya perlu tiga angka: **takaran saji**, **gula total**, dan **jumlah sajian per kemasan**.\n\n## Mulai dari takaran saji\n\nSemua angka di label berlaku untuk satu sajian, bukan satu kemasan. Botol 500 ml sering berisi dua sampai tiga sajian.\n\n## Lalu gula total\n\nEmpat gram gula kira-kira satu sendok teh. Kalikan dengan jumlah sajian yang benar-benar Anda minum.',
@@ -156,7 +158,7 @@ export async function seed(kit: Seed) {
           { label: 'Kira-kira', cells: ['4 sendok teh', '10 sendok teh'] },
         ],
       }),
-      newBlock('image', { image: zero('zero-fruit', 'Botol ZERO di antara potongan buah segar'), caption: '' }),
+      newBlock('image', { image: zero('zero-fruit', 'Dua botol ZERO di antara stroberi dan mangga'), caption: '' }),
       zeroNote,
     ],
   })
@@ -176,8 +178,9 @@ export async function seed(kit: Seed) {
         topic: 'keeping-fit',
         author: 'Tim ZERO',
         summary: 'Resep empat bahan yang bisa disiapkan pagi hari dan diminum sampai sore.',
+        seo: { image: kit.asset('zero', 'zero-fruit') },
         blocks: [
-          newBlock('image', { image: zero('zero-drops', 'ZERO Drops diteteskan ke dalam segelas teh'), caption: 'Lima sampai delapan tetes cukup untuk satu gelas besar.' }),
+          newBlock('image', { image: zero('zero-drops', 'Botol ZERO Drops dengan pipet yang terbuka'), caption: 'Lima sampai delapan tetes cukup untuk satu gelas besar.' }),
           newBlock('text', { text: 'Teh dingin yang enak dimulai dari teh yang tidak terlalu lama diseduh. Tiga menit sudah cukup.\n\n## Bahan untuk satu liter\n\n- 3 kantong teh hitam\n- 1 liter air, setengahnya panas\n- 1 buah lemon, diiris tipis\n- 25 sampai 35 tetes ZERO Drops' }),
           newBlock('steps', {
             title: 'Cara membuat',
@@ -216,7 +219,7 @@ export async function seed(kit: Seed) {
         eyebrow: 'ZFIT Fiber Syrup',
         title: 'Serat Anda, dalam satu tuang.',
         text: '6 gram serat di setiap sajian. Tuang ke air, teh, atau smoothie, lalu lanjutkan hari Anda.',
-        image: zfit('zfit-fiber-2', 'Botol ZFIT Fiber Syrup dengan latar hijau kebiruan'),
+        image: zfit('zfit-fiber-2', 'Botol ZFIT Fiber Syrup dan seorang pria yang memegang botolnya, latar hijau'),
         buttons: [newButton('product', 'zfitFiberSyrup', 'Beli Fiber Syrup')],
       }),
       newBlock('points', {
@@ -229,7 +232,7 @@ export async function seed(kit: Seed) {
       }),
       newBlock('split', {
         side: 'left',
-        image: zfit('zfit-fiber-1', 'Botol ZFIT Fiber Syrup dengan latar merah muda'),
+        image: zfit('zfit-fiber-1', 'Botol ZFIT Fiber Syrup dan seorang perempuan yang memegang gelas, latar merah muda'),
         title: 'Kapan sebaiknya diminum?',
         text: 'Pilih satu waktu yang tetap, misalnya bersama sarapan. Mulai dari setengah sajian selama beberapa hari, dan minum cukup air putih.',
         buttons: [],
@@ -263,7 +266,7 @@ export async function seed(kit: Seed) {
             eyebrow: 'Baru',
             title: 'Cuka apel, tanpa drama.',
             text: 'Semua yang Anda cari dari cuka apel, dengan rasa yang membuat Anda mau mengulanginya besok.',
-            image: zfit('zfit-acvs-1', 'Botol ZFIT ACVS dengan latar merah'),
+            image: zfit('zfit-acvs-1', 'Dua gelas minuman cuka apel dengan irisan apel dan kayu manis'),
             buttons: [newButton('product', 'zfitAcvs', 'Coba ACVS')],
           }),
           newBlock('steps', {
@@ -274,7 +277,7 @@ export async function seed(kit: Seed) {
               { title: 'Nikmati', text: 'Minum bersama makanan, lalu bilas mulut dengan air putih.' },
             ],
           }),
-          newBlock('gallery', { title: '', images: [zfit('zfit-acvs-2', 'ACVS disajikan dengan es'), zfit('zfit-acvs-3', 'Botol ACVS dari dekat'), zfit('zfit-acvs-4', 'ACVS dalam dua ukuran botol')] }),
+          newBlock('gallery', { title: '', images: [zfit('zfit-acvs-2', 'Segelas minuman cuka apel dengan es dan irisan apel'), zfit('zfit-acvs-3', 'Botol ZFIT ACVS dengan daftar empat keunggulan'), zfit('zfit-acvs-4', 'Seorang perempuan memegang gelas di samping botol ZFIT ACVS')] }),
           newBlock('products', { title: 'Dua ukuran botol', keys: ['zfitAcvs'] }),
           zfitNote,
         ],
@@ -289,6 +292,7 @@ export async function seed(kit: Seed) {
     topic: 'keeping-fit',
     author: 'Rani, tim ZFIT',
     summary: 'Cara menghitung serat dari satu hari makan biasa, tanpa aplikasi dan tanpa timbangan.',
+    seo: { image: kit.asset('zfit', 'zfit-fiber-1') },
     blocks: [
       newBlock('text', { text: 'Coba ingat makanan Anda kemarin. Nasi, telur, sepotong tempe, dan mungkin satu buah. Enak dan mengenyangkan, tetapi seratnya sering di bawah dugaan.\n\n## Hitungan cepat\n\nTidak perlu tepat sampai gram terakhir. Cukup tahu kelompoknya.' }),
       newBlock('compare', {
@@ -315,6 +319,7 @@ export async function seed(kit: Seed) {
     topic: 'healthy-eating',
     author: 'Rani, tim ZFIT',
     summary: 'Lima campuran sederhana untuk Anda yang tidak suka rasa asam yang tajam.',
+    seo: { image: kit.asset('zfit', 'zfit-acvs-1') },
     blocks: [
       newBlock('text', { text: 'Cuka apel ampuh untuk semua orang, tetapi rasanya sering membuat berhenti di hari kedua. Lima campuran ini membuatnya lebih mudah.' }),
       newBlock('points', {
@@ -327,7 +332,7 @@ export async function seed(kit: Seed) {
           { title: 'Semangka blender', text: 'Segar untuk siang hari.' },
         ],
       }),
-      newBlock('image', { image: zfit('zfit-acvs-2', 'Segelas ACVS dengan es'), caption: 'Campur dengan minimal 200 ml cairan.' }),
+      newBlock('image', { image: zfit('zfit-acvs-2', 'Segelas minuman cuka apel dengan es dan irisan apel'), caption: 'Campur dengan minimal 200 ml cairan.' }),
       zfitNote,
     ],
   })
@@ -356,7 +361,7 @@ export async function seed(kit: Seed) {
         eyebrow: 'Bubur pati garut',
         title: 'Pagi yang tenang dimulai dari semangkuk bubur',
         text: 'Satu sachet, sedikit air, dua menit di atas api kecil. Sarapan hangat Anda sudah siap sebelum rumah mulai ramai.',
-        image: jg('jg-bowls', 'Beberapa mangkuk Bubur Jenang Gemi dengan rasa yang berbeda'),
+        image: jg('jg-bowls', 'Empat mangkuk Bubur Jenang Gemi dengan rasa yang berbeda'),
         buttons: [newButton('product', 'bubur', 'Pesan bubur'), newButton('whatsapp', '0812-0000-0000', 'Tanya kami')],
       }),
       newBlock('points', {
@@ -402,12 +407,12 @@ export async function seed(kit: Seed) {
           eyebrow: 'Rasa baru',
           title: 'Klepon, tetapi dalam mangkuk',
           text: 'Wangi pandan, manis gula aren, dan hangatnya bubur pati garut. Rasa jajanan pasar untuk pagi Anda.',
-          image: jg('jg-klepon', 'Sachet Bubur Jenang Gemi rasa Klepon'),
+          image: jg('jg-klepon', 'Semangkuk Bubur Jenang Gemi rasa Klepon yang hijau'),
           buttons: [newButton('product', 'bubur', 'Coba rasa Klepon')],
         }),
         newBlock('split', {
           side: 'right',
-          image: jg('jg-bowl', 'Semangkuk bubur hangat di atas meja kayu'),
+          image: jg('jg-bowl', 'Semangkuk bubur hangat di atas kain goni'),
           title: 'Resep rumah, langkah yang sama',
           text: 'Cara menyeduhnya tidak berubah: satu sachet, sekitar 100 ml air, dua menit di atas api kecil. Taburi kelapa parut jika Anda suka.',
           buttons: [],
@@ -426,9 +431,10 @@ export async function seed(kit: Seed) {
     topic: 'Resep',
     author: 'Agus, tim Jenang Gemi',
     summary: 'Dari camilan sore sampai pencuci mulut, dengan satu sachet yang sama.',
+    seo: { image: kit.asset('jenang-gemi', 'jg-bowls') },
     blocks: [
       newBlock('text', { text: 'Bubur garut identik dengan pagi hari. Padahal semangkuk kecil di sore hari sama nyamannya, apalagi saat hujan.\n\n## 1. Dengan pisang hangat\n\nPanggang irisan pisang sebentar di wajan, lalu letakkan di atas bubur rasa Original.\n\n## 2. Sebagai pencuci mulut\n\nMasak rasa Vanilla sedikit lebih kental, tuang ke gelas kecil, dan dinginkan satu jam.' }),
-      newBlock('image', { image: jg('jg-vanilla', 'Sachet Bubur Jenang Gemi rasa Vanilla'), caption: 'Rasa Vanilla paling cocok untuk disajikan dingin.' }),
+      newBlock('image', { image: jg('jg-vanilla', 'Semangkuk Bubur Jenang Gemi rasa Vanilla'), caption: 'Rasa Vanilla paling cocok untuk disajikan dingin.' }),
       newBlock('text', { text: '## 3. Dengan taburan kacang\n\nSangrai kacang tanah, tumbuk kasar, dan taburkan di atas rasa Gula Aren.\n\n## 4. Untuk berbagi\n\nMasak dua sachet sekaligus dengan 200 ml air. Cukup untuk tiga mangkuk kecil.' }),
       newBlock('products', { title: 'Produk di artikel ini', keys: ['bubur'] }),
     ],
@@ -448,9 +454,10 @@ export async function seed(kit: Seed) {
         topic: 'Bahan',
         author: 'Agus, tim Jenang Gemi',
         summary: 'Dari mana asalnya, bagaimana diolah, dan kenapa teksturnya begitu lembut.',
+        seo: { image: kit.asset('jenang-gemi', 'jg-box') },
         blocks: [
           newBlock('text', { text: 'Garut adalah umbi yang tumbuh baik di tanah Jawa. Bentuknya memanjang, warnanya putih, dan patinya sangat halus.\n\n## Dari umbi menjadi pati\n\nUmbi dicuci, diparut, lalu diperas dengan air. Endapan putih yang tersisa dikeringkan dan digiling. Dari proses inilah pati garut berasal.\n\n## Kenapa terasa lembut\n\nButirannya kecil dan mudah larut. Saat dipanaskan, pati berubah dari putih susu menjadi bening dan kental.' }),
-          newBlock('image', { image: jg('jg-original', 'Sachet Bubur Jenang Gemi rasa Original'), caption: '' }),
+          newBlock('image', { image: jg('jg-original', 'Semangkuk Bubur Jenang Gemi rasa Original'), caption: '' }),
           newBlock('products', { title: 'Produk di artikel ini', keys: ['bubur'] }),
         ],
       }),
@@ -469,8 +476,9 @@ export async function seed(kit: Seed) {
       topic: 'Panduan',
       author: 'Agus, tim Jenang Gemi',
       summary: 'Cara menyeduh Jamu Gemi supaya rasa kunyitnya hangat dan tidak pahit.',
+      seo: { image: kit.asset('jenang-gemi', 'jg-jamu') },
       blocks: [
-        newBlock('image', { image: jg('jg-jamu-pour', 'Jamu Gemi dituang ke dalam gelas'), caption: 'Tuang perlahan sambil diaduk.' }),
+        newBlock('image', { image: jg('jg-jamu-pour', 'Satu sachet Jamu Gemi dituang ke dalam gelas'), caption: 'Tuang perlahan sambil diaduk.' }),
         newBlock('text', { text: 'Jamu tidak harus pahit. Jamu Gemi memakai gula aren, kunyit, pati garut, dan psyllium husk, sehingga rasanya bulat dan hangat.\n\n## Takaran yang pas\n\nSatu sachet untuk **150 ml** air hangat. Aduk sampai larut, diamkan sebentar, lalu minum sebelum mengental.' }),
         newBlock('products', { title: 'Produk di artikel ini', keys: ['jamu'] }),
       ],

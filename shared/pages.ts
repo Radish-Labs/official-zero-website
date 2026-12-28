@@ -569,7 +569,12 @@ function pictureHtml(image: Picture | null, env: RenderEnv, first = false): stri
 
 function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): string {
   const rule = blockRule(block.type)!
-  const example = (key: string) => (env.preview ? rule.fields.find((f) => f.key === key)?.example : undefined)
+  // In the preview an empty block shows what it is for. Once something is in it, only what is still needed stays pale.
+  const blank = !!env.preview && piecesOf(block).every((p) => p.field === 'side') && !picturesIn(block).length
+  const example = (key: string) => {
+    const field = env.preview && rule.fields.find((f) => f.key === key)
+    return field && (blank || field.needed) ? field.example : undefined
+  }
   const pale = (text: string) => `<span data-hint>${escapeHtml(text)}</span>`
   const words = (key: string) => {
     const value = (block as unknown as Record<string, string>)[key]
@@ -583,8 +588,10 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
   }
   const pairs = (list: Item[], key: string) => {
     const [title, text] = example(key)?.split('|') ?? []
+    // Only a question always needs its answer.
+    const open = (item: Item) => (!item.title && !item.text) || block.type === 'faq'
     return list
-      .map((item) => ({ title: item.title ? escapeHtml(item.title) : title ? pale(title) : '', text: item.text ? richHtml(item.text) : text ? `<p>${pale(text)}</p>` : '' }))
+      .map((item) => ({ title: item.title ? escapeHtml(item.title) : title ? pale(title) : '', text: item.text ? richHtml(item.text) : text && open(item) ? `<p>${pale(text)}</p>` : '' }))
       .filter((item) => item.title || item.text)
   }
   // Both websites style buttons that stand together in one paragraph.
@@ -623,10 +630,13 @@ function blockHtml(block: Block, env: RenderEnv, first: boolean, h1: boolean): s
     case 'products': {
       const keys = block.keys.filter((key) => PRODUCTS[env.site].some((p) => p.key === key))
       const head = tag('h2', words('title')) + rich('text')
+      // zerofoods.id puts its cards under what is already in the place. jenanggemi.com replaces it, and knows a heading right before it.
+      const inside = env.site === 'zero' ? head : ''
       const place = env.preview
-        ? `<div class="mk-products" data-mk-products="${keys.join(',')}">${keys.map((key) => `<div data-product><span></span><strong>${escapeHtml(PRODUCTS[env.site].find((p) => p.key === key)!.name)}</strong><em>Harga dari toko</em></div>`).join('') || '<div data-product><span></span><em>Belum ada produk</em></div>'}</div>`
-        : `<div class="mk-products" data-mk-products="${keys.join(',')}"></div>`
-      return (head ? `<section class="mk-text">${head}</section>` : '') + (keys.length || env.preview ? place : '')
+        ? `<div class="mk-products" data-mk-products="${keys.join(',')}">${inside}<div data-products>${keys.map((key) => `<div data-product><span></span><div><strong>${escapeHtml(PRODUCTS[env.site].find((p) => p.key === key)!.name)}</strong><em>Gambar dan harga dari toko</em></div></div>`).join('') || '<div data-product><span></span><div><em>Belum ada produk</em></div></div>'}</div></div>`
+        : `<div class="mk-products" data-mk-products="${keys.join(',')}">${inside}</div>`
+      if (!keys.length && !env.preview) return ''
+      return (head && !inside ? `<section class="mk-text">${head}</section>` : '') + place
     }
     case 'button':
       return buttons(block.buttons)
@@ -683,7 +693,7 @@ export function articleHead(doc: PageDoc, env: RenderEnv, topic: string): string
   const facts = [doc.author, `${minutesOf(doc)} menit baca`].filter(Boolean).map((f) => `<span>${escapeHtml(f)}</span>`)
   const cover = coverOf(doc)
   const shown = cover && !['image', 'gallery', 'video'].includes(doc.blocks[0]?.type ?? '') ? env.picture(cover) : null
-  return `<header data-block="head">${topic ? `<small>${escapeHtml(topic)}</small>` : ''}<h1>${doc.title ? escapeHtml(doc.title) : pale('Judul artikel')}</h1><p>${doc.summary ? escapeHtml(doc.summary) : pale('Ringkasan satu atau dua kalimat.')}</p><p>${facts.join('')}</p>${shown ? `<img src="${escapeAttr(shown.src)}" alt="">` : ''}</header>`
+  return `<header data-block="head">${topic ? `<small>${escapeHtml(topic)}</small>` : ''}<h1>${doc.title ? escapeHtml(doc.title) : pale('Judul artikel')}</h1><p>${doc.summary ? escapeHtml(doc.summary) : pale('Ringkasan satu atau dua kalimat.')}</p><p>${facts.join('')}</p></header>${shown ? `<img data-block="head" src="${escapeAttr(shown.src)}" alt="">` : ''}`
 }
 
 /* ---- Checks ---- */

@@ -12,11 +12,11 @@ h1, h2, h3 { font-family: 'Manrope', sans-serif; font-weight: 700; letter-spacin
 .article-view h1 { margin: 1.6rem 0; color: #111827; font-size: clamp(3rem, 8vw, 7rem); letter-spacing: -.055em; line-height: .9; text-wrap: balance; }
 .article-view header p { max-width: 760px; color: #667180; font-size: clamp(1.08rem, 2vw, 1.45rem); line-height: 1.6; }
 .article-view header p + p { display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; margin-top: 1.8rem; font-size: .73rem; font-weight: 700; }
-.article-view header + img, .article-view header img { display: block; width: 100%; max-height: 680px; margin: 3.5rem 0 0; border-radius: 28px; object-fit: cover; box-shadow: var(--shadow); }
+.article-view #head img { display: block; width: 100%; max-height: 680px; margin: 3.5rem 0 0; border-radius: 28px; object-fit: cover; box-shadow: var(--shadow); }
 .article-body { max-width: 760px; margin: 3.5rem auto 0; color: #26313e; font-size: clamp(1.04rem, 1.4vw, 1.2rem); line-height: 1.82; }
 
 /* What stands around a page on zerofoods.id */
-.site-nav { position: absolute; top: 16px; right: 1rem; left: 1rem; z-index: 5; display: flex; align-items: center; gap: 1.6rem; width: fit-content; margin: 0 auto; padding: .85rem 1.6rem; border: 1px solid rgba(255,255,255,.7); border-radius: 999px; background: rgba(255,255,255,.78); box-shadow: 0 12px 34px rgba(15,23,42,.08); font-size: .78rem; font-weight: 700; color: #111827; }
+.site-nav { position: absolute; top: 16px; right: 1rem; left: 1rem; z-index: 5; display: flex; align-items: center; gap: 1.6rem; width: fit-content; margin: 0 auto; padding: .85rem 1.6rem; border: 1px solid rgba(255,255,255,.7); border-radius: 999px; background: rgba(255,255,255,.78); box-shadow: 0 12px 34px rgba(15,23,42,.08); font-size: .78rem; font-weight: 700; color: #111827; white-space: nowrap; }
 .site-nav b { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; }
 .site-foot { padding: 2.2rem 1rem; background: #111827; color: rgba(255,255,255,.62); font-size: .8rem; text-align: center; }
 @media (max-width: 640px) { .site-nav span:nth-of-type(n+3) { display: none; } }
@@ -103,6 +103,11 @@ main.mk-page > :first-child:not(.mk-hero) { margin-top: clamp(8.5rem, 13vw, 11re
     .mk-page .mk-split:has(> :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)):first-child) > *,
     .mk-page .mk-split:has(> :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)):first-child)::before { grid-column: 2; }
     .mk-page .mk-split > :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)):first-child { grid-column: 1; }
+    /* Two loose buttons in a hero stand next to each other, so there the text gets two columns. */
+    .mk-page .mk-hero:has(img, video):has(> .mk-button + .mk-button) { grid-template-columns: max-content minmax(0, 1fr) clamp(2rem, 5.5vw, 5rem) 42%; column-gap: .25rem; }
+    .mk-page .mk-hero:has(img, video):has(> .mk-button + .mk-button) > :not(.mk-button) { grid-column: 1 / 3; }
+    .mk-page .mk-hero:has(img, video):has(> .mk-button + .mk-button) > .mk-button + .mk-button { grid-column: 2; margin-top: 1.6rem; }
+    .mk-page .mk-hero:has(> .mk-button + .mk-button) > :is(img, figure, picture, video, .mk-image, .mk-video, :has(> :is(img, figure, picture, video):only-child)) { grid-column: 4; }
 }
 
 /* Text */

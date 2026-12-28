@@ -185,19 +185,37 @@ const paired = (href: string) => {
     else if (c === ')' && open-- === 0) return false
   return open === 0
 }
-const writeInline = (parts: Inline[]): string =>
-  parts
-    .map((part) => {
-      if (part.t === 'text') return safe(part.v)
-      if (part.t === 'br') return '\n'
-      const inside = writeInline(part.c)
-      if (!inside.trim()) return inside
-      if (part.t === 'a') return `[${inside}](${paired(part.href) ? part.href : part.href.replace(/\(/g, '%28').replace(/\)/g, '%29')})`
-      // Spaces belong outside the marks: “**kopi** susu”, not “**kopi **susu”.
-      const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(inside)!
-      return before + (part.t === 'b' ? `**${words}**` : `_${words}_`) + after
-    })
-    .join('')
+const bare = (parts: Inline[]) => parts.every((p) => p.t === 'br' || (p.t === 'text' && !p.v.trim()))
+const writeMarks = (parts: Inline[], italic: boolean, inBold = false): string => {
+  let out = ''
+  parts.forEach((part, i) => {
+    if (part.t === 'text') return void (out += safe(part.v))
+    if (part.t === 'br') return void (out += '\n')
+    const inside = writeMarks(part.c, italic, part.t === 'b')
+    if (!inside.trim()) return void (out += inside)
+    if (part.t === 'a') return void (out += `[${inside}](${paired(part.href) ? part.href : part.href.replace(/\(/g, '%28').replace(/\)/g, '%29')})`)
+    // Spaces belong outside the marks: “**kopi** susu”, not “**kopi **susu”.
+    const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(inside)!
+    const next = parts[i + 1]
+    // A line in the middle of a word is a letter, so there italic needs a star. Next to the stars of a bold part nobody could tell
+    // them apart, and the words matter more than the slant.
+    const joined = (!before && letter(out.at(-1))) || (!after && next?.t === 'text' && letter(next.v[0]))
+    const crowded = out.endsWith('*') || words.startsWith('*') || words.endsWith('*') || next?.t === 'b' || (inBold && (!out.trim() || bare(parts.slice(i + 1))))
+    const mark = part.t === 'b' ? '**' : !italic ? '' : !joined ? '_' : crowded ? '' : '*'
+    out += before + mark + words + mark + after
+  })
+  return out
+}
+const flat = (text: string) => text.replace(/\s+/g, ' ').trim()
+/** However odd the marks are, the words that come back are the words that went in. */
+function writeInline(parts: Inline[]): string {
+  const words = flat(plain(parts))
+  for (const italic of [true, false]) {
+    const text = writeMarks(parts, italic)
+    if (flat(plain(parseInline(text))) === words) return text
+  }
+  return safe(plain(parts))
+}
 /** A line that happens to start like a list or a heading keeps its letters. */
 const startSafe = (text: string) => text.replace(/^(\s{0,3})([-•#])(?=[\s#])/gm, '$1\\$2').replace(/^(\s{0,3}\d{1,3})([.)])(?=\s)/gm, '$1\\$2')
 
@@ -237,3 +255,51 @@ export const plainRich = (source: string): string =>
   parseRich(source)
     .map((para) => ('items' in para ? para.items.map(plain).join('\n') : plain(para.c)))
     .join('\n')
+
+/**
+ * Text that comes from a browser is untidy: “**bold **” with the space inside, two bold parts in a row, empty links. This gives the
+ * tree that the same words would have after writing and reading them.
+ */
+export function neat(parts: Inline[], within = ''): Inline[] {
+  const flat: Inline[] = []
+  const put = (part: Inline) => {
+    const last = flat.at(-1)
+    if (part.t === 'text') {
+      if (last?.t === 'text') last.v += part.v
+      else if (part.v) flat.push({ ...part })
+    } else if (part.t !== 'br' && last?.t === part.t && (part.t !== 'a' || (last.t === 'a' && last.href === part.href)) && 'c' in last) last.c = neat([...last.c, ...part.c], within + part.t)
+    else flat.push(part)
+  }
+  for (const part of parts) {
+    if (part.t === 'text' || part.t === 'br') {
+      put(part)
+      continue
+    }
+    // Bold inside bold is just bold, and a link holds no other link.
+    const known = within.includes(part.t) || (part.t === 'a' && !cleanHref(part.href))
+    const inside = neat(part.c, known ? within : within + part.t)
+    if (known) {
+      inside.forEach(put)
+      continue
+    }
+    // Spaces belong beside a mark, not in it.
+    let before = ''
+    let after = ''
+    const first = inside[0]
+    if (first?.t === 'text') {
+      before = /^\s*/.exec(first.v)![0]
+      first.v = first.v.slice(before.length)
+      if (!first.v) inside.shift()
+    }
+    const last = inside.at(-1)
+    if (last?.t === 'text') {
+      after = /\s*$/.exec(last.v)![0]
+      last.v = last.v.slice(0, last.v.length - after.length)
+      if (!last.v) inside.pop()
+    }
+    put({ t: 'text', v: before })
+    if (inside.length) put({ ...part, c: inside } as Inline)
+    put({ t: 'text', v: after })
+  }
+  return flat
+}
