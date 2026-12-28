@@ -56,13 +56,14 @@ export function cleanLink(value: string): string {
   return url.href
 }
 
-export function mediaItems(ctx: Pick<Ctx, 'db' | 'brand'>, media: Media[]): MediaItem[] {
+/** A file brings its description from the library, except where the post already has the file and says nothing about it. */
+export function mediaItems(ctx: Pick<Ctx, 'db' | 'brand'>, media: Media[], known: (assetId: string) => boolean = () => false): MediaItem[] {
   return media.map(({ assetId, alt }) => {
     const a = ctx.db.get('SELECT * FROM assets WHERE id=? AND brand_id=?', assetId, ctx.brand)
     if (!a) fail(404, 'A photo or video in this post is not in the library of this brand.', {}, 'missing')
     return {
       assetId,
-      alt: alt || a.alt,
+      alt: alt || (known(assetId) ? '' : a.alt),
       kind: a.kind,
       mime: a.mime,
       width: a.width,
@@ -81,7 +82,7 @@ export function mergeContent(ctx: Ctx, input: PostInput, before?: PostContent): 
   const accountId = input.accountId ?? before?.accountId ?? fail(400, 'Choose an account.')
   const account = accountRow(ctx, accountId, accountId === before?.accountId)
   const rule = PLATFORMS[account.platform]
-  const media = input.media ? mediaItems(ctx, input.media.slice(0, 40)) : (before?.media ?? [])
+  const media = input.media ? mediaItems(ctx, input.media.slice(0, 40), (id) => !!before?.media.some((m) => m.assetId === id)) : (before?.media ?? [])
   let format = input.format ?? before?.format ?? ''
   if (!formatRule(account.platform, format)) {
     // Moving a post to another network keeps what fits there best.
@@ -154,6 +155,7 @@ export function contentOf(ctx: Pick<Ctx, 'db' | 'brand'>, post: Row): PostConten
     firstComment: post.first_comment,
     link: post.link,
     options: json(post.options, {}),
-    media: mediaItems(ctx, media.map((m) => ({ assetId: m.asset_id, alt: m.alt }))),
+    // Only what this post itself says. A description that somebody adds in the library later must not change an approved post.
+    media: mediaItems(ctx, media.map((m) => ({ assetId: m.asset_id, alt: m.alt })), () => true),
   }
 }
