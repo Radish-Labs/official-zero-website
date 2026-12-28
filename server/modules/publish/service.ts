@@ -7,7 +7,7 @@ import { cleanLink } from '../posts/content.ts'
 import type { PostFull } from '../../../shared/posts.ts'
 import { MINUTE } from '../../../shared/time.ts'
 import { again, enqueue, event, hurry, lastRow, openRow, pull, tidy, wake, whyNot } from './outbox.ts'
-import { clearRest } from './line.ts'
+import { clearRest, lookAgain } from './line.ts'
 
 /**
  * What a person can do with an approved post. No agent gets here, whatever its connection allows. Each of these is safe to press
@@ -60,7 +60,10 @@ async function queueUp(ctx: Ctx, id: string, input: Versioned): Promise<boolean>
 }
 
 /** Hands an approved post to Buffer, which sends it at its time. */
-export const schedulePost = async (ctx: Ctx, id: string, input: Versioned): Promise<PostFull> => ((await queueUp(ctx, id, input)) ? settle(ctx, id) : getPost(ctx, id))
+export async function schedulePost(ctx: Ctx, id: string, input: Versioned): Promise<PostFull> {
+  await lookAgain(ctx.app, [person(ctx, id).account_id])
+  return (await queueUp(ctx, id, input)) ? settle(ctx, id) : getPost(ctx, id)
+}
 
 /**
  * The same for several posts, as at the end of a review. Each goes its own way: one that cannot be scheduled says why, and the
@@ -70,6 +73,7 @@ export async function schedulePosts(ctx: Ctx, list: ({ id: string } & Versioned)
   guard(ctx, 'approve')
   requirePerson(ctx.actor)
   const refused: Refused[] = []
+  await lookAgain(ctx.app, ctx.db.all('SELECT DISTINCT account_id FROM posts WHERE brand_id=? AND id IN (SELECT value FROM json_each(?))', ctx.brand, JSON.stringify(list.map((one) => one.id))).map((one) => one.account_id))
   for (const { id, version } of list) {
     try {
       await queueUp(ctx, id, { version })
@@ -83,6 +87,7 @@ export async function schedulePosts(ctx: Ctx, list: ({ id: string } & Versioned)
 export type Refused = { id: string; /** An English sentence that is also the translation key. */ error: string; vars: Record<string, string | number> }
 
 export async function publishNow(ctx: Ctx, id: string, input: Versioned): Promise<PostFull> {
+  await lookAgain(ctx.app, [person(ctx, id).account_id])
   const post = person(ctx, id)
   const open = openRow(ctx.db, id)
   if (open?.mode === 'now') return getPost(ctx, id)
@@ -131,6 +136,7 @@ export async function retryPost(ctx: Ctx, id: string, input: Versioned): Promise
   const ahead = post.scheduled_at && post.scheduled_at > ctx.now + MINUTE
   const last = lastRow(ctx.db, id)
   if (!ahead) return publishNow(ctx, id, input)
+  await lookAgain(ctx.app, [post.account_id])
   await tidy(ctx.app, id)
   put(ctx, postRow(ctx, id), 'time', last?.since ?? null)
   return settle(ctx, id)

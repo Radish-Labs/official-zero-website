@@ -6,7 +6,7 @@ import type { Remark, Result } from '../../../shared/profit.ts'
 import { NO_CAMPAIGN, WEBSITE, wordVars } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { add, advise, againstGoal, blindSpend, entriesOf, group, withoutCosts, type Entry } from './contribution.ts'
-import { load } from './records.ts'
+import { load, soldForOthers } from './records.ts'
 import { bookOf, brandResult, dayRemarks, gapSentence, missingAfter, profitDays, remarksOf, seesProfit, unassignedOf, withoutCost } from './service.ts'
 import { comparable, freshnessOf, knownDays } from './sync.ts'
 
@@ -40,8 +40,8 @@ export type Money = {
    * whether the campaign reaches the ROAS that the team set as its goal, and it is missing when there is none.
    */
   advice?: { tone: 'red' | 'amber' | 'mint' | ''; text: string; vars: Record<string, string> }
-  /** Only for a campaign, and only for people who may see profit. */
-  breakEvenRoas?: number | null
+  /** Only for a campaign: products of other brands that people bought after a click on it. They are in none of the values. */
+  others?: { sold: number; orders: number }
 }
 export type Freshness = { at: number | null; state: 'ok' | 'part' | 'failed' | 'never'; note: string }
 
@@ -121,6 +121,7 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
   const until = missingAfter(ctx, span, known)
   const days = notesOf(dayRemarks(ctx, span))
   const parts = group(mine, (e) => e.campaignId ?? NO_CAMPAIGN)
+  const crossed = known ? soldForOthers(ctx.db, known, ctx.brand) : null
   const money = (id: string, status: string, goal: number | null): Money => {
     const entries = parts.get(id) ?? []
     const result = id === NO_CAMPAIGN ? brandResult(entries) : add(entries)
@@ -129,9 +130,10 @@ export function moneyByCampaign(ctx: Ctx, span: Span): Map<string, Money> {
     const out: Money = { values: known ? valuesOf(result, sees) : {}, known, until, complete: !notes.length, notes }
     if (!known) return out
     if (id === NO_CAMPAIGN) return { ...out, website: valuesOf(add(website(entries)), sees) }
-    const about = { status, blind: blindSpend(entries), until }
+    const others = crossed!.get(id)
+    const about = { status, blind: blindSpend(entries), until, others: others?.sold }
     const advice = sees ? advise(result, about) : againstGoal(withoutCosts(result), about, goal)
-    return { ...out, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) } } : {}), ...(sees ? { breakEvenRoas: result.break_even_roas } : {}) }
+    return { ...out, ...(advice ? { advice: { ...advice, vars: wordVars(advice.vars) } } : {}), ...(others ? { others } : {}) }
   }
   const campaigns = ctx.db.all<{ id: string; status: string; target_roas: number | null; archived_at: number | null }>('SELECT id, status, target_roas, archived_at FROM campaigns WHERE brand_id=?', ctx.brand)
   return new Map([...campaigns.map((c) => [c.id, money(c.id, c.archived_at ? 'ended' : c.status, c.target_roas)] as const), [NO_CAMPAIGN, money(NO_CAMPAIGN, '', null)]])

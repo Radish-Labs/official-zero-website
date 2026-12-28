@@ -52,6 +52,20 @@ export function ordersById(db: Db, ids: string[]): Map<string, OrderRecord> {
   return new Map(toOrders(rows, lines, campaignBrands(db)).map((o) => [o.id, o]))
 }
 
+/**
+ * What people bought from other brands after a click on a campaign of this one, by campaign. An order can hold nothing of this brand at
+ * all, and then it is in none of its records, so these are read on their own.
+ */
+export function soldForOthers(db: Db, span: Span, brand: BrandId): Map<string, { sold: number; orders: number }> {
+  const rows = db.all<{ id: string; sold: number; orders: number }>(
+    `SELECT o.campaign_id AS id, sum(l.net) AS sold, count(DISTINCT o.order_id) AS orders FROM ex_orders o
+       JOIN campaigns c ON c.id = o.campaign_id JOIN ex_lines l ON l.order_id = o.order_id
+     WHERE c.brand_id = ? AND l.brand_id <> ? AND l.net <> 0 AND o.gone_at IS NULL AND o.day >= ? AND o.day <= ? GROUP BY o.campaign_id`,
+    brand, brand, span.from, span.to,
+  )
+  return new Map(rows.map(({ id, sold, orders }) => [id, { sold, orders }]))
+}
+
 export function chargesFor(db: Db, span: Span, brand: BrandId | null): ChargeRecord[] {
   const mine = brand ? " AND (s.brand_id IN (?, '') OR EXISTS (SELECT 1 FROM ex_allocations a WHERE a.spend_id = s.id AND a.brand_id = ?))" : ''
   const rows = db.all(`SELECT s.* FROM ex_spend s WHERE s.gone_at IS NULL AND s.counts_on >= ? AND s.counts_on <= ?${mine} ORDER BY s.day DESC, s.id`, span.from, span.to, ...(brand ? [brand, brand] : []))

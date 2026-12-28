@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { BrandId } from '../../shared/brands.ts'
 import { loadConfig, type Config } from './config.ts'
-import { openDb, type Db } from './db.ts'
+import { openDb, putBack, type Db } from './db.ts'
 import { Router, serve } from './http.ts'
 import { Jobs } from './jobs.ts'
 import type { Actor } from './actor.ts'
@@ -27,6 +27,16 @@ export type App = {
 }
 
 export function createApp(config: Config, now: () => number = Date.now): App {
+  const log: App['log'] = (level, message, error) => {
+    if (config.mode === 'test' && level === 'info') return
+    const text = error instanceof Error ? `${error.name}: ${error.message}` : error ? String(error) : ''
+    const line = `${new Date().toISOString()} ${message}${text ? ' – ' + text : ''}`
+    if (level === 'error') {
+      console.error(line)
+      if (config.mode !== 'live' && error instanceof Error && error.stack) console.error(error.stack)
+    } else console.log(line)
+  }
+  putBack(config.dbFile, now(), log)
   const app: App = {
     config,
     db: openDb(config.dbFile),
@@ -44,15 +54,7 @@ export function createApp(config: Config, now: () => number = Date.now): App {
         app.log('error', 'The background work could not start', error)
       }
     },
-    log(level, message, error) {
-      if (config.mode === 'test' && level === 'info') return
-      const text = error instanceof Error ? `${error.name}: ${error.message}` : error ? String(error) : ''
-      const line = `${new Date().toISOString()} ${message}${text ? ' – ' + text : ''}`
-      if (level === 'error') {
-        console.error(line)
-        if (config.mode !== 'live' && error instanceof Error && error.stack) console.error(error.stack)
-      } else console.log(line)
-    },
+    log,
   }
   app.jobs = new Jobs(app)
   app.tools = new Tools(app)

@@ -8,6 +8,16 @@ It runs on its own, for example at `marketing.zerofoods.id/zero`, `/jenang-gemi`
 
 You need Node 22.13 or newer. Nothing is sent anywhere: the demo has invented data and stand-ins for Buffer, YouTube, Facebook, Executive and the websites.
 
+The code is the branch `claude/zero-foods-marketing` of the repository `official-zero-website`. It shares no file with that website and can move to a repository of its own at any time.
+
+```bash
+git clone --branch claude/zero-foods-marketing --single-branch https://github.com/Radish-Labs/official-zero-website.git zero-foods-marketing
+```
+
+```bash
+cd zero-foods-marketing
+```
+
 ```bash
 npm install
 ```
@@ -28,7 +38,7 @@ Open http://localhost:4300. The password for everybody is `demo-marketing`.
 | `wulan` | manager of Jenang Gemi, sees profit |
 | `agus` | makes posts, campaigns and pages for Jenang Gemi |
 
-Every start begins with fresh data. `npm run demo -- --keep` goes on where you stopped.
+Every start begins with fresh data. `npm run demo -- --keep` goes on where you stopped. `PORT=4400 npm run demo` uses another port, with data of its own.
 
 ### One file to pass on
 

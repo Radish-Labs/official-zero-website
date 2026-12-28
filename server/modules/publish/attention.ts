@@ -4,6 +4,7 @@ import type { Attention } from '../../../shared/types.ts'
 import { deliverySentence, deliveryWords } from '../../../shared/publish.ts'
 import { DAY, HOUR, MINUTE } from '../../../shared/time.ts'
 import { connectionRows, expiryOf } from './connections.ts'
+import { blockOf } from './line.ts'
 
 const calendar = '/calendar?status='
 /** One post is named. More of them become one line, so a bad morning does not fill the whole list. */
@@ -108,10 +109,10 @@ export function attention(ctx: Ctx): Attention[] {
     const channel = JSON.parse(account.external)
     out.push({
       key: `publish:account:${account.id}`,
-      level: channel.paused && !channel.disconnected && !channel.locked ? 'amber' : 'red',
+      level: blockOf(channel) ? 'red' : 'amber',
       title: '{handle} needs a look in Buffer',
       vars: { handle: account.handle },
-      note: deliveryWords(channel.disconnected ? 'page' : channel.locked ? 'plan' : 'paused'),
+      note: deliveryWords(blockOf(channel) || 'paused'),
       to: '/connections',
       action: 'Open',
       need: 'approve',

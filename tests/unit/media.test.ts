@@ -65,6 +65,8 @@ test('a file that was cut off is called damaged, and its upload is over', async 
     ...[16, 20].map((n): [string, Buffer, RegExp] => [`${n}.webp`, webp.subarray(0, n), /This picture is damaged/]),
     ['head.mp4', film, /no video in this file, or it is damaged/],
     ['half.mp4', sample('jg-reel.mp4').subarray(0, 900), /no video in this file, or it is damaged/],
+    // Here the index of the film is whole, and says that it has all its seconds.
+    ['third.mp4', sample('jg-reel.mp4').subarray(0, 40_000), /no video in this file, or it is damaged/],
     ['letter.jpg', Buffer.from('This is not a picture at all.'), /This kind of file does not work here/],
   ]
   for (const [name, bytes, sentence] of cut) {
@@ -74,6 +76,16 @@ test('a file that was cut off is called damaged, and its upload is over', async 
     assert.equal(app.db.get('SELECT 1 FROM uploads WHERE id=?', id), undefined, `${name} takes no room any more`)
   }
   assert.equal((await bring(putri, sample('jg-reel.mp4'), 'reel.mp4')).status, 200)
+})
+
+test('a film that was recorded in pieces has no length, which is not the same as too short', async () => {
+  const putri = await Browser.as(world, 'putri')
+  const film = Buffer.from(sample('jg-reel.mp4'))
+  const { asset } = await bring(putri, film, 'utuh.mp4')
+  assert.ok(asset.durationMs > 3_000)
+  film.writeUInt32BE(0, film.indexOf('mvhd') + 4 + 16)
+  const { status, asset: pieces } = await bring(putri, film, 'rekaman.mp4')
+  assert.deepEqual([status, pieces.durationMs, pieces.codec], [200, null, asset.codec])
 })
 
 test('a file that is here already is not added again, and the answer says so', async () => {

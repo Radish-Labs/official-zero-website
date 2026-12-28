@@ -24,7 +24,7 @@ import {
 } from '../../../shared/publish.ts'
 import { MINUTE, at, dayOf, daysBetween, isDay } from '../../../shared/time.ts'
 import { Refusal, Silence, readChannels, readPlace, type Line } from './buffer.ts'
-import { calm, clearRest, explainSetup, infoOf, learn, lineFor, purpose, restOf, saveInfo, stumble, type Info } from './line.ts'
+import { blockOf, calm, clearRest, explainSetup, infoOf, learn, lineFor, purpose, restOf, saveInfo, stumble, type Info } from './line.ts'
 import { autoQueue, stopAuto, wake } from './outbox.ts'
 
 const LIVE = "provider='buffer' AND removed_at IS NULL"
@@ -57,13 +57,13 @@ const cleanDay = (ctx: Ctx, value: string | null | undefined) => {
 }
 
 /** Asks Buffer who the key belongs to and what it reaches. Nothing is stored before Buffer has answered. */
-async function readAll(ctx: Ctx, key: string): Promise<Required<Pick<Info, 'account' | 'organizations' | 'channels' | 'readAt'>>> {
+async function readAll(ctx: Ctx, key: string): Promise<Required<Pick<Info, 'account' | 'organizations' | 'channels' | 'readAt' | 'wholeAt'>>> {
   const line: Line = { config: ctx.app.config, key, now: () => ctx.app.now() }
   try {
     const place = await readPlace(line)
     const channels: Channel[] = []
     for (const organization of place.organizations.slice(0, 10)) channels.push(...(await readChannels(line, organization.id)))
-    return { account: { id: place.id, name: place.name }, organizations: place.organizations, channels, readAt: ctx.app.now() }
+    return { account: { id: place.id, name: place.name }, organizations: place.organizations, channels, readAt: ctx.app.now(), wholeAt: ctx.app.now() }
   } catch (error) {
     explainSetup(error)
   }
@@ -178,6 +178,7 @@ export async function readAgain(app: App, id: string) {
   const place = await readPlace(line)
   saveInfo(app, id, { account: { id: place.id, name: place.name }, organizations: place.organizations })
   for (const o of place.organizations.slice(0, 10)) learn(app, id, o.id, await readChannels(line, o.id))
+  saveInfo(app, id, { wholeAt: app.now() })
   calm(app, id)
 }
 
@@ -322,10 +323,7 @@ function toConnection(ctx: Ctx, row: Row): ConnectionView {
 export function troubleOf(connection: Row | undefined, channel: Partial<Channel>): string {
   if (!connection) return ''
   if (connection.trouble === 'key' || connection.trouble === 'rights') return connection.trouble
-  if (channel.disconnected) return 'page'
-  if (channel.locked) return 'plan'
-  if (channel.paused) return 'paused'
-  return connection.trouble
+  return blockOf(channel) || (channel.paused ? 'paused' : connection.trouble)
 }
 
 function accountViews(ctx: Ctx, connections: Row[]): AccountView[] {

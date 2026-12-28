@@ -14,7 +14,7 @@ import { BUFFER_SERVICE, deliveryWords, remindsOnly, type Channel, type Delivery
 import { DAY, HOUR, MINUTE } from '../../../shared/time.ts'
 import * as buffer from './buffer.ts'
 import { Refusal, Silence, VERDICT, type Seen, type Sending } from './buffer.ts'
-import { calm, learn, lineFor, restOf, stumble } from './line.ts'
+import { blockOf, calm, learn, lineFor, restOf, stumble } from './line.ts'
 
 /**
  * The outbox: from an approval to a post that is really online, without ever sending it twice.
@@ -140,9 +140,8 @@ export function whyNot(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, post: Row, passin
   if (passing) {
     // Problems that somebody can solve. A post that is already in line waits for that.
     if (account.c_trouble === 'key' || account.c_trouble === 'rights') return 'Buffer needs a new key. The brand manager can add it under Connections.'
-    const channel = json<Partial<Channel>>(account.external, {})
-    if (channel.disconnected) return deliveryWords('page')
-    if (channel.locked) return deliveryWords('plan')
+    const block = blockOf(json<Partial<Channel>>(account.external, {}))
+    if (block) return deliveryWords(block)
   }
   if (!['none', 'failed'].includes(post.delivery)) return post.delivery === 'scheduled' ? 'Buffer already has this post.' : 'This post is on its way to Buffer.'
   return ''
@@ -313,13 +312,16 @@ async function send(app: App, line: buffer.Line, row: Row, end: number) {
   if (wrong) return stopFor(app, d, wrong)
   const pack = packOf(d)
 
-  const account = app.db.get('SELECT external FROM accounts WHERE id=?', d.account_id)!
-  let channel = json<Channel>(account.external, null as unknown as Channel)
-  if (channel.disconnected || channel.locked) {
+  const stored = () => json<Channel>(app.db.get('SELECT external FROM accounts WHERE id=?', d.account_id)!.external, null as unknown as Channel)
+  /** What Buffer says about the account now, and the post waits when that is bad news. */
+  const held = async () => {
     learn(app, d.connection_id, pack.channel.organizationId, await buffer.readChannels(line, pack.channel.organizationId))
-    channel = json(app.db.get('SELECT external FROM accounts WHERE id=?', d.account_id)!.external, channel)
-    if (channel.disconnected || channel.locked) return wait(app, d, channel.disconnected ? 'page' : 'plan', Math.min(app.now() + 2 * HOUR, Math.max(app.now() + 5 * MINUTE, d.due_at - 10 * MINUTE)))
+    const block = blockOf(stored())
+    if (block) wait(app, d, block, Math.min(app.now() + 2 * HOUR, Math.max(app.now() + 5 * MINUTE, d.due_at - 10 * MINUTE)))
+    return !!block
   }
+  if (blockOf(stored()) && (await held())) return
+  const channel = stored()
 
   try {
     if (!(await filesReady(app, line, d, pack, end))) return
@@ -328,9 +330,10 @@ async function send(app: App, line: buffer.Line, row: Row, end: number) {
     throw error
   }
 
-  if (d.since) {
+  const since = d.since ?? forgotten(app, d)
+  if (since !== null) {
     // An earlier attempt had no clear answer. Look before sending, also when a person asked to try again.
-    const { posts } = await buffer.look(line, { organizationId: pack.channel.organizationId, channelIds: [pack.channel.id], created: d.since - 2 * MINUTE })
+    const { posts } = await buffer.look(line, { organizationId: pack.channel.organizationId, channelIds: [pack.channel.id], created: since - 2 * MINUTE })
     const { same } = match(app, d, pack, posts)
     if (same) return adopt(app, d, same)
   }
@@ -387,10 +390,27 @@ async function send(app: App, line: buffer.Line, row: Row, end: number) {
         touch({ db: app.db, brand: d.brand_id }, 'accounts')
         return wait(app, d, 'page', app.now() + 5 * MINUTE)
       default:
+        // Buffer names no reason that a program could read. When it is the account and not the post, the account has to say so everywhere,
+        // and the post waits until somebody has solved it.
+        try {
+          if (error.why !== 'bug' && (await held())) return
+        } catch (silent) {
+          if (!(silent instanceof Refusal || silent instanceof Silence)) throw silent
+        }
         // Buffer said no, so there is nothing to look for when somebody tries again.
         return giveUp(app, d, error.why === 'bug' ? 'bug' : 'post', error.message, { since: null })
     }
   }
+}
+
+/**
+ * The database was put back from a copy (see putBack), so what happened after that copy is unknown here. A post that was approved before
+ * may be at Buffer or online by now. From when on to look for it, or nothing.
+ */
+function forgotten(app: App, d: Row): number | null {
+  const back = app.db.get("SELECT json_extract(value, '$.from') AS from_at, updated_at AS at FROM settings WHERE brand_id='' AND name='put-back'")
+  const approved = back && app.db.get('SELECT approved_at AS at FROM posts WHERE id=?', d.post_id)?.at
+  return back && approved < back.at ? back.from_at : null
 }
 
 /** Uploads what Buffer does not have yet, and waits until it can use the files. False: come back later. */
@@ -598,7 +618,7 @@ export function apply(app: App, before: Row, seen: Seen, asked: number) {
       Object.assign(d, { due_at: seen.dueAt, mode: 'time' })
     }
     const channel = json<Partial<Channel>>(app.db.get('SELECT external FROM accounts WHERE id=?', d.account_id)?.external, {})
-    const code: DeliveryCode = channel.disconnected ? 'page' : channel.locked ? 'plan' : channel.paused ? 'paused' : edited ? 'edited' : stuck ? 'not-now' : d.mode === 'now' ? 'sending' : ''
+    const code: DeliveryCode = blockOf(channel) || (channel.paused ? 'paused' : edited ? 'edited' : stuck ? 'not-now' : d.mode === 'now' ? 'sending' : '')
     later(code, d.due_at > now ? Math.min(d.due_at + MINUTE, now + 12 * HOUR) : slowly(d.mode === 'now' ? 10_000 : MINUTE))
   })
 }

@@ -131,6 +131,41 @@ test('a process that has to end finishes its job, starts no other one, and leave
   assert.deepEqual(ran, ['old', 'next', 'next'])
 })
 
+test('when the data cannot be written, the timer makes longer and longer breaks, and goes on as soon as it can', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const { clock, start } = place()
+  const app = start()
+  // The timer sleeps in the tests, so this one says that it is the real thing.
+  app.config.mode = 'demo'
+  const said: string[] = []
+  app.log = (_, message) => void said.push(message)
+  let ran = 0
+  app.jobs.on('work', () => void ran++)
+  app.jobs.recurring.length = 0
+  app.jobs.wake()
+  app.jobs.add('work', 'work', clock.now)
+  const write = app.db.tx
+  app.db.tx = () => {
+    throw new Error('database or disk is full')
+  }
+  const pass = async (ms: number) => {
+    for (let gone = 0; gone < ms; gone += 1000) {
+      clock.now += 1000
+      t.mock.timers.tick(1000)
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+    }
+  }
+  await pass(HOUR)
+  assert.ok(said.length >= 5 && said.length <= 12, `${said.length} lines in an hour`)
+  assert.equal(ran, 0)
+  app.db.tx = write
+  await pass(10 * MINUTE)
+  assert.equal(ran, 1, 'there is room again, and nobody had to press anything')
+  app.jobs.add('work', 'work', clock.now)
+  await pass(1000)
+  assert.equal(ran, 2, 'and the breaks are forgotten')
+})
+
 const portOf = (server: Server) => (server.address() as AddressInfo).port
 const open = async (server: Server) => (await once(server.listen(0, '127.0.0.1'), 'listening'), server)
 

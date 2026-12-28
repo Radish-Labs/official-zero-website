@@ -74,22 +74,23 @@ function webpSize(head: Buffer): [number, number] | null {
   return null
 }
 
-/** Finds the moov box and reads length, size and codec from it. Works wherever the box sits in the file. */
+/**
+ * Finds the moov box and reads length, size and codec from it. Works wherever the box sits in the file. It often stands in front, and then
+ * a film that was cut off looks whole. Only its pictures end behind the end of the file, so these are looked at too.
+ */
 function movie(fd: number, size: number, brand: string): Probe {
   const quick = brand.startsWith('qt')
   const out: Probe = { kind: 'video', mime: quick ? 'video/quicktime' : 'video/mp4', ext: quick ? 'mov' : 'mp4', width: null, height: null, durationMs: null, codec: null, audio: false }
   let at = 0
-  for (let i = 0; i < 200 && at + 8 <= size; i++) {
+  for (let i = 0; i < 20_000 && at + 8 <= size; i++) {
     const head = read(fd, at, 16)
     let length = head.readUInt32BE(0)
     const type = head.toString('latin1', 4, 8)
     if (length === 1 && head.length >= 16) length = Number(head.readBigUInt64BE(8))
     if (length === 0) length = size - at
     if (length < 8) break
-    if (type === 'moov' && length < 64_000_000) {
-      moov(read(fd, at + 8, length - 8), out)
-      break
-    }
+    if (type === 'moov' && length < 64_000_000) moov(read(fd, at + 8, length - 8), out)
+    if (type === 'mdat' && at + length > size) return { ...out, codec: null }
     at += length
   }
   return out
@@ -117,7 +118,8 @@ function moov(data: Buffer, out: Probe) {
     if (type === 'mvhd' && body.length >= (long ? 32 : 20)) {
       const scale = body.readUInt32BE(long ? 20 : 12)
       const length = long ? Number(body.readBigUInt64BE(24)) : body.readUInt32BE(16)
-      if (scale) out.durationMs = Math.round((length / scale) * 1000)
+      // Programs that record in pieces do not know the length when they write this, and leave a zero.
+      if (scale && length) out.durationMs = Math.round((length / scale) * 1000)
     }
     if (type !== 'trak') continue
     let handler = ''
