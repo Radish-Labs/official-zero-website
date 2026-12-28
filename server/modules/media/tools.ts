@@ -6,7 +6,7 @@ import { WithPictures, wib } from '../../core/tools.ts'
 import { s } from '../../../shared/schema.ts'
 import type { Asset } from '../../../shared/types.ts'
 import { HOUR } from '../../../shared/time.ts'
-import { download, LARGEST_LINK, PLACE_NAMES } from './download.ts'
+import { download, LARGEST_LINK, PLACE_NAMES, type From } from './download.ts'
 import * as media from './service.ts'
 
 /** A picture that a model looks at. Larger ones cost a lot and show it nothing more. */
@@ -139,7 +139,7 @@ export function mediaTools(app: App) {
       readOnly: false,
       outside: true,
       input: s.object({ link: s.text(2000, 'The address of the file, starting with https://'), ...describing }, ['link']),
-      run: (ctx, args: { link: string; title?: string; alt?: string; tags?: string[] }) => fetched(ctx, args.link, args),
+      run: (ctx, args: { link: string; title?: string; alt?: string; tags?: string[] }) => fetched(ctx, args.link, args, 'link'),
     },
     {
       name: 'assets_add_file',
@@ -161,14 +161,14 @@ export function mediaTools(app: App) {
         },
         ['file'],
       ),
-      run: (ctx, args: { file: { download_url: string; file_name?: string }; title?: string; alt?: string; tags?: string[] }) => fetched(ctx, args.file.download_url, args, args.file.file_name),
+      run: (ctx, args: { file: { download_url: string; file_name?: string }; title?: string; alt?: string; tags?: string[] }) => fetched(ctx, args.file.download_url, args, 'chat', args.file.file_name),
     },
   )
 }
 
-async function fetched(ctx: Ctx, link: string, about: { title?: string; alt?: string; tags?: string[] }, name?: string) {
+async function fetched(ctx: Ctx, link: string, about: { title?: string; alt?: string; tags?: string[] }, from: From, name?: string) {
   guard(ctx, 'create', 'assets.write')
-  const got = await download(ctx.app, link)
+  const got = await download(ctx.app, link, from)
   const before = ctx.db.get<{ n: number }>('SELECT count(*) AS n FROM assets WHERE brand_id=?', ctx.brand)!.n
   const asset = media.addFile(ctx, got.file, name || got.name, { title: about.title, alt: about.alt, tags: about.tags?.map((t) => t.trim().toLowerCase()).filter(Boolean) })
   const added = ctx.db.get<{ n: number }>('SELECT count(*) AS n FROM assets WHERE brand_id=?', ctx.brand)!.n > before

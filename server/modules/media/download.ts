@@ -13,8 +13,8 @@ import { HOUR } from '../../../shared/time.ts'
 
 /**
  * Fetches one file from an address that an app hands in. The address comes from a chat, so it may point anywhere, also at machines that
- * only this server can reach. That is why there is a short list of places, every redirect is checked like the first address, and the
- * connection goes to exactly the public address that was checked.
+ * only this server can reach. That is why every redirect is checked like the first address, and the connection goes to exactly the public
+ * address that was checked. A link that somebody wrote must also come from a short list of places.
  */
 export const LARGEST_LINK = 100 * 1024 * 1024
 const LONGEST = 38_000
@@ -28,7 +28,10 @@ const PLACES: { name: string; match: RegExp }[] = [
 ]
 export const PLACE_NAMES = PLACES.map((p) => p.name)
 
-export function allowedSource(app: Pick<App, 'config'>, text: string): URL {
+/** `chat` is for the files that ChatGPT hands over itself. It does not say from which host they come, so only the network rules hold. */
+export type From = 'link' | 'chat'
+
+export function allowedSource(app: Pick<App, 'config'>, text: string, from: From = 'link'): URL {
   let url: URL
   try {
     url = new URL(text.trim())
@@ -37,6 +40,7 @@ export function allowedSource(app: Pick<App, 'config'>, text: string): URL {
   }
   const own = Object.values(app.config.sites).some((site) => new URL(site).host === url.host.replace(/^www\./, ''))
   check(url.protocol === 'https:' && !url.port && !url.username && !url.password && !isIP(url.hostname.replace(/^\[|\]$/g, '')), 'This link does not look right. Start it with https://')
+  if (from === 'chat') return url
   check(own || PLACES.some((p) => p.match.test(url.hostname)), 'Files can come from {places} or the websites of the brands, not from {host}. Send the file with assets_upload_link instead.', 400, { places: PLACE_NAMES.join(', '), host: url.hostname.slice(0, 80) }, 'place')
   return direct(url)
 }
@@ -66,7 +70,7 @@ export function isPublic(address: string): boolean {
 }
 
 /** Looks the name up once, and refuses when any answer is not public. The connection then uses exactly these answers. */
-const publicLookup: LookupFunction = (host, options, done) => {
+export const publicLookup: LookupFunction = (host, options, done) => {
   lookup(host, { ...options, all: true }, (error, found) => {
     if (error) return done(error, '', 4)
     if (!found.length || !found.every((one) => isPublic(one.address))) return done(Object.assign(new Error('not a public address'), { code: 'EPRIVATE' }), '', 4)
@@ -89,10 +93,12 @@ function ask(app: App, url: URL, signal: AbortSignal): Promise<IncomingMessage> 
 }
 
 /** Writes the file to the upload folder and returns where it is. The caller moves it into the library or removes it. */
-export async function download(app: App, link: string): Promise<{ file: string; name: string }> {
+export async function download(app: App, link: string, from: From = 'link'): Promise<{ file: string; name: string }> {
   tidy(app)
   const signal = AbortSignal.timeout(LONGEST)
-  let url = allowedSource(app, link)
+  let url = allowedSource(app, link, from)
+  // Worth knowing, because nobody documents these hosts.
+  if (from === 'chat' && !PLACES[0].match.test(url.hostname)) app.log('info', `file of a chat from ${url.host}`)
   const target = join(app.config.uploadDir, newId('dl'))
   try {
     for (let hop = 0; ; hop++) {
@@ -101,7 +107,7 @@ export async function download(app: App, link: string): Promise<{ file: string; 
       if ([301, 302, 303, 307, 308].includes(status) && answer.headers.location) {
         answer.destroy()
         check(hop < HOPS, 'This link leads from one address to the next and never to a file.')
-        url = allowedSource(app, new URL(answer.headers.location, url).href)
+        url = allowedSource(app, new URL(answer.headers.location, url).href, from)
         continue
       }
       if (status !== 200) {

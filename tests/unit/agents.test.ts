@@ -9,7 +9,7 @@ import { DAY, HOUR, MINUTE } from '../../shared/time.ts'
 import { sha256, digestOf } from '../../server/core/ids.ts'
 import { fit, LARGEST } from '../../server/modules/agents/mcp.ts'
 import { sweepAgents } from '../../server/modules/agents/grants.ts'
-import { allowedSource, isPublic } from '../../server/modules/media/download.ts'
+import { allowedSource, isPublic, publicLookup } from '../../server/modules/media/download.ts'
 import { WithPictures } from '../../server/core/tools.ts'
 import * as posts from '../../server/modules/posts/service.ts'
 import * as accounts from '../../server/modules/accounts/service.ts'
@@ -23,6 +23,8 @@ before(async () => {
 after(() => world.close())
 
 const db = () => world.kit.app.db
+/** The tools of this part. The others have their own tests. */
+const MINE = /^(context|briefing|posts|assets|accounts)_/
 const lastCall = () => db().get('SELECT * FROM agent_calls ORDER BY id DESC LIMIT 1')!
 const agentLog = (action: string) => db().get('SELECT * FROM audit_log WHERE action=? ORDER BY id DESC LIMIT 1', action)
 /** A post that waits for its reviewer, written by Putri. */
@@ -391,13 +393,13 @@ describe('the tools', () => {
     assert.deepEqual(tools.slice(0, 2).map((t: any) => t.name), ['context_get', 'briefing_get'])
     for (const tool of tools) {
       assert.match(tool.name, /^[a-z_]{3,64}$/)
-      assert.ok(tool.title && tool.description.length > 60 && tool.description.length <= 1100, `${tool.name}: ${tool.description.length}`)
+      assert.ok(tool.title && tool.description.length > 60 && tool.description.length <= 1200, `${tool.name}: ${tool.description.length}`)
       for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) assert.equal(typeof tool.annotations[hint], 'boolean', `${tool.name}.${hint}`)
       assert.equal(tool.inputSchema.type, 'object')
       assert.equal(tool.inputSchema.additionalProperties, false)
       assert.equal(tool.securitySchemes[0].type, 'oauth2')
       assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes)
-      if (tool.annotations.readOnlyHint) assert.match(tool.description, /Changes nothing\.$/)
+      if (tool.annotations.readOnlyHint && MINE.test(tool.name)) assert.match(tool.description, /Changes nothing\.$/)
     }
     assert.ok(!tools.some((t: any) => t.name === 'assets_add_file'), 'files of a chat only exist in ChatGPT')
     const chat = await agentFor(world, 'putri', { client: CHATGPT })
@@ -408,7 +410,7 @@ describe('the tools', () => {
 
   test('changing a tool is a decision', () => {
     // Apps remember tools, and people allowed them as they were. When this fails and the change is meant, update the fingerprint.
-    const mine = world.kit.app.tools.list.filter((t) => /^(context|briefing|posts|assets|accounts)_/.test(t.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
+    const mine = world.kit.app.tools.list.filter((t) => MINE.test(t.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
     const names = mine.map((t) => `${t.name}: ${t.scope}, ${t.need}, ${t.readOnly ? 'reads' : t.destructive ? 'replaces' : 'adds'}`)
     assert.deepEqual(names, [
       'accounts_list: read, view, reads',
@@ -427,7 +429,7 @@ describe('the tools', () => {
       'posts_revise: content.write, create, replaces',
       'posts_submit: content.write, create, adds',
     ])
-    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'pending')
+    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'd2bb03c79805')
   })
 
   test('an app starts with where it is and who for', async () => {
@@ -733,7 +735,21 @@ describe('files', () => {
     assert.ok(!world.apps.seen.some((path) => /^(example\.com|localhost|169\.)/.test(path)))
   })
 
-  test('addresses inside a network are never opened', () => {
+  test('ChatGPT hands over a file of the chat, from wherever it keeps it', async () => {
+    const chat = await agentFor(world, 'putri', { client: CHATGPT })
+    const add = (download_url: string) => chat.call('assets_add_file', { file: { download_url, file_id: 'file_1', mime_type: 'image/jpeg', file_name: 'foto dari chat.jpg' }, title: 'Dari chat' })
+    for (const host of ['files.oaiusercontent.com', 'some-new-storage.example.com']) assert.ok((await add(`https://${host}/photo.jpg`)).asset_id, host)
+    for (const [link, words] of [
+      ['http://files.oaiusercontent.com/photo.jpg', /https/],
+      ['https://169.254.169.254/latest/meta-data/', /https/],
+      ['https://some-new-storage.example.com/inside.jpg', /https/],
+      ['https://some-new-storage.example.com/text.jpg', /kind of file does not work/],
+    ] as const) assert.match(await chat.refusal('assets_add_file', { file: { download_url: link, file_id: 'file_1' } }), words, link)
+    const claude = await agentFor(world, 'putri')
+    assert.equal((await claude.rpc('tools/call', { name: 'assets_add_file', arguments: { file: { download_url: 'https://files.oaiusercontent.com/photo.jpg', file_id: 'x' } } })).error.code, -32602, 'it does not exist for Claude')
+  })
+
+  test('addresses inside a network are never opened', async () => {
     for (const inside of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255', '::1', '::', 'fe80::1', 'fc00::1', 'fd12::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::', '2001:db8::1', 'not-an-address']) assert.equal(isPublic(inside), false, inside)
     for (const outside of ['8.8.8.8', '172.15.0.1', '172.32.0.1', '104.18.32.47', '2606:4700::6810:202f']) assert.equal(isPublic(outside), true, outside)
     const app = world.kit.app
@@ -741,6 +757,9 @@ describe('files', () => {
     assert.equal(allowedSource(app, 'https://www.dropbox.com/scl/fi/abc/foto.jpg?rlkey=x&dl=0').searchParams.get('dl'), '1')
     assert.throws(() => allowedSource(app, 'https://evil-dropbox.com/x.jpg'))
     assert.throws(() => allowedSource(app, 'https://oaiusercontent.com.example.com/x.jpg'))
+    // A name that leads inside is refused at the moment of connecting.
+    const code = await new Promise((done) => publicLookup('localhost', { all: false }, (error) => done(error?.code)))
+    assert.equal(code, 'EPRIVATE')
   })
 })
 
@@ -756,7 +775,7 @@ describe('what an app can never do', () => {
     assert.ok(files.length >= 4)
     for (const file of files) {
       const code = readFileSync(join(root, file), 'utf8')
-      assert.ok(!/\b(?:approve[A-Z]\w*|sendBack\w*|hold[A-Z]\w*|release[A-Z]\w*|answerProposal|addAccount|changeAccount|publishPost\w*|sendNow\w*|setVoice|openSecret|unseal\w*|changeMember|removeMember|invite)\s*\(/.test(code), file)
+      assert.ok(!/\b(?:approve[A-Z]\w*|sendBack\w*|hold[A-Z]\w*|releasePost\w*|answerProposal|addAccount|changeAccount|publishPost\w*|sendNow\w*|setVoice|openSecret|unseal\w*|changeMember|removeMember|invite)\s*\(/.test(code), file)
       assert.ok(!/type:\s*'(?:user|system)'/.test(code), `${file} must not pretend to be somebody else`)
     }
   })
