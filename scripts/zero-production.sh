@@ -23,7 +23,7 @@ case "${1:-}" in
     npm run build
     npm run test:video-pages
     for f in .htaccess articles.php article-delivery.php sitemap-articles.php \
-      marketing-feed.php marketing-articles.php marketing-site.php \
+      marketing-feed.php marketing-clean.php marketing-articles.php marketing-site.php \
       landing.php landing-delivery.php sitemap-landing.php go.php go-delivery.php; do
       test -s "dist/$f"
       cmp "public/$f" "$release/public/$f"

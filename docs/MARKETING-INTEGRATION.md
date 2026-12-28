@@ -22,6 +22,7 @@ The setting is a PHP file next to the web root, in a folder of its own. A releas
 
 - The address must start with `https://`. Leave out `/api`. Any other value counts as "off" and is noted in the PHP error log.
 - PHP makes the folder `zero-marketing/cache` itself. It must be able to write in `zero-marketing`. If it cannot, it uses the temp folder of the server.
+- PHP needs its extension DOM, which is on almost every host. Without it all pages from Marketing answer 503, and the PHP error log says why.
 - On a test server you can use the environment variable `MARKETING_URL` instead. If `config.php` exists, only the file counts.
   With the environment variable alone, `/sitemap.xml` does not name the landing pages. `/sitemap-landing.xml` itself works.
 
