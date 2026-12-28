@@ -19,6 +19,8 @@ export function pageAddress(app: Pick<App, 'config'>, brand: BrandId, page: { ki
 /** Where people end up, without tracking. A page can get another address later, so its row has the last word. */
 export function destinationOf(app: Host, link: Row): string {
   if (link.dest_kind !== 'page' || !link.page_id) return link.dest_url
+  // A page never has the address of the home page. Whoever passes that one means it: the page is offline, so visitors go home instead.
+  if (link.dest_url === `${app.config.sites[link.brand_id as BrandId]}/`) return link.dest_url
   const page = link.page_slug !== undefined ? { kind: link.page_kind, slug: link.page_slug, topic: link.page_topic } : app.db?.get(`SELECT p.kind, p.slug, ${TOPIC} AS topic FROM pages p WHERE p.id=?`, link.page_id)
   return page?.slug ? pageAddress(app, link.brand_id, page as { kind: string; slug: string; topic: string | null }) : link.dest_url
 }

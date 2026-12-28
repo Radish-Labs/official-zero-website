@@ -305,6 +305,8 @@ export const campaigns: Record<string, string> = {
   'Ordered, but not paid yet': 'Sudah memesan, belum dibayar',
   'Executive, {time}': 'Executive, {time}',
   'Confirmed by Executive': 'Dipastikan oleh Executive',
+  'Nobody has opened a link yet': 'Belum ada yang membuka link',
+  'Visits, carts and paid orders appear here by themselves.': 'Kunjungan, keranjang, dan pesanan lunas akan muncul di sini dengan sendirinya.',
   'No link leads to our website': 'Tidak ada link ke website kita',
   'Only orders on our own website can be matched with a campaign.': 'Hanya pesanan di website kita yang bisa dicocokkan dengan kampanye.',
   'Handed over': 'Diteruskan',

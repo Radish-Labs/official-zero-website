@@ -7,6 +7,7 @@ import { actorFor, openSeed, type Seed } from '../../dev/seed/kit.ts'
 import { LINK_CODE, PLANS, linkId, seed as seedCampaigns } from '../../dev/seed/campaigns.ts'
 import * as campaigns from '../../server/modules/campaigns/service.ts'
 import { publicLink } from '../../server/modules/campaigns/facade.ts'
+import { trackingUrl } from '../../server/modules/campaigns/links.ts'
 import { campaignAttention } from '../../server/modules/campaigns/attention.ts'
 import { newLinkCode } from '../../server/core/ids.ts'
 import { Problem } from '../../server/core/errors.ts'
@@ -238,6 +239,13 @@ describe('links', () => {
     assert.equal(zero.pages[0].url, zero.links[0].destUrl)
     assert.equal(publicLink(kit.app, 'zero', zero.links[0].code)?.url, zero.links[0].url)
     assert.equal(lead('jenang-gemi', 'pg_test_artikel').links[0].destUrl, 'https://jenanggemi.com/artikel/label-gula/')
+  })
+  it('lets the feed send visitors of an offline page home, with the tracking kept', () => {
+    const { links } = campaigns.createCampaign(kit.ctx('zero'), { name: 'Pulang', landing: { kind: 'page', pageId: 'pg_test_article' }, links: [{ placement: 'email' }] })
+    const row = kit.app.db.get('SELECT * FROM links WHERE id=?', links[0].id)!
+    assert.equal(trackingUrl(kit.app, row), links[0].url)
+    const home = new URL(trackingUrl(kit.app, { ...row, dest_url: `${site}/` }))
+    assert.deepEqual([home.pathname, home.searchParams.get('mk')], ['/', links[0].code])
   })
   it('needs an account of this brand', () => {
     const c = make().campaign
