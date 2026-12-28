@@ -1,6 +1,6 @@
 // SQLite in the browser, with the part of node:sqlite that the dashboard uses.
 import init from '@sqlite.org/sqlite-wasm'
-import { writeFileSync } from './fs.mjs'
+import { existsSync, writeFileSync } from './fs.mjs'
 
 let sqlite
 /** Has to be ready before the first database is opened. */
@@ -21,7 +21,10 @@ const known = new Map()
 export class DatabaseSync {
   constructor(path) {
     this.db = known.get(path) ?? new sqlite.oo1.DB(':memory:', 'c')
-    if (path !== ':memory:') known.set(path, this.db)
+    if (path === ':memory:') return
+    known.set(path, this.db)
+    // As with the real one there is a file from now on. The stand-in for Executive looks for it before it reads the campaigns.
+    if (!existsSync(path)) writeFileSync(path, '')
   }
   exec(sql) {
     const { capi } = sqlite
