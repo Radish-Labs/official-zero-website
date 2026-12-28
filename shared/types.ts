@@ -22,6 +22,8 @@ export type Asset = {
   createdAt: number
   archived: boolean
   uses: number
+  /** Where it is used. Only in lists. */
+  platforms?: import('./platforms.ts').Platform[]
 }
 
 export type Account = {

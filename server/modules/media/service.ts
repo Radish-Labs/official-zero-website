@@ -10,6 +10,7 @@ import { newId, newSecret, sha256 } from '../../core/ids.ts'
 import { probe } from '../../core/probe.ts'
 import type { BrandId } from '../../../shared/brands.ts'
 import type { Asset } from '../../../shared/types.ts'
+import { boardStatus } from '../../../shared/posts.ts'
 import { DAY, HOUR } from '../../../shared/time.ts'
 
 export const PART = 8 * 1024 * 1024
@@ -48,34 +49,57 @@ export function assetRow(ctx: Pick<Ctx, 'db' | 'brand'>, id: string): Row {
   return ctx.db.get('SELECT * FROM assets WHERE id=? AND brand_id=?', id, ctx.brand) ?? fail(404, 'This file is not in the library of this brand.', {}, 'missing')
 }
 
-export function listAssets(ctx: Ctx, input: { q?: string; kind?: string; before?: number; archived?: boolean; limit?: number; unused?: boolean } = {}) {
+const USES = 'FROM post_media m JOIN posts p ON p.id = m.post_id WHERE m.asset_id = a.id AND p.deleted_at IS NULL'
+
+export type AssetFilter = { q?: string; kind?: string; tag?: string; unused?: boolean; archived?: boolean; before?: number; beforeId?: string; limit?: number }
+
+export function listAssets(ctx: Ctx, input: AssetFilter = {}) {
   guard(ctx, 'view', 'read')
   const limit = Math.min(100, input.limit ?? 60)
   const q = (input.q ?? '').trim().toLowerCase()
+  const before = input.before ?? Number.MAX_SAFE_INTEGER
   const rows = ctx.db.all(
-    `SELECT a.*, (SELECT count(*) FROM post_media m JOIN posts p ON p.id = m.post_id WHERE m.asset_id = a.id AND p.deleted_at IS NULL) AS uses
-     FROM assets a WHERE a.brand_id=? AND (a.archived_at IS NOT NULL) = ? AND (? = '' OR a.kind = ?) AND a.created_at < ?
+    `SELECT a.*, (SELECT count(*) ${USES}) AS uses,
+       (SELECT group_concat(DISTINCT c.platform) FROM post_media m JOIN posts p ON p.id = m.post_id JOIN accounts c ON c.id = p.account_id WHERE m.asset_id = a.id AND p.deleted_at IS NULL) AS platforms
+     FROM assets a WHERE a.brand_id=? AND (a.archived_at IS NOT NULL) = ? AND (? = '' OR a.kind = ?) AND (a.created_at < ? OR a.created_at = ? AND a.id > ?)
        AND (? = '' OR lower(a.title || ' ' || a.tags || ' ' || a.alt) LIKE '%' || replace(replace(?, '%', ''), '_', ' ') || '%')
+       AND (? = '' OR EXISTS (SELECT 1 FROM json_each(a.tags) WHERE value = ?))
+       AND (? = 0 OR NOT EXISTS (SELECT 1 ${USES}))
      ORDER BY a.created_at DESC, a.id LIMIT ?`,
     ctx.brand,
     input.archived ? 1 : 0,
     input.kind ?? '',
     input.kind ?? '',
-    input.before ?? Number.MAX_SAFE_INTEGER,
+    before,
+    before,
+    input.beforeId ?? '\uffff',
     q,
     q,
+    input.tag ?? '',
+    input.tag ?? '',
+    input.unused ? 1 : 0,
     limit + 1,
   )
-  return { items: rows.slice(0, limit).map(toAsset), more: rows.length > limit }
+  return { items: rows.slice(0, limit).map((row) => ({ ...toAsset(row), platforms: row.platforms ? row.platforms.split(',') : [] })), more: rows.length > limit }
+}
+
+/** The words that people gave to their files, the most used ones first. */
+export function listTags(ctx: Ctx): { tag: string; n: number }[] {
+  guard(ctx, 'view', 'read')
+  return ctx.db.all('SELECT j.value AS tag, count(*) AS n FROM assets a, json_each(a.tags) j WHERE a.brand_id=? AND a.archived_at IS NULL GROUP BY j.value ORDER BY n DESC, tag LIMIT 60', ctx.brand) as { tag: string; n: number }[]
 }
 
 export function getAsset(ctx: Ctx, id: string) {
   guard(ctx, 'view', 'read')
   const row = assetRow(ctx, id)
-  const posts = ctx.db.all(
-    'SELECT DISTINCT p.id, p.title, p.scheduled_at FROM post_media m JOIN posts p ON p.id=m.post_id WHERE m.asset_id=? AND p.deleted_at IS NULL ORDER BY p.scheduled_at DESC LIMIT 20',
-    id,
-  )
+  const posts = ctx.db
+    .all(
+      `SELECT DISTINCT p.id, p.title, p.scheduled_at, p.live_at, p.format, p.status, p.delivery, c.platform, c.handle
+       FROM post_media m JOIN posts p ON p.id=m.post_id JOIN accounts c ON c.id=p.account_id
+       WHERE m.asset_id=? AND p.deleted_at IS NULL ORDER BY coalesce(p.live_at, p.scheduled_at) IS NULL, coalesce(p.live_at, p.scheduled_at) DESC LIMIT 20`,
+      id,
+    )
+    .map((p) => ({ id: p.id, title: p.title, scheduled_at: p.scheduled_at, when: p.live_at ?? p.scheduled_at, platform: p.platform, handle: p.handle, format: p.format, board: boardStatus(p as any) }))
   return { ...toAsset({ ...row, uses: posts.length }), posts }
 }
 

@@ -1,0 +1,75 @@
+/* The library: real pictures first, two lines of words under each. */
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 18px 12px; }
+.lib-grid.is-small { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px 10px; }
+.lib-tile { position: relative; display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 18px; background: transparent; color: inherit; text-align: left; }
+.lib-pic { position: relative; display: block; border-radius: 18px; transition: box-shadow 0.2s; }
+.lib-pic > .thumb { width: 100%; aspect-ratio: 1; border-radius: inherit; }
+.lib-pic > .thumb > img { transition: transform 0.6s var(--so-ease); }
+html[data-device='computer'] .lib-tile:hover .lib-pic > .thumb > img { transform: scale(1.025); }
+.lib-pic > .thumb::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--so-line); pointer-events: none; }
+.lib-pic .thumb-mark { top: 8px; right: 8px; }
+.lib-tile.is-chosen .lib-pic { box-shadow: 0 0 0 2px var(--so-panel), 0 0 0 4px var(--so-ink); }
+.lib-check { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1.5px solid #fff; border-radius: 999px; background: rgba(0, 0, 0, 0.35); color: #fff; font: 650 12px/1 var(--so-mono); }
+.lib-tile.is-chosen .lib-check { border-color: transparent; background: var(--so-ink); color: var(--so-panel); }
+.lib-check svg { width: 13px; height: 13px; stroke-width: 2.8; }
+.lib-words { display: grid; gap: 1px; padding: 8px 4px 0; }
+.lib-words strong { font-size: 13px; font-weight: 550; }
+.lib-words small { display: flex; justify-content: space-between; gap: 8px; color: var(--so-ink3); font-size: 11.5px; white-space: nowrap; }
+.lib-words small.is-long { white-space: normal; line-height: 1.4; }
+.lib-used { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+.lib-grid.is-small .lib-used svg { display: none; }
+.lib-tile.is-arriving .thumb { display: grid; width: 100%; aspect-ratio: 1; border-radius: 18px; }
+
+.lib-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.lib-bar > .combo { flex: 0 1 280px; }
+.lib-tags { display: flex; gap: 6px; min-width: 0; }
+.lib-tags .chip { min-height: 32px; }
+.lib-tags .chip i { color: var(--so-ink3); font: 500 11px/1 var(--so-mono); }
+
+/* Dropping files anywhere on the page */
+.lib-page { position: relative; display: flex; flex-direction: column; min-height: calc(100svh - 128px); }
+.lib-over { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: var(--so-scrim); animation: so-fade 0.2s both; pointer-events: none; }
+.lib-over > div { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 56px; border: 1.5px dashed var(--so-ink2); border-radius: 32px; background: var(--so-panel); box-shadow: var(--so-sh2); font-size: 18px; font-weight: 600; }
+.lib-over svg { width: 32px; height: 32px; }
+
+/* Choosing several */
+.lib-choice { position: sticky; bottom: 6px; z-index: 20; display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: auto auto 0; padding: 8px 8px 8px 20px; border: 1px solid var(--so-line2); border-radius: 999px; background: var(--so-card); box-shadow: var(--so-sh2); animation: so-rise 0.45s var(--so-ease) both; }
+.lib-choice > strong { margin-right: 8px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+
+/* One file */
+.lib-look { display: grid; place-items: center; overflow: hidden; margin-bottom: 18px; border-radius: 22px; background: var(--so-card2); }
+.lib-look > :is(img, video) { max-width: 100%; max-height: min(52svh, 520px); object-fit: contain; }
+.lib-look > .empty { width: 100%; border: 0; }
+.lib-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--so-ink3); font-size: 12.5px; }
+.lib-uses { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--so-line); border-radius: 18px; background: var(--so-card); }
+.lib-uses > :is(a, button) { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 8px 14px; border: 0; background: transparent; color: var(--so-ink); text-align: left; text-decoration: none; transition: background-color 0.2s; }
+.lib-uses > * + * { border-top: 1px solid var(--so-line) !important; }
+.lib-uses > :is(a, button):hover { background: var(--so-card2); }
+.lib-uses span { display: grid; flex: 1; min-width: 0; }
+.lib-uses strong { font-size: 13px; font-weight: 550; }
+.lib-uses small { color: var(--so-ink3); font-size: 12px; }
+.lib-uses > * > svg:last-child { width: 14px; height: 14px; color: var(--so-ink3); }
+.lib-tagfield { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 46px; padding: 6px 8px; border: 1px solid var(--so-line2); border-radius: 23px; background: var(--so-card); transition: border-color 0.25s, box-shadow 0.25s; }
+.lib-tagfield:focus-within { border-color: var(--so-ink2); box-shadow: 0 0 0 3px var(--so-line); }
+.lib-tagfield > span { display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px 0 13px; border: 1px solid var(--so-line2); border-radius: 999px; font-size: 12.5px; }
+.lib-tagfield > span .icb { width: 26px; height: 26px; }
+.lib-tagfield > input { flex: 1; min-width: 110px; height: 32px; padding: 0 8px; border: 0; background: transparent; outline: none; font-size: 14px; }
+
+.dialog.lib-picker { height: min(760px, calc(100svh - 48px)); overflow: hidden; }
+.lib-picker-body { flex: 1; min-height: 0; margin: 0 -12px; padding: 4px 12px 12px; overflow: hidden auto; }
+
+html[data-device='phone'] .lib-grid, html[data-device='phone'] .lib-grid.is-small { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 10px; }
+html[data-device='phone'] .lib-picker .lib-grid.is-small { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
+html[data-device='phone'] .lib-picker .lib-words small { display: none; }
+html[data-device='phone'] .dialog.lib-picker { height: calc(100dvh - 16px); }
+html[data-device='phone'] .lib-picker > .row { gap: 8px; }
+html[data-device='phone'] .lib-picker > footer .btn { flex: 1; }
+html[data-device='phone'] .lib-picker .seg { width: 100%; }
+html[data-device='phone'] .lib-picker .combo { flex: 1 1 100%; }
+html[data-device='phone'] .lib-bar { flex-wrap: nowrap; margin: 0 -12px 12px; padding: 2px 12px; overflow-x: auto; }
+html[data-device='phone'] .lib-bar > * { flex: none; }
+html[data-device='phone'] .lib-bar > .combo { flex: none; width: 200px; min-height: 44px; }
+html[data-device='phone'] .lib-choice { position: fixed; right: 14px; bottom: calc(14px + var(--safe-b)); left: 14px; z-index: 70; width: auto; max-width: 420px; margin: 0 auto; padding: 8px 8px 8px 18px; border-radius: 26px; }
+html[data-device='phone'] .lib-choice > strong { flex: 1; margin: 0; }
+html[data-device='phone'] .lib-tagfield > input { font-size: 16px; }
+html[data-device='phone'] .lib-tagfield > span .icb { width: 32px; height: 32px; margin: -4px -4px -4px 0; }
