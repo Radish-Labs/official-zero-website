@@ -430,7 +430,7 @@ export const changesOf = (before: Shot, now: Shot): Change[] => CHANGES.filter((
 export const isMaterial = (changes: Change[]) => changes.some((part) => part !== 'when' && part !== 'campaignId')
 
 /** The name that a new post gets when nobody chose one. */
-export const autoName = (caption: string) => cut(withoutMarks(caption.split('\n')[0]), 80)
+export const autoName = (caption: string) => cut(withoutMarks(caption).split('\n')[0], 80)
 
 /**
  * Only what changed travels to the server, so nothing that somebody else touched is overwritten. `name` is what the post is called in

@@ -8,6 +8,11 @@ type Mark = { find: RegExp; left: string | ((...found: string[]) => string); nam
 const AROUND = (mark: string, inside: string) =>
   new RegExp(String.raw`(?<![\p{L}\p{N}_*\\/@#.&=?%-])${mark}(?=[\p{L}\p{N}\p{Extended_Pictographic}“"‘'(#@])(${inside}{0,500}?[^\s_*])${mark}(?![\p{L}\p{N}_*])`, 'gu')
 
+/** Where bold words can begin. The stars of a footnote stand right behind 50% or before a comma. */
+const BOLD = String.raw`(?<![\p{L}\p{N}*%)\]”’])(\*{2,3})(?=[^\s*,;)\]”’])`
+/** Anything in a paragraph that is no such mark. */
+const PLAIN = String.raw`(?:[^*\n]|\*(?!\*)|\n(?![ \t]*\n))`
+
 /** Nobody writes these for another reason. */
 const SURE: Mark[] = [
   // The first and the last line of a block, as ``` or as ChatGPT marks a text for a network. What is between them stays.
@@ -19,7 +24,14 @@ const SURE: Mark[] = [
   // “# kopi #teh” are hashtags with a slip, and ## PROMO ## is a decoration.
   { find: /^[ \t]{0,3}(?:#(?=[^#\n]*$)|#{2,6}(?![^\n]*#[ \t]*$))[ \t]+(?=\S)/gm, left: '' },
   // The winners of a giveaway are @si**ta and 0812**5678, so these are no marks inside a word either. They may stand around anything.
-  { find: /(?<![\p{L}\p{N}*])(\*{2,3})(?=[^\s*])([^\n]{0,500}?\S)\1(?!\*)/gu, left: '$2' },
+  { find: new RegExp(String.raw`${BOLD}([^\n]{0,500}?\S)\1(?!\*)`, 'gu'), left: '$2' },
+  // Bold words can go on in the next line, but not over an empty line or into a list. When one of the stars in a paragraph has no partner,
+  // all of them belong to footnotes.
+  {
+    find: new RegExp(String.raw`(?<=^|\n[ \t]*\n)(?:${PLAIN}*${BOLD}(?!${PLAIN}*\n[ \t]*(?:[-+*•]|\d+[.)])[ ])${PLAIN}+(?<=\S)\1(?!\*))+${PLAIN}*(?=\n[ \t]*\n|$)`, 'gu'),
+    left: (paragraph) => paragraph.replace(/\*{2,3}/g, ''),
+    name: '**',
+  },
   { find: AROUND('__', String.raw`[^\n]`), left: '$1' },
   { find: /!?\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]{1,2000})\)/g, left: (_, words, link) => (link.includes(words.trim()) ? link : `${words} (${link})`), name: '[ ]( )' },
   { find: /\\(?=[#_][\p{L}\p{N}])/gu, left: '' },
@@ -29,12 +41,20 @@ const UNSURE: Mark[] = ['\\*', '_'].map((mark) => ({ find: AROUND(mark, '[^*_\\n
 
 const without = (text: string, marks: Mark[]) => marks.reduce((rest, { find, left }) => rest.replace(find, left as string), text)
 
+// A star with a backslash before it is meant as a star, as in 50%\*. A sign that no text has holds its place until the marks are out.
+// The arms of somebody who cheers, \*o*/, are no such thing.
+const ESCAPED = /\\\*(?![^\s\\]{0,8}\*\/)/g
+const STAR = '\uffff'
+
 /** The text without its formatting marks. One that has none stays exactly as it is. */
 export function withoutMarks(text: string): string {
-  const clean = without(text, SURE)
-  return clean === text ? text : without(clean, UNSURE)
+  const clean = without(text.replace(ESCAPED, STAR), SURE)
+  return clean === text ? text : without(clean, UNSURE).replaceAll(STAR, '*')
 }
 
 /** The marks that people would see: ['**', '##']. */
-export const marksIn = (text: string): string[] =>
-  [...new Set(SURE.flatMap(({ find, name }) => (text.match(find) ?? []).map((found) => name ?? /^(.)\1*/.exec(found.trim())![0])))]
+export function marksIn(text: string): string[] {
+  const rest = text.replace(ESCAPED, STAR)
+  const found = SURE.flatMap(({ find, name }) => (rest.match(find) ?? []).map((one) => name ?? /^(.)\1*/.exec(one.trim())![0]))
+  return [...new Set(rest === text ? found : [...found, '\\'])]
+}
