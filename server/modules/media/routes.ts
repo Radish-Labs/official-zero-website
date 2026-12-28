@@ -15,10 +15,14 @@ export function mediaRoutes(app: App) {
     media.listAssets(ctx, {
       q: query.get('q') ?? '',
       kind: query.get('kind') ?? '',
+      tag: query.get('tag') ?? '',
+      unused: query.get('unused') === '1',
       before: Number(query.get('before')) || undefined,
+      beforeId: query.get('beforeId') ?? undefined,
       archived: query.get('archived') === '1',
     }),
   )
+  r.get('/api/b/:brand/assets/tags', 'view', ({ ctx }) => media.listTags(ctx))
   r.get('/api/b/:brand/assets/:id', 'view', ({ ctx, params }) => media.getAsset(ctx, params.id))
   r.patch('/api/b/:brand/assets/:id', 'create', async (call) =>
     media.changeAsset(
