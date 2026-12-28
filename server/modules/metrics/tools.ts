@@ -2,13 +2,14 @@ import type { App } from '../../core/app.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { METRICS, METRIC_KEYS, type MetricKey } from '../../../shared/metrics.ts'
 import { COMPARE, DEFAULT_STRIP, GROUPS, isProfitKey } from '../../../shared/analytics.ts'
-import { decimal, duration, idr, percent, plain, times } from '../../../shared/money.ts'
+import { decimal } from '../../../shared/money.ts'
 import { clockOf, dayOf } from '../../../shared/time.ts'
 import { formatName, content, lives, works } from './content.ts'
 import { GROUP_BY, ask, definitions, type AnswerCell } from './question.ts'
 import { nameOf, report } from './service.ts'
 import { addNumbers } from './manual.ts'
 import { numbersOf } from './routes.ts'
+import { say, sayCell } from './say.ts'
 import { sources } from './collect/run.ts'
 
 const day = (what: string) => s.text(10, `${what} day, YYYY-MM-DD in Jakarta. Leave it out for the last 28 days.`)
@@ -19,15 +20,6 @@ const filters: Record<string, Schema> = {
   accounts: s.list(s.text(40), 20, 'Account ids. Leave it out for all accounts. analytics_overview lists them.'),
   formats: s.list(s.pick(['feed', 'carousel', 'reel', 'story', 'short', 'video', 'text']), 7, 'Only posts of these formats. Then numbers of whole accounts, visits and money are not available.'),
   campaign: s.text(40, 'Id or code of one campaign, for example ZERO-0002. none: everything that belongs to no campaign.'),
-}
-/** The value as a person would read it. Agents quote this instead of working out units themselves. */
-export function say(key: string, value: number | null | undefined, unit = METRICS[key as MetricKey]?.unit): string {
-  if (value == null) return 'unknown'
-  if (unit === 'percent') return percent(value, 1)
-  if (unit === 'idr') return idr(value)
-  if (unit === 'ms') return duration(value)
-  if (unit === 'times') return times(value)
-  return plain(value)
 }
 const RULES = 'Unknown is not zero: a number without a value was not reported. Reach counts people and is never added up. Always mention coverage when days or accounts are missing.'
 
@@ -63,11 +55,7 @@ export function metricTools(app: App) {
             return {
               key,
               label: own?.name ?? METRICS[key as MetricKey].label,
-              value: c.value,
-              text: say(key, c.value, own?.unit),
-              before: c.before,
-              change: c.fair && c.fair.before ? percent((c.fair.now - c.fair.before) / Math.abs(c.fair.before), 1) : null,
-              ...(c.of ? { days_with_numbers: `${c.days} of ${c.of}` } : {}),
+              ...sayCell(key, c, own?.unit),
               ...(about || own?.notes.length ? { note: [about, ...(own?.notes ?? [])].filter(Boolean).join(' ') } : {}),
             }
           }),

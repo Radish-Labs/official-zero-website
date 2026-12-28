@@ -6,15 +6,18 @@ import { Link, useQuery } from '../../app/router.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
 import { lang, t } from '../../app/i18n.ts'
 import { Button } from '../../ui/controls.tsx'
-import { Alert, Bone, Delta, Empty, Kpis, Ready, TableWrap, ago, type Kpi } from '../../ui/data.tsx'
+import { Alert, Bone, Empty, Kpis, Ready, TableWrap, ago, type Kpi } from '../../ui/data.tsx'
 import { PeriodPicker, periodLabel, periodOf, today, type Period } from '../../ui/dates.tsx'
 import { usePhone } from '../../ui/overlay.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Figure } from '../../charts/figure.tsx'
 import { LineChart } from '../../charts/plot.tsx'
+import { Against, Change, Part, signed, wordOf } from '../analytics/bits.tsx'
 import { Composer } from '../composer/composer.tsx'
-import { METRICS, ratio, type MetricKey, type Values } from '../../../shared/metrics.ts'
-import { MISSING, idr, idrShort, num, numShort, percent, times } from '../../../shared/money.ts'
+import type { Cell } from '../../../shared/analytics.ts'
+import { METRICS, type MetricKey } from '../../../shared/metrics.ts'
+import { MISSING, idr, idrShort } from '../../../shared/money.ts'
+import { FEW_ORDERS, LITTLE_SPEND } from '../../../shared/profit.ts'
 import { dayLabel } from '../../../shared/time.ts'
 import type { Overview } from '../../../shared/overview.ts'
 import { BestPosts, CampaignLines, Todo, Week } from './parts.tsx'
@@ -26,17 +29,30 @@ export function usePeriod(days = 28): [Period, (next: Period) => void] {
   return [periodOf(query, days), (next) => change({ from: next.from, to: next.to })]
 }
 
-const show = (key: MetricKey, value: number | null | undefined, short = false) => {
-  const unit = METRICS[key].unit
-  if (value == null) return MISSING
-  return unit === 'idr' ? (short ? idrShort : idr)(value) : unit === 'percent' ? percent(value) : unit === 'times' ? times(value) : (short ? numShort : num)(value)
-}
-/** One number with the change since the period before. */
-export function figure(key: MetricKey, now: Values, past: Values, extra: Partial<Kpi> = {}): Kpi {
-  const metric = METRICS[key]
-  const value = now[key] ?? ratio(key, now)
-  const old = past[key] ?? ratio(key, past)
-  return { label: t(metric.label), value: show(key, value, true), why: t(metric.about), foot: value == null ? t('Not reported yet') : <><Delta now={value} before={old} good={metric.good} /> <span>{old == null ? '' : t('before: {value}', { value: show(key, old, true) })}</span></>, ...extra }
+/** One number with its change and how much of it is known, the same as in Analytics. */
+function figure(key: MetricKey, cell: Cell, extra: Partial<Kpi> = {}): Kpi {
+  const word = wordOf(key)
+  if (cell.value === null) return { label: word.label, value: MISSING, why: word.about, foot: t('Not reported yet') }
+  return {
+    label: word.label,
+    value: signed(key, cell.value, word.unit, true),
+    why: (
+      <span className="ov-why">
+        <span>{word.about}</span>
+        <span className="faint">
+          <Against cell={cell} word={word} />
+        </span>
+      </span>
+    ),
+    foot: (
+      <>
+        <Change cell={cell} word={word} />
+        {cell.fair?.all && key !== 'growth' && <span>{t('before: {value}', { value: signed(key, cell.fair.before, word.unit, true) })}</span>}
+        <Part cell={cell} />
+      </>
+    ),
+    ...extra,
+  }
 }
 
 export default function OverviewPage(_: PlaceProps) {
@@ -86,26 +102,19 @@ function Body({ o, old, plan, children }: { o: Overview; old: boolean; plan?: (d
   const can = useCan()
   const phone = usePhone()
   const [all, setAll] = useState(false)
+  const [everyLoss, setEveryLoss] = useState(false)
   const seesProfit = can('profit')
-  const { now, before } = o.money
-  const nothingSold = now.net_sales == null && now.orders == null
-  useEffect(() => setAll(false), [o.from])
+  const { numbers, money } = o
+  const nothingSold = numbers.net_sales?.value == null && numbers.orders?.value == null
+  useEffect(() => (setAll(false), setEveryLoss(false)), [o.from])
 
-  const strip: Kpi[] = (
-    [
-      ['net_sales', now, before],
-      seesProfit && ['contribution', now, before],
-      ['ad_spend', now, before],
-      ['roas', now, before],
-      ['orders', now, before],
-      ['visits', o.site.now, o.site.before],
-      ['growth', o.social.now, o.social.before],
-    ] as (false | [MetricKey, Values, Values])[]
-  )
-    .filter((x): x is [MetricKey, Values, Values] => !!x)
+  const strip: Kpi[] = (['net_sales', 'contribution', 'ad_spend', 'roas', 'orders', 'visits', 'growth'] as MetricKey[]).flatMap((key) => {
+    // Contribution only arrives for people who may see it.
+    const cell = numbers[key]
     // Until Executive is connected, a row of empty boxes would only be in the way.
-    .filter(([key, values]) => !(o.fresh.state === 'never' && METRICS[key].from !== 'platform' && METRICS[key].from !== 'site') || (values[key] ?? null) != null)
-    .map(([key, values, past]) => figure(key, values, past, key === 'contribution' && values.contribution != null && !o.money.complete ? { foot: <span className="t-amber">{t('A cost is missing')}</span> } : {}))
+    if (!cell || (o.fresh.state === 'never' && cell.value === null && METRICS[key].from !== 'platform' && METRICS[key].from !== 'site')) return []
+    return [figure(key, cell, key === 'contribution' && !money.complete ? { foot: <span className="t-amber">{t('Not complete yet')}</span> } : {})]
+  })
   const todo = (
     <section className="card" aria-labelledby="ov-todo">
       <header className="card-head">
@@ -138,7 +147,7 @@ function Body({ o, old, plan, children }: { o: Overview; old: boolean; plan?: (d
             <header className="card-head">
               <h2 id="ov-worked">{t('What worked')}</h2>
             </header>
-            {o.worked.campaigns.length > 0 && <CampaignLines items={o.worked.campaigns} />}
+            {o.worked.campaigns.length > 0 && <CampaignLines items={o.worked.campaigns} period={o} />}
             {o.worked.posts.length > 0 && <BestPosts items={o.worked.posts} />}
             {!o.worked.campaigns.length && !o.worked.posts.length && <Empty small icon="star" title={t('Nothing stands out yet.')} note={t('A post shows here when it does clearly better than the usual one on its account. That takes at least 5 posts to compare with.')} />}
           </section>
@@ -153,13 +162,22 @@ function Body({ o, old, plan, children }: { o: Overview; old: boolean; plan?: (d
           </section>
           <section className="card" aria-labelledby="ov-lost">
             <header className="card-head">
-              <h2 id="ov-lost" className="grow">{t('What lost money')}</h2>
+              <h2 id="ov-lost" className="grow">{seesProfit ? t('What lost money') : t('What is below its goal')}</h2>
               {seesProfit && o.lost.length > 0 && <Link to={go(`/profit?from=${o.from}&to=${o.to}`)} className="soft">{t('Profit')}</Link>}
             </header>
             {o.lost.length ? (
-              <CampaignLines items={o.lost} />
+              <CampaignLines items={everyLoss ? o.lost : o.lost.slice(0, MANY)} period={o} />
+            ) : nothingSold ? (
+              <Empty small icon="clock" title={t('No sales numbers from Executive yet.')} />
+            ) : money.until ? (
+              <Empty small icon="clock" title={t('Not judged: sales and costs are only known until {day}.', { day: money.until })} />
             ) : (
-              <Empty small icon="check" title={nothingSold ? t('No sales numbers from Executive yet.') : seesProfit ? t('No campaign lost money in this period.') : t('No campaign is below its goal.')} note={t('Campaigns count from {n} paid orders or {amount} of costs.', { n: 5, amount: idrShort(100_000) })} />
+              <Empty small icon="check" title={seesProfit ? t('No campaign clearly lost money in this period.') : t('No campaign is clearly below its goal.')} note={t('A campaign is judged from {n} paid orders on, or from {amount} of costs without an order.', { n: FEW_ORDERS, amount: idrShort(LITTLE_SPEND) })} />
+            )}
+            {o.lost.length > MANY && !everyLoss && (
+              <Button small kind="plain" className="ov-all" onClick={() => setEveryLoss(true)}>
+                {t('Show {n} more', { n: o.lost.length - MANY })}
+              </Button>
             )}
           </section>
         </div>
@@ -172,32 +190,40 @@ function Body({ o, old, plan, children }: { o: Overview; old: boolean; plan?: (d
 function Fresh({ o }: { o: Overview }) {
   const go = useGo()
   const can = useCan()
+  const [all, setAll] = useState(false)
+  const { notes } = o.money
   if (o.fresh.state === 'never')
     return (
       <Alert title={t('Executive is not connected yet')} action={can('manage') ? <Button small to={go('/connections')}>{t('Connections')}</Button> : undefined}>
         {t('Sales, costs and profit appear here as soon as it is. Everything else works without it.')}
       </Alert>
     )
-  if (o.fresh.state === 'failed')
-    return (
-      <Alert tone="amber" title={t('The sales numbers are old')} action={can('manage') ? <Button small to={go('/connections')}>{t('Connections')}</Button> : undefined}>
-        {o.fresh.at ? t('Executive did not answer. These numbers are from {time}.', { time: ago(o.fresh.at, o.now) }) : t('Executive did not answer.')}
-      </Alert>
-    )
   return (
-    <p className="ov-fresh faint">
-      <Icon name="clock" />
-      {o.fresh.at ? t('Sales and costs from Executive, {time}.', { time: ago(o.fresh.at, o.now) }) : ''}
-      {o.money.notes.slice(0, 2).map((n) => (
-        <span key={n.text}> {t(n.text, n.vars)}</span>
-      ))}
-    </p>
+    <>
+      {o.fresh.state === 'failed' && (
+        <Alert tone="amber" title={t('The sales numbers are old')} action={can('manage') ? <Button small to={go('/connections')}>{t('Connections')}</Button> : undefined}>
+          {t(o.fresh.note)}
+        </Alert>
+      )}
+      <p className="ov-fresh faint">
+        <Icon name="clock" />
+        {o.fresh.at ? t('Sales and costs from Executive, {time}.', { time: ago(o.fresh.at, o.now) }) : ''}
+        {notes.slice(0, all ? undefined : 2).map((n) => (
+          <span key={n.text + JSON.stringify(n.vars)}> {t(n.text, n.vars)}</span>
+        ))}
+        {notes.length > 2 && !all && (
+          <button type="button" onClick={() => setAll(true)}>
+            {t('Show {n} more', { n: notes.length - 2 })}
+          </button>
+        )}
+      </p>
+    </>
   )
 }
 
 function Money({ o }: { o: Overview }) {
   const l = lang()
-  const known = o.days.some((d) => d.values.net_sales != null || d.values.ad_spend != null)
+  const known = o.days.filter((d) => d.values.net_sales != null).length
   if (!known) return null
   const steps = o.days.map((d) => ({ key: d.day, label: dayLabel(d.day, l, today()).replace(/ \d{4}$/, ''), full: dayLabel(d.day, l, today(), true) }))
   const sales = o.days.map((d) => d.values.net_sales ?? null)
@@ -236,7 +262,7 @@ function Money({ o }: { o: Overview }) {
       }
     >
       <LineChart
-        label={t('Net sales and ad spend per day. {sales} of sales and {spend} of ads in {n} days.', { sales: idrShort(total(sales)), spend: idrShort(total(spend)), n: o.days.length })}
+        label={t('Net sales and ad spend per day. {sales} of sales and {spend} of ads in {n} days.', { sales: idrShort(total(sales)), spend: idrShort(total(spend)), n: known })}
         steps={steps}
         series={[
           { key: 'sales', label: t('Net sales'), values: sales, color: 'var(--c1)' },

@@ -1,16 +1,16 @@
 import type { App } from '../../core/app.ts'
 import { guard, type Ctx } from '../../core/ctx.ts'
-import { can, isAgent, type Actor } from '../../core/actor.ts'
-import { check } from '../../core/errors.ts'
+import { can, type Actor } from '../../core/actor.ts'
+import { readPeriod } from '../../core/period.ts'
 import { board, listPosts, toCard, CARD } from '../posts/service.ts'
-import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, type Span } from '../profit/facade.ts'
-import { accountValues, againstUsual, postValues, siteValues } from '../metrics/facade.ts'
-import { BRANDS, BRAND_IDS, type BrandId } from '../../../shared/brands.ts'
+import { freshness, moneyByCampaign, moneyByDay, moneyOfBrand, moneyTogether, seesProfit, type Span } from '../profit/facade.ts'
+import { againstUsual, cellsOf, postValues } from '../metrics/facade.ts'
+import { BRANDS, BRAND_IDS } from '../../../shared/brands.ts'
 import { METRICS, METRIC_KEYS, type Values } from '../../../shared/metrics.ts'
-import { judge, type CampaignResult, type Overview, type PostResult, type Together } from '../../../shared/overview.ts'
+import type { CampaignResult, MoneyDay, MoneyState, Numbers, Overview, PostResult, Together } from '../../../shared/overview.ts'
 import { comparison } from '../../../shared/analytics.ts'
 import type { Attention } from '../../../shared/types.ts'
-import { DAY, addDays, at, dayOf, daysBetween, daysFrom, isDay } from '../../../shared/time.ts'
+import { DAY, addDays, at, dayOf, daysFrom } from '../../../shared/time.ts'
 
 const LEVEL = { red: 0, amber: 1, info: 2 }
 
@@ -27,50 +27,41 @@ export function attentionOf(ctx: Ctx): Attention[] {
   return [...found.values()].sort((a, b) => LEVEL[a.level] - LEVEL[b.level] || (a.at ?? Infinity) - (b.at ?? Infinity))
 }
 
-/** Adds what may be added. People are never added up, and a ratio is not a sum. */
-export function addUp(parts: Iterable<Values>): Values {
+/** Adds what may be added: people never, and a ratio is not a sum. A total with a hole in it would look like a smaller result, so there is none. */
+export function addUp(parts: Values[]): Values {
   const out: Values = {}
-  for (const values of parts)
-    for (const key of METRIC_KEYS) {
-      const value = values[key]
-      if (value == null || METRICS[key].sum !== 'add') continue
-      out[key] = (out[key] ?? 0) + value
-    }
+  for (const key of METRIC_KEYS) {
+    const values = parts.map((part) => part[key])
+    if (METRICS[key].sum === 'add' && values.length && values.every((v): v is number => v != null)) out[key] = values.reduce((sum, v) => sum + v, 0)
+  }
   return out
 }
+const valuesOf = (numbers: Numbers): Values => Object.fromEntries(Object.entries(numbers).map(([key, cell]) => [key, cell.value]))
 
-/** Without the permission, no number that shows a cost or a margin leaves the server. */
-export function withoutProfit(values: Values): Values {
-  return Object.fromEntries(Object.entries(values).filter(([key]) => !METRICS[key as keyof typeof METRICS]?.profit)) as Values
+/** Sales and costs of a period: how complete they are, and each day of it. */
+function moneyOf(ctx: Ctx, period: Span, before: Span): { money: MoneyState; days: MoneyDay[] } {
+  const { complete, until, notes } = moneyOfBrand(ctx, period, before)
+  const known = new Map(moneyByDay(ctx, period).map((d) => [d.day, d.values]))
+  return { money: { complete, until, notes }, days: daysFrom(period.from, period.to).map((day) => ({ day, values: known.get(day) ?? {} })) }
 }
-
-export const mayProfit = (ctx: Ctx) => can(ctx.actor, ctx.brand, 'profit') && (!isAgent(ctx.actor) || ctx.actor.scopes.includes('profit.read'))
-
-function span(input: { from?: string; to?: string }, now: number): Span {
-  const to = input.to ?? dayOf(now)
-  const from = input.from ?? addDays(to, -27)
-  check(isDay(from) && isDay(to) && from <= to && daysBetween(from, to) <= 400, 'Choose a shorter period.')
-  return { from, to }
-}
-/** The same rule as in Analytics and Profit, so that three pages never show three different changes for the same days. */
-const before = (span: Span): Span => comparison(span, 'before')!
 
 const reviewOf = (ctx: Ctx) => {
   const { items } = listPosts(ctx, { board: 'review', limit: 200 })
   return { count: items.length, first: items[0]?.id ?? null }
 }
 
-function campaignsOf(ctx: Ctx, period: Span): CampaignResult[] {
-  const seesProfit = mayProfit(ctx)
-  const rows = new Map(ctx.db.all('SELECT id, code, name, target_roas FROM campaigns WHERE brand_id=?', ctx.brand).map((c) => [c.id as string, c]))
-  const out: CampaignResult[] = []
-  for (const [id, money] of moneyByCampaign(ctx, period)) {
-    const c = rows.get(id)
-    if (!c) continue
-    const values = seesProfit ? money.values : withoutProfit(money.values)
-    out.push({ id, code: c.code, name: c.name, values, complete: money.complete, judged: judge(values, money.complete, c.target_roas) })
+/** The campaigns that did well, the best first, and those that lost money, the worst first. Profit decides which is which, also here. */
+function campaignsOf(ctx: Ctx, period: Span): { worked: CampaignResult[]; lost: CampaignResult[] } {
+  const money = moneyByCampaign(ctx, period)
+  const all = ctx.db.all<Pick<CampaignResult, 'id' | 'code' | 'name'>>('SELECT id, code, name FROM campaigns WHERE brand_id=?', ctx.brand).flatMap((c): CampaignResult[] => {
+    const { values, advice } = money.get(c.id)!
+    return advice ? [{ ...c, values, advice }] : []
+  })
+  const left = (c: CampaignResult) => c.values.contribution ?? c.values.net_sales ?? 0
+  return {
+    worked: all.filter((c) => c.advice.tone === 'mint').sort((a, b) => left(b) - left(a)),
+    lost: all.filter((c) => c.advice.tone === 'red').sort((a, b) => left(a) - left(b)),
   }
-  return out
 }
 
 /** Posts that went live in the period and did clearly better than the usual post of the same account and format at the same age. */
@@ -103,64 +94,49 @@ function weekOf(ctx: Ctx) {
 
 export function overview(ctx: Ctx, input: { from?: string; to?: string } = {}): Overview {
   guard(ctx, 'view', 'read')
-  const period = span(input, ctx.now)
-  const past = before(period)
-  const clean = mayProfit(ctx) ? (v: Values) => v : withoutProfit
-  const money = moneyOfBrand(ctx, period)
+  const period = readPeriod(input, ctx.now)
+  const before = comparison(period, 'before')!
   const campaigns = campaignsOf(ctx, period)
-  const social = (s: Span) => addUp(accountValues(ctx, s).values())
-  const weight = (c: CampaignResult) => c.judged.amount ?? c.values.net_sales ?? 0
   return {
     now: ctx.now,
     ...period,
-    before: past,
-    money: { now: clean(money.values), before: clean(moneyOfBrand(ctx, past).values), complete: money.complete, notes: money.notes },
-    social: { now: social(period), before: social(past) },
-    site: { now: siteValues(ctx, period).brand, before: siteValues(ctx, past).brand },
-    days: moneyByDay(ctx, period).map((d) => ({ day: d.day, values: clean(d.values) })),
+    before,
+    numbers: cellsOf(ctx, period),
+    ...moneyOf(ctx, period, before),
     todo: attentionOf(ctx),
     review: reviewOf(ctx),
     week: weekOf(ctx),
-    worked: { posts: bestPosts(ctx, period), campaigns: campaigns.filter((c) => c.judged.verdict === 'earns').sort((a, b) => weight(b) - weight(a)).slice(0, 3) },
-    lost: campaigns.filter((c) => c.judged.verdict === 'loses' || c.judged.verdict === 'below').sort((a, b) => (a.judged.amount ?? 0) - (b.judged.amount ?? 0) || (a.judged.roas ?? 0) - (b.judged.roas ?? 0)).slice(0, 5),
+    worked: { posts: bestPosts(ctx, period), campaigns: campaigns.worked.slice(0, 3) },
+    lost: campaigns.lost,
     fresh: freshness(ctx),
   }
 }
 
 /** The brands of one person, side by side. Each part is read with the rights that the person has in that brand. */
 export function together(app: App, actor: Actor, input: { from?: string; to?: string } = {}): Together {
-  const mine = BRAND_IDS.filter((brand) => can(actor, brand, 'view'))
+  const mine = BRAND_IDS.filter((brand) => can(actor, brand, 'view')).map((brand) => app.ctx(actor, brand))
   const now = app.now()
-  const period = span(input, now)
-  const past = before(period)
-  return {
-    now,
-    ...period,
-    before: past,
-    brands: mine.map((brand: BrandId) => {
-      const ctx = app.ctx(actor, brand)
-      const profit = mayProfit(ctx)
-      const clean = profit ? (v: Values) => v : withoutProfit
-      const all = (s: Span) => ({ ...addUp(accountValues(ctx, s).values()), ...siteValues(ctx, s).brand, ...clean(moneyOfBrand(ctx, s).values) })
-      const todo = attentionOf(ctx)
-      const { posts } = board(ctx, { from: dayOf(now), to: addDays(dayOf(now), 6) })
-      const planned = posts.filter((p) => p.scheduledAt != null && p.scheduledAt >= now && p.delivery !== 'live')
-      return {
-        id: brand,
-        name: BRANDS[brand].name,
-        profit,
-        now: all(period),
-        before: all(past),
-        complete: moneyOfBrand(ctx, period).complete,
-        days: moneyByDay(ctx, period).map((d) => ({ day: d.day, values: clean(d.values) })),
-        review: reviewOf(ctx),
-        red: todo.filter((x) => x.level === 'red').length,
-        todo: todo.slice(0, 3),
-        planned: planned.length,
-        nextPost: planned[0] ?? null,
-      }
-    }),
-  }
+  const period = readPeriod(input, now)
+  const before = comparison(period, 'before')!
+  const money = moneyTogether(mine, period)
+  const brands = mine.map((ctx) => {
+    const todo = attentionOf(ctx)
+    const { posts } = board(ctx, { from: dayOf(now), to: addDays(dayOf(now), 6) })
+    const planned = posts.filter((p) => p.scheduledAt != null && p.scheduledAt >= now && p.delivery !== 'live')
+    return {
+      id: ctx.brand,
+      name: BRANDS[ctx.brand].name,
+      profit: seesProfit(ctx),
+      numbers: cellsOf(ctx, period),
+      ...moneyOf(ctx, period, before),
+      review: reviewOf(ctx),
+      red: todo.filter((x) => x.level === 'red').length,
+      todo: todo.slice(0, 3),
+      planned: planned.length,
+      nextPost: planned[0] ?? null,
+    }
+  })
+  return { now, ...period, before, brands, all: { ...addUp(brands.map((b) => valuesOf(b.numbers))), ...money.values }, nobody: money.nobody }
 }
 
 /* ---- The checks of the content calendar itself ---- */

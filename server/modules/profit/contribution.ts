@@ -1,6 +1,6 @@
 import type { BrandId } from '../../../shared/brands.ts'
 import type { Advice, Result, Span } from '../../../shared/profit.ts'
-import { WEBSITE } from '../../../shared/profit.ts'
+import { FEW_ORDERS, LITTLE_SPEND, WEBSITE } from '../../../shared/profit.ts'
 import type { Day } from '../../../shared/time.ts'
 import { divide, placeOf, type Place } from './attribution.ts'
 
@@ -300,29 +300,29 @@ export const blindSpend = (entries: Iterable<Entry>) => {
   return sum
 }
 
-/** Fewer orders than this say nothing about a campaign. */
-export const FEW_ORDERS = 5
-/** With less spend than this, no orders is not a verdict yet. */
-export const LITTLE_SPEND = 250_000
+/** `blind`: see blindSpend. `until`: sales and costs are only known until this day, although the period goes on. */
+type Judged = { status: string; blind?: number; until?: Day | null }
+const say = (tone: Advice['tone'], text: string, vars: Advice['vars'] = {}): Advice => ({ tone, text, vars })
 
-/**
- * One plain recommendation for a campaign. The words are translation keys; the page formats the numbers. `blind`: see blindSpend.
- * `until`: sales and costs are only known until this day, although the period goes on.
- */
-export function advise(result: Result, campaign: { status: string; blind?: number; until?: Day | null }): Advice {
-  const { ad_spend, campaign_costs, contribution, roas, break_even_roas: need, no_cost } = result
-  const spent = ad_spend + campaign_costs
-  const ended = campaign.status === 'ended'
-  const say = (tone: Advice['tone'], text: string, vars: Advice['vars'] = {}): Advice => ({ tone, text, vars })
-  const blind = campaign.blind ?? 0
-  if (campaign.until) return say('amber', 'Not judged: sales and costs are only known until {day}.', { day: campaign.until })
+/** What can be said about a campaign without its margin, or null when its sales decide. `short`: as far as anybody can see, they are not enough. */
+function beforeSales(result: Result, { status, blind = 0, until }: Judged, short: boolean): Advice | null {
+  const spent = result.ad_spend + result.campaign_costs
+  if (until) return say('amber', 'Not judged: sales and costs are only known until {day}.', { day: until })
   // Telling somebody to stop would be wrong when most of what the campaign sells is invisible here.
-  if (spent && blind * 2 >= spent && (contribution == null || contribution < 0)) return say('amber', 'Cannot be judged here: {blind} went to marketplace ads, and orders there cannot be traced.', { blind })
-  if (!result.orders) {
-    if (!spent) return say('', result.refunds ? 'Only refunds in this period.' : 'Nothing sold and nothing spent.')
-    if (ended) return say('red', 'Ended without an order. It cost {spent}.', { spent })
-    return spent < LITTLE_SPEND ? say('amber', 'Too early to say. {spent} spent, no order yet.', { spent }) : say('red', 'Stop or change: {spent} spent and no order.', { spent })
-  }
+  if (short && spent && blind * 2 >= spent) return say('amber', 'Cannot be judged here: {blind} went to marketplace ads, and orders there cannot be traced.', { blind })
+  if (result.orders) return null
+  if (!spent) return say('', result.refunds ? 'Only refunds in this period.' : 'Nothing sold and nothing spent.')
+  if (status === 'ended') return say('red', 'Ended without an order. It cost {spent}.', { spent })
+  return spent < LITTLE_SPEND ? say('amber', 'Too early to say. {spent} spent, no order yet.', { spent }) : say('red', 'Stop or change: {spent} spent and no order.', { spent })
+}
+
+/** One plain recommendation for a campaign. The words are translation keys; the page formats the numbers. */
+export function advise(result: Result, campaign: Judged): Advice {
+  const { contribution, roas, break_even_roas: need, no_cost } = result
+  const spent = result.ad_spend + result.campaign_costs
+  const ended = campaign.status === 'ended'
+  const first = beforeSales(result, campaign, contribution == null || contribution < 0)
+  if (first) return first
   if (contribution == null) return say('amber', 'Cannot be judged: its products have no cost in Executive.')
   const part = result.sold > 0 && no_cost ? no_cost.net / result.sold : 0
   if (contribution < 0) {
@@ -341,6 +341,21 @@ export function advise(result: Result, campaign: { status: string; blind?: numbe
     return say('amber', 'Just above break-even: ROAS {roas}, it needs {need}. Watch it closely.', { roas, need })
   }
   return say('mint', 'Keeps {kept} after all its costs.', { kept: contribution })
+}
+
+/**
+ * The same for somebody who may not see margins: only against the ROAS that the team set as its goal, because a margin must not leak
+ * through a sentence. null: the campaign has no goal, or no ads that could reach it.
+ */
+export function againstGoal(result: Result, campaign: Judged, goal: number | null): Advice | null {
+  const { roas, orders } = result
+  const first = beforeSales(result, campaign, roas == null || !goal || roas < goal)
+  if (first) return first
+  if (roas == null || !goal) return null
+  const words = { roas, need: goal }
+  if (campaign.status === 'ended') return roas < goal ? say('red', 'Ended with ROAS {roas}. Its goal was {need}.', words) : say('mint', 'Ended with ROAS {roas}, and its goal was {need}. Worth repeating.', words)
+  if (orders < FEW_ORDERS) return say('amber', 'Too early to say. Paid orders so far: {n}.', { n: orders })
+  return roas < goal ? say('red', 'Below its goal: ROAS {roas}, the goal is {need}. Change it or stop it.', words) : say('mint', 'Reaches its goal: ROAS {roas}, the goal is {need}.', words)
 }
 
 export const inSpan = (day: Day, span: Span) => day >= span.from && day <= span.to

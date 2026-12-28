@@ -244,6 +244,9 @@ export function dayRemarks(ctx: Pick<Ctx, 'app' | 'db' | 'brand' | 'now'>, span:
   return out
 }
 
+/** Said wherever a result counts products of which Executive does not know the cost. */
+export const withoutCost = ({ units, net }: { units: number; net: number }) => ({ text: units === 1 ? 'Product cost is missing for one sold product ({net}). The real result is lower.' : 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: { units, net } })
+
 /** Everything that somebody should know before they trust the number. `before` is the period that the page compares with. */
 export function remarksOf(ctx: Ctx, span: Span, book: Book, result: Result | null, sees: boolean, before: Span | null = null): Remark[] {
   const out = dayRemarks(ctx, span)
@@ -257,7 +260,7 @@ export function remarksOf(ctx: Ctx, span: Span, book: Book, result: Result | nul
     else if (fresh.state === 'part') out.push({ key: 'part', level: 'missing', text: 'Some parts could not be refreshed. Their older numbers are still used.', open: 'connection' })
     else if (fresh.at !== null && ctx.now - fresh.at > STALE) out.push({ key: 'old', level: 'missing', text: 'The numbers are older than 6 hours.', open: 'connection' })
   }
-  if (sees && result.no_cost?.units) out.push({ key: 'cost', level: 'missing', text: 'Product cost is missing for {units} sold products ({net}). The real result is lower.', vars: { units: result.no_cost.units, net: result.no_cost.net }, open: 'products' })
+  if (sees && result.no_cost?.units) out.push({ key: 'cost', level: 'missing', ...withoutCost(result.no_cost), open: 'products' })
   // What Executive itself says is missing. A gap without a month is there all the time, so it is only a note. Two of them are said more
   // exactly for this period: the day on which the sales start (above) and the payment fees (below).
   const gaps = ctx.db.all("SELECT * FROM ex_gaps WHERE (month = '' OR (month >= ? AND month <= ?)) AND brand_id IN (?, '') AND id NOT IN ('sales-history', 'payment-fees') ORDER BY month DESC, id", monthOf(known.from), monthOf(known.to), ctx.brand)
