@@ -1,9 +1,20 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
 import type { Row } from '../../core/db.ts'
+import { missing } from '../../core/errors.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
 import { isLinkCode, ownAddress, shopAddress, readWhatsApp, whatsAppAddress, withFields } from '../../../shared/links.ts'
 import { TOPIC, trackingUrl } from './links.ts'
+
+/**
+ * A campaign of this brand by its id or its code, or a refusal that does not tell whether it exists elsewhere. Everything that takes a
+ * campaign asks here, so that a wrong one is refused everywhere in the same words, and never answered like a campaign without sales.
+ */
+export function campaignRow(ctx: Pick<Ctx, 'db' | 'brand'>, id: string): Row {
+  const row = ctx.db.get('SELECT * FROM campaigns WHERE brand_id=? AND (id=? OR code=?)', ctx.brand, id, id.toUpperCase())
+  if (!row) throw missing('This campaign')
+  return row
+}
 
 /**
  * What /go/<code> on a website leads to, for the public feed. `site` is the website that asks. null means that there is no such link

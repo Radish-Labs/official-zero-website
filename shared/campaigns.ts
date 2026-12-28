@@ -107,12 +107,16 @@ export type CampaignEvent = { id: number; at: number; by: Stamp; action: string;
 export type CampaignPageData = {
   campaign: CampaignFull
   links: TrackLink[]
+  /** The posts closest to now, and how many there are in all. */
   posts: import('./posts.ts').PostCard[]
+  postCount: number
   pages: CampaignPage[]
   values: Values
   complete: boolean
   notes: Note[]
   advice: Advice | null
+  /** Products of other brands that people bought after a click on this campaign. They are not among its sales. */
+  others: { sold: number; orders: number } | null
   /** From a visit to a paid order, counted over the days for which both are known. null: there is no such day. */
   way: { days: { from: Day; to: Day } | null; values: Values }
   /** What the networks and ad accounts say themselves. Never added to confirmed sales. `typed` has the numbers of posts that somebody typed, at least in part. */

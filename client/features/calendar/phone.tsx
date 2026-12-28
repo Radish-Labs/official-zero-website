@@ -11,7 +11,7 @@ import type { PostCard } from '../../../shared/posts.ts'
 import { addDays, addMonths, clockOf, dayLabel, daysFrom, monthStart, weekStart, weekdayName, weekdayNames, type Day } from '../../../shared/time.ts'
 import { useAnchor } from './anchor.ts'
 import { calm } from './carry.tsx'
-import { AccountFilter, CampaignFilter } from './desk.tsx'
+import { AccountFilter, CampaignFilter, SearchAgain } from './desk.tsx'
 import { Item } from './item.tsx'
 import { Alert, Headline, StatusChips, Todo, startWords } from './lead.tsx'
 import { daysOfWeek, momentOf, weeksBetween } from './plan.ts'
@@ -158,10 +158,11 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
         <div className="pl-agenda" ref={agenda}>
           {filtered ? (
             <>
-              <div className="pl-found" role="status">
+              <div className={cx('pl-found', c.lost && 'is-lost')} role="status">
                 <span className="clip">
-                  <b>{c.total === null ? (c.search.error?.message ?? t('Searching…')) : foundWords(filters, c.total)}</b>
+                  <b>{c.lost ? c.search.error!.message : c.total === null ? t('Searching…') : foundWords(filters, c.total)}</b>
                 </span>
+                {c.lost && <SearchAgain calendar={c} />}
                 <Button small icon="close" onClick={c.clear}>
                   {t('Clear')}
                 </Button>
@@ -169,6 +170,7 @@ function Plan({ calendar: c }: { calendar: Calendar }) {
               {found.ahead.map((date) => section(date, c.days.get(date)!, true))}
               {found.ahead.length > 0 && found.past.length > 0 && <p className="pl-earlier">{t('Earlier')}</p>}
               {found.past.map((date) => section(date, c.days.get(date)!, true))}
+              {c.total !== null && c.found.length < c.total && <p className="pl-earlier">{t('Only the {n} posts closest to today are listed. Narrow the filter to see the others.', { n: c.found.length })}</p>}
               {c.total === 0 && <Empty small icon="search" title={t('No post fits these filters.')} />}
             </>
           ) : (

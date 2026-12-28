@@ -330,9 +330,10 @@ async function callTool(app: App, live: Live, id: Id, params: Json, version: str
 async function runTool(app: App, live: Live, tool: Tool, brand: BrandId | null, args: Json, version: string): Promise<Json> {
   const out = await tool.run(app.ctx(live.agent, brand ?? undefined), args)
   const pictures = out instanceof WithPictures ? out.pictures : []
-  let data = fit(out instanceof WithPictures ? out.data : out)
-  // Quotes and line breaks take more room in the text.
-  for (let max = LARGEST; size(data) + size(JSON.stringify(data)) > LARGEST_BOTH && max > 4000; ) data = fit(data, (max = Math.floor(max * 0.8)))
+  const whole = out instanceof WithPictures ? out.data : out
+  let data = fit(whole)
+  // Quotes and line breaks take more room in the text. Every try starts with the whole answer, so that the numbers of what is missing stay right.
+  for (let max = LARGEST; size(data) + size(JSON.stringify(data)) > LARGEST_BOTH && max > 4000; ) data = fit(whole, (max = Math.floor(max * 0.8)))
   return {
     content: [{ type: 'text', text: JSON.stringify(data) }, ...pictures.map((p) => ({ type: 'image', data: p.bytes.toString('base64'), mimeType: p.mime }))],
     // This field came with 2025-06-18.
@@ -386,32 +387,63 @@ function missingScope(app: App, live: Live, id: Id, tool: Tool): Done {
 
 const size = (value: unknown) => JSON.stringify(value).length
 
-/** Cuts the longest list, and then long texts, until the answer fits. It always says so, so a model never takes a part for the whole. */
+/** First only what is far too long gives way, and at last everything: lists above this part of an answer, and texts above this length. */
+const ROUNDS = [[1 / 3, 6000], [1 / 8, 1500], [0, 200]] as const
+
+/** Every list of an answer, also inside its parts, with the names that lead to it. */
+const listsIn = (part: unknown, name = ''): { name: string; rows: unknown[] }[] =>
+  Array.isArray(part)
+    ? [{ name, rows: part }, ...part.flatMap((one, i) => listsIn(one, `${name}[${i}]`))]
+    : isObject(part) ? Object.entries(part).flatMap(([key, one]) => listsIn(one, name ? `${name}.${key}` : key)) : []
+/** The place of the longest list that can still give something up, or -1. */
+function longestIn(data: Json, least: number): number {
+  const sizes = listsIn(data).map(({ rows }) => (rows.length > 1 ? size(rows) : 0))
+  const most = Math.max(0, ...sizes)
+  return most > least ? sizes.indexOf(most) : -1
+}
+
+/**
+ * Makes an answer fit. The longest list gives up its last rows until another one is the longest, so that no list disappears for the sake
+ * of the others, and then long texts are cut. It always says how much of what is missing, so a model never takes a part for the whole.
+ */
 export function fit(value: unknown, max = LARGEST): Json {
-  const data: Json = isObject(value) ? { ...value } : Array.isArray(value) ? { items: value } : value === undefined ? { ok: true } : { value }
-  if (size(data) <= max) return data
-  const lists = Object.entries(data).filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
-  const longest = lists.sort((a, b) => size(b[1]) - size(a[1]))[0]
-  if (longest && size(longest[1]) > max / 3) {
-    const [key, all] = longest
-    let keep = all.length
-    while (keep > 1 && size({ ...data, [key]: all.slice(0, keep) }) > max - 300) keep = Math.floor(keep * 0.8)
-    if (keep < all.length) {
-      data[key] = all.slice(0, keep)
-      // The next page would start behind the ones that were cut here.
-      const paged = 'next_cursor' in data
-      if (paged) data.next_cursor = null
-      data.there_is_more = `Only the first ${keep} of ${all.length} ${key} are shown, because the answer would be too long. ${paged ? `Ask again with limit ${keep} and go on from there.` : 'Use a filter or a smaller limit to see the rest.'}`
+  const whole: Json = isObject(value) ? value : Array.isArray(value) ? { items: value } : value === undefined ? { ok: true } : { value }
+  if (size(whole) <= max) return whole
+  /** Has fewer rows, but whole texts. What is shown has the same lists in the same order. */
+  const data: Json = JSON.parse(JSON.stringify(whole))
+  const cut: Cut = new Map()
+  let texts = Infinity
+  let shown = sayMissing(data, cut, texts)
+  for (const [share, length] of ROUNDS) {
+    for (let place; size(shown) > max && (place = longestIn(shown, max * share)) >= 0; shown = sayMissing(data, cut, texts)) {
+      const { name, rows } = listsIn(data)[place]
+      const of = cut.get(name)?.of ?? rows.length
+      rows.length = Math.floor(rows.length * 0.8)
+      cut.set(name, { kept: rows.length, of })
     }
+    if (size(shown) <= max) return shown
+    texts = length
+    shown = sayMissing(data, cut, texts)
   }
-  for (let longestText = 6000; size(data) > max && longestText >= 200; longestText = Math.floor(longestText / 2)) {
-    for (const [key, one] of Object.entries(data)) data[key] = shorten(one, longestText)
-    data.there_is_more ??= 'Long texts in this answer were cut. Open one item to read it in full.'
-  }
-  return size(data) <= max ? data : { there_is_more: 'This answer is too long to show. Use a filter or a smaller limit.' }
+  return size(shown) <= max ? shown : { there_is_more: 'This answer is too long to show. Use a filter or a smaller limit.' }
+}
+type Cut = Map<string, { kept: number; of: number }>
+function sayMissing(data: Json, cut: Cut, texts: number): Json {
+  const shown = shorten(data, texts) as Json
+  // The next page would start behind the rows that were cut here.
+  const page = 'next_cursor' in data ? [...cut].find(([name]) => name in data)?.[1] : undefined
+  const there_is_more = [
+    data.there_is_more,
+    'The whole answer would be too long.',
+    ...[...cut].map(([name, { kept, of }]) => `Only the first ${kept} of ${of} ${name} are shown, ${of - kept} are missing.`),
+    size(shown) < size(data) && 'Long texts were cut, and each one says how much of it is missing.',
+    page ? `Ask again with limit ${page.kept} and go on from there.` : 'Ask for fewer days, use a filter or a smaller limit, or open one item to see the rest.',
+  ].filter(Boolean).join(' ')
+  return { ...shown, ...(page ? { next_cursor: null } : {}), there_is_more }
 }
 function shorten(value: unknown, max: number): unknown {
-  if (typeof value === 'string') return value.length > max ? value.slice(0, max) + '…' : value
+  // Saying what is missing takes room as well, so a text that is only a little longer stays whole.
+  if (typeof value === 'string') return value.length > max + 40 ? `${value.slice(0, max)}… (${value.length - max} more characters)` : value
   if (Array.isArray(value)) return value.map((one) => shorten(one, max))
   if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shorten(v, max)]))
   return value

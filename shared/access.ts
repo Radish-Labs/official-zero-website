@@ -38,8 +38,8 @@ export type Scope =
 export const SCOPES: { id: Scope; label: string; about: string; need: Need }[] = [
   { id: 'read', label: 'Look at posts, campaigns, pages and results', about: 'Needed for everything else', need: 'view' },
   { id: 'content.write', label: 'Write and revise posts', about: 'They always come back to a person for review', need: 'create' },
-  { id: 'assets.write', label: 'Add photos and videos to the library', about: 'Up to 1 GB a file', need: 'create' },
-  { id: 'campaigns.write', label: 'Create campaigns and tracking links', about: 'Budgets are plans. Nothing is bought', need: 'create' },
+  { id: 'assets.write', label: 'Add photos and videos to the library', about: 'And change their names, descriptions and tags. Up to 1 GB a file', need: 'create' },
+  { id: 'campaigns.write', label: 'Create campaigns and tracking links', about: 'Also gives an order without a link to its campaign. Budgets are plans, nothing is bought', need: 'create' },
   { id: 'pages.write', label: 'Write landing pages and articles', about: 'A person approves before anything goes online', need: 'create' },
   { id: 'live.write', label: 'Plan live streams', about: 'It cannot start or stop a broadcast', need: 'create' },
   { id: 'metrics.write', label: 'Save own numbers and formulas', about: 'Numbers you read out to it, and formulas over what is there', need: 'create' },

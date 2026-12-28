@@ -57,7 +57,7 @@ const defs = {
   checkouts: { label: 'Checkouts', about: 'Visits in which somebody finished the checkout form and an order was made. It is not paid yet.', unit: 'number', sum: 'add', good: 'up', from: 'site' },
   handoffs: { label: 'Handed over', about: 'Clicks that left for a marketplace or WhatsApp. What people buy there cannot be traced back to the click, so this is never a sale.', unit: 'number', sum: 'add', good: 'up', from: 'site' },
 
-  orders: { label: 'Paid orders', about: 'Website orders that are paid, confirmed by Executive.', unit: 'number', sum: 'add', good: 'up', from: 'executive' },
+  orders: { label: 'Paid orders', about: 'Website orders that are paid, confirmed by Executive. An order with products of two brands counts for both, so brands cannot be added up.', unit: 'number', sum: 'add', good: 'up', from: 'executive' },
   new_customers: { label: 'New customers', about: 'Paid orders that were the first of that customer. Website orders have no phone number, so most are matched by name and this is an estimate.', unit: 'number', sum: 'add', good: 'up', from: 'executive' },
   repeat_customers: { label: 'Repeat orders', about: 'Paid orders of somebody who bought before, matched by phone or by name.', unit: 'number', sum: 'add', good: 'up', from: 'executive' },
   net_sales: { label: 'Net sales', about: 'What we receive for the products after discounts, vouchers, marketplace fees and refunds. Shipping is not included.', unit: 'idr', sum: 'add', good: 'up', from: 'executive' },

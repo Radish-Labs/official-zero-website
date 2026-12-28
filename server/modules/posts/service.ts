@@ -8,7 +8,7 @@ import { blocks, boardStatus, isChanged, stands, type BoardStatus, type PostCard
 import { asTyped, autoName } from '../../../shared/compose.ts'
 import { isDay, at, addDays, MINUTE, DAY } from '../../../shared/time.ts'
 import * as delivery from '../publish/facade.ts'
-import { linkOf } from '../campaigns/facade.ts'
+import { campaignRow, linkOf } from '../campaigns/facade.ts'
 import { trackingUrl } from '../campaigns/links.ts'
 
 type Versioned = { version: number }
@@ -126,9 +126,12 @@ export function toCard(row: Row): PostCard {
 /** Which posts somebody wants to see. `account` is one account or a whole network, `campaign` an id or a code. */
 export type Narrow = { board?: BoardStatus; account?: string; campaign?: string; q?: string }
 
-const WORDS = "lower(p.title || ' ' || p.caption || ' ' || p.id || ' ' || a.handle || ' ' || a.platform || ' ' || coalesce(k.code || ' ' || k.name, ''))"
-/** The one rule for what a filter lets through. The calendar, its numbers, the review and the apps all search with it. Every word has to be there. */
-function narrow({ board, account, campaign, q }: Narrow): { sql: string; values: string[] } {
+const WORDS = "lower(p.title || ' ' || p.caption || ' ' || a.handle || ' ' || a.platform || ' ' || coalesce(k.code || ' ' || k.name, ''))"
+/**
+ * The one rule for what a filter lets through. The calendar, its numbers, the review and the apps all search with it. Every word has to be
+ * there. The id of a post counts only as a whole: each one starts with “po_”, and PO is what shops call an order in advance.
+ */
+function narrow(ctx: Pick<Ctx, 'db' | 'brand'>, { board, account, campaign, q }: Narrow): { sql: string; values: string[] } {
   const where: string[] = []
   const values: string[] = []
   const add = (sql: string, ...v: string[]) => {
@@ -141,8 +144,8 @@ function narrow({ board, account, campaign, q }: Narrow): { sql: string; values:
   else if (board === 'approved') add("p.status = 'approved' AND p.delivery = 'none'")
   else if (board) add("p.status = ? AND p.delivery <> 'live'", board)
   if (account) add('(p.account_id = ? OR a.platform = ?)', account, account)
-  if (campaign) add('(p.campaign_id = ? OR k.code = ?)', campaign, campaign)
-  for (const word of (q ?? '').slice(0, 200).normalize('NFC').split(/\s+/).filter(Boolean)) add(`instr(${WORDS}, lower(?)) > 0`, word)
+  if (campaign) add('p.campaign_id = ?', campaignRow(ctx, campaign).id)
+  for (const word of (q ?? '').slice(0, 200).normalize('NFC').split(/\s+/).filter(Boolean)) add(`(instr(${WORDS}, lower(?)) > 0 OR p.id = ?)`, word, word)
   return { sql: where.join(''), values }
 }
 
@@ -155,7 +158,7 @@ export function board(ctx: Ctx, { from: first, to: last, ...filter }: { from: st
   check(isDay(first) && isDay(last) && first <= last && at(last) - at(first) <= 400 * DAY, 'Choose a shorter period.')
   const from = at(first)
   const to = at(addDays(last, 1))
-  const { sql, values } = narrow(filter)
+  const { sql, values } = narrow(ctx, filter)
   const order = 'ORDER BY coalesce(p.live_at, p.scheduled_at), p.id'
   const posts = ctx.db
     .all(`${CARD}${sql} AND (p.scheduled_at IS NULL AND p.delivery <> 'live' OR coalesce(p.live_at, p.scheduled_at) >= ? AND coalesce(p.live_at, p.scheduled_at) < ?) ${order}`, ctx.brand, ...values, from, to)
@@ -184,7 +187,7 @@ function groups(ctx: Ctx): { account: string; campaign: { id: string; code: stri
 /** How many posts there are of each status. The status of the filter does not count here, because this is what somebody chooses from. */
 export function counts(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, filter: Narrow = {}) {
   const out: Record<BoardStatus, number> & { changed: number; missed: number } = { draft: 0, review: 0, sent_back: 0, hold: 0, approved: 0, scheduled: 0, live: 0, failed: 0, changed: 0, missed: 0 }
-  const { sql, values } = narrow({ ...filter, board: undefined })
+  const { sql, values } = narrow(ctx, { ...filter, board: undefined })
   for (const row of ctx.db.all(
     `SELECT p.status, p.delivery, count(*) AS n, sum(p.seen_revision > 0 AND p.revision > p.seen_revision AND p.status <> 'approved') AS changed,
        sum(p.status = 'approved' AND p.delivery = 'none' AND p.scheduled_at < ?) AS missed
@@ -200,12 +203,13 @@ export function counts(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, filter: Narrow = 
   return out
 }
 
-export type PostFilter = Narrow & { from?: string; to?: string; before?: number; limit?: number; order?: 'time' | 'new' }
+/** `near` starts with the posts closest to now, so that a list which has to end somewhere leaves out what is long over. */
+export type PostFilter = Narrow & { from?: string; to?: string; before?: number; limit?: number; order?: 'time' | 'new' | 'near' }
 
 export function listPosts(ctx: Ctx, input: PostFilter = {}) {
   guard(ctx, 'view', 'read')
   const limit = Math.min(200, input.limit ?? 50)
-  const { sql, values } = narrow(input)
+  const { sql, values } = narrow(ctx, input)
   const where: string[] = []
   const when: number[] = []
   const add = (sql: string, moment: number) => {
@@ -215,8 +219,10 @@ export function listPosts(ctx: Ctx, input: PostFilter = {}) {
   if (input.from) add('coalesce(p.live_at, p.scheduled_at) >= ?', at(input.from))
   if (input.to) add('coalesce(p.live_at, p.scheduled_at) < ?', at(addDays(input.to, 1)))
   if (input.before) add('p.created_at < ?', input.before)
-  const order = input.order === 'new' ? 'p.created_at DESC, p.id' : 'p.scheduled_at IS NULL, coalesce(p.live_at, p.scheduled_at), p.id'
-  const rows = ctx.db.all(`${CARD}${sql}${where.join('')} ORDER BY ${order} LIMIT ?`, ctx.brand, ...values, ...when, limit + 1)
+  const near = input.order === 'near'
+  const time = 'coalesce(p.live_at, p.scheduled_at)'
+  const order = input.order === 'new' ? 'p.created_at DESC, p.id' : near ? `${time} IS NULL, abs(${time} - ?), p.id` : `p.scheduled_at IS NULL, ${time}, p.id`
+  const rows = ctx.db.all(`${CARD}${sql}${where.join('')} ORDER BY ${order} LIMIT ?`, ctx.brand, ...values, ...when, ...(near ? [ctx.now] : []), limit + 1)
   return { items: rows.slice(0, limit).map(toCard), more: rows.length > limit }
 }
 
@@ -225,7 +231,7 @@ export function listPosts(ctx: Ctx, input: PostFilter = {}) {
  * start of each caption, so with words it also hears which of all the posts hold them.
  */
 export function findPosts(ctx: Ctx, input: PostFilter) {
-  const { sql, values } = narrow({ ...input, board: undefined })
+  const { sql, values } = narrow(ctx, { ...input, board: undefined })
   return {
     ...listPosts(ctx, input),
     counts: counts(ctx, input),
@@ -337,12 +343,7 @@ const saveRevision = (ctx: Ctx, id: string, revision: number, digest: string, co
     id, revision, ctx.brand, digest, JSON.stringify(content), JSON.stringify(stampOf(ctx.actor)), text, ctx.now,
   )
 
-function campaignFor(ctx: Ctx, id: string | null | undefined): string | null {
-  if (!id) return null
-  const row = ctx.db.get('SELECT id FROM campaigns WHERE (id=? OR code=?) AND brand_id=?', id, id.toUpperCase(), ctx.brand)
-  if (!row) throw missing('This campaign')
-  return row.id
-}
+const campaignFor = (ctx: Ctx, id: string | null | undefined): string | null => (id ? campaignRow(ctx, id).id : null)
 
 function readTime(ctx: Ctx, value: number | null | undefined): number | null {
   if (value == null) return null

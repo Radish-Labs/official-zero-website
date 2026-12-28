@@ -1,10 +1,11 @@
 import type { App } from '../../core/app.ts'
 import type { Ctx } from '../../core/ctx.ts'
+import { wib } from '../../core/tools.ts'
 import { s, type Schema } from '../../../shared/schema.ts'
 import { GOALS, PLACEMENTS, type CampaignCard, type CampaignPageData, type Note, type TrackLink } from '../../../shared/campaigns.ts'
 import { PLATFORM_IDS } from '../../../shared/platforms.ts'
 import * as campaigns from './service.ts'
-import { campaignRow } from './service.ts'
+import { campaignRow } from './facade.ts'
 import { sayFilled } from '../profit/facade.ts'
 
 const campaign = s.text(60, 'The id or the code of the campaign, for example ZERO-0012')
@@ -66,15 +67,19 @@ const brief = (link: TrackLink) => ({
 })
 const said = (notes: Note[] = []) => notes.map((n) => sayFilled(n.text, n.vars))
 const recommended = (advice: CampaignCard['advice']) => (advice ? { recommendation: sayFilled(advice.text, advice.vars) } : {})
+const dated = <T extends { updatedAt: number }>(c: T) => ({ ...c, updatedAt: wib(c.updatedAt) })
 const whole = (data: CampaignPageData) => ({
-  ...data.campaign,
+  ...dated(data.campaign),
+  createdAt: wib(data.campaign.createdAt),
   links: data.links.map(brief),
-  posts: data.posts.map((p) => ({ id: p.id, title: p.title, platform: p.platform, status: p.board, scheduledAt: p.scheduledAt, liveAt: p.liveAt })),
+  posts: data.posts.map((p) => ({ id: p.id, title: p.title, platform: p.platform, status: p.board, scheduledAt: wib(p.scheduledAt), liveAt: wib(p.liveAt) })),
+  ...(data.postCount > data.posts.length ? { all_posts: data.postCount, more_posts: 'These are the posts closest to today. posts_list finds the others, with this campaign and a from and to date.' } : {}),
   pages: data.pages,
   period: data.span,
   confirmed_results: data.values,
   results_complete: data.complete,
   ...recommended(data.advice),
+  ...(data.others ? { also_sold_for_other_brands: data.others } : {}),
   notes: said(data.notes),
   from_visit_to_order: data.way,
   platform_estimates: { from_ad_accounts: data.estimates.ads, from_posts: data.estimates.posts, ...(data.estimates.typed.length ? { typed_by_hand: data.estimates.typed } : {}), note: 'What the networks say themselves. These are not confirmed orders and must not be added to them.' },
@@ -97,7 +102,7 @@ export function campaignTools(app: App) {
       input: s.object({ from: s.day(), to: s.day(), status: s.pick(['draft', 'active', 'paused', 'ended']), q: s.text(80, 'Part of the name or code'), archived: s.bool('Show archived campaigns instead') }),
       run: (ctx: Ctx, args) => {
         const list = campaigns.listCampaigns(ctx, args)
-        return { ...list, items: list.items.map(({ advice, ...c }) => ({ ...c, notes: said(c.notes), ...recommended(advice) })), notes: said(list.notes) }
+        return { ...list, items: list.items.map(({ advice, ...c }) => ({ ...dated(c), notes: said(c.notes), ...recommended(advice) })), notes: said(list.notes), fresh: { ...list.fresh, at: wib(list.fresh.at) } }
       },
     },
     {
@@ -141,6 +146,22 @@ export function campaignTools(app: App) {
           if (status && campaignRow(ctx, id).status !== status) next = campaigns.setStatus(ctx, id, { version: next?.campaign.version ?? version, status })
           return whole(next ?? campaigns.getCampaign(ctx, id))
         }),
+    },
+    {
+      name: 'campaigns_archive',
+      title: 'Put a campaign away',
+      description:
+        'Takes a campaign that is over, or that was made by mistake, off the list. Nothing is deleted: its code, links and results stay, links that people already have keep working, and archived: false brings it back. A campaign that is still running is refused. End it first with campaigns_change, but only when the person wants that.',
+      scope: 'campaigns.write',
+      need: 'create',
+      brand: 'one',
+      readOnly: false,
+      destructive: true,
+      input: s.object({ campaign, version: s.int(1, 1e9, 'The version from campaigns_get'), archived: s.bool('false brings it back. true when you leave it out') }, ['campaign', 'version']),
+      run: (ctx: Ctx, { campaign: id, version, archived = true }) => {
+        const c = campaigns.archiveCampaign(ctx, id, { version, archived }).campaign
+        return { id: c.id, code: c.code, name: c.name, status: c.status, archived: c.archived, version: c.version }
+      },
     },
     {
       name: 'links_create',

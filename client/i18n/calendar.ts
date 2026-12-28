@@ -74,6 +74,7 @@ export const calendar: Record<string, string> = {
   'Show': 'Tampilkan',
   'Search': 'Cari',
   'Searching…': 'Mencari…',
+  'Only the {n} posts closest to today are listed. Narrow the filter to see the others.': 'Hanya {n} posting terdekat dengan hari ini yang tampil. Persempit filter untuk melihat sisanya.',
   'Account': 'Akun',
   'Campaign': 'Kampanye',
   'All accounts': 'Semua akun',

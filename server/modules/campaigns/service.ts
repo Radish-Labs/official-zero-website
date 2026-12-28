@@ -7,6 +7,7 @@ import { readPeriod } from '../../core/period.ts'
 import { listPosts } from '../posts/service.ts'
 import * as metrics from '../metrics/facade.ts'
 import * as profit from '../profit/facade.ts'
+import { campaignRow } from './facade.ts'
 import { approvedUses } from './leads.ts'
 import { TOPIC, destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
 import { BRANDS } from '../../../shared/brands.ts'
@@ -23,12 +24,6 @@ const RICH = 100_000_000_000
 
 /* ---- Rows ---- */
 
-/** A campaign of this brand by its id or its code, or a refusal that does not tell whether it exists elsewhere. */
-export function campaignRow(ctx: Pick<Ctx, 'db' | 'brand'>, id: string): Row {
-  const row = ctx.db.get('SELECT * FROM campaigns WHERE brand_id=? AND (id=? OR code=?)', ctx.brand, id, id.toUpperCase())
-  if (!row) throw missing('This campaign')
-  return row
-}
 function current(ctx: Ctx, id: string, version: number): Row {
   const row = campaignRow(ctx, id)
   if (row.version !== version) throw new Problem(409, 'Somebody changed this campaign in the meantime. Look at it again first.', {}, 'stale')
@@ -219,6 +214,7 @@ function resultsFor(ctx: Ctx, span: Span) {
       const gaps = [...money.notes, ...(links.length ? visits : [])]
       return { values, complete: !gaps.length, notes: money.known && values.ad_spend == null ? [...gaps, NO_SPEND] : gaps, advice: money.advice ?? null }
     },
+    others: (id: string): CampaignPageData['others'] => all.money.get(id)!.others ?? null,
     way: (id: string, links: Row[]): CampaignPageData['way'] => {
       const { visits = null, carts = null, checkouts = null, orders = null } = campaignIn(same, id, links)
       return { days, values: { visits, carts, checkouts, orders } }
@@ -271,15 +267,15 @@ function landingOf(ctx: Ctx, row: Row): CampaignFull['landing'] {
 /** Everything about one campaign. Without a period: from its first day until today. */
 export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: string } = {}): CampaignPageData {
   guard(ctx, 'view', 'read')
-  const row = ctx.db.get(`${CARD} AND (c.id=? OR c.code=?)`, ctx.brand, id, id.toUpperCase())
-  if (!row) throw missing('This campaign')
+  const row = ctx.db.get(`${CARD} AND c.id=?`, ctx.brand, campaignRow(ctx, id).id)!
   const made = dayOf(row.created_at)
   const start = [row.starts_on && row.starts_on < made ? row.starts_on : made, input.to || today(ctx)].sort()[0]
   const oldest = addDays(today(ctx), 1 - LONGEST)
   const span = readPeriod({ from: input.from || (start < oldest ? oldest : start), to: input.to }, ctx.now, LONGEST)
   const links = linkRows(ctx, 'l.campaign_id=? ORDER BY l.status, l.created_at, l.rowid', row.id)
   const results = resultsFor(ctx, span)
-  const posts = listPosts(ctx, { campaign: row.id, limit: 60, order: 'time' }).items
+  // The page lists the posts closest to now. What the networks say is about all of them.
+  const all = ctx.db.all<{ id: string }>('SELECT id FROM posts WHERE campaign_id=? AND brand_id=? AND deleted_at IS NULL', row.id, ctx.brand).map((p) => p.id)
   return {
     campaign: {
       ...toCard(row),
@@ -292,11 +288,13 @@ export function getCampaign(ctx: Ctx, id: string, input: { from?: string; to?: s
       createdAt: row.created_at,
     },
     links: links.map((link) => ({ ...toLink(ctx, link), values: results.link(link) })),
-    posts,
+    posts: listPosts(ctx, { campaign: row.id, limit: 60, order: 'near' }).items,
+    postCount: all.length,
     pages: pagesOf(ctx, row.id),
     ...results.campaign(row.id, links),
+    others: results.others(row.id),
     way: results.way(row.id, links),
-    estimates: estimatesOf(ctx, row.id, posts.map((p) => p.id), span),
+    estimates: estimatesOf(ctx, row.id, all, span),
     costs: costsOf(ctx, row, span),
     activity: activityOf(ctx, row.id),
     span,
@@ -395,11 +393,12 @@ export function destinations(ctx: Ctx) {
 export function listLinks(ctx: Ctx, input: { campaignId?: string; accountId?: string; q?: string; off?: boolean } = {}) {
   guard(ctx, 'view', 'read')
   const q = (input.q ?? '').trim().toLowerCase()
+  const campaign: string = input.campaignId ? campaignRow(ctx, input.campaignId).id : ''
   const rows = linkRows(
     ctx,
-    `c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=? OR c.code=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
+    `c.archived_at IS NULL AND (? OR l.status='active') AND (?='' OR c.id=?) AND (?='' OR l.account_id=?) AND (?='' OR instr(lower(l.label || ' ' || l.code || ' ' || c.name || ' ' || c.code), ?) > 0)
      ORDER BY c.status='ended', l.created_at DESC, l.rowid DESC LIMIT 200`,
-    input.off ? 1 : 0, input.campaignId ?? '', input.campaignId ?? '', (input.campaignId ?? '').toUpperCase(), input.accountId ?? '', input.accountId ?? '', q, q,
+    input.off ? 1 : 0, campaign, campaign, input.accountId ?? '', input.accountId ?? '', q, q,
   )
   return { items: rows.map((row) => toLink(ctx, row)) }
 }

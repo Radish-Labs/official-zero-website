@@ -11,7 +11,7 @@ import * as lives from './service.ts'
 import { resultValues } from './routes.ts'
 
 /**
- * Lives for Claude and ChatGPT: they can plan, prepare and write down results. There is no tool that makes, starts or ends a live
+ * Lives for Claude and ChatGPT: they can plan, prepare, take back a plan and write down results. There is no tool that makes, starts or ends a live
  * at a platform, connects an account, ticks a personal check or reads a stream key, and the service functions refuse them as well.
  */
 const moment = (ms: number | null) => (ms === null ? null : `${dayOf(ms)}T${clockOf(ms)}`)
@@ -77,7 +77,7 @@ const words = {
   startsAt: when,
   minutes: s.int(5, 720, 'Planned length in minutes'),
   host: s.text(80, 'Who presents'),
-  campaignId: s.orNull(s.text(40, 'Campaign id from campaigns_list')),
+  campaignId: s.orNull(s.text(40, 'The id or the code of a campaign, for example ZERO-0012')),
   rundown: s.list(s.object({ minute: s.int(0, 719, 'Minutes after the start'), what: s.text(200, 'What happens'), product: s.text(40, 'Product code, when one is shown') }, ['minute', 'what']), 60, 'The whole rundown in order. It replaces the old one'),
   checks: s.list(s.text(120), 30, 'The whole personal checklist, one short point each. Points with the same words keep their tick'),
 }
@@ -125,10 +125,18 @@ export function liveTools(app: App) {
     {
       name: 'live_change',
       title: 'Change a planned live stream',
-      description: 'Changes the plan, the words, the rundown or the points of the checklist. Send only what changes, with the version that you read. Once a live exists at YouTube or Facebook, only a person can change its title, description or time. This tool cannot tick points, start, end or cancel a live.',
+      description: 'Changes the plan, the words, the rundown or the points of the checklist. Send only what changes, with the version that you read. Once a live exists at YouTube or Facebook, only a person can change its title, description or time. This tool cannot tick points, start or end a live. To take one off the plan use live_cancel.',
       scope: 'live.write', need: 'create', brand: 'one', readOnly: false, destructive: true,
       input: s.object({ id: s.id('The id from live_list'), version: s.int(1, 1e9, 'The version from live_get'), ...words }, ['id', 'version']),
       run: async (ctx, { id, ...args }) => full(app, await lives.changeLive(ctx, id, input(args))),
+    },
+    {
+      name: 'live_cancel',
+      title: 'Cancel a planned live stream',
+      description: 'Takes a live stream off the plan, when the person asks for it or when you planned it by mistake. It stays in the list as cancelled and cannot come back, so use live_change for another time or other words. Once a live exists at YouTube or Facebook, or its time has come, only a person can cancel it, in the dashboard.',
+      scope: 'live.write', need: 'create', brand: 'one', readOnly: false, destructive: true,
+      input: s.object({ id: s.id('The id from live_list'), version: s.int(1, 1e9, 'The version from live_get') }, ['id', 'version']),
+      run: async (ctx, { id, version }) => full(app, await lives.cancelLive(ctx, id, { version })),
     },
     {
       name: 'live_results_add',

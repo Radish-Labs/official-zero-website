@@ -19,7 +19,7 @@ A number is the same on every page, in the files and for connected apps: the ove
 2. The website keeps the last link of a visitor for 30 days, together with the first one. Coming back directly, through a bookmark or a search does not erase it. Opening another campaign link replaces it.
 3. The codes travel with the checkout into Executive and stay with the order. **Only a paid order counts.** Orders that nobody paid are never sales. The website itself only knows that an order was made, not whether it was paid, so what it counts is called a checkout everywhere, also in the list of pages.
 4. The 30 days run from opening the link to sending the order, not to the payment.
-5. Without a usable link code, the campaign code in the address counts. Without that, a manager can give the order to a campaign by hand, with a note. Such orders are marked.
+5. Without a usable link code, the campaign code in the address counts. Without that, anybody who may write for the brand can give the order to a campaign by hand, with a note, and so can Claude when it was allowed to create campaigns. Such orders are marked, and the history says who did it.
 6. Everything else is **Unassigned**. It stays visible and is never spread over the campaigns.
 
 The links of a campaign can add up to fewer orders than the campaign itself. Some orders came with the campaign code alone or were given to it by hand; the campaign page says how many.
@@ -35,7 +35,7 @@ Not counted as a sale:
 
 A campaign gets credit only for products of **its own brand**. When a ZERO campaign brings an order with one ZERO and one ZFIT product, the ZERO product counts for the campaign, and the ZFIT product counts for ZFIT. The campaign page mentions it as “also sold for other brands”.
 
-On the page of all brands such an order counts for both brands, and once in the total. Sales and costs that belong to no brand have a column of their own there, so every row adds up.
+On the page of all brands such an order counts for both brands, and once in the total. That is why nobody should add up the orders of the brands by hand, and connected apps are told so. Sales and costs that belong to no brand have a column of their own there, so every row adds up.
 
 ### Refunds
 

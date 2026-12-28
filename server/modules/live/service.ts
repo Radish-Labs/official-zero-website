@@ -5,6 +5,7 @@ import { json, type Row } from '../../core/db.ts'
 import { newId } from '../../core/ids.ts'
 import { unseal } from '../../core/seal.ts'
 import { assetRow } from '../media/service.ts'
+import { campaignRow } from '../campaigns/facade.ts'
 import { shortUrl } from '../campaigns/links.ts'
 import { isPlatform, PLATFORMS } from '../../../shared/platforms.ts'
 import {
@@ -325,8 +326,7 @@ function cleaned(ctx: Ctx, platform: LivePlatform, input: Partial<PlanInput>, be
     out.privacy = privacy
   }
   if (input.campaignId !== undefined) {
-    if (input.campaignId) check(ctx.db.get('SELECT 1 FROM campaigns WHERE id=? AND brand_id=?', input.campaignId, ctx.brand), 'This campaign does not belong to this brand.', 404, {}, 'missing')
-    out.campaign_id = input.campaignId || null
+    out.campaign_id = input.campaignId ? campaignRow(ctx, input.campaignId).id : null
   }
   if (input.linkId !== undefined) {
     if (input.linkId) check(ctx.db.get('SELECT 1 FROM links WHERE id=? AND brand_id=?', input.linkId, ctx.brand), 'This link does not belong to this brand.', 404, {}, 'missing')
@@ -516,12 +516,13 @@ export function resetClock(ctx: Ctx, id: string): LiveFull {
 
 /* ---- Cancelling ---- */
 
+/** An app only takes back a plan. What a platform has is public, and once its time has come somebody may be on air without telling us. */
 export async function cancelLive(ctx: Ctx, id: string, input: { version: number }): Promise<LiveFull> {
-  guard(ctx, 'create')
-  requirePerson(ctx.actor)
+  guard(ctx, 'create', 'live.write')
   const live = currentLive(ctx, id, input.version)
   check(live.state !== 'live' && !(live.started_at && !live.ended_at), 'This live is running. End it instead.', 409)
   check(['planned', 'created', 'ready', 'failed'].includes(live.state), 'This live is over.', 409)
+  if (atPlatform(live) || live.state !== 'planned' || live.starts_at <= ctx.now) requirePerson(ctx.actor)
   if (atPlatform(live)) {
     guard(ctx, 'approve')
     await removeAtPlatform(ctx, live)

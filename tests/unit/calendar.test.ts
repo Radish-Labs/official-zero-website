@@ -131,6 +131,26 @@ describe('the answer for the calendar', () => {
     assert.deepEqual(found('produknya mangga'), [], 'and all of them')
     assert.deepEqual(found(post.id), [post.id])
   })
+  it('does not take the start of every id for the word PO', async () => {
+    const own = await open(NOW)
+    const ctx = own.ctx('zero', 'approver')
+    const found = (q: string) => posts.findPosts(ctx, { q, limit: 200 }).items.map((p) => p.id)
+    const before = found('PO')
+    const [first, ...rest] = posts.listPosts(ctx, { limit: 200 }).items.filter((p) => !before.includes(p.id))
+    assert.ok(rest.length > before.length, `${before.length} posts`)
+    own.app.db.run("UPDATE posts SET title='PO Lebaran dibuka' WHERE id=?", first.id)
+    assert.deepEqual(found('po').sort(), [...before, first.id].sort())
+    assert.deepEqual(found('po_'), [])
+  })
+  it('keeps the posts closest to now when a list has to end somewhere', () => {
+    const ctx = kit.ctx('zero', 'approver')
+    const away = (p: { liveAt: number | null; scheduledAt: number | null }) => Math.abs((p.liveAt ?? p.scheduledAt ?? Infinity) - NOW)
+    const all = posts.listPosts(ctx, { limit: 200 }).items
+    const { items, more } = posts.listPosts(ctx, { order: 'near', limit: 12 })
+    assert.equal(more, true)
+    assert.deepEqual(items.map(away), all.map(away).sort((a, b) => a - b).slice(0, 12))
+    assert.ok(items.some((p) => p.board === 'live') && items.some((p) => p.board !== 'live'), 'before now and after it')
+  })
   it('counts and lists by one rule, and the page agrees for everything that a card knows', async () => {
     const own = await open(NOW)
     const ctx = own.ctx('zero', 'approver')
@@ -139,6 +159,10 @@ describe('the answer for the calendar', () => {
     own.app.db.run("UPDATE posts SET title='Rasa KAFÉ di rumah' WHERE id=?", posts.listPosts(ctx, { limit: 1 }).items[0].id)
     const all = posts.listPosts(ctx, { limit: 200 })
     assert.equal(all.more, false)
+    const ids = (filter: Parameters<typeof posts.listPosts>[1]) => posts.listPosts(ctx, { ...filter, limit: 200 }).items.map((p) => p.id).sort()
+    // The words of a campaign, in its name and in its code, lead to its posts.
+    assert.deepEqual(ids({ q: code.toLowerCase() }), ids({ campaign: id }))
+    assert.deepEqual(ids({ q: `${name} ${code}` }), ids({ campaign: id }))
     const filters = [{}, { account: kit.account('zero', 'tiktok') }, { account: 'instagram' }, { campaign: id }, { campaign: code }, { q: name }, { q: 'kopi' }, { q: 'zerofoods.demo' }, { q: 'tiktok kopi' }, { q: 'KAFÉ' }, { account: 'instagram', campaign: code, q: 'gula' }]
     for (const filter of filters) {
       const words = JSON.stringify(filter)

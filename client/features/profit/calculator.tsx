@@ -24,7 +24,7 @@ export function Calculator({ page, close }: { page: ProfitPage; close: () => voi
       <div className="pf-calc">
         <div className="stack">
           <MoneyField label={t('Net sales per order')} value={price} onChange={setPrice} hint={start.price != null ? t('In this period a website order brought {amount}.', { amount: idr(start.price) }) : undefined} />
-          <MoneyField label={t('Product cost and packing per order')} value={cost} onChange={setCost} hint={start.cost != null ? t('In this period it was {amount}.', { amount: idr(start.cost) }) : t('Not known from this period.')} />
+          <MoneyField label={t('Product cost, packing and payment fee per order')} value={cost} onChange={setCost} hint={start.cost != null ? t('In this period it was {amount}.', { amount: idr(start.cost) }) : t('Not known from this period.')} />
           <MoneyField label={t('Ads and other campaign costs')} value={spend} onChange={setSpend} hint={start.spend != null ? t('All campaigns of this period cost {amount}.', { amount: idr(start.spend) }) : undefined} />
           <TextField label={t('Orders you expect')} value={text} onChange={setText} inputMode="numeric" mono placeholder={t('if you want')} wrong={text && orders === null ? t('Write a whole number.') : null} />
         </div>
