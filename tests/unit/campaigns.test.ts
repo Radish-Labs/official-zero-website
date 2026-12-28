@@ -680,6 +680,9 @@ describe('the demo', () => {
     assert.equal(c.links.find((l) => l.id === linkId('zero_kopi_bio'))?.code, LINK_CODE.zero_kopi_bio)
     const steps = ['visit', 'product', 'cart', 'checkout'].map((event) => kit.app.db.get("SELECT sum(n) AS n FROM site_counts WHERE link_code=? AND event=?", LINK_CODE.zero_kopi_bio, event)!.n)
     assert.ok(steps.every((n, i) => n > 0 && (i === 0 || n < steps[i - 1])), steps.join(' > '))
+    // What its ads claim came in as a file of the ads manager, by the same way as a real one.
+    assert.deepEqual([c.estimates.networks, c.estimates.typedAds, c.estimates.sources], [['meta'], [], ['file']])
+    assert.ok(c.activity.some((e) => e.action === 'metrics.imported' && e.note === 'Meta-Ads-Manager-campaigns-by-day.csv'))
     const keys = campaignAttention(kit.ctx('jenang-gemi', 'manager')).map((one) => one.key)
     assert.ok(keys.includes('campaign.over:ca_jg_klepon'), keys.join(', '))
   })

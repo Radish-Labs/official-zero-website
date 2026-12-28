@@ -1,9 +1,8 @@
-import type { Seed } from './kit.ts'
+import { bring, type Seed } from './kit.ts'
 import type { BrandId } from '../../shared/brands.ts'
 import type { Platform } from '../../shared/platforms.ts'
 import type { Goal, Placement } from '../../shared/campaigns.ts'
 import { DAY, HOUR, addDays, at, dayOf, weekday, type Day } from '../../shared/time.ts'
-import { savePoints, type Point } from '../../server/modules/metrics/facade.ts'
 import * as campaigns from '../../server/modules/campaigns/service.ts'
 
 /**
@@ -365,23 +364,35 @@ function countVisits(kit: Seed, today: Day) {
   })
 }
 
-/** What the ad accounts claim for themselves, as if somebody had imported their files. It is always more than what was really paid. */
+/**
+ * What the ad accounts claim for themselves. A manager brings it in as a real one does: one file from each ads manager, with our code in
+ * the name of every campaign. It is always more than what was really paid.
+ */
+const EXPORTS: Record<'meta' | 'tiktok', { file: string; heads: string[] }> = {
+  meta: { file: 'Meta-Ads-Manager-campaigns-by-day.csv', heads: ['Day', 'Campaign name', 'Impressions', 'Link clicks', 'Purchases', 'Purchases conversion value'] },
+  tiktok: { file: 'TikTok-Ads-Manager-campaigns-by-day.csv', heads: ['By Day', 'Campaign name', 'Impressions', 'Clicks (destination)', 'Purchases', 'Total purchase value'] },
+}
 function claimResults(kit: Seed, today: Day) {
+  const rows: Partial<Record<BrandId, Partial<Record<keyof typeof EXPORTS, (string | number)[][]>>>> = {}
   for (const plan of PLANS) {
+    const bought = plan.links.filter((l) => l.on === 'ad')
     if (!plan.ads || plan.from === null) continue
-    const roll = dice(plan.id)
-    const orders = spread()
-    const points: Point[] = []
-    for (let n = Math.max(-59, plan.from); n <= Math.min(-1, plan.to ?? -1); n++) {
-      const day = addDays(today, n)
-      const level = 0.75 + roll() * 0.5
-      const claimed = orders(plan.ads.orders * level)
-      const point = (metric: string, value: number) => points.push({ subject: 'campaign', subjectId: plan.id, metric, kind: 'day', day, value: Math.round(value) })
-      point('impressions', plan.ads.shown * level)
-      point('clicks', plan.ads.clicks * level * (0.9 + roll() * 0.2))
-      point('est_orders', claimed)
-      point('est_sales', claimed * plan.ads.value * (0.92 + roll() * 0.16))
+    const { code, name } = kit.app.db.get<{ code: string; name: string }>('SELECT code, name FROM campaigns WHERE id=?', plan.id)!
+    for (const link of bought) {
+      const network = link.account === 'tiktok' ? 'tiktok' : 'meta'
+      const part = link.day! / bought.reduce((sum, l) => sum + l.day!, 0)
+      const roll = dice(LINK_CODE[link.key])
+      const orders = spread()
+      const mine = ((rows[plan.brand] ??= {})[network] ??= [EXPORTS[network].heads])
+      for (let n = Math.max(-59, plan.from); n <= Math.min(-1, plan.to ?? -1); n++) {
+        const level = part * (0.75 + roll() * 0.5)
+        const claimed = orders(plan.ads.orders * level)
+        mine.push([addDays(today, n), `${code} | ${name}`, plan.ads.shown * level, plan.ads.clicks * level * (0.9 + roll() * 0.2), claimed, claimed * plan.ads.value * (0.92 + roll() * 0.16)].map((cell) => (typeof cell === 'number' ? Math.round(cell) : cell)))
+      }
     }
-    kit.app.db.tx(() => savePoints({ db: kit.app.db, brand: plan.brand, now: kit.now - 9 * HOUR }, 'file', points))
   }
+  kit.at(kit.now - 3 * HOUR, () => {
+    for (const [brand, files] of Object.entries(rows) as [BrandId, (typeof rows)[BrandId]][])
+      for (const [network, table] of Object.entries(files!) as [keyof typeof EXPORTS, (string | number)[][]][]) bring(kit, brand, EXPORTS[network].file, table)
+  })
 }

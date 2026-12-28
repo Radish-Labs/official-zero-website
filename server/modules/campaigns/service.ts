@@ -9,6 +9,7 @@ import * as metrics from '../metrics/facade.ts'
 import * as profit from '../profit/facade.ts'
 import { approvedUses } from './leads.ts'
 import { TOPIC, destinationOf, pageAddress, shortUrl, trackingUrl } from './links.ts'
+import { AD_NETWORKS, isAdNetwork, type AdNetwork } from '../../../shared/ads.ts'
 import { BRANDS } from '../../../shared/brands.ts'
 import { ACCOUNT_PLACEMENTS, GOALS, LONGEST, PLACEMENTS, type CampaignCard, type CampaignCost, type CampaignEvent, type CampaignFull, type CampaignPage, type CampaignPageData, type CampaignStatus, type Goal, type LinkKind, type Note, type Placement, type TrackLink } from '../../../shared/campaigns.ts'
 import { cleanUtm, defaultLabel, isLinkCode, kindOf, ownAddress, placeName, shopAddress, utmFor, whatsAppAddress, type Checked } from '../../../shared/links.ts'
@@ -325,28 +326,35 @@ function estimatesOf(ctx: Ctx, campaignId: string, postIds: string[], span: Span
   const ads: Values = {}
   const totals: Partial<Record<MetricKey, string>> = {}
   const sources = new Set<string>()
+  const networks = new Set<AdNetwork>()
+  const typed = new Set<MetricKey>()
+  const days: Day[] = []
   let readAt: number | null = null
   for (const point of ctx.db.all(
     `SELECT metric, kind, day, value, source, read_at FROM metric_points
      WHERE brand_id=? AND day BETWEEN ? AND ? AND (subject='campaign' AND subject_id=? OR subject='link' AND subject_id IN (SELECT id FROM links WHERE campaign_id=?)) ORDER BY day`,
     ctx.brand, span.from, span.to, campaignId, campaignId,
   )) {
-    const key = point.metric
+    // A number of ads carries the network that says so. Ads on two networks are two different things, so theirs are added up.
+    const [key, network] = point.metric.split(':')
     if (!isMetric(key) || METRICS[key].from !== 'platform' || METRICS[key].sum === 'ratio') continue
     if (METRICS[key].sum === 'add' && point.kind === 'day') ads[key] = (ads[key] ?? 0) + point.value
     else if (!totals[key] || point.day >= totals[key]!) (ads[key] = point.value), (totals[key] = point.day)
+    if (isAdNetwork(network)) networks.add(network)
+    if (['person', 'assistant'].includes(point.source)) typed.add(key)
     sources.add(point.source)
+    days.push(point.day)
     readAt = Math.max(readAt ?? 0, point.read_at)
   }
+  const typedAds = [...typed]
   const posts: Values = {}
-  const typed = new Set<MetricKey>()
   for (const result of metrics.postResults(ctx, postIds).values())
     for (const key of ['views', 'interactions', 'clicks'] as const) {
       if (result.values[key] == null) continue
       posts[key] = (posts[key] ?? 0) + result.values[key]!
       if (result.typed[key]) typed.add(key)
     }
-  return { ads: withRatios(ads), posts, typed: [...typed], sources: [...sources], readAt }
+  return { ads: withRatios(ads), posts, typed: [...typed], typedAds, networks: AD_NETWORKS.filter((n) => networks.has(n)), days: days.length ? { from: days[0], to: days.at(-1)! } : null, sources: [...sources], readAt }
 }
 
 /** Costs come from Executive and are assigned there. This only shows what is assigned, what waits and what is missing. */

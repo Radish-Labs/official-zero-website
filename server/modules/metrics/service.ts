@@ -8,7 +8,7 @@ import { daysFrom, type Day } from '../../../shared/time.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
 import { freshness } from '../profit/facade.ts'
-import { PARTS, addsUpPosts, basics, cellOf, loadGrid, type Grid } from './grid.ts'
+import { PARTS, addsUpPosts, basics, cellOf, gridFor, loadGrid, type Grid } from './grid.ts'
 import { accountsOf, belongsToBrand, brandCells, inPlay, linksOf, moneyDays, rateOf, readScope, seesProfit, siteOf, websiteDays, type AccountRow, type Ask, type BrandNumbers, type Scope } from './scope.ts'
 import { gridsOf, listCustom, mixesChannels, ownPart, valuesOf, workOut, type Grids } from './custom.ts'
 import { wayDays } from './known.ts'
@@ -227,7 +227,7 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
   }
   const key = metric as MetricKey
   if (isStreamKey(key)) return { ...out, ...streamSeries(ctx, scope, key, days) }
-  const now = loadGrid(ctx, period, scope.accounts, basics(key), scope.choice)
+  const now = gridFor(loadGrid(ctx, period, scope.accounts, basics(key), scope.choice), key)
   for (const a of scope.accounts) {
     const values = dayValues(now, [a], key)
     if (!values.some((v) => v !== null)) continue
@@ -241,7 +241,7 @@ export function series(ctx: Ctx, ask: Ask, metric: string): SeriesReport {
     out.missing = joined.missing
   }
   if (before) {
-    const old = loadGrid(ctx, before, scope.accounts, basics(key), scope.choice)
+    const old = gridFor(loadGrid(ctx, before, scope.accounts, basics(key), scope.choice), key)
     const alone = out.accounts.length === 1 ? scope.accounts.filter((a) => a.id === out.accounts[0].account) : null
     if (METRICS[key].sum !== 'never') out.before = { days: old.days, values: joinDays(old, scope.accounts.filter((a) => out.accounts.some((o) => o.account === a.id)), key).values }
     else if (alone) out.before = { days: old.days, values: dayValues(old, alone, key) }
@@ -336,7 +336,7 @@ function brandSeries(ctx: Ctx, scope: Scope, period: Period, metric: string, for
   if (formula) {
     const names = valuesOf(formula)
     const website = mixesChannels(names.brand) && !scope.formats.length && !linksOf(ctx, scope) ? websiteDays(ctx, period, scope) : null
-    const grid = names.platform.length ? loadGrid(ctx, period, scope.accounts, names.platform, scope.choice) : null
+    const grid = names.platform.length ? names.view(loadGrid(ctx, period, scope.accounts, names.platform, scope.choice)) : null
     // Together with numbers of lives only accounts count that have both.
     const onAir = new Set(streamsOf(ctx, scope, period).map((s) => s.account))
     const used = grid ? scope.accounts.filter((a) => names.platform.every((k) => grid.lines.get(a.id)?.get(k)) && (!names.live.length || onAir.has(a.id))) : []

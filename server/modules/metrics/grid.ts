@@ -33,6 +33,8 @@ export type Grid = {
   lines: Map<string, Map<MetricKey, Line>>
   /** People that a network counted itself for the whole period. `until` differs from the end when the newest days are not in yet. */
   people: Map<string, { value: number; until: Day; exact: boolean; typed: boolean }>
+  /** Clicks on the picture of a video, where a network counts them apart from clicks on a link. Only the click rate uses them. */
+  shown: Map<string, Line>
   /** The highest value for numbers that cannot be added: of one day, or of `days` days in a row that a network counted as one. */
   best: Map<string, Map<MetricKey, { value: number; day: Day; days?: number; post?: string; typed?: boolean }>>
 }
@@ -91,6 +93,17 @@ export function growthOf(readings: Reading[], before: Reading | null, period: Pe
 /** The numbers that a rate is worked out from, or the number itself. */
 export const basics = (key: MetricKey): MetricKey[] => (METRICS[key].parts ? [...METRICS[key].parts!.top, METRICS[key].parts!.bottom] : [key])
 
+/**
+ * YouTube Studio says how often people opened a video after they saw its picture. That is a click rate over its impressions, and no
+ * click on a link. The clicks behind it are kept under this name, and only the click rate is worked out from them.
+ */
+export const SHOWN_CLICKS = 'clicks:shown'
+/** The numbers for one key. For the click rate, the clicks of an account are the ones that belong to its impressions. */
+export function gridFor(grid: Grid, key: MetricKey): Grid {
+  if (key !== 'ctr' || !grid.shown.size) return grid
+  return { ...grid, lines: new Map([...grid.lines].map(([id, lines]) => [id, grid.shown.has(id) ? new Map(lines).set('clicks', grid.shown.get(id)!) : lines])) }
+}
+
 export type AccountRef = { id: string; platform: string }
 /**
  * Only some posts count, because a format or a campaign was chosen. `owners` are the accounts that have such posts: from `since` until
@@ -117,7 +130,7 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
   const size = days.length
   const today = dayOf(ctx.now)
   const index = new Map(days.map((d, i) => [d, i]))
-  const grid: Grid = { period, days, lines: new Map(accounts.map((a) => [a.id, new Map()])), people: new Map(), best: new Map(accounts.map((a) => [a.id, new Map()])) }
+  const grid: Grid = { period, days, lines: new Map(accounts.map((a) => [a.id, new Map()])), people: new Map(), shown: new Map(), best: new Map(accounts.map((a) => [a.id, new Map()])) }
   if (!accounts.length || !size) return grid
   const ids = new Set(accounts.map((a) => a.id))
   const open = once(cache, `open ${period.from} ${period.to}`, () => openDays(ctx, period, days, today))
@@ -130,8 +143,10 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
   const totals = new Map<string, Map<MetricKey, Reading[]>>()
   const typed = new Set<string>()
   if (!choice) {
-    for (const key of wanted) {
-      if (METRICS[key].sum === 'ratio') continue
+    // Clicks that belong to impressions are only read for the click rate, and never count as clicks on a link.
+    const shown = wanted.has('clicks') && wanted.has('impressions') ? [SHOWN_CLICKS as MetricKey] : []
+    for (const key of [...wanted, ...shown]) {
+      if (METRICS[key]?.sum === 'ratio') continue
       for (const row of ctx.db.all<{ subject_id: string; kind: string; day: Day; value: number; source: string }>(
         "SELECT subject_id, kind, day, value, source FROM metric_points WHERE brand_id=? AND subject='account' AND metric=? AND day>=? AND day<=? ORDER BY day",
         ctx.brand, key, period.from, period.to,
@@ -167,6 +182,8 @@ export function loadGrid(ctx: Base, period: Period, accounts: AccountRef[], keys
       if (values) lines.set(key, fromDays(values, key))
       else if (runs?.has(key)) lines.set(key, grown(key))
     }
+    const shown = own?.get(SHOWN_CLICKS as MetricKey)
+    if (shown) grid.shown.set(id, fromDays(shown, SHOWN_CLICKS as MetricKey))
     if (wanted.has('interactions') && !lines.has('interactions')) {
       const line = addParts(lines, stay)
       if (line) lines.set('interactions', line)
@@ -393,7 +410,8 @@ const count = (list: boolean[]) => list.reduce((n, v) => n + (v ? 1 : 0), 0)
 const complete = (line: Line) => line.covered.every((v, i) => v && !line.open[i])
 
 /** One number over the chosen accounts, with the period before, what is missing and whose numbers were typed. */
-export function cellOf(key: MetricKey, now: Grid, before: Grid | null, accounts: AccountRef[]): Cell {
+export function cellOf(key: MetricKey, all: Grid, old: Grid | null, accounts: AccountRef[]): Cell {
+  const [now, before] = [gridFor(all, key), old && gridFor(old, key)]
   const cell = countCell(key, now, before, accounts)
   const one = cell.best && (cell.how === 'period' ? now.people.get(cell.best.account) : now.best.get(cell.best.account)?.get(key))
   const typed = cell.best ? (one?.typed ? [cell.best.account] : []) : typedIn(now, cell.from, basics(key))

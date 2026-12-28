@@ -8,7 +8,7 @@ import { METRICS, withRatios, type MetricKey, type Unit, type Values } from '../
 import { ACCOUNT_KEYS, SITE_KEYS, cutTo, emptyCell, isStreamKey, lengthOf, type Cell, type CustomMetric, type Period } from '../../../shared/analytics.ts'
 import { PLATFORMS, type Platform } from '../../../shared/platforms.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { closedOn, loadGrid, once, pairSums, together, typedIn, type Grid } from './grid.ts'
+import { closedOn, gridFor, loadGrid, once, pairSums, together, typedIn, type Grid } from './grid.ts'
 import { daysOf, pairFor, sourcesOf } from './known.ts'
 import { MONEY_RATES, belongsToBrand, brandCells, readScope, seesProfit, type Ask, type BrandNumbers, type Scope } from './scope.ts'
 import { livePair, streamValues, streamsOf, type OnAir } from './streams.ts'
@@ -26,19 +26,21 @@ export function readFormula(text: string): Node {
 
 /**
  * The numbers that a formula needs, split by where they come from. Rates are taken apart, so that they are worked out from sums. Rates
- * over money arrive ready: only the profit part knows which orders belong to which sales.
+ * over money arrive ready: only the profit part knows which orders belong to which sales. `view` gives the grid that it works on.
  */
-export function valuesOf(formula: string): { platform: MetricKey[]; brand: MetricKey[]; live: MetricKey[]; run: (values: Values) => number | null } {
+export function valuesOf(formula: string): { platform: MetricKey[]; brand: MetricKey[]; live: MetricKey[]; view: (grid: Grid) => Grid; run: (values: Values) => number | null } {
   const node = readFormula(formula)
+  const names = namesIn(node)
   const base = new Set<MetricKey>()
   const open = (key: MetricKey) => {
     const parts = METRICS[key].parts
     if (parts && !MONEY_RATES.includes(key)) [...parts.top, parts.bottom].forEach(open)
     else base.add(key)
   }
-  namesIn(node).forEach(open)
+  names.forEach(open)
   const all = [...base]
-  return { platform: all.filter((k) => !belongsToBrand(k) && !isStreamKey(k)), brand: all.filter(belongsToBrand), live: all.filter(isStreamKey), run: (values) => runFormula(node, complete(values)) }
+  const rate = names.includes('ctr') && !names.includes('clicks')
+  return { platform: all.filter((k) => !belongsToBrand(k) && !isStreamKey(k)), brand: all.filter(belongsToBrand), live: all.filter(isStreamKey), view: (grid) => (rate ? gridFor(grid, 'ctr') : grid), run: (values) => runFormula(node, complete(values)) }
 }
 /** The same for a formula that was saved, or null when nobody can read it any more. */
 export function readable(formula: string): ReturnType<typeof valuesOf> | null {
@@ -82,10 +84,11 @@ type Loaded = { scope: Scope; grid: Grids; brand: BrandNumbers }
  * divided by the views of 26. Numbers of lives come from the lives of the same days that know all of them, and together with numbers of
  * an account only accounts count that have both. `parts` are the numbers as they were used.
  */
-export function workOut(ctx: Ctx, formula: string, { scope, grid, brand }: Loaded): { cell: Cell; parts: Values } {
+export function workOut(ctx: Ctx, formula: string, { scope, grid: all, brand }: Loaded): { cell: Cell; parts: Values } {
   const cell = emptyCell('ratio')
   const names = readable(formula)
   if (!names) return { cell, parts: {} }
+  const grid = (days: Period) => names.view(all(days))
   const { period, before } = scope
   const { platform, live } = names
   const own = names.brand.length ? sourcesOf(names.brand) : null
@@ -218,7 +221,7 @@ export function testFormula(ctx: Ctx, input: Ask & { formula: string }): Tested 
   const grid = gridsOf(ctx, scope)
   const { cell, parts } = workOut(ctx, input.formula, { scope, grid, brand: brandCells(ctx, scope) })
   const all = complete(parts)
-  const now = grid(scope.period)
+  const now = names.view(grid(scope.period))
   const lacks = (id: string) => [...names.platform, ...names.live].filter((k) => {
     if (isStreamKey(k)) return !streamsOf(ctx, scope).some((s) => s.account === id && s.values[k] != null)
     const line = now.lines.get(id)?.get(k)

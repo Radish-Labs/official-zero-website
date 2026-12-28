@@ -1,4 +1,4 @@
-import type { Seed } from './kit.ts'
+import { bring, type Seed } from './kit.ts'
 import type { BrandId } from '../../shared/brands.ts'
 import type { MetricKey } from '../../shared/metrics.ts'
 import type { Format, Platform } from '../../shared/platforms.ts'
@@ -288,6 +288,14 @@ export async function seed(kit: Seed) {
     const [route] = routesOf(kit.app, account)
     if (route) db.run("INSERT INTO sync_runs (source, scope, brand_id, started_at, ended_at, state, counts) VALUES (?, ?, ?, ?, ?, 'ok', ?)", route.collector.source, id, shape.brand, ctx.now - 4000, ctx.now, JSON.stringify({ values: points.length, days: covered.length }))
   }
+
+  // How often the pictures of videos were shown and opened is only told in YouTube Studio. So somebody brought the file from there.
+  const shown = [['Date', 'Impressions', 'Impressions click-through rate (%)']]
+  for (let back = 59; back >= SHAPES.ac_zero_yt.late; back--) {
+    const day = addDays(today, -back)
+    shown.push([day, String(Math.round(5200 * luck(0.3, 'shown', day))), (4.6 * luck(0.16, 'opened', day)).toFixed(2)])
+  }
+  kit.at(kit.now - 3 * HOUR, () => bring(kit, 'zero', 'Table data.csv', shown))
 
   const own = (brand: BrandId, input: Parameters<typeof addCustom>[1]) => kit.at(kit.now - 20 * DAY, () => db.get('SELECT 1 FROM custom_metrics WHERE brand_id=? AND name=?', brand, input.name) || addCustom(kit.ctx(brand, 'manager'), input))
   own('zero', { name: 'Simpan per 1.000 tayangan', formula: 'saves / views * 1000', unit: 'number', good: 'up', note: 'Tanda bahwa orang ingin kembali ke resep atau tips kita.' })

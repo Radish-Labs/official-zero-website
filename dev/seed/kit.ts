@@ -5,10 +5,12 @@ import { createApp, type App } from '../../server/core/app.ts'
 import { loadConfig } from '../../server/core/config.ts'
 import { hashPassword } from '../../server/core/passwords.ts'
 import { addFile, savePreview } from '../../server/modules/media/service.ts'
+import { previewImport, saveImport } from '../../server/modules/metrics/import.ts'
 import type { Actor } from '../../server/core/actor.ts'
 import type { Ctx } from '../../server/core/ctx.ts'
 import { SCOPES, type Memberships, type Role } from '../../shared/access.ts'
 import { BRANDS, BRAND_IDS, type BrandId } from '../../shared/brands.ts'
+import { toCsv } from '../../shared/csv.ts'
 import type { Platform } from '../../shared/platforms.ts'
 import { DAY } from '../../shared/time.ts'
 
@@ -124,4 +126,11 @@ export async function openSeed(env: NodeJS.ProcessEnv, now = Date.now()): Promis
       }
     })
   return seed
+}
+
+/** A manager brings in a file with numbers, looks at it and saves what the dashboard understood by itself. */
+export function bring(kit: Seed, brand: BrandId, name: string, rows: (string | number)[][]) {
+  const [ctx, file] = [kit.ctx(brand, 'manager'), Buffer.from(toCsv(rows))]
+  const { settings, counts } = previewImport(ctx, file, name)
+  if (counts.values > counts.same) saveImport(ctx, file, name, settings)
 }

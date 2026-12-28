@@ -4,7 +4,8 @@ import { METRICS, METRIC_KEYS, isTyped, withRatios, type MetricKey, type Values 
 import { POST_KEYS, isStreamKey, type Cell } from '../../../shared/analytics.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
 import type { Stamp } from '../../../shared/types.ts'
-import { PARTS, basics } from './grid.ts'
+import { AD_KEYS, AD_NETWORKS, adMetric } from '../../../shared/ads.ts'
+import { PARTS, SHOWN_CLICKS, basics } from './grid.ts'
 import { readScope } from './scope.ts'
 import { totalsFor } from './service.ts'
 import { History, mainKey, usualOf } from './usual.ts'
@@ -86,15 +87,16 @@ export function completed(values: Values): Values {
 /**
  * Stores values that a provider, a file or a person gave. Each caller says its source; a later reading of the same day replaces
  * the earlier one. The people that a network counted for 7 or 28 days as one number are stored as 'reach:7' and 'reach:28' on the
- * last of those days. `run` is the file or the typed set that the values came with, and nothing for what a network reported.
+ * last of those days, and what ads brought a campaign with the network that says so. `run` is the file or the typed set that the values
+ * came with, and nothing for what a network reported.
  */
+const KNOWN = new Set<string>([...METRIC_KEYS, 'reach:7', 'reach:28', SHOWN_CLICKS, ...AD_NETWORKS.flatMap((network) => AD_KEYS.map((key) => adMetric(key, network)))])
 export type Point = { subject: 'account' | 'post' | 'stream' | 'campaign' | 'link'; subjectId: string; accountId?: string | null; metric: string; kind: 'day' | 'total'; day: Day; value: number }
 export function savePoints(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, source: string, points: Point[], run: number | null = null): void {
-  const known = new Set<string>([...METRIC_KEYS, 'reach:7', 'reach:28'])
   ctx.db.tx(() => {
     for (const p of points) {
       if (!Number.isFinite(p.value)) continue
-      if (!known.has(p.metric)) throw new Error(`No such number: ${p.metric}`)
+      if (!KNOWN.has(p.metric)) throw new Error(`No such number: ${p.metric}`)
       ctx.db.run(
         `INSERT INTO metric_points (brand_id, subject, subject_id, account_id, metric, kind, day, value, source, run, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (subject, subject_id, metric, kind, day) DO UPDATE SET value=excluded.value, source=excluded.source, run=excluded.run, read_at=excluded.read_at WHERE brand_id=excluded.brand_id`,
@@ -107,6 +109,7 @@ export function savePoints(ctx: Pick<Ctx, 'db' | 'brand' | 'now'>, source: strin
 /**
  * What is stored in the places of these points. All days of a number are read at once, because a file asks for thousands of them.
  */
+export type Stored = ReturnType<typeof storedNumbers>
 export function storedNumbers(ctx: Pick<Ctx, 'db' | 'brand'>) {
   const lines = new Map<string, { byDay: Map<Day, Row>; first: Day; last: Day }>()
   const lineOf = (p: Point) => {

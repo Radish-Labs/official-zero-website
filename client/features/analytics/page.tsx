@@ -37,10 +37,11 @@ function Results() {
   const { filters, set, query, change } = useFilters()
   const report = useApi<Report>(at(`/analytics${askText(filters)}`), { keep: true })
   const [works, setWorks] = useState('views')
+  /** The account that somebody wants to import for, or 'ads'. */
   const [target, setTarget] = useState<string | undefined>()
   const [exporting, setExporting] = useState<HTMLElement | null>(null)
   const panel = query.get('panel')
-  const open = (next: string | null, account?: string) => (setTarget(account), change({ panel: next }))
+  const open = (next: string | null, target?: string) => (setTarget(target), change({ panel: next }))
   // The chart starts with views, or with the first number that has something to show.
   const known = report.data?.strip.filter((k) => report.data!.totals[k]?.value != null) ?? []
   const metric = query.get('metric') || (known.includes('views') ? 'views' : known[0]) || 'views'
@@ -61,6 +62,7 @@ function Results() {
   }, [])
   const data = report.data
   const empty = data?.empty
+  const running = data?.options.campaigns.filter((c) => !c.archived)
   return (
     <Page
       title={t('Analytics')}
@@ -117,9 +119,9 @@ function Results() {
           )
         }
       </Ready>
-      {data && panel === 'import' && can('create') && <ImportDialog report={data} account={target} close={() => open(null)} />}
-      {data && panel === 'type' && can('create') && <TypeDialog accounts={data.accounts} close={() => open(null)} />}
-      {data && panel === 'sources' && <SourcesSheet report={data} close={() => open(null)} onImport={(account) => open('import', account)} onType={() => open('type')} />}
+      {data && panel === 'import' && can('create') && <ImportDialog accounts={data.accounts} campaigns={running} account={target === 'ads' ? undefined : target} ads={target === 'ads'} onType={() => open('type')} close={() => open(null)} />}
+      {data && panel === 'type' && can('create') && <TypeDialog accounts={data.accounts} campaigns={running} close={() => open(null)} />}
+      {data && panel === 'sources' && <SourcesSheet report={data} close={() => open(null)} onImport={(target) => open('import', target)} onType={() => open('type')} />}
     </Page>
   )
 }
