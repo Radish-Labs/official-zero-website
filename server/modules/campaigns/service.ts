@@ -212,11 +212,11 @@ function resultsFor(ctx: Ctx, span: Span) {
     /** What is missing for every campaign alike. */
     notes: [...profit.dayNotes(ctx, span), ...visits],
     link: (link: Row): Values => finish(linkIn(all, link), linkIn(same, link)),
-    campaign: (id: string, links: Row[]): { values: Values; complete: boolean; notes: Note[] } => {
+    campaign: (id: string, links: Row[]): Required<Pick<CampaignCard, 'values' | 'complete' | 'notes' | 'advice'>> => {
       const values = finish(campaignIn(all, id, links), campaignIn(same, id, links))
       const money = all.money.get(id)!
       const gaps = [...money.notes, ...(links.length ? visits : [])]
-      return { values, complete: !gaps.length, notes: money.known && values.ad_spend == null ? [...gaps, NO_SPEND] : gaps }
+      return { values, complete: !gaps.length, notes: money.known && values.ad_spend == null ? [...gaps, NO_SPEND] : gaps, advice: money.advice ?? null }
     },
     way: (id: string, links: Row[]): CampaignPageData['way'] => {
       const { visits = null, carts = null, checkouts = null, orders = null } = campaignIn(same, id, links)

@@ -4,7 +4,7 @@ import { refresh, send, useAction, useApi } from '../../app/api.ts'
 import { Link, useQuery } from '../../app/router.tsx'
 import { Page, Tool } from '../../app/shell.tsx'
 import { useAt, useCan, useGo } from '../../app/session.tsx'
-import { Button, copyText } from '../../ui/controls.tsx'
+import { Button, copyText, cx } from '../../ui/controls.tsx'
 import { Alert, Bone, Empty, Kpis, Meter, Ready, Timeline, Typed, ago } from '../../ui/data.tsx'
 import { PeriodPicker, periodIn, periodLabel, today } from '../../ui/dates.tsx'
 import { Confirm, Menu, Why, usePhone } from '../../ui/overlay.tsx'
@@ -187,7 +187,7 @@ function Head({ data, fixed, onPeriod }: { data: CampaignPageData; fixed: boolea
 }
 
 function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) {
-  const { values: v, campaign: c } = data
+  const { values: v, campaign: c, advice } = data
   const about = { links: data.links.length, fresh: data.fresh, spend: v.ad_spend, orders: v.orders }
   const reached = c.targetRoas != null && v.roas != null ? v.roas >= c.targetRoas : null
   return (
@@ -197,10 +197,11 @@ function Results({ data, profit }: { data: CampaignPageData; profit: boolean }) 
           { label: t('Paid orders'), value: <Value of={v.orders} why={reason('orders', about)} />, why: t('Paid website orders that belong to this campaign, confirmed by Executive. What each of them cost is ad spend and other campaign costs together.'), foot: v.cost_per_order ? t('each cost {amount}', { amount: idrShort(v.cost_per_order) }) : undefined },
           { label: t('Net sales'), value: <Value of={v.net_sales} format={idrShort} why={reason('net_sales', about)} />, why: METRICS.net_sales.about ? t(METRICS.net_sales.about) : undefined, foot: v.aov != null ? t('{amount} per order', { amount: idrShort(v.aov) }) : undefined },
           { label: t('Ad spend'), value: <Value of={v.ad_spend} format={idrShort} why={reason('ad_spend', about)} />, foot: c.budget != null ? t('budget {amount}', { amount: idrShort(c.budget) }) : undefined },
-          { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: reached === null ? undefined : reached ? 'mint' : 'amber' },
+          { label: t('ROAS'), value: <Value of={v.roas} format={times} why={reason('roas', about)} />, why: t('Net sales divided by ad spend. 3× means Rp3 of confirmed sales for each rupiah of ads.'), foot: c.targetRoas != null ? t('target {value}', { value: times(c.targetRoas) }) : undefined, tone: advice?.tone === 'red' ? 'red' : reached === null ? undefined : reached ? 'mint' : 'amber' },
           ...(profit ? [{ label: t('Contribution'), value: <Value of={v.contribution} format={idrShort} why={reason('contribution', about)} />, why: t('What is left of net sales after product cost, packing, fees, ad spend and other campaign costs.') }] : []),
         ]}
       />
+      {advice && <p className={cx('cp-advice', advice.tone && `t-${advice.tone}`)}>{say(advice)}</p>}
       {!data.complete && <p className="faint cp-small cp-notes">{data.notes.map(say).join(' ')}</p>}
     </>
   )

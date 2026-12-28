@@ -99,8 +99,8 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<i className="pl-band-wait" />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
-                  <Alert posts={c.inFilter} now={c.now} onOpen={() => setLists(true)} />
+                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
+                  <Alert posts={c.inFilter} open={c.unscheduled} now={c.now} onOpen={() => setLists(true)} />
                   {(undated.length > 0 || tools.held) && (
                     <button type="button" className={cx('chip', 'pl-undated', c.held?.day === '' && c.held.goal?.kind === 'move' && 'is-over')} data-day="" data-calm aria-haspopup="dialog" onClick={(event) => undated.length > 0 && c.setMore({ day: '', anchor: event.currentTarget })}>
                       {t('No date yet')}
@@ -119,16 +119,16 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
             <Ready of={c.board} wait={<LeadBones />}>
               {() => (
                 <>
-                  <Headline todo={c.todo} posts={c.inFilter} tools={tools} onNew={() => c.onNew()} onReview={c.review} />
+                  <Headline todo={c.todo} back={c.back} posts={c.inFilter} open={c.unscheduled} tools={tools} onNew={() => c.onNew()} onStart={c.start} />
                   <States counts={c.counts} changed={c.todo.filter((post) => post.changed).length} value={filters.status} onChange={(status) => setFilters({ status })} />
-                  <Todo posts={c.inFilter} tools={tools} />
+                  <Todo posts={c.inFilter} open={c.unscheduled} tools={tools} />
                   <Tray posts={undated} tools={tools} over={c.held?.day === '' && c.held.goal?.kind === 'move'} />
                 </>
               )}
             </Ready>
           </aside>
         )}
-        <section className="pl-board" aria-label={t('Calendar')}>
+        <section className={cx('pl-board', !c.complete && 'is-loading')} aria-label={t('Calendar')}>
           <header className="pl-bar">
             <div className="pl-steps">
               <IconButton icon="back" small label={view === 'week' ? t('Previous week') : t('Previous month')} onClick={() => step(-1)} />
@@ -154,7 +154,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
           ) : view === 'week' ? (
             <OneWeek week={week} posts={c.days} today={today} tools={c.dayTools} area={area} />
           ) : (
-            <Weeks weeks={weeks} posts={c.days} today={today} tools={c.dayTools} area={area} onScroll={onScroll} busy={c.board.data === undefined} earlier={() => c.reach(weeks[0], 4, 0)} later={() => c.reach(weeks.at(-1)!, 0, 4)} />
+            <Weeks weeks={weeks} posts={c.days} today={today} tools={c.dayTools} area={area} onScroll={onScroll} earlier={() => c.reach(weeks[0], 4, 0)} later={() => c.reach(weeks.at(-1)!, 0, 4)} />
           )}
         </section>
         {c.tip && <Tip post={c.posts.find((post) => post.id === c.tip!.post.id) ?? c.tip.post} now={c.now} box={c.tip.box} />}
@@ -167,7 +167,7 @@ export function Desk({ calendar: c }: { calendar: Calendar }) {
       {lists && (
         <Dialog title={t('Needs attention')} close={closeLists}>
           <div className="pl-sheet">
-            <Todo posts={c.inFilter} tools={tools} />
+            <Todo posts={c.inFilter} open={c.unscheduled} tools={tools} />
           </div>
         </Dialog>
       )}

@@ -58,6 +58,8 @@ function full(app: App, live: LiveFull) {
     endedAt: moment(live.endedAt),
     startedAccordingTo: live.clock === 'person' ? 'a person' : live.clock === 'platform' ? live.platformName : null,
     watchUrl: live.watchUrl || null,
+    // Somebody changed it at the platform itself. Until a person decides in the dashboard which side counts, both are true.
+    changedAtPlatform: live.differs && { ...live.differs, ...(live.differs.startsAt === undefined ? {} : { startsAt: moment(live.differs.startsAt) }) },
     results: Object.entries(live.results).map(([key, r]) => {
       const def = METRICS[key as keyof typeof METRICS]
       const plain = (value: number) => (key === 'live_minutes' ? Math.round(value / 60_000) : value)
@@ -131,7 +133,7 @@ export function liveTools(app: App) {
     {
       name: 'live_results_add',
       title: 'Write down results of a live stream',
-      description: 'Saves results that a person gave you or that you read in a report. Never guess: leave out what you do not know, and use 0 only when it was really counted as zero. live_minutes is in minutes, est_sales in rupiah. Orders and sales are what the platform claims, not confirmed money. A result that the platform reported or that a person typed stays, and the answer lists those under not_saved. What you save is shown as typed by you.',
+      description: 'Saves results that a person gave you or that you read in a report. Never guess: leave out what you do not know, and use 0 only when it was really counted as zero. live_minutes is in minutes, est_sales in rupiah. Orders and sales are what the platform claims, not confirmed money. When a live was only planned, a person says in the dashboard first that it took place. A result that the platform reported or that a person typed stays, and the answer lists those under not_saved. What you save is shown as typed by you.',
       scope: 'live.write', need: 'create', brand: 'one', readOnly: false,
       input: s.object({ id: s.id('The id from live_list'), values: resultValues, notes: s.text(4000, 'What worked and what did not. It replaces the old notes') }, ['id']),
       run(ctx, { id, values, notes }) {

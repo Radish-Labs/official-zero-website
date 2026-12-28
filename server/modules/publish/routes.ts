@@ -10,6 +10,9 @@ export function publishRoutes(app: App) {
 
   // What a person does with an approved post. The service refuses everybody else.
   r.post('/api/b/:brand/posts/:id/schedule', 'approve', async (call) => posts.schedulePost(call.ctx, call.params.id, accept(only, await call.body())))
+  r.post('/api/b/:brand/posts/schedule', 'approve', async (call) =>
+    posts.schedulePosts(call.ctx, accept<{ posts: { id: string; version: number }[] }>(s.object({ posts: s.list(s.object({ id: s.id(), version: s.int(1, 1e9) }, ['id', 'version']), 200) }, ['posts']), await call.body()).posts),
+  )
   r.post('/api/b/:brand/posts/:id/publish-now', 'approve', async (call) => posts.publishNow(call.ctx, call.params.id, accept(only, await call.body())))
   r.post('/api/b/:brand/posts/:id/retry', 'approve', async (call) => posts.retryPost(call.ctx, call.params.id, accept(only, await call.body())))
   r.post('/api/b/:brand/posts/:id/take-back', 'approve', async (call) => posts.takeBackPost(call.ctx, call.params.id, accept(only, await call.body())))

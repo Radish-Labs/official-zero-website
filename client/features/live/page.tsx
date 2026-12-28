@@ -10,7 +10,7 @@ import { Alert, Bone, Dot, Empty, Meter, Ready, Table, type Column } from '../..
 import { usePhone } from '../../ui/overlay.tsx'
 import { toastError } from '../../ui/toast.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import { hasResults, nextStep, phaseOf, type LiveCard, type LiveFull } from '../../../shared/live.ts'
+import { hasResults, isRunning, nextStep, phaseOf, type LiveCard, type LiveFull } from '../../../shared/live.ts'
 import { idrShort, num } from '../../../shared/money.ts'
 import { isDay } from '../../../shared/time.ts'
 import { CoverThumb, StateWord, Where, lengthLabel, untilLabel, upper, useClock, whenLabel } from './parts.tsx'
@@ -103,7 +103,7 @@ function Next({ live }: { live: LiveFull }) {
   const now = useClock(near)
   const phase = phaseOf(live, now)
   const step = nextStep(live, now, { create: can('create'), approve: can('approve'), manage: can('manage') })
-  const running = phase === 'live' || phase === 'running' || phase === 'ending'
+  const running = isRunning(phase)
   const button = stepButton(live, step.key, can)
   return (
     <section className={cx('card lv-next', running && 'is-on')} aria-label={running ? t('On air now') : t('Next live')}>
@@ -139,7 +139,7 @@ function Next({ live }: { live: LiveFull }) {
         {running ? (
           <>
             <strong>{untilLabel(Math.max(0, now - (live.startedAt ?? now)))}</strong>
-            <span>{t('on air')}</span>
+            <span>{t(phase === 'overtime' ? 'since the start' : 'on air')}</span>
             {live.viewers !== null && <span>{t('{n} watching', { n: num(live.viewers) })}</span>}
           </>
         ) : now < live.startsAt ? (
@@ -155,6 +155,7 @@ function Next({ live }: { live: LiveFull }) {
         )}
       </div>
       {live.problem && <Alert tone="amber" title={t(live.problem.text, live.problem.vars)} />}
+      {live.differs && <Alert tone="amber" title={t('Somebody changed this live at {platform}. Open it to see both sides.', { platform: live.platformName })} />}
     </section>
   )
 }

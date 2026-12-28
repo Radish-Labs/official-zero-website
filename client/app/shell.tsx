@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useAddress } from './router.tsx'
+import { Link, useAddress, useQuery } from './router.tsx'
 import { useBrand, useBrandId, useCan, useMe, useSession } from './session.tsx'
 import { refresh, useApi } from './api.ts'
 import { t } from './i18n.ts'
@@ -8,7 +8,7 @@ import { Icon, PanelIcon, type IconName } from '../ui/icons.tsx'
 import { cx } from '../ui/controls.tsx'
 import { Menu, usePhone, type MenuItem } from '../ui/overlay.tsx'
 import { initials } from '../ui/data.tsx'
-import { Settings, type SettingsTab } from './settings.tsx'
+import { Settings, isTab, type SettingsTab } from './settings.tsx'
 import { LangHint } from './lang-hint.tsx'
 
 export type NavItem = { id: string; label: string; icon: IconName; path: string; profit?: boolean; count?: 'review' | 'attention' }
@@ -255,6 +255,14 @@ export function Shell({ active, children }: { active: string; children: ReactNod
   const counts = { review: data?.review ?? 0 }
   useEffect(() => setMenuOpen(false), [address, phone])
   const openSettings = useCallback((tab: SettingsTab = 'look') => setSettings(tab), [])
+  // “Invite your team” on the overview leads here with the part of the settings.
+  const [query, change] = useQuery()
+  const asked = query.get('settings')
+  useEffect(() => {
+    if (asked === null) return
+    change({ settings: null })
+    if (isTab(asked)) setSettings(asked)
+  }, [asked])
   const brands: MenuItem[] = [
     ...me.brands.map((b) => ({ label: b.name, note: b.id === brand ? t('You are here') : undefined, icon: (b.id === brand ? 'check' : 'next') as IconName, to: `/${b.id}` })),
     'line',

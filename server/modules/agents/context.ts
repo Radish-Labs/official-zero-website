@@ -1,7 +1,7 @@
 import type { App } from '../../core/app.ts'
 import { can, isAgent, type Actor } from '../../core/actor.ts'
 import type { Ctx } from '../../core/ctx.ts'
-import { say, wib } from '../../core/tools.ts'
+import { say, todoVars, wib } from '../../core/tools.ts'
 import { allows, SCOPES } from '../../../shared/access.ts'
 import { BRANDS, type BrandId } from '../../../shared/brands.ts'
 import { PLATFORMS } from '../../../shared/platforms.ts'
@@ -119,7 +119,7 @@ function briefing(ctx: Ctx) {
   return {
     brand: ctx.brand,
     now: wib(ctx.now),
-    needs_attention: items.slice(0, 40).map((item) => ({ how: LEVEL[item.level], what: say(item.title, item.vars), note: item.note || undefined, since: wib(item.at) ?? undefined, open: `${ctx.app.config.origin}/${ctx.brand}${item.to}` })),
+    needs_attention: items.slice(0, 40).map((item) => ({ how: LEVEL[item.level], what: say(item.title, todoVars(item)), note: item.note ? say(item.note, todoVars(item)) : undefined, since: wib(item.at) ?? undefined, open: `${ctx.app.config.origin}/${ctx.brand}${item.to}` })),
     posts: { to_review: n.review, changed_after_review: n.changed, sent_back: n.sent_back, drafts: n.draft, approved: n.approved, scheduled: n.scheduled, not_sent: n.failed, missed_their_time: n.missed },
     the_person_can_approve: allows(right, 'approve'),
     next_7_days: next.slice(0, 25).map((p) => ({ post_id: p.id, title: p.title, platform: PLATFORMS[p.platform].name, account: p.handle, status: p.board, scheduled_for: wib(p.scheduledAt) })),

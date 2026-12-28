@@ -94,9 +94,9 @@ const Names = ({ days, today }: { days?: Day[]; today: Day }) => (
 )
 
 /** Weeks from Monday to Sunday, one under the other, straight through the months. */
-export function Weeks({ weeks, posts, today, tools, area, onScroll, earlier, later, busy }: { weeks: Day[]; posts: Map<Day | '', PostCard[]>; today: Day; tools: DayTools; area: RefObject<HTMLDivElement | null>; onScroll: () => void; earlier: () => void; later: () => void; busy: boolean }) {
+export function Weeks({ weeks, posts, today, tools, area, onScroll, earlier, later }: { weeks: Day[]; posts: Map<Day | '', PostCard[]>; today: Day; tools: DayTools; area: RefObject<HTMLDivElement | null>; onScroll: () => void; earlier: () => void; later: () => void }) {
   return (
-    <div className={cx('pl-weeks', busy && 'is-busy')} ref={area} onScroll={onScroll} tabIndex={-1}>
+    <div className="pl-weeks" ref={area} onScroll={onScroll} tabIndex={-1}>
       <Names today={today} />
       <button type="button" className="pl-further" onClick={earlier}>
         <Icon name="up" />

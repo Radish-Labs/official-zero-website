@@ -54,7 +54,7 @@ export function Results({ live, edit, read, busy }: { live: LiveFull; edit?: () 
                 {nameFor(key)} <Why label={t(METRICS[key].label)}>{t(METRICS[key].about)}</Why>
               </dt>
               <dd className={result ? undefined : 'faint'}>{result ? show(key, result.value) : MISSING}</dd>
-              <small>{result ? sourceOf(live, key, result) : rule.gives.includes(key) ? t('{platform} has not said yet', { platform: rule.name }) : t('not written down')}</small>
+              <small>{result ? sourceOf(live, key, result) : rule.gives.includes(key) && live.clock !== 'person' ? t('{platform} has not said yet', { platform: rule.name }) : t('not written down')}</small>
             </div>
           )
         })}
@@ -90,10 +90,14 @@ export function ViewersChart({ live }: { live: LiveFull }) {
   )
 }
 
-/** Only what a person typed is sent. An empty field gives the place back to the number of the platform. */
-export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () => void; saved: (live: LiveFull) => void }) {
+/**
+ * Only what a person typed is sent. An empty field gives the place back to the number of the platform. The form compares with what it
+ * showed when it was opened, so the numbers that somebody else saves in the meantime stay.
+ */
+export function ResultsForm({ live: current, close, saved }: { live: LiveFull; close: () => void; saved: (live: LiveFull) => void }) {
   const at = useAt()
   const can = useCan()
+  const [live] = useState(current)
   const keys = keysFor(live)
   const typed = (key: ResultKey): string => {
     const result = live.results[key]
@@ -104,6 +108,7 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
   const [sales, setSales] = useState<number | null>(live.results.est_sales?.value ?? null)
   const [notes, setNotes] = useState(live.notes)
   const [wrong, setWrong] = useState(false)
+  const before = live.state !== 'ended'
   // Only TikTok, Instagram and Shopee: the other platforms send their numbers by themselves.
   const byHand = LIVE_RULES[live.platform].mode === 'app'
   const [paste, setPaste] = useState<string | null>(null)
@@ -128,16 +133,21 @@ export function ResultsForm({ live, close, saved }: { live: LiveFull; close: () 
       if (value === undefined) return setWrong(true)
       values[key] = value !== null && key === 'live_minutes' ? value * MINUTE : value
     }
-    const next = await send<LiveFull>('POST', at(`/live/${live.id}/results`), { ...(Object.keys(values).length || live.state !== 'ended' ? { values } : {}), notes })
+    const next = await send<LiveFull>('POST', at(`/live/${live.id}/results`), { ...(Object.keys(values).length ? { values } : {}), ...(notes !== live.notes ? { notes } : {}), ...(before ? { tookPlace: true } : {}) })
     saved(next)
     toast(t('The results are saved.'))
     close()
   }, toastError)
-  const before = live.state !== 'ended'
   return (
     <Dialog
       title={t('Results')}
-      note={before ? t('Saving this also says that the live took place.') : t('Leave empty what you do not know. An empty field is never a zero.')}
+      note={
+        !before
+          ? t('Leave empty what you do not know. An empty field is never a zero.')
+          : live.platform === 'youtube' && live.cancel === 'approve'
+            ? t('Saving this also says that the live took place. YouTube still shows the planned one until somebody deletes it in YouTube Studio.')
+            : t('Saving this also says that the live took place.')
+      }
       size="wide"
       close={close}
       footer={

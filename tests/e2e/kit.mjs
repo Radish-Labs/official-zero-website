@@ -45,7 +45,8 @@ export async function startDemo(web, tries = 3) {
       if (tries > 1 && log.includes('EADDRINUSE')) return startDemo(web, tries - 1)
       throw new Error('The demo did not start:\n' + log)
     }
-    if (await fetch(url + '/health').then((r) => r.ok, () => false)) break
+    // The address alone says little: another demo can have taken the port. This one says so itself when it is ready.
+    if (log.includes(url) && (await fetch(url + '/health').then((r) => r.ok, () => false))) break
     await new Promise((r) => setTimeout(r, 125))
   }
   return {

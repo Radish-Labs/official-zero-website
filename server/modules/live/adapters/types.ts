@@ -1,15 +1,10 @@
 import type { App } from '../../../core/app.ts'
-import type { Health, LivePrivacy, LiveRule, ResultKey } from '../../../../shared/live.ts'
+import type { Health, LiveRule, ResultKey, Shown } from '../../../../shared/live.ts'
 
 /** What we want the platform to show. */
-export type Plan = {
-  id: string
-  title: string
-  description: string
-  startsAt: number
-  privacy: LivePrivacy
-  cover: { type: string; body: Buffer } | null
-}
+export type Plan = Shown & { id: string; cover: { type: string; body: Buffer } | null }
+/** Which parts of the plan a person changed. */
+export type What = { title: boolean; description: boolean; time: boolean; privacy: boolean; cover: boolean }
 
 /** What exists at the platform. It is saved after every step, so an interruption never leads to a second live. */
 export type Made = {
@@ -17,8 +12,8 @@ export type Made = {
   /** YouTube keeps the address and key in an object of its own. */
   streamId?: string
   bound?: boolean
-  /** The start that we sent, to find the live again after an unclear answer. */
-  sentStart?: number
+  /** What the platform shows: what we sent, or what it said since. After an unclear answer the live is found again by it. */
+  shown?: Partial<Shown>
   server?: string
   key?: string
   /** Until when the address works. */
@@ -52,6 +47,8 @@ export type Reading = {
   endedAt: number | null
   /** For an ended live: was it ever on air? Left out when the platform does not say. */
   aired?: boolean
+  /** Its words, time and audience, as far as the platform says them. Somebody may have changed them there. */
+  shown?: Partial<Shown>
   watchUrl?: string
   videoId?: string
   /** The platform's own word, for the history. */
@@ -76,9 +73,9 @@ export type Adapter = {
   allowed(link: Link): Promise<string>
   /** Makes the live and its address. `save` is called after each step that the platform confirmed. */
   make(link: Link, plan: Plan, made: Made, save: (made: Made) => void): Promise<void>
-  /** Looks for a live whose creation had no clear answer. 'unknown': this platform cannot tell. */
-  find(link: Link, plan: Plan, made: Made): Promise<Made | 'none' | 'unknown'>
-  change(link: Link, plan: Plan, made: Made, what: { words: boolean; time: boolean; privacy: boolean; cover: boolean }): Promise<Made>
+  /** Looks for a live whose creation had no clear answer, by what was sent. 'unknown': this platform cannot tell. */
+  find(link: Link, made: Made): Promise<Made | 'none' | 'unknown'>
+  change(link: Link, plan: Plan, made: Made, what: What): Promise<Made>
   read(link: Link, made: Made): Promise<Reading>
   start(link: Link, made: Made): Promise<void>
   end(link: Link, made: Made): Promise<void>

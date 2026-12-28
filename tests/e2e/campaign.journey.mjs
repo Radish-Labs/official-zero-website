@@ -78,6 +78,19 @@ export async function run({ demo, as, phone, picture }) {
   await page.getByText(campaign.code).first().waitFor()
   await picture(page, '5-campaign')
 
+  // Two people change the campaign at the same time, each another part of it. Both changes stay.
+  await page.getByRole('button', { name: 'More', exact: true }).last().click()
+  await page.getByRole('menuitem', { name: 'Edit campaign' }).click()
+  const form = page.getByRole('dialog', { name: 'Edit campaign' })
+  await form.getByLabel('Name').fill('Ramadan manis tanpa gula')
+  const sari = await as('sari')
+  await sari.api(`/api/b/zero/campaigns/${id}`, 'PATCH', { version: (await sari.api(`/api/b/zero/campaigns/${id}`)).body.campaign.version, budget: 7_000_000 })
+  await Promise.all([page.waitForResponse((r) => r.url().includes(`/campaigns/${id}`)), page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))])
+  await page.waitForTimeout(300)
+  await form.getByRole('button', { name: 'Save' }).click()
+  const both = await until('the new name is saved', async () => { const { campaign } = (await page.api(`/api/b/zero/campaigns/${id}`)).body; return campaign.name === 'Ramadan manis tanpa gula' && campaign })
+  check(both.budget === 7_000_000, 'and the budget of the other person stays', both.budget)
+
   // Claude can answer the question behind all of this, and keeps what is not known apart from zero.
   const claude = await app(demo, 'putri', { brands: ['zero'] })
   const answer = await claude.call('campaigns_get', { campaign: campaign.code }).catch(() => claude.call('campaigns_get', { campaign_id: id }))
@@ -85,7 +98,6 @@ export async function run({ demo, as, phone, picture }) {
   await claude.leave()
 
   // A campaign that has been selling for weeks. Its links and what came without one are together the total, and a bill that waits is there.
-  const sari = await as('sari')
   await sari.goto('/zero/campaigns/ca_zero_kopi')
   const selling = (await sari.api('/api/b/zero/campaigns/ca_zero_kopi')).body
   const rest = selling.values.orders - selling.links.reduce((sum, l) => sum + (l.values.orders ?? 0), 0)
@@ -93,6 +105,11 @@ export async function run({ demo, as, phone, picture }) {
   await sari.getByText(new RegExp(`^${rest} more paid orders \\(Rp[\\d.]+\\) belong to this campaign`)).waitFor()
   const waits = await sari.getByRole('listitem').filter({ hasText: 'Waiting in Executive, not paid yet' }).innerText()
   check(waits.includes(`Rp${String(selling.costs.pending).replace(/\B(?=(\d{3})+$)/g, '.')}`), 'the page says how much waits', waits)
+  // Without the profit right nobody sees a margin. That the ads cost more than they sell is no secret, and Putri can stop them.
+  await page.goto('/zero')
+  await page.getByText('The ads of “Segar tanpa gula” cost more than they sell').waitFor()
+  await page.goto('/zero/campaigns')
+  await page.locator('.t-red', { hasText: 'The ads cost more than they sell' }).first().waitFor()
 
   // The team of another brand sees nothing of it.
   const wulan = await as('wulan')

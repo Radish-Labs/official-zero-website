@@ -82,6 +82,11 @@ html[data-device='phone'] .lv-cell { min-width: 0; margin-bottom: 4px; }
 .lv-now .lv-count > strong { font-size: 40px; }
 .lv-now .alert { align-items: center; }
 .lv-now-title { display: none; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; text-wrap: balance; }
+.lv-now .lv-differs { align-items: flex-start; }
+.lv-differs dl { display: grid; gap: 5px; margin: 8px 0 12px; }
+.lv-differs dl > div { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 12px; }
+.lv-differs dt { color: var(--so-ink2); }
+.lv-differs dd { max-height: 92px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lv-two { display: flex; gap: 22px; margin-top: 14px; }
 .lv-two dt { color: var(--so-ink3); font-size: 11.5px; }
 .lv-two dd { margin: 0; color: var(--so-ink); font: 600 19px/1.25 var(--so-mono); letter-spacing: -0.02em; }
@@ -209,7 +214,6 @@ html[data-device='phone'] .lv-results-head > .btn { flex: 1 1 calc(50% - 5px); }
 /* ---- Before it goes on air ---- */
 .lv-facts { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--so-ink2); font-size: 13px; }
 .lv-facts > b { color: var(--so-ink); font-size: 15px; font-weight: 600; line-height: 1.35; }
-.lv-said { max-height: 9.5em; margin-top: 4px; padding: 9px 11px; overflow-y: auto; border: 1px solid var(--so-line); border-radius: 10px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lv-swap { display: flex; align-items: center; gap: 12px; }
 .lv-swap > .lv-cover { width: 132px; }
 .lv-go { display: flex; gap: 16px; align-items: center; }
@@ -217,6 +221,7 @@ html[data-device='phone'] .lv-results-head > .btn { flex: 1 1 calc(50% - 5px); }
 .lv-go > .lv-facts { flex: 1; }
 html[data-device='phone'] .lv-go { align-items: start; }
 html[data-device='phone'] .lv-go > .lv-cover { width: 104px; }
+.lv-go-words { max-height: 132px; padding: 10px 14px; border: 1px solid var(--so-line2); border-radius: 14px; overflow: auto; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lv-go ~ .check { align-items: flex-start; font-size: 13.5px; line-height: 1.45; }
 
 /* ---- Plan ---- */

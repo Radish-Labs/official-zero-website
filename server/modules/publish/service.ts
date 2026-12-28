@@ -26,15 +26,16 @@ const same = (post: Row, version: number) => {
 
 /** How long a click waits for Buffer, so that most people see the real answer at once. The job goes on after that. */
 const PATIENCE = 9000
-async function settle(ctx: Ctx, id: string): Promise<PostFull> {
-  const connection = openRow(ctx.db, id)?.connection_id
-  if (connection) clearRest(ctx.app, connection)
+async function settleAll(ctx: Ctx, ids: string[]): Promise<PostFull[]> {
+  for (const connection of new Set(ids.map((id) => openRow(ctx.db, id)?.connection_id))) if (connection) clearRest(ctx.app, connection)
   wake(ctx.app)
   let timer: NodeJS.Timeout | undefined
   await Promise.race([ctx.app.jobs.run(), new Promise((done) => (timer = setTimeout(done, PATIENCE)))])
   clearTimeout(timer)
-  return getPost(ctx.app.ctx(ctx.actor, ctx.brand), id)
+  const now = ctx.app.ctx(ctx.actor, ctx.brand)
+  return ids.map((id) => getPost(now, id))
 }
+const settle = async (ctx: Ctx, id: string) => (await settleAll(ctx, [id]))[0]
 
 function put(ctx: Ctx, post: Row, mode: 'time' | 'now', since: number | null = null) {
   const why = whyNot(ctx, post)
@@ -46,17 +47,40 @@ function put(ctx: Ctx, post: Row, mode: 'time' | 'now', since: number | null = n
   })
 }
 
-/** Hands an approved post to Buffer, which sends it at its time. */
-export async function schedulePost(ctx: Ctx, id: string, input: Versioned): Promise<PostFull> {
+/** Puts an approved post in line for its time. False when it already is. */
+async function queueUp(ctx: Ctx, id: string, input: Versioned): Promise<boolean> {
   const post = person(ctx, id)
-  if (openRow(ctx.db, id)) return getPost(ctx, id)
+  if (openRow(ctx.db, id)) return false
   same(post, input.version)
   check(post.scheduled_at, 'Choose a date and time first.', 422, {}, 'no-date')
   check(post.scheduled_at > ctx.now + MINUTE, 'This time has passed. Choose a later one, or publish the post now.', 422, {}, 'past')
   if (post.delivery === 'failed') await tidy(ctx.app, id)
   put(ctx, post, 'time')
-  return settle(ctx, id)
+  return true
 }
+
+/** Hands an approved post to Buffer, which sends it at its time. */
+export const schedulePost = async (ctx: Ctx, id: string, input: Versioned): Promise<PostFull> => ((await queueUp(ctx, id, input)) ? settle(ctx, id) : getPost(ctx, id))
+
+/**
+ * The same for several posts, as at the end of a review. Each goes its own way: one that cannot be scheduled says why, and the
+ * others go in line all the same.
+ */
+export async function schedulePosts(ctx: Ctx, list: ({ id: string } & Versioned)[]): Promise<{ posts: PostFull[]; refused: Refused[] }> {
+  guard(ctx, 'approve')
+  requirePerson(ctx.actor)
+  const refused: Refused[] = []
+  for (const { id, version } of list) {
+    try {
+      await queueUp(ctx, id, { version })
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error
+      refused.push({ id, error: error.message, vars: error.vars })
+    }
+  }
+  return { posts: await settleAll(ctx, list.map((one) => one.id).filter((id) => refused.every((one) => one.id !== id))), refused }
+}
+export type Refused = { id: string; /** An English sentence that is also the translation key. */ error: string; vars: Record<string, string | number> }
 
 export async function publishNow(ctx: Ctx, id: string, input: Versioned): Promise<PostFull> {
   const post = person(ctx, id)
