@@ -18,7 +18,8 @@ let currentVisit = null;
 let collector = Promise.resolve('');
 
 const clean = (value, length = 120) => {
-    const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, length);
+    // Cut between characters: half an emoji at the end would make the whole order unreadable for the server.
+    const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, length).replace(/[\ud800-\udbff]$/, '');
     return PERSONAL.test(text) ? '' : text;
 };
 

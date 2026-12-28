@@ -111,6 +111,8 @@ const tests = {
     assert.deepEqual([last.content, last.term, last.medium, last.source.length], ['', '', 'abc', 120]);
     await openPage(browser, {}, '/?utm_campaign=120215348900810&utm_term=0812345');
     assert.deepEqual([stored(browser).last.campaign, stored(browser).last.term], ['120215348900810', '0812345'], 'An ad number is not a phone number.');
+    await openPage(browser, {}, `/?mk=k7m2qd&utm_content=${encodeURIComponent(`${'a'.repeat(119)}🍓`)}&utm_term=${encodeURIComponent(`${'a'.repeat(118)}🍓`)}`);
+    assert.deepEqual([stored(browser).last.content, stored(browser).last.term], ['a'.repeat(119), `${'a'.repeat(118)}🍓`], 'An emoji is never cut in half.');
     browser.local.values.set('mk_attribution_v1', '{"last":');
     const page = await openPage(browser, {}, '/');
     assert.equal(page.getAttribution(), undefined);
