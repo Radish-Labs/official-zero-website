@@ -102,9 +102,10 @@ export function Fold({ text, lines, more, before, platform, className }: { text:
         if (fits(text.slice(0, middle).trimEnd())) low = middle
         else high = middle - 1
       }
-      // Never through the middle of an emoji.
+      // Never through the middle of an emoji, and through a word only when it is a very long one.
       if (/[\uD800-\uDBFF]/.test(text[low - 1] ?? '')) low--
-      setCut(low)
+      const word = /\S/.test(text[low] ?? ' ') ? (/\S+$/.exec(text.slice(0, low))?.[0].length ?? 0) : 0
+      setCut(word && word < 24 ? low - word : low)
     }
     measure()
     const watcher = new ResizeObserver(measure)
@@ -124,7 +125,7 @@ export function Fold({ text, lines, more, before, platform, className }: { text:
         </span>
       )}
       {before}
-      {rich(short ? text.slice(0, cut).trimEnd() : text, platform)}
+      {rich(short ? text.slice(0, cut).replace(more.startsWith('…') ? /[\s.,…]+$/ : /\s+$/, '') : text, platform)}
       {short && (
         <button type="button" className="pv-more" onClick={() => ((held.current = true), setOpen(true))}>
           {more}

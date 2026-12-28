@@ -11,7 +11,7 @@ import { toast, toastError } from '../../ui/toast.tsx'
 import type { PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
 import { MINUTE } from '../../../shared/time.ts'
-import { STATUS, away, momentWords } from './words.ts'
+import { STATUS, away, momentIn } from './words.ts'
 
 /** Another day or time. Somebody without approval rights can only suggest one for a post that is already approved. */
 export function DateDialog({ post, slots, suggest, close, onSaved, onFailed }: { post: PostFull; slots: string[]; suggest: boolean; close: () => void; onSaved: (post: PostFull) => void; onFailed: () => void }) {
@@ -25,7 +25,7 @@ export function DateDialog({ post, slots, suggest, close, onSaved, onFailed }: {
       const saved = suggest
         ? await send<PostFull>('POST', `${path}/propose`, { version: post.version, scheduledAt: when, ...(note.trim() ? { note: note.trim() } : {}) })
         : await send<PostFull>('POST', `${path}/move`, { version: post.version, scheduledAt: when })
-      toast(suggest ? t('Time suggested') : when === null ? t('Date taken away') : t('Moved to {when}', { when: momentWords(when) }), suggest ? { note: t('An approver decides about it.') } : {})
+      toast(suggest ? t('Time suggested') : when === null ? t('Date taken away') : t('Moved to {when}', { when: momentIn(when) }), suggest ? { note: t('An approver decides about it.') } : {})
       onSaved(saved)
       close()
     },
@@ -108,7 +108,7 @@ export function CopyDialog({ post, close, onOpen }: { post: PostFull; close: () 
       </Ready>
       {post.scheduledAt !== null && post.scheduledAt > Date.now() && (
         <Check checked={sameTime} onChange={setSameTime}>
-          {t('Keep the same time, {when}', { when: momentWords(post.scheduledAt) })}
+          {t('Keep the same time, {when}', { when: momentIn(post.scheduledAt) })}
         </Check>
       )}
     </Dialog>

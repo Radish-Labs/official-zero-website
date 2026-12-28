@@ -6,7 +6,7 @@ import { MomentField, useNow } from '../../ui/dates.tsx'
 import { Confirm, Dialog } from '../../ui/overlay.tsx'
 import type { PostFull } from '../../../shared/posts.ts'
 import type { Account } from '../../../shared/types.ts'
-import { away, momentWords, networkName } from './words.ts'
+import { away, momentIn, momentOn, networkName } from './words.ts'
 
 /** What a person asks for after the approval. The page sends it and shows the answer. */
 export type Step = 'schedule' | 'publish-now' | 'retry' | 'take-back' | 'mark-posted' | 'let-go'
@@ -43,7 +43,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
   let buttons: ReactNode[] = []
   switch (post.delivery) {
     case 'live':
-      title = post.liveAt ? t('Live since {when}', { when: momentWords(post.liveAt, now) }) : t('This post is live')
+      title = post.liveAt ? t('Live since {when}', { when: momentIn(post.liveAt, now) }) : t('This post is live')
       break
     case 'scheduled':
       tone = 'cyan'
@@ -51,7 +51,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
       if (post.deliveryCode && post.deliveryCode !== 'sending') tone = 'amber'
       text = (
         <>
-          {post.scheduledAt && ahead ? t('It goes out by itself on {when}, {away}.', { when: momentWords(post.scheduledAt, now), away: away(post.scheduledAt, now) }) : t('It should go out any moment now. We keep looking until {network} confirms it.', { network })} {note}
+          {post.scheduledAt && ahead ? t('It goes out by itself {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt, now) }) : t('It should go out any moment now. We keep looking until {network} confirms it.', { network })} {note}
         </>
       )
       if (post.deliveryCode === 'off') buttons = [mark(), step('let-go', t('I removed it in Buffer'))]
@@ -85,7 +85,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
         text = post.canPublish.why ? t(post.canPublish.why) : t('This account is only for planning, so nothing goes out from here.')
         buttons = [mark()]
       } else if (ahead) {
-        text = account?.auto ? t('It goes in line by itself in a moment.') : t('Buffer sends it on {when}, {away}.', { when: momentWords(post.scheduledAt, now), away: away(post.scheduledAt!, now) })
+        text = account?.auto ? t('It goes in line by itself in a moment.') : t('Buffer sends it {when}, {away}.', { when: momentOn(post.scheduledAt, now), away: away(post.scheduledAt!, now) })
         buttons = [step('schedule', t('Schedule'), true), postNow()]
       } else {
         text = post.scheduledAt === null ? t('It has no date yet. Choose one, or post it now.') : t('Its time has passed. Choose a new one, or post it now.')
@@ -95,7 +95,7 @@ export function Publishing({ post, account, may, doing, onStep, onDate }: Props)
   return (
     <section className="rv-part rv-out" aria-live="polite">
       <div className="rv-part-head">
-        <h2>{t('Publishing')}</h2>
+        <h3>{t('Publishing')}</h3>
       </div>
       <p className="rv-out-state">
         <Dot tone={tone} beat={beat} />

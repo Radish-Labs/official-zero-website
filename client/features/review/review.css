@@ -16,6 +16,9 @@ html[data-device='computer'] .rv .so-tools { --so-ink: var(--so-fink); --so-ink2
 .rv-more .icb { width: 42px; height: 42px; border: 0; background: var(--so-fitem); color: var(--so-fink); }
 .rv-more .icb:hover { background: var(--so-fon); }
 
+/* Only for people who listen to the page. */
+.rv-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* The panel on computers */
 .rv-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
 .rv-stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 20px 28px 9px; overflow: hidden auto; }
@@ -49,7 +52,7 @@ html[data-device='computer'] .rv-bar { display: grid; grid-column: 1 / -1; grid-
 .rv-state b { font-weight: 600; }
 .rv-version { margin-left: auto; color: var(--so-ink3); font-size: 11.5px; }
 .rv-head { display: flex; flex-direction: column; gap: 6px; }
-.rv-head h1 { font-size: 22px; font-weight: 650; letter-spacing: -0.022em; line-height: 1.22; overflow-wrap: anywhere; text-wrap: pretty; }
+.rv-head h2 { font-size: 22px; font-weight: 650; letter-spacing: -0.022em; line-height: 1.22; overflow-wrap: anywhere; text-wrap: pretty; }
 .rv-where { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--so-ink2); white-space: nowrap; }
 .rv-where strong { color: var(--so-ink); font-weight: 600; }
 .rv-where > span { flex: 0 10 auto; overflow: hidden; text-overflow: ellipsis; }
@@ -77,7 +80,7 @@ html[data-device='computer'] .rv-bar { display: grid; grid-column: 1 / -1; grid-
 .rv-part { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px 15px; border: 1px solid var(--so-line); border-radius: 20px; background: var(--so-card); scroll-margin: 12px; }
 .rv-part:focus { outline: none; }
 .rv-part-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
-.rv-part-head h2 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.rv-part-head h3 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
 .rv-part-head > .faint { font-size: 12px; }
 .rv-part-head .seg { margin: -4px -6px -4px 0; }
 .rv-part-head .seg > button { height: 26px; padding: 0 11px; font-size: 12px; }
@@ -167,7 +170,7 @@ html[data-device='computer'] .rv-strip { padding-inline: 20px; -webkit-mask-imag
 .rv-finished > i { display: grid; place-items: center; width: 84px; height: 84px; margin-bottom: 8px; border: 2px solid var(--so-mint); border-radius: 50%; color: var(--so-mint); }
 .rv-finished > i svg { width: 38px; height: 38px; stroke-dasharray: 30; animation: rv-tick 0.6s 0.2s var(--so-ease) both; }
 @keyframes rv-tick { from { stroke-dashoffset: 30; } to { stroke-dashoffset: 0; } }
-.rv-finished h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.025em; }
+.rv-finished h2 { font-size: 26px; font-weight: 650; letter-spacing: -0.025em; }
 .rv-finished p { max-width: 44ch; color: var(--so-ink2); font-size: 14.5px; text-wrap: balance; }
 .rv-finished .row { flex-wrap: wrap; justify-content: center; margin-top: 12px; }
 .rv-finished .rv-strip { flex: none; max-width: 100%; margin-top: 26px; }
@@ -210,10 +213,11 @@ html[data-admin-theme='light'] .rv-pull { box-shadow: 0 -10px 30px -22px rgba(0,
 .rv-pull-body .rv-frame .thumb { width: 52px; height: 52px; }
 html[data-device='phone'] .rv-side { gap: 12px; }
 html[data-device='phone'] .rv-also > button { min-height: 44px; }
-html[data-device='phone'] .rv-part-head .seg > button { height: 38px; }
+html[data-device='phone'] .rv-part-head .seg > button { height: 44px; }
+html[data-device='phone'] .rv-link { display: flex; flex-direction: column; justify-content: center; min-height: 44px; margin-block: -4px; }
 html[data-device='phone'] .rv-see { min-height: 44px; margin-block: -13px; padding: 0 4px; }
 /* The head of the sheet already says this. */
-html[data-device='phone'] .rv-head > .rv-line, html[data-device='phone'] .rv-head > h1 { display: none; }
+html[data-device='phone'] .rv-head > .rv-line, html[data-device='phone'] .rv-head > h2 { display: none; }
 html[data-device='phone'] .rv-out-acts .btn { flex: 1 1 auto; }
 html[data-device='phone'] .rv-finished .btn { flex: 1 1 100%; }
 /* A phone on its side: the preview needs the height. */
@@ -223,3 +227,7 @@ html[data-device='phone'] .rv-finished .btn { flex: 1 1 100%; }
   html[data-device='phone'] .rv-acts { flex-direction: row; align-items: center; padding: 6px 12px; }
   html[data-device='phone'] .rv-acts > div { flex: 1; }
 }
+
+/* The kit's small question mark: as easy to hit with a thumb as everything else. */
+html[data-device='phone'] .rv .why { position: relative; }
+html[data-device='phone'] .rv .why::after { content: ''; position: absolute; inset: -13px; }

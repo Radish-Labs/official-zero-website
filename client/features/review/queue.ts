@@ -3,27 +3,10 @@ import { useApi } from '../../app/api.ts'
 import { useAt } from '../../app/session.tsx'
 import type { PostCard, PostFull } from '../../../shared/posts.ts'
 import { addDays, dayOf, type Day } from '../../../shared/time.ts'
+import { arrange } from './order.ts'
 
 type Answer = { items?: PostCard[]; posts?: PostCard[]; waiting?: PostCard[] }
 export type Filter = { board: string; campaign: string; account: string }
-
-const timeOf = (post: PostCard) => post.liveAt ?? post.scheduledAt ?? Infinity
-const inOrder = (a: PostCard, b: PostCard) => (timeOf(a) === timeOf(b) ? a.id.localeCompare(b.id) : timeOf(a) - timeOf(b))
-
-/** The order in which somebody goes through the posts. It only grows, so nothing jumps while they are at it. */
-export function arrange(old: string[], cards: Map<string, PostCard>, fresh: PostCard[], stays: (id: string) => boolean): string[] {
-  const here = new Set(fresh.map((card) => card.id))
-  const order = old.filter((id) => here.has(id) || stays(id))
-  const known = new Set(order)
-  for (const card of [...fresh].sort(inOrder)) {
-    if (known.has(card.id)) continue
-    const mine = cards.get(card.id) ?? card
-    const place = order.findIndex((id) => inOrder(mine, cards.get(id)!) < 0)
-    order.splice(place < 0 ? order.length : place, 0, card.id)
-    known.add(card.id)
-  }
-  return order
-}
 
 /**
  * The posts of this visit: the ones that a list or filter gave, or everything around the post that was opened first. Posts that
@@ -88,10 +71,4 @@ export function useQueue({ id, current, filter }: { id?: string; current?: PostF
       redraw()
     },
   }
-}
-
-/** The next post that still waits for a decision: first the later ones, then the ones before. */
-export function nextToReview(items: PostCard[], id: string): PostCard | undefined {
-  const at = items.findIndex((post) => post.id === id)
-  return [...items.slice(at + 1), ...items.slice(0, Math.max(0, at))].find((post) => post.board === 'review' && post.id !== id)
 }

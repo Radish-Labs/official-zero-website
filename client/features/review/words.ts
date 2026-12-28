@@ -2,7 +2,7 @@ import { lang, t, tn } from '../../app/i18n.ts'
 import { today } from '../../ui/dates.tsx'
 import type { IconName } from '../../ui/icons.tsx'
 import { PLATFORMS, formatRule, type Platform } from '../../../shared/platforms.ts'
-import type { BoardStatus, PostContent, PostEvent, PostFull } from '../../../shared/posts.ts'
+import type { BoardStatus, PostContent, PostEvent } from '../../../shared/posts.ts'
 import { HOUR, MINUTE, addDays, clockOf, dayLabel, dayOf, daysBetween } from '../../../shared/time.ts'
 
 type Tone = 'amber' | 'orange' | 'mint' | 'cyan' | 'red'
@@ -25,6 +25,21 @@ export function momentWords(moment: number | null, now = Date.now()): string {
   const here = dayOf(now)
   const word = day === here ? t('Today') : day === addDays(here, 1) ? t('Tomorrow') : day === addDays(here, -1) ? t('Yesterday') : dayLabel(day, lang(), here, true)
   return `${word}, ${clockOf(moment)}`
+}
+
+/** The same inside a sentence: 'today, 19:00', 'Wed, 30 Dec, 19:00'. */
+export function momentIn(moment: number | null, now = Date.now()): string {
+  if (moment === null) return t('no date')
+  const gap = daysBetween(dayOf(now), dayOf(moment))
+  const time = clockOf(moment)
+  return gap === 0 ? t('today, {time}', { time }) : gap === 1 ? t('tomorrow, {time}', { time }) : gap === -1 ? t('yesterday, {time}', { time }) : momentWords(moment, now)
+}
+/** After a verb: 'goes out today at 19:00', 'goes out on Wed, 30 Dec at 19:00'. */
+export function momentOn(moment: number | null, now = Date.now()): string {
+  if (moment === null) return t('no date')
+  const gap = daysBetween(dayOf(now), dayOf(moment))
+  const time = clockOf(moment)
+  return gap === 0 ? t('today at {time}', { time }) : gap === 1 ? t('tomorrow at {time}', { time }) : t('on {day} at {time}', { day: dayLabel(dayOf(moment), lang(), dayOf(now), true), time })
 }
 
 /** 'in 2 days', 'in 40 minutes', '3 days ago'. */
@@ -70,8 +85,8 @@ const EVENTS: Record<string, [icon: IconName, words: string]> = {
 }
 export function eventWords(event: PostEvent): { icon: IconName; title: string } {
   const to = event.data?.to
-  if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentWords(to) }) : t('Date taken away') }
-  if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentWords(to) }) : t('Suggested another time') }
+  if (event.kind === 'moved') return { icon: 'calendar', title: typeof to === 'number' ? t('Moved to {when}', { when: momentIn(to) }) : t('Date taken away') }
+  if (event.kind === 'proposed') return { icon: 'clock', title: typeof to === 'number' ? t('Suggested {when}', { when: momentIn(to) }) : t('Suggested another time') }
   const [icon, words] = EVENTS[event.kind] ?? ['info', 'Updated']
   return { icon, title: t(words) }
 }
@@ -90,13 +105,4 @@ export const dayShort = (moment: number | null) => (moment === null ? '–' : da
 export function brief(text: string, most = 90): string {
   const line = text.trim().split('\n')[0].replace(/[.\s]+$/, '')
   return line.length > most ? line.slice(0, most).replace(/\s+\S*$/, '') + '…' : line
-}
-
-const DECISIONS = ['approved', 'sent_back', 'held', 'released']
-/** What Buffer reports. It does not change what people decided. */
-const REPORTS = ['queued', 'scheduled', 'reminded', 'live', 'failed', 'taken_back']
-/** Your own last decision, while the server still lets you take it back. */
-export function undoable(post: Pick<PostFull, 'events' | 'delivery'>, person: string) {
-  const last = post.events.find((event) => !REPORTS.includes(event.kind))
-  return last && DECISIONS.includes(last.kind) && last.by.id === person && Date.now() - last.at < 9.5 * MINUTE && post.delivery !== 'live' ? last : null
 }
