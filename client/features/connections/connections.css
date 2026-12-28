@@ -37,7 +37,8 @@
 .cn-label { display: none; flex: none; color: var(--so-ink3); font: 400 12px/1.4 var(--so-font); }
 .cn-auto { display: flex; align-items: center; }
 .cn-last { font-size: 13px; }
-.cn-last a, .cn-last > span.clip { display: block; color: var(--so-ink); text-decoration: none; }
+.cn-last a { min-width: 0; color: var(--so-ink); text-decoration: none; }
+.cn-last .clip { display: block; }
 .cn-last a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .cn-more { justify-self: end; }
 .cn-page .icb.is-bare svg { width: 18px; height: 18px; stroke-width: 2.6; }

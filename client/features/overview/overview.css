@@ -1,8 +1,7 @@
 /* The overview: what to do first, then the numbers behind it. */
 .ov-fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-block: -4px; padding-inline: 4px; font-size: 12px; }
 .ov-fresh svg { width: 13px; height: 13px; }
-.ov-fresh button { position: relative; padding: 0; border: 0; background: transparent; color: var(--so-ink2); font: inherit; text-decoration: underline; text-decoration-color: var(--so-line2); text-underline-offset: 3px; }
-html[data-device='phone'] .ov-fresh button::after { content: ''; position: absolute; inset: -13px; }
+.ov-fresh button { padding: 0; border: 0; background: transparent; color: var(--so-ink2); font: inherit; text-decoration: underline; text-decoration-color: var(--so-line2); text-underline-offset: 3px; }
 .ov-why { display: flex; flex-direction: column; gap: 8px; }
 .ov .card-head > a { font-size: 12.5px; text-decoration: none; }
 .ov .card-head > a:hover { color: var(--so-ink); }
@@ -26,7 +25,7 @@ html[data-device='phone'] .ov-fresh button::after { content: ''; position: absol
 .ov-day small { color: var(--so-ink3); font-size: 11.5px; }
 .ov-day b { font: 600 16px/1.2 var(--so-mono); }
 .ov-week > li:not(.is-today) .ov-day b { font-weight: 450; }
-.ov-items { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; }
+.ov-items { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 9px 6px; min-width: 0; font-size: 12.5px; }
 .ov-item { position: relative; border-radius: 11px; }
 .ov-item .thumb { width: 42px; height: 42px; border-radius: 11px; }
 .ov-item .thumb > .thumb-mark { display: none; }

@@ -62,7 +62,7 @@ export function Week({ days, onNew }: { days: DayPlan[]; onNew?: (day: string) =
     <ol className="ov-week">
       {days.map(({ day, posts, lives }) => (
         <li key={day} className={cx(day === now && 'is-today')}>
-          <Link to={go(`/calendar?day=${day}`)} className="ov-day" aria-label={dayLabel(day, l, now, true)}>
+          <Link to={go(`/calendar?day=${day}`)} className="ov-day tap" aria-label={dayLabel(day, l, now, true)}>
             <small>{day === now ? t('Today') : day === addDays(now, 1) ? t('Tomorrow') : weekdayName(day, l, true)}</small>
             <b>{Number(day.slice(8))}</b>
           </Link>
@@ -77,9 +77,9 @@ export function Week({ days, onNew }: { days: DayPlan[]; onNew?: (day: string) =
                 <Dot tone={mark(post)} ring={post.board === 'approved'} />
               </Link>
             ))}
-            {posts.length > 5 && <Link to={go(`/calendar?day=${day}`)} className="ov-more">+{posts.length - 5}</Link>}
+            {posts.length > 5 && <Link to={go(`/calendar?day=${day}`)} className="ov-more tap">+{posts.length - 5}</Link>}
             {lives.map((live) => (
-              <Link key={live.id} to={go(`/live/${live.id}`)} className="ov-live">
+              <Link key={live.id} to={go(`/live/${live.id}`)} className="ov-live tap">
                 <Icon name="live" />
                 {clockOf(live.at)}
               </Link>

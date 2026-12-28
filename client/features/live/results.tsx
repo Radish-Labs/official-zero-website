@@ -51,7 +51,8 @@ export function Results({ live, edit, read, busy }: { live: LiveFull; edit?: () 
           return (
             <div key={key}>
               <dt>
-                {nameFor(key)} <Why label={t(METRICS[key].label)}>{t(METRICS[key].about)}</Why>
+                <span className="clip">{nameFor(key)}</span>
+                <Why label={t(METRICS[key].label)}>{t(METRICS[key].about)}</Why>
               </dt>
               <dd className={result ? undefined : 'faint'}>{result ? show(key, result.value) : MISSING}</dd>
               <small>{result ? sourceOf(live, key, result) : rule.gives.includes(key) && live.clock !== 'person' ? t('{platform} has not said yet', { platform: rule.name }) : t('not written down')}</small>

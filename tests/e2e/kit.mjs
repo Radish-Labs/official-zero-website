@@ -142,8 +142,13 @@ export async function until(what, ask, { timeout = 8000, every = 150 } = {}) {
   throw new Error(`Waited ${timeout / 1000} s, but not: ${what}`)
 }
 
-/** What does not fit: a page that is wider than the screen, a number that is cut, and a button off the screen or over the title. */
-export const misfits = (page) => page.evaluate(() => {
+/** Fails with what does not fit: a page wider than the screen, a number that is cut, a button off the screen or over the title, and on a phone whatever a thumb would miss. */
+export const fits = async (page, what) => {
+  const wrong = await page.evaluate(misfits)
+  check(!wrong.length, `${what} fits`, wrong)
+}
+
+function misfits() {
   const out = []
   const say = (what, el, more = '') => out.push(`${what}: ${(el.innerText || el.getAttribute('aria-label') || el.className).trim().slice(0, 40)} ${more}`.trim())
   const seen = (el) => el.offsetWidth > 1 && getComputedStyle(el).visibility !== 'hidden'
@@ -160,8 +165,29 @@ export const misfits = (page) => page.evaluate(() => {
   }
   const title = document.querySelector('.so-title')?.getBoundingClientRect()
   for (const el of document.querySelectorAll('.so-tools > *')) if (title && seen(el) && el.getBoundingClientRect().left < title.right - 2) say('over the title', el)
+  // Whatever a small thing looks like, on a phone it answers over 38 px across its middle. Only a link in a sentence is as high as its line.
+  if (document.documentElement.dataset.device === 'phone') {
+    const was = [...document.querySelectorAll('*')].filter((el) => el.scrollTop || el.scrollLeft).map((el) => [el, el.scrollLeft, el.scrollTop])
+    const moved = new Set()
+    for (const el of document.querySelectorAll('button, a[href], input, select, textarea')) {
+      if (!seen(el) || el.closest('[inert], [aria-hidden=true]')) continue
+      for (let up = el.parentElement; up; up = up.parentElement) if (up.scrollHeight > up.clientHeight || up.scrollWidth > up.clientWidth) moved.add(up)
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+      const { left, top, width, height } = el.getBoundingClientRect()
+      const answers = (x, y) => {
+        const at = document.elementFromPoint(left + width / 2 + x, top + height / 2 + y)
+        return !!at && (el.contains(at) || at.closest('label')?.control === el)
+      }
+      const reach = (x, y) => { let n = 0; while (n < 38 && answers(x * (n + 1), y * (n + 1))) n++; return n }
+      const across = reach(-1, 0) + reach(1, 0)
+      const high = reach(0, -1) + reach(0, 1)
+      if (answers(0, 0) && Math.min(across, high) < 38) say('too small for a thumb', el, `${across} x ${high}`)
+    }
+    for (const el of moved) el.scrollTo({ left: 0, top: 0, behavior: 'instant' })
+    for (const [el, left, top] of was) el.scrollTo({ left, top, behavior: 'instant' })
+  }
   return out
-})
+}
 
 export async function playwright() {
   const { createRequire } = await import('node:module')

@@ -1,4 +1,4 @@
-import { app, check, misfits, until } from './kit.mjs'
+import { app, check, fits, until } from './kit.mjs'
 
 /**
  * Brands stay apart: in the menu, in the address, in the data and for apps. A brand that somebody does not belong to answers exactly
@@ -102,17 +102,32 @@ export async function run({ demo, as, phone, picture }) {
   await sari.getByRole('menuitem', { name: 'ZFIT' }).click()
   await sari.waitForURL(/\/zfit/)
 
-  // Every page says which brand it is, and everything on it fits: on a phone, and on a tablet that stands upright. Indonesian is longer.
+  // Every page says which brand it is, and everything on it fits and can be pressed: on a phone, and on a tablet that stands upright. Indonesian
+  // is longer.
   const small = await as('sari', { lang: 'id' })
   if (!phone) await small.setViewportSize({ width: 768, height: 1024 })
   for (const part of ['', '/calendar', '/library', '/campaigns', '/pages', '/live', '/analytics', '/profit', '/connections']) {
     await small.goto(`/zfit${part}`)
     await small.getByRole('button', { name: 'Ganti brand. Sekarang: ZFIT' }).waitFor()
     await small.waitForLoadState('networkidle')
-    const wrong = await misfits(small)
-    check(!wrong.length, `/zfit${part} fits`, wrong)
+    await fits(small, `/zfit${part}`)
   }
   await picture(small, '4-connections')
+  // So does what opens on top: chosen pictures, one of them with its tags, and the question that an app asks.
+  await small.goto('/zero/library')
+  await small.getByRole('button', { name: 'Pilih beberapa' }).click()
+  for (const n of [0, 1]) await small.locator('.lib-tile').nth(n).click()
+  await small.getByText('2 dipilih').waitFor()
+  await fits(small, 'the bar for chosen pictures')
+  await small.goto('/zero/library/' + (await small.api('/api/b/zero/assets?q=reel')).body.items[0].id)
+  await small.getByRole('button', { name: /^Hapus / }).first().waitFor()
+  await fits(small, 'a picture of the library')
+  const doors = await (await fetch(`${demo.url}/.well-known/oauth-authorization-server`)).json()
+  const redirect_uri = 'http://127.0.0.1:9/callback'
+  const { client_id } = await (await fetch(doors.registration_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [redirect_uri], token_endpoint_auth_method: 'none' }) })).json()
+  await small.goto(`${doors.authorization_endpoint}?${new URLSearchParams({ response_type: 'code', client_id, redirect_uri, scope: 'read write', state: 'x', resource: `${demo.url}/mcp`, code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' })}`)
+  await small.getByRole('button', { name: 'Pakai akun lain' }).waitFor()
+  await fits(small, 'the question of an app')
   await sari.goto('/zfit/calendar')
   await sari.locator('[data-day] [data-post]').first().waitFor()
   check(!/zerofoods\.demo/.test(await sari.locator('main, .so-main, body').first().innerText()), 'the calendar of ZFIT has no ZERO account')

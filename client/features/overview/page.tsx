@@ -156,14 +156,14 @@ function Body({ o, old, plan, children }: { o: Overview; old: boolean; plan?: (d
           <section className="card" aria-labelledby="ov-week">
             <header className="card-head">
               <h2 id="ov-week" className="grow">{t('The next 7 days')}</h2>
-              <Link to={go('/calendar')} className="soft">{t('Calendar')}</Link>
+              <Link to={go('/calendar')} className="soft tap">{t('Calendar')}</Link>
             </header>
             <Week days={o.week} onNew={plan} />
           </section>
           <section className="card" aria-labelledby="ov-lost">
             <header className="card-head">
               <h2 id="ov-lost" className="grow">{seesProfit ? t('What lost money') : t('What is below its goal')}</h2>
-              {seesProfit && o.lost.length > 0 && <Link to={go(`/profit?from=${o.from}&to=${o.to}`)} className="soft">{t('Profit')}</Link>}
+              {seesProfit && o.lost.length > 0 && <Link to={go(`/profit?from=${o.from}&to=${o.to}`)} className="soft tap">{t('Profit')}</Link>}
             </header>
             {o.lost.length ? (
               <CampaignLines items={everyLoss ? o.lost : o.lost.slice(0, MANY)} period={o} />
@@ -212,7 +212,7 @@ function Fresh({ o }: { o: Overview }) {
           <span key={n.text + JSON.stringify(n.vars)}> {t(n.text, n.vars)}</span>
         ))}
         {notes.length > 2 && !all && (
-          <button type="button" onClick={() => setAll(true)}>
+          <button type="button" className="tap" onClick={() => setAll(true)}>
             {t('Show {n} more', { n: notes.length - 2 })}
           </button>
         )}

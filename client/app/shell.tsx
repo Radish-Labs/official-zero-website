@@ -329,7 +329,7 @@ export function Page({ title, note, name, back, stats, actions, flush, children 
           ))}
           <h1>
             {back ? (
-              <Link to={back} className="so-back" style={{ textDecoration: 'none' }}>
+              <Link to={back} className="so-back tap" style={{ textDecoration: 'none' }}>
                 <Icon name="back" size={phone ? 18 : 20} />
                 <span className="clip">{title}</span>
               </Link>

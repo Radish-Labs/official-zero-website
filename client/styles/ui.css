@@ -60,7 +60,7 @@ html[data-device='phone'] :is(.input, .select).is-small { min-height: 44px; font
 .combo.is-small { min-height: 34px; padding-left: 12px; font-size: 12.5px; }
 .combo.is-small > :is(input, select) { height: 32px; }
 html[data-device='phone'] .combo { min-height: 48px; }
-html[data-device='phone'] .combo > input { font-size: 16px; }
+html[data-device='phone'] .combo > :is(input, select) { align-self: stretch; height: auto; font-size: 16px; }
 .switch { position: relative; display: inline-flex; align-items: center; gap: 12px; }
 .switch input { appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 999px; background: var(--so-raise); cursor: pointer; transition: background-color 0.4s; }
 .switch input::after { content: ''; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.45s var(--so-spring); }
@@ -90,6 +90,7 @@ html[data-device='phone'] .combo > input { font-size: 16px; }
 .seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 999px; background: var(--so-card2); box-shadow: var(--so-sh1); pointer-events: none; }
 .seg-thumb.is-ready { transition: transform 0.5s var(--so-ease), width 0.5s var(--so-ease); }
 html[data-device='phone'] .seg > :is(button, a) { height: 40px; font-size: 13.5px; }
+html[data-device='phone'] .seg > :is(button, a)::after { content: ''; position: absolute; inset: -3px 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 13px; border: 1px solid var(--so-line2); border-radius: 999px; background: transparent; color: var(--so-ink2); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: border-color 0.25s, color 0.25s, background-color 0.25s, transform 0.35s var(--so-ease); }
 .chip:hover { border-color: var(--so-ink3); color: var(--so-ink); }
@@ -136,7 +137,7 @@ a.card:hover, button.card:hover { transform: translateY(-1px); border-color: var
 .kpis { container: kpis / inline-size; display: flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--so-line); border-radius: 16px; }
 /* Each tile draws the lines on its left and above it. The strip hides those at its own edge, so the tiles can take several rows. */
 .kpi { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; margin: -1px 0 0 -1px; padding: 11px 16px; border: 0 solid var(--so-line); border-width: 1px 0 0 1px; background: transparent; text-align: left; }
-.kpi > span { overflow: hidden; color: var(--so-ink3); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.kpi > span { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 18px; color: var(--so-ink3); font-size: 11.5px; }
 .kpi > strong { overflow: hidden; font: 600 19px/1.25 var(--so-mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 /* What does not fit beside the first part drops out of sight as a whole, instead of ending in half a word. */
 .kpi > small { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; height: 17px; overflow: hidden; color: var(--so-ink3); font-size: 11.5px; line-height: 17px; white-space: nowrap; }
@@ -293,7 +294,7 @@ html:has(body > .scrim) .toasts { top: calc(14px + var(--safe-t)); bottom: auto 
 .timeline p { margin-top: 3px; color: var(--so-ink2); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- Meter ---- */
-.meter { position: relative; height: 6px; overflow: hidden; border-radius: 999px; background: var(--so-raise); }
+.meter { position: relative; height: 6px; overflow: hidden; pointer-events: none; border-radius: 999px; background: var(--so-raise); }
 .meter > i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--so-ink); transition: width 0.6s var(--so-ease); }
 .meter > i.is-red { background: var(--so-red); }
 .meter > i.is-amber { background: var(--so-amber); }
@@ -327,9 +328,11 @@ html[data-device='phone'] .cal-grid > button { height: 46px; font-size: 14px; }
 .why svg { width: 14px; height: 14px; }
 .why:hover { color: var(--so-ink); }
 .table th .why { height: 14px; margin-block: -4px; margin-left: 3px; vertical-align: -3px; }
-/* As easy to hit with a thumb as everything else. */
-html[data-device='phone'] .why { position: relative; }
-html[data-device='phone'] .why::after { content: ''; position: absolute; inset: -13px; }
+/* On phones small things keep their look and get an edge that nobody sees, so that a thumb hits them as easily as everything else. The edge lies
+   behind them: a link in the words of a checkbox still opens. */
+html[data-device='phone'] :is(.why, .check, .switch, .tap) { position: relative; isolation: isolate; }
+html[data-device='phone'] :is(.why, .check, .switch, .tap)::after { content: ''; position: absolute; inset: min(0px, (100% - 44px) / 2); z-index: -1; }
+html[data-device='phone'] .why { z-index: 1; }
 
 /* ---- A number that somebody typed ---- */
 .typed { display: inline-block; margin-left: 4px; color: var(--so-ink3); vertical-align: baseline; }

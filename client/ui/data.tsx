@@ -86,7 +86,8 @@ export function Kpis({ items }: { items: Kpi[] }) {
         const inside = (
           <>
             <span>
-              {k.label} {k.why && <Why label={k.label}>{k.why}</Why>}
+              <span className="clip">{k.label}</span>
+              {k.why && <Why label={k.label}>{k.why}</Why>}
             </span>
             <strong className={k.tone ? `t-${k.tone}` : undefined}>{k.value ?? MISSING}</strong>
             {k.foot && <small>{k.foot}</small>}

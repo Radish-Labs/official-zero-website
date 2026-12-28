@@ -1,4 +1,4 @@
-import { app, check, until } from './kit.mjs'
+import { app, check, fits, until } from './kit.mjs'
 
 /**
  * A campaign from the idea to its links: every place gets its own address, visits and handoffs are counted for exactly that place,
@@ -109,6 +109,7 @@ export async function run({ demo, as, phone, picture }) {
   const reader = await as('sari', { lang: 'id' })
   await reader.goto('/zero/campaigns/ca_zero_kopi')
   await reader.getByText(/^Saldo Shopee, .+: Iklan Rp875\.000 dibayar dari saldo toko dan belum dibukukan di Akuntansi/).waitFor()
+  await fits(reader, 'the page of a campaign')
   // Without the profit right nobody sees a margin. That the ads cost more than they sell is no secret, and Putri can stop them.
   await page.goto('/zero')
   await page.getByText('The ads of “Segar tanpa gula” cost more than they sell').waitFor()

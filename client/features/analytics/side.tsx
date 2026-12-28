@@ -77,7 +77,7 @@ function Accounts({ report, set, openSources }: { report: Report; set: (next: Pa
       num: true,
       sort: (a) => a.known,
       render: (a) => (
-        <button type="button" className={cx('an-days', a.known < a.of && 't-amber')} onClick={openSources} title={a.readAt ? t('Last read {when}', { when: ago(a.readAt) }) : t('Never read')}>
+        <button type="button" className={cx('an-days tap', a.known < a.of && 't-amber')} onClick={openSources} title={a.readAt ? t('Last read {when}', { when: ago(a.readAt) }) : t('Never read')}>
           {a.known ? t('{n} of {of}', { n: a.known, of: a.of }) : t('none')}
         </button>
       ),

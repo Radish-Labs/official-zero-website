@@ -99,7 +99,7 @@ function Card({ b }: { b: Brand }) {
   return (
     <section className="card tg-brand" aria-label={b.name}>
       <header>
-        <Link to={`/${b.id}`}>
+        <Link to={`/${b.id}`} className="tap">
           <i aria-hidden="true">{BRANDS[b.id].mark}</i>
           <span className="grow">
             <h2>{b.name}</h2>
