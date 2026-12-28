@@ -9,8 +9,8 @@ import { HOUR } from '../../../shared/time.ts'
 import { download, LARGEST_LINK, PLACE_NAMES, type From } from './download.ts'
 import * as media from './service.ts'
 
-/** A picture that a model looks at. Larger ones cost a lot and show it nothing more. */
-const LARGEST_LOOK = 200_000
+/** A picture that a model looks at. An answer may have about 150,000 characters in Claude, and a picture needs a third more than its bytes. */
+const LARGEST_LOOK = 105_000
 const SEEN = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 const megabytes = (bytes: number) => Math.round((bytes / 1048576) * 10) / 10

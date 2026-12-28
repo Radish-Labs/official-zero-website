@@ -32,7 +32,7 @@ export function contextTools(app: App) {
       name: 'briefing_get',
       title: 'See what needs attention',
       description:
-        'What needs a person or you right now in one brand: posts that were sent back or did not go out, lives without a rundown, connections in trouble and so on, the most urgent first, plus the posts of the next 7 days. Use it for questions such as “what should I do today?”. Items that need an approval or a setting can only be solved by a person; give them the link in `open`. An empty list means that nothing is waiting. Changes nothing.',
+        'What needs a person or you right now in one brand: posts that were sent back or did not go out, lives without a rundown, connections in trouble and so on, the most urgent first, plus the posts of the next 7 days. Use it for questions such as “what should I do today?”; for results and money use overview_get. Items that need an approval or a setting can only be solved by a person; give them the link in `open`. An empty list means that nothing is waiting. Changes nothing.',
       scope: 'read',
       need: 'view',
       brand: 'one',

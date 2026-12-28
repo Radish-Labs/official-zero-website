@@ -429,7 +429,7 @@ describe('the tools', () => {
       'posts_revise: content.write, create, replaces',
       'posts_submit: content.write, create, adds',
     ])
-    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'd2bb03c79805')
+    assert.equal(digestOf(mine.map((t) => [t.name, t.title, t.description, t.input, t.meta ?? null, t.only ?? '', !!t.outside])).slice(0, 12), 'e03b82a54150')
   })
 
   test('an app starts with where it is and who for', async () => {
@@ -685,7 +685,7 @@ describe('files', () => {
     const { result } = await agent.rpc('tools/call', { name: 'assets_get', arguments: { asset_id: world.kit.asset('zero', 'zero-coffee') } })
     assert.equal(result.content[1].type, 'image')
     assert.equal(result.content[1].mimeType, 'image/jpeg')
-    assert.ok(Buffer.from(result.content[1].data, 'base64').length <= 200_000)
+    assert.ok(Buffer.from(result.content[1].data, 'base64').length <= 105_000)
     assert.match(result.structuredContent.picture, /comes with this answer/)
 
     const bytes = readFileSync(fileURLToPath(new URL('../../dev/media/jg-bowl.jpg', import.meta.url)))
