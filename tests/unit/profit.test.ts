@@ -1138,7 +1138,7 @@ describe('the words', () => {
       'Shopee wallet: ads',
       'This month is not over yet.',
       'The sales were last updated on 3 Dec 2026 08:15, before the month was over.',
-      ...['Shopee wallet', 'TikTok wallet', 'Profit and Loss', 'Online payments', 'Sales per day'],
+      ...['Shopee wallet', 'TikTok wallet', 'Tokopedia wallet', 'Profit and Loss', 'Online payments', 'Sales per day'],
     ]
     assert.deepEqual(real.filter((text) => !(executiveWords(text).text in indonesian)), [])
   })

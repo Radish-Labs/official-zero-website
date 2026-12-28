@@ -471,6 +471,7 @@ export const profit: Record<string, string> = {
   // Sentences that Executive sends
   'Shopee wallet': 'Saldo Shopee',
   'TikTok wallet': 'Saldo TikTok',
+  'Tokopedia wallet': 'Saldo Tokopedia',
   'Online payments': 'Pembayaran online',
   'Sales per day': 'Penjualan per hari',
   '{a} wallet: {b}': 'Saldo {a}: {b}',
