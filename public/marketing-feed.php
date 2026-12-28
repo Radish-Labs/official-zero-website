@@ -11,7 +11,7 @@ const ZERO_MARKETING_KEEP = 7 * 86400;
 const ZERO_MARKETING_LINK_FRESH = 300;
 const ZERO_MARKETING_LINK_KEEP = 30 * 86400;
 // After a timeout nobody waits for Marketing again for this many seconds.
-const ZERO_MARKETING_PAUSE = 30;
+const ZERO_MARKETING_PAUSE = 10;
 
 /** The private folder next to the web root. A release replaces the web root, never this folder. */
 function zero_marketing_folders(): array
@@ -152,6 +152,7 @@ function zero_marketing_read(string $path, int $fresh = ZERO_MARKETING_FRESH, in
     $lock = $copy ? @fopen($file, 'r') : false;
     if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) return $copy;
 
+    $asked = microtime(true);
     [$status, $payload] = ($request ?? 'zero_marketing_request')($path);
     if ($status === 200 && ($payload['ok'] ?? false) === true && zero_marketing_is_safe($payload)) {
         $result = ['status' => 200, 'payload' => $payload];
@@ -167,7 +168,8 @@ function zero_marketing_read(string $path, int $fresh = ZERO_MARKETING_FRESH, in
     }
     $refused = $status === 200 && ($payload['ok'] ?? false) === true;
     error_log('ZERO marketing feed: ' . ($refused ? 'refused a page that contains code' : ($status === 0 ? 'no answer' : 'unexpected answer ' . $status)) . ' for ' . strtok($path, '?'));
-    if ($status === 0 && $folder !== '') @touch($pause);
+    // A refused connection costs no time (Marketing may just be starting), so only a slow failure makes a pause.
+    if ($status === 0 && $folder !== '' && microtime(true) - $asked >= 1) @touch($pause);
     if ($copy) zero_marketing_save($file, ['checked' => time()] + $copy);
     return $copy ?? $down;
 }

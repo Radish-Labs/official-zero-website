@@ -162,6 +162,9 @@ export const startFakeMarketing = async (port = 0) => {
   await new Promise((resolve) => { server.listen(port, '127.0.0.1', resolve); });
   state.base = `http://127.0.0.1:${server.address().port}`;
   state.close = () => { server.closeAllConnections(); server.close(); };
+  // Refuses connections, the way the real app does while it starts.
+  state.sleep = () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
+  state.wake = () => new Promise((resolve) => { server.listen(new URL(state.base).port, '127.0.0.1', resolve); });
   return state;
 };
 

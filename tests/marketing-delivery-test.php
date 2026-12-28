@@ -52,8 +52,10 @@ $cache = $work . '/cache';
 mkdir($cache);
 $calls = 0;
 $answer = [200, ['ok' => true, 'page' => ['html' => 'one']]];
-$request = static function () use (&$answer, &$calls): array {
+$wait = 0;
+$request = static function () use (&$answer, &$calls, &$wait): array {
     $calls++;
+    usleep($wait);
     return $answer;
 };
 $read = static fn (string $path = '/page?slug=a') => zero_marketing_read($path, 60, 7 * 86400, $request, $cache);
@@ -80,7 +82,12 @@ check($text($read()) === 'two', 'A page that could run code never replaces the g
 $answer = [0, null];
 $age(61, 61);
 $before = $calls;
+check($text($read()) === 'two' && $read('/page?slug=other')['status'] === 503 && $read('/page?slug=other')['status'] === 503 && $calls === $before + 3, 'A refused connection costs no time, so the next visitor asks again.');
+$wait = 1050000;
+$age(61, 61);
+$before = $calls;
 check($text($read()) === 'two' && $text($read('/page?slug=a')) === 'two' && $read('/page?slug=other')['status'] === 503 && $calls === $before + 1, 'After a timeout nobody waits again for a while.');
+$wait = 0;
 $age(61, 7 * 86400 + 1);
 check($read()['status'] === 503, 'After 7 days the old copy is too old.');
 $answer = [200, ['ok' => true, 'page' => ['html' => 'four']]];

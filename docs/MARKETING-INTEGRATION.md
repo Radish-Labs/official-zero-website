@@ -84,7 +84,7 @@ The slug `preview` is reserved. Articles from Marketing need one of the four top
 
 - A page is asked for again after 60 seconds, a campaign link after 5 minutes.
 - If Marketing does not answer, visitors see the last good copy: up to 7 days for pages and articles, up to 30 days for links.
-- A request stops after 3 seconds. After that nobody waits for Marketing for 30 seconds.
+- A request stops after 3 seconds. After that nobody waits for Marketing for 10 seconds.
 - An answer of 410 removes the copy at once. An outage does not bring it back.
 - Articles from Executive and from Marketing do not depend on each other. Each source has its own copy.
   The copy of Executive's articles is only kept while the setting exists.

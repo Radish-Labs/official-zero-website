@@ -235,6 +235,12 @@ const meta = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${n
   assert.ok(answer.status === 200 && answer.ms > 2500 && answer.ms < 4500, `A slow answer is given up after 3 seconds (${answer.ms} ms).`);
   answer = await site.get('/p/belum-pernah-dibuka/');
   assert.ok(answer.status === 503 && answer.ms < 1000, 'The next visitors do not wait again.');
+  site.age(61);
+  await fake.sleep();
+  assert.equal((await site.get('/p/belum-pernah-dibuka/')).status, 503, 'Marketing is starting, so nobody can tell whether the page exists.');
+  await fake.wake();
+  fake.mode = 'ok';
+  assert.equal((await site.get('/p/belum-pernah-dibuka/')).status, 404, 'Marketing is asked again as soon as it is there.');
   site.age(61, 7 * 86400 + 60);
   fake.mode = 'down';
   assert.equal((await site.get(landing)).status, 503, 'After 7 days the copy is too old.');
