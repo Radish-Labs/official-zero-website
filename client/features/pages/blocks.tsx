@@ -3,6 +3,7 @@ import { t } from '../../app/i18n.ts'
 import { Button, Field, IconButton, Segmented, Select, TextArea, TextField, cx, type Option } from '../../ui/controls.tsx'
 import { Dialog, MoreMenu, usePhone } from '../../ui/overlay.tsx'
 import { Icon, type IconName } from '../../ui/icons.tsx'
+import { PublicField } from '../../ui/public.tsx'
 import {
   BLOCKS, EMPTY_BLOCK, MOST_BLOCKS, SITE_PLACES, blockRule, blockTitle, marketplaceOf, newBlock, newBlockId, newButton, phoneOf, productsFor, siteOf, youtubeId,
   type Block, type BlockField, type BlockType, type ButtonKind, type Item, type PageButton, type PageDoc, type PageIssue, type Picture,
@@ -46,7 +47,7 @@ function One({ field, value, block, set, put }: { field: BlockField; value: any;
   switch (field.kind) {
     case 'line': {
       const text = value as string
-      return <TextField label={label} value={text} onChange={(v) => set(v, true)} maxLength={field.max} placeholder={field.example} hint={hint} count={[...text].length > field.max * 0.8 ? `${[...text].length} / ${field.max}` : undefined} />
+      return <PublicField label={label} value={text} onChange={(v) => set(v, true)} maxLength={field.max} placeholder={field.example} hint={hint} count={[...text].length > field.max * 0.8 ? `${[...text].length} / ${field.max}` : undefined} />
     }
     case 'rich':
       return <RichField label={label} value={value} onChange={(v) => set(v, true)} max={field.max} headings={block.type === 'text'} example={field.example} hint={hint} />
@@ -127,7 +128,7 @@ function ItemsField({ field, value, set }: { field: BlockField; value: Item[]; s
             <strong>{t(names.one, { n: i + 1 })}</strong>
             <Tools i={i} n={value.length} move={(to) => set(moved(value, i, to))} drop={() => set(value.filter((_, n) => n !== i))} />
           </header>
-          <TextField label={t(names.title)} value={item.title} maxLength={200} placeholder={example} onChange={(title) => put(i, { title })} />
+          <PublicField label={t(names.title)} value={item.title} maxLength={200} placeholder={example} onChange={(title) => put(i, { title })} />
           <RichField label={t(names.text)} value={item.text} max={2000} small example={exampleText} onChange={(text) => put(i, { text })} />
         </div>
       ))}
@@ -187,7 +188,7 @@ function ButtonsField({ label, max, value, set }: { label: string; max: number; 
             <strong>{b.label || t('Button {n}', { n: i + 1 })}</strong>
             <Tools i={i} n={value.length} move={(to) => set(moved(value, i, to))} drop={() => set(value.filter((_, n) => n !== i))} />
           </header>
-          <TextField label={t('What it says')} value={b.label} maxLength={60} placeholder={LABELS[b.kind]} onChange={(v) => put(i, { label: v }, true)} />
+          <PublicField label={t('What it says')} value={b.label} maxLength={60} placeholder={LABELS[b.kind]} onChange={(v) => put(i, { label: v }, true)} />
           <Select
             label={t('Where it leads')}
             value={b.kind}

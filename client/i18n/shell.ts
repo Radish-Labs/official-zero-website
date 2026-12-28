@@ -140,6 +140,8 @@ export const shell: Record<string, string> = {
   'Press to open': 'Tekan untuk membuka',
   'Write an amount, for example 1.250.000 or 1,5 jt.': 'Tulis jumlahnya, misalnya 1.250.000 atau 1,5 jt.',
   Clear: 'Kosongkan',
+  'Formatting marks were taken out.': 'Tanda format sudah dihapus.',
+  'Put them back': 'Kembalikan tandanya',
   Copied: 'Tersalin',
   Copy: 'Salin',
   Loading: 'Memuat',

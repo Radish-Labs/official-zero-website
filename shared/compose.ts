@@ -1,6 +1,7 @@
 import { tidyOptions, type PublishOptions } from './publish.ts'
 import { PLATFORMS, formatRule, lengthOn, linkPlace, showsTitle, takesComment, type Format, type FormatRule, type Platform } from './platforms.ts'
 import { hashtagsIn, issuesOf, stands, type Issue, type Media, type MediaItem, type PostFull } from './posts.ts'
+import { withoutMarks } from './marks.ts'
 import { DAY, MINUTE, addDays, at, dayOf, type Day } from './time.ts'
 import type { TrackLink } from './campaigns.ts'
 import type { Asset } from './types.ts'
@@ -249,6 +250,10 @@ const SPOTS: Record<string, Spot> = {
   'The first comment is {n} characters too long for {platform}.': 'firstComment',
   'Links in {platform} captions cannot be tapped. Use the link in bio.': 'caption',
   'The link does not go out with this post. Put it in the bio, where people can tap it.': 'link',
+  'People would see the formatting marks {marks} in the caption.': 'caption',
+  'People would see the formatting marks {marks} in the title.': 'title',
+  'The title has the formatting marks {marks}. Only your team reads it.': 'title',
+  'People would see the formatting marks {marks} in the first comment.': 'firstComment',
   [PAST]: 'when',
   [BAD_LINK]: 'link',
 }
@@ -292,9 +297,10 @@ export function gather(checked: Checked[], spot: Spot, quiet = false): Gathered[
   return [...found.values()].sort((a, b) => Number(b.issue.level === 'block') - Number(a.issue.level === 'block'))
 }
 
-/** One press that solves it for this account: another format, fewer files, or no post there at all. */
-export type Fix = { label: string; vars?: Record<string, string | number>; own?: Own; leave?: true }
+/** One press that solves it for this account: another format, fewer files, no post there at all, or a text without formatting marks. */
+export type Fix = { label: string; vars?: Record<string, string | number>; own?: Own; leave?: true; unmark?: 'caption' | 'title' | 'firstComment' }
 export function fixFor(issue: Issue, version: Version): Fix | null {
+  if (issue.vars?.marks) return { label: 'Take them out', unmark: spotOf(issue) as Fix['unmark'] }
   if (spotOf(issue) !== 'media' || issue.level !== 'block') return null
   if (issue.message === ONLY_VIDEOS || issue.message === NO_PDF) {
     const media = version.media.filter((m) => takes(version.platform, m.kind))
@@ -316,6 +322,12 @@ export function fixFor(issue: Issue, version: Version): Fix | null {
  */
 export function solved(draft: Draft, all: Target[], hit: Target[], fix: Fix, now: number): Draft {
   const ids = hit.map((one) => one.id)
+  if (fix.unmark) {
+    const part = fix.unmark
+    const clean = <T extends Own>(one: T): T => ({ ...one, [part]: withoutMarks(one[part]!) })
+    const mine = ids.filter((id) => draft.own[id]?.[part] !== undefined)
+    return { ...draft, shared: mine.length < ids.length ? clean(draft.shared) : draft.shared, own: { ...draft.own, ...Object.fromEntries(mine.map((id) => [id, clean(draft.own[id])])) } }
+  }
   if (fix.leave || !fix.own) return { ...draft, accountIds: draft.accountIds.filter((id) => !ids.includes(id)) }
   const sharing = all.filter((one) => !draft.own[one.id]?.media)
   const together = !!fix.own.media && sharing.length > 0 && sharing.every((one) => ids.includes(one.id))
@@ -332,7 +344,7 @@ export function countOf(version: Version) {
 
 /** A title that everybody sees, out of the first line, without hashtags and never cut in the middle of a word. */
 export function titleFrom(caption: string, max = PLATFORMS.youtube.title!): string {
-  const line = (caption.split('\n').find((l) => l.replace(/#[\p{L}\p{N}_]+/gu, '').trim()) ?? '').replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim()
+  const line = (withoutMarks(caption).split('\n').find((l) => l.replace(/#[\p{L}\p{N}_]+/gu, '').trim()) ?? '').replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim()
   const letters = [...line]
   if (letters.length <= max) return line
   const cut = letters.slice(0, max).join('')
@@ -418,11 +430,12 @@ export const changesOf = (before: Shot, now: Shot): Change[] => CHANGES.filter((
 export const isMaterial = (changes: Change[]) => changes.some((part) => part !== 'when' && part !== 'campaignId')
 
 /** The name that a new post gets when nobody chose one. */
-export const autoName = (caption: string) => cut(caption.split('\n')[0], 80)
+export const autoName = (caption: string) => cut(withoutMarks(caption.split('\n')[0]), 80)
 
 /**
  * Only what changed travels to the server, so nothing that somebody else touched is overwritten. `name` is what the post is called in
- * the calendar now: a name that came from the first line of the text follows it.
+ * the calendar now: a name that came from the first line of the text follows it, and any other loses its formatting marks with the text,
+ * because this form has no field for it.
  */
 export function patchOf(before: Shot, now: Shot, name = '') {
   const body = bodyOf(now)
@@ -436,7 +449,10 @@ export function patchOf(before: Shot, now: Shot, name = '') {
   }
   // Another link, or files that came or went, also changes what stands under the caption.
   if (body.caption.trimEnd() !== asRead(before).caption.trimEnd()) patch.caption = body.caption
-  if (patch.caption && !showsTitle(now.platform, now.media) && name && name === autoName(asRead(before).caption) && autoName(patch.caption) !== name) patch.title = autoName(patch.caption)
+  if (patch.caption && name && !showsTitle(now.platform, now.media)) {
+    const called = name === autoName(asRead(before).caption) ? autoName(patch.caption) : withoutMarks(name)
+    if (called !== name) patch.title = called
+  }
   return patch
 }
 

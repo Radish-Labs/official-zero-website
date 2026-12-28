@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { api, send, useAction } from '../../app/api.ts'
 import { useAt, useBrand, useCan, useMe } from '../../app/session.tsx'
 import { t, tn } from '../../app/i18n.ts'
-import { Button, CopyButton, Segmented, Select, Switch, TextArea, TextField, cx } from '../../ui/controls.tsx'
+import { Button, CopyButton, Segmented, Select, Switch, TextField, cx } from '../../ui/controls.tsx'
 import { Empty, Timeline, ago, nameOf } from '../../ui/data.tsx'
 import { MoreMenu } from '../../ui/overlay.tsx'
+import { PublicArea, PublicField } from '../../ui/public.tsx'
 import { Icon, type IconName } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
 import { TOPICS, coverOf, hasTopics, minutesOf, pagePath, slugProblem, type PageDoc, type PageEvent, type PageFull, type PageIssue } from '../../../shared/pages.ts'
@@ -25,7 +26,7 @@ export function DetailsForm({ doc, change, fixed }: { doc: PageDoc; change: Chan
   const wrong = (field: string) => issues.find((i) => !i.block && i.field === field && i.level === 'block')
   return (
     <div className="pg-form">
-      <TextField
+      <PublicField
         label={kind === 'article' ? t('Title') : t('Name of the page')}
         value={doc.title}
         maxLength={120}
@@ -34,7 +35,7 @@ export function DetailsForm({ doc, change, fixed }: { doc: PageDoc; change: Chan
         hint={kind === 'landing' ? t('Google and the browser tab show it. Visitors see the big title of the opening.') : undefined}
         count={size(doc.title) > 60 ? `${size(doc.title)} / 120` : undefined}
       />
-      <TextArea
+      <PublicArea
         label={kind === 'article' ? t('Summary') : t('Short description')}
         value={doc.summary}
         maxLength={400}
@@ -130,8 +131,8 @@ export function SettingsPanel({ page, doc, change, setCampaign, setPage, readOnl
             <strong>{title ? `${size(title) > 62 ? cut(title, 60).trimEnd() + '…' : title}` : t('No title yet')}</strong>
             <p>{about ? (size(about) > 160 ? cut(about, 157).trimEnd() + '…' : about) : t('No description yet')}</p>
           </div>
-          <TextField label={t('Title for Google')} value={doc.seo.title} maxLength={150} placeholder={doc.title} count={`${size(title)} / 60`} onChange={(v) => seo({ title: v }, 'seo.title')} hint={t('Leave it empty to use the title of the page.')} />
-          <TextArea label={t('Description for Google')} value={doc.seo.description} maxLength={400} rows={2} placeholder={doc.summary} count={`${size(about)} / 160`} onChange={(v) => seo({ description: v }, 'seo.description')} />
+          <PublicField label={t('Title for Google')} value={doc.seo.title} maxLength={150} placeholder={doc.title} count={`${size(title)} / 60`} onChange={(v) => seo({ title: v }, 'seo.title')} hint={t('Leave it empty to use the title of the page.')} />
+          <PublicArea label={t('Description for Google')} value={doc.seo.description} maxLength={400} rows={2} placeholder={doc.summary} count={`${size(about)} / 160`} onChange={(v) => seo({ description: v }, 'seo.description')} />
           <div className="setting">
             <div>
               <strong>{t('Let Google find this page')}</strong>

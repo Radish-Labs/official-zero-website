@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEven
 import { t } from '../../app/i18n.ts'
 import { Button, IconButton, TextField, cx } from '../../ui/controls.tsx'
 import { Popover } from '../../ui/overlay.tsx'
-import { cleanHref, neat, richHtml, tidy, writeRich, type Inline, type Para } from '../../../shared/rich.ts'
+import { marksIn } from '../../../shared/marks.ts'
+import { cleanHref, neat, parseRich, richHtml, tidy, writeRich, type Inline, type Para } from '../../../shared/rich.ts'
 
 /* ---- From what the browser holds to our own small tree. Everything that is not on the list turns into plain words ---- */
 
@@ -162,8 +163,8 @@ export function RichField({ label, value, onChange, hint, headings = false, exam
     event.preventDefault()
     const html = event.clipboardData.getData('text/html')
     const text = event.clipboardData.getData('text/plain')
-    // A detached document: nothing in it loads or runs.
-    const paras = html ? readDom(new DOMParser().parseFromString(html, 'text/html').body, headings) : text.split(/\n{2,}/).map((p): Para => ({ t: 'p', c: trim(p.split('\n').flatMap((l, i): Inline[] => [...(i ? [{ t: 'br' } as const] : []), { t: 'text', v: tidy(l) }])) })).filter((p) => 'c' in p && p.c.length)
+    // A detached document: nothing in it loads or runs. Some apps only copy the marks of a formatted text, such as ** around bold words.
+    const paras = html ? readDom(new DOMParser().parseFromString(html, 'text/html').body, headings) : marksIn(text).length ? parseRich(tidy(text), headings) : text.split(/\n{2,}/).map((p): Para => ({ t: 'p', c: trim(p.split('\n').flatMap((l, i): Inline[] => [...(i ? [{ t: 'br' } as const] : []), { t: 'text', v: tidy(l) }])) })).filter((p) => 'c' in p && p.c.length)
     if (!paras.length) return
     const safe = richHtml(writeRich(paras), headings)
     const single = paras.length === 1 && paras[0].t === 'p'

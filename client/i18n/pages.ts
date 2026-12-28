@@ -475,6 +475,7 @@ export const pages: Record<string, string> = {
   'The link “{words}” leads to {address}, and there is no such page.': 'Link “{words}” mengarah ke {address}, dan halaman itu tidak ada.',
   'The link “{words}” leads to {address}, which is not online.': 'Link “{words}” mengarah ke {address}, yang belum online.',
   'The link “{words}” does not work. Start it with https:// or /': 'Link “{words}” tidak berfungsi. Awali dengan https:// atau /',
+  'Visitors would see the formatting mark “{mark}”.': 'Tanda format “{mark}” akan terlihat oleh pengunjung.',
   '“{word}” can sound like a medical promise. Say what it is, not what it heals.': '“{word}” bisa terdengar seperti janji medis. Tulis apa produknya, bukan apa yang disembuhkan.',
   'Give the page an address.': 'Beri alamat untuk halaman ini.',
   'An address has 3 to 80 characters.': 'Alamat terdiri dari 3 sampai 80 karakter.',

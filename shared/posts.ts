@@ -1,3 +1,4 @@
+import { marksIn } from './marks.ts'
 import { PLATFORMS, formatRule, lengthOn, linkPlace, showsTitle, takesComment, type Format, type Platform } from './platforms.ts'
 import type { PublishOptions } from './publish.ts'
 import type { Stamp } from './types.ts'
@@ -170,6 +171,13 @@ export function issuesOf(
     if (/[<>]/.test(content.title)) block('YouTube takes no < or > in the title.')
     if (/[<>]/.test(content.caption)) block('YouTube takes no < or > in the text.')
   }
+  // Somebody may mean them, so nothing takes them out in silence. Claude and ChatGPT hear about their own.
+  const marks = (text: string) => marksIn(text).map((mark) => `“${mark}”`).join(', ')
+  const [caption, title, comment] = [content.caption, content.title, takesComment(platform, content.format) ? content.firstComment : ''].map(marks)
+  if (caption) warn('People would see the formatting marks {marks} in the caption.', { marks: caption })
+  if (title && showsTitle(platform, content.media)) warn('People would see the formatting marks {marks} in the title.', { marks: title })
+  else if (title) warn('The title has the formatting marks {marks}. Only your team reads it.', { marks: title })
+  if (comment) warn('People would see the formatting marks {marks} in the first comment.', { marks: comment })
   const tags = hashtagsIn(content.caption + ' ' + content.firstComment).length
   if (rule.hashtags && tags > rule.hashtags) block('{platform} allows {max} hashtags. This has {n}.', { platform: rule.name, max: rule.hashtags, n: tags })
   if (content.firstComment.trim()) {

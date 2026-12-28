@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog, usePhone } from '../../ui/overlay.tsx'
 import { Alert, Bone, Empty, Ready, ago, nameOf } from '../../ui/data.tsx'
-import { Button, Segmented, TextArea, TextField, cx } from '../../ui/controls.tsx'
+import { Button, Segmented, TextField, cx } from '../../ui/controls.tsx'
+import { PublicArea } from '../../ui/public.tsx'
 import { DropZone, useUploads } from '../../ui/media.tsx'
 import { Icon, PlatformIcon } from '../../ui/icons.tsx'
 import { toast, toastError } from '../../ui/toast.tsx'
@@ -481,7 +482,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
           </section>
 
           <section className="stack tight">
-            <TextArea
+            <PublicArea
               label={
                 <>
                   {t('Caption')}
@@ -496,9 +497,9 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
               {...(phone ? {} : { 'data-autofocus': true })}
             />
             {shared.length > 0 && <Counters checked={shared} />}
-            <Remarks list={gather(shared, 'caption', !asked)} checked={checked} all={checked.length} />
+            <Remarks list={gather(shared, 'caption', !asked)} checked={checked} all={checked.length} onFix={solve} />
             {more.comment && comment.length > 0 && (
-              <TextArea
+              <PublicArea
                 label={
                   <>
                     {t('First comment')}
@@ -512,7 +513,7 @@ function Window({ start, accounts: list, timed, post, reload, close, onSaved, op
                 data-spot="firstComment"
               />
             )}
-            {more.comment && <Remarks list={gather(sharing(draft, comment, 'firstComment'), 'firstComment', !asked)} checked={checked} all={checked.length} />}
+            {more.comment && <Remarks list={gather(sharing(draft, comment, 'firstComment'), 'firstComment', !asked)} checked={checked} all={checked.length} onFix={solve} />}
             {more.link && <LinkField value={draft.shared.link} onChange={(link) => change({ link, linkId: null })} asked={asked} autoFocus={!start.shared.link} />}
             {more.link && linked.length > 0 && <LinkPlaces checked={linked} />}
             {((!more.comment && comment.length > 0) || !more.link) && (

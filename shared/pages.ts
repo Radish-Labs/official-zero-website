@@ -1,4 +1,5 @@
 import { BRANDS, type BrandId } from './brands.ts'
+import { marksIn } from './marks.ts'
 import { cleanHref, escapeAttr, escapeHtml, parseRich, plainRich, richHtml, tidy, type Inline } from './rich.ts'
 import type { Stamp } from './types.ts'
 
@@ -894,9 +895,14 @@ export function pageIssues(doc: PageDoc, facts: PageFacts): PageIssue[] {
   }
 
   const claims = new Map<string, Piece | undefined>()
-  const see = (text: string, piece?: Piece) => healthClaims(text).forEach((word) => claims.has(word.toLowerCase()) || claims.set(word.toLowerCase(), piece))
+  const marks = new Map<string, Piece | undefined>()
+  const see = (text: string, piece?: Piece) => {
+    healthClaims(text).forEach((word) => claims.has(word.toLowerCase()) || claims.set(word.toLowerCase(), piece))
+    marksIn(text).forEach((mark) => marks.has(mark) || marks.set(mark, piece))
+  }
   for (const text of [doc.title, doc.summary, doc.seo.title, doc.seo.description]) see(text)
   for (const piece of readable(doc)) see(piece.text, piece)
+  for (const [mark, piece] of marks) add('warn', 'Visitors would see the formatting mark “{mark}”.', { block: piece?.block, field: piece?.field, vars: { mark } })
   for (const [word, piece] of claims) add('warn', '“{word}” can sound like a medical promise. Say what it is, not what it heals.', { block: piece?.block, field: piece?.field, vars: { word } })
   return out
 }

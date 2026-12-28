@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Button, Select, TextArea, TextField, cx } from '../../ui/controls.tsx'
+import { Button, Select, cx } from '../../ui/controls.tsx'
+import { PublicArea, PublicField } from '../../ui/public.tsx'
 import { MoreMenu, usePhone, type MenuItem } from '../../ui/overlay.tsx'
 import { PlatformIcon } from '../../ui/icons.tsx'
 import { t } from '../../app/i18n.ts'
@@ -149,7 +150,7 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
           <OwnPart part="caption" own={own} share={share} label={t('Caption for {platform}', { platform: account.platformName })}>
             {(id) => (
               <>
-                <TextArea id={id} rows={4} value={version.caption} onChange={(caption) => change({ caption })} />
+                <PublicArea id={id} rows={4} value={version.caption} onChange={(caption) => change({ caption })} />
                 <Counters checked={[checked]} />
                 {remarks('caption')}
               </>
@@ -175,7 +176,7 @@ export function AccountRow({ account, accounts, checked, draft, setDraft, now, a
             <OwnPart part="firstComment" own={own} share={share} label={t('First comment')}>
               {(id) => (
                 <>
-                  <TextArea id={id} rows={2} value={version.firstComment} onChange={(firstComment) => change({ firstComment })} placeholder={t('For example more hashtags')} />
+                  <PublicArea id={id} rows={2} value={version.firstComment} onChange={(firstComment) => change({ firstComment })} placeholder={t('For example more hashtags')} />
                   {remarks('firstComment')}
                 </>
               )}
@@ -250,7 +251,7 @@ function TitleField({ version, suggestion, onChange }: { version: Checked['versi
   const max = PLATFORMS[version.platform].title
   return (
     <div className="stack tight">
-      <TextField label={t('Title that everybody sees')} count={max && version.title ? `${lengthOn(version.platform, version.title.trim())}/${max}` : undefined} value={version.title} onChange={onChange} maxLength={200} data-spot="title" />
+      <PublicField label={t('Title that everybody sees')} count={max && version.title ? `${lengthOn(version.platform, version.title.trim())}/${max}` : undefined} value={version.title} onChange={onChange} maxLength={200} data-spot="title" />
       {suggestion && (
         <button type="button" className="cmp-suggest" onClick={() => onChange(suggestion)}>
           <span className="clip">{t('Use “{text}”', { text: suggestion })}</span>

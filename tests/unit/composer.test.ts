@@ -265,7 +265,7 @@ test('the tracking link of this very account comes first, and one that is switch
 
 test('every check of the server has a place in the form', () => {
   const messages = new Map<string, string>()
-  const long = 'a'.repeat(70_000)
+  const long = '**Kopi** ' + 'a'.repeat(70_000)
   const everything = [
     [], [photo()], [photo(), photo()], Array.from({ length: 40 }, photo), [upright()], [wide()], [file('document')], [photo(), upright()],
     [file('image', 300, 300, { bytes: 60_000_000 })], [file('image', 100, 4000)], [file('image', 4000, 100)], [file('video', 720, 1280, { durationMs: 100 })], [file('video', 720, 1280, { durationMs: 90_000_000, codec: 'hvc1' })],
@@ -275,7 +275,7 @@ test('every check of the server has a place in the form', () => {
       for (const files of everything)
         for (const caption of ['', long, '<https://zerofoods.id> ' + '#a1 '.repeat(40)])
           for (const issue of issuesOf(platform, { format, title: caption, caption, firstComment: long, link: 'https://zerofoods.id', media: files })) messages.set(issue.message, spotOf(issue))
-  assert.ok(messages.size > 26, `only ${messages.size} kinds of remarks were seen`)
+  assert.ok(messages.size > 30, `only ${messages.size} kinds of remarks were seen`)
   for (const [message, spot] of messages) if (spot === 'media') assert.match(message, /photo|video|file|fit|slide/i, `“${message}” shows under the files`)
 })
 
@@ -447,6 +447,7 @@ test('a name that came from the first line follows it, and a chosen one stays', 
   }
   assert.equal(await change(write('')), 'Baris baru')
   assert.equal(await change(write('Nama pilihan')), 'Nama pilihan')
+  assert.equal(await change(write('**Nama** dari Claude')), 'Nama dari Claude', 'nobody can change it here, so it loses its marks with the text')
 })
 
 test('the library filters by kind, tag, use and age, and says on which networks a file is', () => {
