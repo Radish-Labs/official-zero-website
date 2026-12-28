@@ -42,6 +42,9 @@ const createSessionId = () => {
     return created;
 };
 
+// The address of the payment page holds the private token of an order. That never leaves the browser for statistics.
+const withoutOrderToken = (address) => address.replace(/(\/payment-status[^?#]*)[?#].*$/, '$1');
+
 const buildEvent = (eventType, extra = {}) => ({
         event_type: eventType,
         session_id: createSessionId(),
@@ -51,9 +54,9 @@ const buildEvent = (eventType, extra = {}) => ({
         site_key: 'zero',
         site_label: 'Official ZERO Website',
         page_path: window.location.pathname,
-        page_url: window.location.href,
+        page_url: withoutOrderToken(window.location.href),
         page_title: document.title,
-        referrer: document.referrer,
+        referrer: withoutOrderToken(document.referrer),
         occurred_at: new Date().toISOString(),
         ...extra,
 });
