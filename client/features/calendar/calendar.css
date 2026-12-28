@@ -251,7 +251,8 @@ html[data-device='computer'] .pl-post:is(:hover, :focus-within) .pl-more, .pl-mo
 .pl-filters .seg > button { padding: 0 12px; }
 .pl-filters .combo .icb { width: 26px; height: 26px; margin-right: -2px; }
 .pl-filters .combo input::-webkit-search-cancel-button { display: none; }
-@container board (max-width: 860px) {
+/* In less room the longer Indonesian words would be cut before anybody chooses anything. A window of 1440 px keeps one line. */
+@container board (max-width: 885px) {
   .pl-bar { flex-wrap: wrap; }
   .pl-filters { flex: 1 1 100%; }
   .pl-filters .combo { max-width: none; }

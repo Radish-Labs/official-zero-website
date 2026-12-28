@@ -69,6 +69,15 @@ async function wrongBar() {
     list.dispatchEvent(new Event('change', { bubbles: true }))
   }
   const named = (el) => (el.querySelector('select, input') ?? el).ariaLabel ?? el.textContent
+  // As long as nothing is chosen, both lists show all of their words. Afterwards a long name may be cut.
+  const pen = document.createElement('canvas').getContext('2d')
+  for (const list of lists) {
+    const [{ text }] = list.selectedOptions
+    const style = getComputedStyle(list)
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+    const need = pen.measureText(text).width + (parseFloat(style.letterSpacing) || 0) * text.length
+    if (need > list.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) + 0.5) out.add(`“${text}” is cut`)
+  }
   const [accounts, campaigns] = lists.map((list) => [...list.options].map(({ value }) => value))
   for (const account of accounts) for (const campaign of campaigns) {
     choose(lists[0], account)
@@ -206,7 +215,7 @@ export async function run({ as, demo, device, phone, picture }) {
       // A name of two months from two years is the longest one.
       await reader.goto(`/zero/calendar?day=${Number(today.slice(0, 4)) - (today.slice(5) < '12-21' ? 1 : 0)}-12-28`)
       await reader.locator('.pl-filters select').nth(1).waitFor()
-      for (const width of [820, 960, 1100, 1240, 1400, 1440, 1536, 1920]) {
+      for (const width of [820, 960, 1120, 1240, 1420, 1440, 1536, 1920]) {
         await reader.setViewportSize({ width, height: 900 })
         const { n, out } = await reader.evaluate(wrongBar)
         check(n > 20 && !out.length, `the toolbar at ${width}, ${lang}`, out)
