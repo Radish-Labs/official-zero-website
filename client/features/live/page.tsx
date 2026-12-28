@@ -102,7 +102,7 @@ function Next({ live }: { live: LiveFull }) {
   const near = live.startsAt - Date.now() < 3_600_000
   const now = useClock(near)
   const phase = phaseOf(live, now)
-  const step = nextStep(live, now)
+  const step = nextStep(live, now, { create: can('create'), approve: can('approve'), manage: can('manage') })
   const running = phase === 'live' || phase === 'running' || phase === 'ending'
   const button = stepButton(live, step.key, can)
   return (

@@ -215,6 +215,7 @@ html[data-device='phone'] .lv-go > .lv-cover { width: 104px; }
 /* A browser in English writes 07:00 PM, which is longer than 19:00. */
 .lv-plan input[type='time'] { padding-inline: 13px 8px; font-size: 13px; letter-spacing: -0.03em; }
 html[data-device='phone'] .lv-plan input[type='time'] { font-size: 16px; letter-spacing: -0.06em; }
+.lv-plan .wrong { color: var(--so-red); font-size: 12.5px; font-weight: 600; }
 .lv-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 16px; align-items: start; }
 .lv-form.is-numbers { align-items: end; }
 .lv-form > .is-full { grid-column: 1 / -1; }

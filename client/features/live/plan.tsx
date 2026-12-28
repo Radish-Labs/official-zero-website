@@ -193,7 +193,7 @@ function Fields({ live, draft, set, wrong, data, platform, accountId, shown }: F
       {words && <Alert title={t('{platform} shows this live already. A reviewer or manager changes title, description, time, cover and privacy.', { platform: live!.platformName })} />}
 
       <div className="lv-form">
-        <TextField className="is-full" label={t('Title')} value={draft.title} disabled={words} wrong={say(wrong.title)} count={rule ? `${[...draft.title.trim()].length}/${rule.title}` : undefined} onChange={(value) => set('title', value)} placeholder={t('For example: Live bareng ahli gizi, tanya apa saja')} data-autofocus={live ? undefined : true} />
+        <TextField className="is-full" label={t('Title')} value={draft.title} disabled={words} wrong={say(wrong.title)} count={rule ? `${[...draft.title.trim()].length}/${rule.title}` : undefined} onChange={(value) => set('title', value)} placeholder={t('For example: Live bareng ahli gizi')} data-autofocus={live ? undefined : true} />
         <div>
           {time ? (
             <TextField label={t('Day and time in Jakarta')} value={draft.startsAt ? upper(whenLabel(draft.startsAt)) : ''} disabled onChange={() => {}} hint={over ? t('The live is over, so its time stays as it was.') : undefined} />
@@ -295,7 +295,7 @@ function RundownEditor({ steps, minutes, wrong, onChange }: { steps: Step[]; min
           ))}
         </ol>
       )}
-      {wrong && <span className="t-red" role="alert">{wrong}</span>}
+      {wrong && <span className="wrong" role="alert">{wrong}</span>}
       <div className="row wrap">
         <Button small icon="plus" disabled={steps.length >= 60} onClick={add}>{t('Add a step')}</Button>
         {!steps.length && <Button small kind="plain" onClick={example}>{t('Start with an example')}</Button>}

@@ -21,6 +21,7 @@ import * as lives from '../../server/modules/live/service.ts'
 import * as control from '../../server/modules/live/control.ts'
 import * as connections from '../../server/modules/live/connections.ts'
 import { splitAddress } from '../../server/modules/live/adapters/facebook.ts'
+import { placeOf, Refused } from '../../server/modules/live/net.ts'
 
 type Who = Parameters<typeof actorFor>[1]
 const NOW = at('2027-01-14', '10:00')
@@ -207,6 +208,13 @@ describe('connecting', () => {
     // The brand had no YouTube account, so the connection added one.
     assert.equal(service.accounts[0].handle, 'new-channel.demo')
   })
+  it('cannot reach the real platforms from the demo or from a test', () => {
+    const config = { ...kit.app.config, endpoints: {} }
+    for (const mode of ['demo', 'test'] as const)
+      for (const place of ['youtube', 'youtube_analytics', 'google', 'google_sign_in', 'facebook', 'facebook_sign_in'] as const)
+        assert.throws(() => placeOf({ config: { ...config, mode } }, place), Refused)
+    assert.equal(placeOf({ config: { ...config, mode: 'live' } }, 'youtube'), 'https://youtube.googleapis.com')
+  })
   it('does nothing without our own app at the platform', async () => {
     const own = kit.app.config.apps.youtube
     kit.app.config.apps.youtube = { id: '', secret: '' }
@@ -228,6 +236,9 @@ describe('a live on YouTube', () => {
     await refuses(() => control.makeLive(ctx('zero', 'creator'), live.id, { version: live.version }), 'no-permission')
     await refuses(() => control.makeLive(ctx('zero', 'claude'), live.id, { version: live.version }), 'no-permission')
     await refuses(() => control.goLive(ctx('zero'), live.id, { title: live.title, accountId: live.accountId }), /does not exist at/)
+    // One sentence says what comes next, and to a creator it says who does it.
+    assert.match(nextStep(live, clock).text, /^Make the live at/)
+    assert.match(nextStep(live, clock, { create: true, approve: false, manage: false }).text, /^A reviewer or manager makes this live/)
   })
   it('is made once, with a button start and without a test phase', async () => {
     live = await control.makeLive(ctx('zero'), live.id, { version: live.version })

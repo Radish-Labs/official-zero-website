@@ -222,22 +222,22 @@ type Act = (path: string, body?: unknown, say?: string) => Promise<LiveFull | un
 function Now({ live, now, phase, busy, ask, act }: { live: LiveFull; now: number; phase: LivePhase; busy: boolean; ask: (ask: Ask) => void; act: Act }) {
   const can = useCan()
   const go = useGo()
-  const step = nextStep(live, now)
+  const approve = can('approve')
+  const step = nextStep(live, now, { create: can('create'), approve, manage: can('manage') })
   const name = { platform: live.platformName }
   const running = phase === 'live' || phase === 'running' || phase === 'ending'
-  const approve = can('approve')
   const main = ((): ReactNode => {
     switch (step.key) {
       case 'connect':
-        return can('manage') ? <Button kind="main" tall icon="plug" to={go(`/live?setup=${live.platform}`)}>{t('Connect {platform}', name)}</Button> : <p className="faint">{t('Ask a manager to connect {platform}.', name)}</p>
+        return can('manage') ? <Button kind="main" tall icon="plug" to={go(`/live?setup=${live.platform}`)}>{t('Connect {platform}', name)}</Button> : null
       case 'make':
-        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it at {platform}', name)}</Button> : <p className="faint">{t('A reviewer or manager makes it.')}</p>
+        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it at {platform}', name)}</Button> : null
       case 'again':
-        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it again')}</Button> : <p className="faint">{t('A reviewer or manager makes it.')}</p>
+        return approve ? <Button kind="main" tall onClick={() => ask('make')}>{t('Make it again')}</Button> : null
       case 'encoder':
         return <Button kind="main" tall icon="refresh" busy={busy} onClick={() => void act('look')}>{t('Look for the picture')}</Button>
       case 'start':
-        return approve ? <Button kind="main" tall icon="live" onClick={() => ask('start')}>{t('Go live')}</Button> : <p className="faint">{t('A reviewer or manager goes live.')}</p>
+        return approve ? <Button kind="main" tall icon="live" onClick={() => ask('start')}>{t('Go live')}</Button> : null
       case 'wait':
         return <Button tall icon="refresh" busy={busy} onClick={() => void act('look')}>{t('Ask {platform} now', name)}</Button>
       case 'end':
