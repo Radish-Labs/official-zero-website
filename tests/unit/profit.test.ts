@@ -337,7 +337,7 @@ function smallWorld(): World {
     ],
     refunds: [{ id: 'txn:r1', order_id: 'Z-0', brand: '', day: d(1), amount: 30_000, label: 'Botol pecah' }],
     sales: [
-      { day: d(2), brand: 'zero', channel: 'shopee', orders: 3, units: 4, net: 300_000, cost: 150_000, packing: 4000, variable: null, units_without_cost: 0 },
+      { day: d(2), brand: 'zero', channel: 'shopee', orders: 3, units: 4, net: 300_000, cost: 150_000, packing: 4000, variable: 0, units_without_cost: 0 },
       { day: d(3), brand: 'zero', channel: 'website', orders: 1, units: 1, net: 100_000, cost: 40_000, packing: 1000, variable: null, units_without_cost: 0 },
       { day: d(2), brand: 'zero', channel: 'website', orders: 2, units: 2, net: 157_000, cost: 62_800, packing: 2000, variable: null, units_without_cost: 0 },
       { day: d(1), brand: 'zero', channel: 'website', orders: 1, units: 1, net: 79_000, cost: 0, packing: 1000, variable: null, units_without_cost: 1 },
@@ -576,6 +576,12 @@ describe('the copy of Executive', () => {
     const later = profit.profitPage(ctx, week)
     assert.deepEqual([later.result.variable_costs, later.result.unknown_fees], [1_580, 0])
     assert.equal(later.remarks.some((r) => /payment/i.test(r.text)), false)
+    // Another channel whose fee is missing must not look like a channel without fees.
+    world.sales.find((s: any) => s.channel === 'shopee' && s.brand === 'zero')!.variable = null
+    await sync()
+    const shop = profit.profitPage(ctx, week)
+    assert.deepEqual([shop.result.variable_costs, shop.result.unknown_fees], [1_580, 3])
+    assert.deepEqual(shop.remarks.find((r) => r.key === 'fees')?.vars, { n: 3 })
   })
   it('calls no day complete whose sales were only typed in as a total, also when Executive stops mentioning it', async () => {
     const { kit, sync, world } = await room()

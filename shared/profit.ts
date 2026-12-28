@@ -33,7 +33,7 @@ export type Result = {
   packing?: number | null
   /** null: nothing is known, see unknown_fees. */
   variable_costs?: number | null
-  /** Website orders whose payment fee Executive does not know yet. It is not in variable_costs. */
+  /** Orders whose payment fee Executive does not know yet. It is not in variable_costs. */
   unknown_fees?: number
   /** net_sales − product cost − packing − other costs per order. Marketing is paid from this. */
   earned?: number | null
