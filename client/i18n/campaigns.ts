@@ -10,7 +10,7 @@ export const campaigns: Record<string, string> = {
   'Back to all campaigns': 'Kembali ke semua kampanye',
   'Which campaigns': 'Kampanye yang tampil',
   Now: 'Sekarang',
-  Planned: 'Rencana',
+  Later: 'Nanti',
   Ended: 'Selesai',
   All: 'Semua',
   'Find a campaign': 'Cari kampanye',

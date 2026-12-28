@@ -134,7 +134,7 @@ export function List() {
                     onChange={(next) => setQuery({ show: next, q: null })}
                     options={[
                       { value: 'now', label: t('Now'), count: count('now') },
-                      { value: 'plan', label: t('Planned'), count: count('plan') },
+                      { value: 'plan', label: t('Later'), count: count('plan') },
                       { value: 'done', label: t('Ended'), count: count('done') },
                       { value: 'all', label: t('All') },
                     ]}
