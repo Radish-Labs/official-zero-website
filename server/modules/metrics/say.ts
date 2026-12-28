@@ -13,7 +13,7 @@ export function say(key: string, value: number | null | undefined, unit: Unit | 
 }
 
 /** One number of a period for the tools of Claude and ChatGPT, with the change that the pages show. */
-export function sayCell(key: string, cell: Pick<Cell, 'value' | 'before' | 'fair'> & Partial<Pick<Cell, 'days' | 'of'>>, unit?: Unit) {
+export function sayCell(key: string, cell: Pick<Cell, 'value' | 'before' | 'fair'> & Partial<Cell>, unit?: Unit) {
   const { fair } = cell
   return {
     value: cell.value,
