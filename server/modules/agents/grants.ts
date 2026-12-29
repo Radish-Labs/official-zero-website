@@ -43,14 +43,18 @@ export function liveAgent(app: App, token: string): Live | null {
     now,
     now,
   )
-  if (!row || row.token_resource !== resourceOf(app)) return null
+  if (!row || row.token_resource !== resourceOf(app) || !app.staff.vouches(row.user_id)) return null
   return liveOf(app, row)
 }
+
+/** Asks Executive about the person behind an access token when the last answer is too old. An app has no browser that would do it. */
+export const freshToken = (app: App, token: string) =>
+  app.staff.freshPerson(app.db.get<{ user_id: string }>('SELECT g.user_id FROM agent_tokens t JOIN agent_grants g ON g.id = t.grant_id WHERE t.id=?', sha256(token))?.user_id)
 
 /** The app behind a connection with what it may do at this moment, or null when the connection has ended. */
 export function agentOf(app: App, grantId: string): Agent | null {
   const row = app.db.get('SELECT g.*, u.name AS user_name, u.is_owner FROM agent_grants g JOIN users u ON u.id = g.user_id WHERE g.id=? AND g.revoked_at IS NULL AND g.expires_at > ? AND u.disabled_at IS NULL', grantId, app.now())
-  return row ? liveOf(app, row).agent : null
+  return row && app.staff.vouches(row.user_id) ? liveOf(app, row).agent : null
 }
 
 export function liveOf(app: App, row: Row): Live {

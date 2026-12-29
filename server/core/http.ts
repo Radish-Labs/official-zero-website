@@ -261,6 +261,7 @@ async function run(app: App, req: IncomingMessage, url: URL, route: Route, param
   } as Call
   if (route.access !== 'public') {
     if (route.method !== 'GET') sameOrigin(app, req)
+    await app.staff.fresh(req)
     call.actor = browserActor(app, req)
     const brand: BrandId | undefined = isBrand(params.brand) ? params.brand : undefined
     if (route.access === 'owner') check(call.actor.type === 'user' && call.actor.owner, 'Only the owner can do this.', 403)

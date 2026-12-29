@@ -22,24 +22,33 @@ export function membershipsOf(app: App, userId: string): Memberships {
 }
 
 /** Signs somebody in on this browser. The answer has to carry both cookies: the session, and the note that this browser is known. */
-export function openSession(app: App, req: IncomingMessage, userId: string): string[] {
+export function openSession(app: App, req: IncomingMessage, userId: string, staff?: { pass: string; until: number }): string[] {
   const token = newSecret()
   const now = app.now()
+  // Executive says when a sign-in there ends, so that all dashboards end at the same moment.
+  const until = staff?.until ?? now + LIFE
   app.db.run('DELETE FROM sessions WHERE expires_at < ?', now)
   app.db.run(
-    'INSERT INTO sessions (id, user_id, device, created_at, seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO sessions (id, user_id, device, created_at, seen_at, expires_at, pass, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     sha256(token),
     userId,
     deviceName(String(req.headers['user-agent'] || '')),
     now,
     now,
-    now + LIFE,
+    until,
+    staff ? seal(app.config.key, staff.pass, PASS) : null,
+    staff ? now : null,
   )
   app.db.run('UPDATE users SET seen_at=? WHERE id=?', now, userId)
   const before = knownBrowser(app, req)
   const known: KnownBrowser = { id: before?.id ?? newId('br'), users: [userId, ...(before?.users ?? []).filter((id) => id !== userId)].slice(0, 5) }
-  return [cookie(app, '', token, LIFE / 1000), cookie(app, KNOWN, seal(app.config.key, JSON.stringify(known), KNOWN), KNOWN_LIFE / 1000)]
+  return [cookie(app, '', token, Math.floor((until - now) / 1000)), cookie(app, KNOWN, seal(app.config.key, JSON.stringify(known), KNOWN), KNOWN_LIFE / 1000)]
 }
+
+/** What the sealed pass in a session is for. */
+export const PASS = 'staff-pass'
+/** The session that this browser shows, whether it still counts or not. */
+export const sessionId = (app: App, req: IncomingMessage) => sha256(cookieValue(app, req, ''))
 
 export const closedCookie = (app: App) => cookie(app, '', '', 0)
 
@@ -59,12 +68,12 @@ export function knownBrowser(app: App, req: IncomingMessage): KnownBrowser | nul
   }
 }
 
-function cookie(app: App, kind: string, value: string, seconds: number) {
+export function cookie(app: App, kind: string, value: string, seconds: number) {
   const secure = app.config.mode === 'live' ? '; Secure' : ''
   return `${cookieName(app)}${kind}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}`
 }
 
-function cookieValue(app: App, req: IncomingMessage, kind: string): string {
+export function cookieValue(app: App, req: IncomingMessage, kind: string): string {
   const name = cookieName(app) + kind + '='
   const part = String(req.headers.cookie || '')
     .split(/;\s*/)
@@ -78,13 +87,13 @@ export function browserActor(app: App, req: IncomingMessage): Extract<Actor, { t
   const now = app.now()
   const row = token
     ? app.db.get(
-        `SELECT s.id, s.seen_at, u.id AS user_id, u.name, u.is_owner FROM sessions s JOIN users u ON u.id = s.user_id
+        `SELECT s.id, s.seen_at, s.pass, u.id AS user_id, u.name, u.is_owner FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.id=? AND s.expires_at > ? AND u.disabled_at IS NULL`,
         sha256(token),
         now,
       )
     : undefined
-  if (!row) throw new Problem(401, 'Sign in to continue.', {}, 'signed-out')
+  if (!row || !app.staff.counts(!!row.pass)) throw new Problem(401, 'Sign in to continue.', {}, 'signed-out')
   if (now - row.seen_at > 5 * 60_000) {
     app.db.run('UPDATE sessions SET seen_at=? WHERE id=?', now, row.id)
     app.db.run('UPDATE users SET seen_at=? WHERE id=?', now, row.user_id)

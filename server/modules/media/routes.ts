@@ -66,6 +66,7 @@ export function mediaRoutes(app: App) {
 
   // The link from the upload tool: curl -T photo.jpg <link>
   const takeLinked = async (call: Parameters<Parameters<typeof r.put>[2]>[0]) => {
+    await media.freshLink(app, call.params.token)
     const { row } = media.linkedUpload(app, call.params.token)
     // Taken with its first byte: a second file that came through the same link could change the first one after it was stored.
     check(!row.begun_at, 'This link has been used.', 409)

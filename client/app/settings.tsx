@@ -6,7 +6,7 @@ import { Alert, Dot, Ready, ago, initials } from '../ui/data.tsx'
 import { Net } from '../ui/net.tsx'
 import { toast, toastError } from '../ui/toast.tsx'
 import { api, forgetAll, make, send, useAction, useApi } from './api.ts'
-import { BrandContext, useAt, useBrand, useCan, useMe } from './session.tsx'
+import { BrandContext, useAt, useBrand, useCan, useMe, useSession } from './session.tsx'
 import { changeLang } from './lang.ts'
 import { lang, t } from './i18n.ts'
 import { today } from '../ui/dates.tsx'
@@ -23,6 +23,7 @@ export const isTab = (id: string): id is SettingsTab => (TABS as readonly string
 
 export function Settings({ start, close }: { start: SettingsTab; close: () => void }) {
   const me = useMe()
+  const { accounts } = useSession()
   // The page with all brands belongs to none of them. There the parts that do belong to one ask for it.
   const here = useContext(BrandContext)
   const [brand, setBrand] = useState(here ?? me.brands[0].id)
@@ -33,7 +34,7 @@ export function Settings({ start, close }: { start: SettingsTab; close: () => vo
     { id: 'language', label: t('Language'), note: t('English or Indonesian'), icon: 'globe', about: t('Your choice, on all your devices.') },
     { id: 'team', label: t('Team'), note: BRANDS[brand].name, icon: 'team' },
     { id: 'agents', label: 'Claude & ChatGPT', note: t('Apps that help you'), icon: 'bot', about: t('What Claude and ChatGPT may do here, and what they did.') },
-    { id: 'account', label: t('Your account'), note: me.name, icon: 'person', about: t('Your name, password and devices.') },
+    { id: 'account', label: t('Your account'), note: me.name, icon: 'person', about: accounts ? t('The same account opens all Zero Foods Dashboards.') : t('Your name, password and devices.') },
   ]
   const index = tabs.findIndex((one) => one.id === tab)
   const rail = useRef<HTMLElement>(null)
@@ -185,7 +186,8 @@ function Team({ which }: { which: ReactNode }) {
   const at = useAt()
   const brand = useBrand()
   const me = useMe()
-  const manager = useCan()('manage')
+  const { accounts } = useSession()
+  const manager = useCan()('manage') && !accounts
   const team = useApi<Member[]>(at('/team'))
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<Member | null>(null)
@@ -199,7 +201,9 @@ function Team({ which }: { which: ReactNode }) {
             {t('Add')}
           </Button>
         )}
+        {accounts && me.owner && <Button kind="main" icon="team" href={accounts}>{t('Open the accounts page')}</Button>}
       </div>
+      {accounts && <p className="soft">{me.owner ? t('You invite people and choose what they may do on the accounts page.') : t('Masters and Admins choose who works here and what they may do.')}</p>}
       <Ready of={team}>
         {(people) => (
           <div className="stack tight">
@@ -352,17 +356,20 @@ function useMyApps() {
 
 function Account() {
   const me = useMe()
+  const { accounts } = useSession()
   const [name, setName] = useState(me.name)
   const [changing, setChanging] = useState(false)
-  const devices = useApi<{ ref: string; device: string; since: number; seen: number; here: boolean }[]>('/api/me/devices')
+  const devices = useApi<{ ref: string; device: string; since: number; seen: number; here: boolean }[]>(accounts ? null : '/api/me/devices')
   const [save, busy] = useAction(async () => {
     await send('PATCH', '/api/me', { name })
     toast(t('Saved'))
     window.dispatchEvent(new Event('zfm:me'))
   }, toastError)
   const [leave, leaving] = useAction(async () => {
-    await api('/api/sign-out', { method: 'POST' })
+    const { next } = await api<{ next: string | null }>('/api/sign-out', { method: 'POST' })
     forgetAll()
+    // This signs out of all dashboards in this browser, and that ends in Executive.
+    if (next) return location.assign(next)
     window.dispatchEvent(new Event('zfm:signed-out'))
   }, toastError)
   const drop = async (ref: string) => {
@@ -376,39 +383,51 @@ function Account() {
   }
   return (
     <div className="stack loose">
-      <form className="stack" onSubmit={(e) => (e.preventDefault(), void save())}>
-        <TextField label={t('Name')} value={name} onChange={setName} maxLength={60} />
-        <div className="row wrap">
-          <Button kind="main" type="submit" busy={busy} disabled={name.trim() === me.name || name.trim().length < 2}>{t('Save')}</Button>
-          <Button icon="key" onClick={() => setChanging(true)}>{t('Change password')}</Button>
-          <Button icon="logout" busy={leaving} className="push" onClick={() => void leave()}>{t('Sign out')}</Button>
+      {accounts ? (
+        <div className="stack">
+          <p className="soft">{t('Your name, email, password and devices are on the accounts page.')}</p>
+          <div className="row wrap">
+            <Button kind="main" icon="person" href={accounts}>{t('Open the accounts page')}</Button>
+            <Button icon="logout" busy={leaving} className="push" onClick={() => void leave()}>{t('Sign out')}</Button>
+          </div>
         </div>
-      </form>
-      <div className="stack tight">
-        <h4>{t('Signed in on')}</h4>
-        <Ready of={devices}>
-          {(list) =>
-            list.map((d) => (
-              <div key={d.ref} className="setting">
-                <Icon name={/iphone|android|phone/i.test(d.device) ? 'phone' : 'computer'} size={19} />
-                <div>
-                  <strong>{d.device || t('Unknown device')}</strong>
-                  <small>
-                    {d.here ? (
-                      <>
-                        <Dot tone="mint" /> {t('This device')}
-                      </>
-                    ) : (
-                      t('Last used {when}', { when: ago(d.seen) })
-                    )}
-                  </small>
-                </div>
-                {!d.here && <Button small onClick={() => void drop(d.ref)}>{t('Sign out')}</Button>}
-              </div>
-            ))
-          }
-        </Ready>
-      </div>
+      ) : (
+        <>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), void save())}>
+            <TextField label={t('Name')} value={name} onChange={setName} maxLength={60} />
+            <div className="row wrap">
+              <Button kind="main" type="submit" busy={busy} disabled={name.trim() === me.name || name.trim().length < 2}>{t('Save')}</Button>
+              <Button icon="key" onClick={() => setChanging(true)}>{t('Change password')}</Button>
+              <Button icon="logout" busy={leaving} className="push" onClick={() => void leave()}>{t('Sign out')}</Button>
+            </div>
+          </form>
+          <div className="stack tight">
+            <h4>{t('Signed in on')}</h4>
+            <Ready of={devices}>
+              {(list) =>
+                list.map((d) => (
+                  <div key={d.ref} className="setting">
+                    <Icon name={/iphone|android|phone/i.test(d.device) ? 'phone' : 'computer'} size={19} />
+                    <div>
+                      <strong>{d.device || t('Unknown device')}</strong>
+                      <small>
+                        {d.here ? (
+                          <>
+                            <Dot tone="mint" /> {t('This device')}
+                          </>
+                        ) : (
+                          t('Last used {when}', { when: ago(d.seen) })
+                        )}
+                      </small>
+                    </div>
+                    {!d.here && <Button small onClick={() => void drop(d.ref)}>{t('Sign out')}</Button>}
+                  </div>
+                ))
+              }
+            </Ready>
+          </div>
+        </>
+      )}
       {!!apps.data?.length && (
         <div className="stack tight">
           <h4>{t('Apps that work for you')}</h4>

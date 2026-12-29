@@ -1,4 +1,5 @@
 import type { App } from '../core/app.ts'
+import * as staff from './staff/index.ts'
 import * as people from './people/index.ts'
 import * as media from './media/index.ts'
 import * as accounts from './accounts/index.ts'
@@ -19,5 +20,5 @@ import * as agents from './agents/index.ts'
  * jobs. `agents` comes last, because it serves the tools that the others registered.
  */
 export function install(app: App) {
-  for (const part of [people, media, accounts, posts, publish, campaigns, pages, live, metrics, profit, site, upkeep, overview, agents]) part.install(app)
+  for (const part of [staff, people, media, accounts, posts, publish, campaigns, pages, live, metrics, profit, site, upkeep, overview, agents]) part.install(app)
 }

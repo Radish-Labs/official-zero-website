@@ -51,6 +51,21 @@ Hostinger stops the app when nobody uses it. This wakes it, so that posts, remin
 
 **Previews.** Website → More actions → switch off previews for pull requests. They would use the same data folder.
 
+**Who comes in.** Everybody signs in with their account for the Zero Foods Dashboards. The accounts are made on the accounts page in Executive (`https://admin.jenanggemi.com/accounts/`), and what somebody may do here is ticked there for each brand:
+
+| On the accounts page | Here |
+|---|---|
+| Look | Viewer |
+| Write | Creator |
+| Publish | Approver |
+| Social accounts | Manager |
+| See profit | Profit |
+| Admin, Master | Owner |
+
+`https://marketing.zerofoods.id` asks Executive by itself. A test copy keeps its own sign-in, because Executive sends people back to one address only; to try the accounts there, set `ACCOUNTS_URL` and add its address in Executive. A sign-in ends 90 days after it began. Marketing asks about once a minute whether it still counts, and only a clear no ends it, so nobody is signed out while Executive is down. Somebody who worked here before keeps their posts and history: they are found by email address, and whoever set up the accounts in Executive gets the owner's place. An app such as Claude goes on after its person has signed in once with the account.
+
+Until the accounts are switched on in Executive, and again if somebody switches back, the two paragraphs below count. If Executive is gone for good, `ACCOUNTS_URL=off` on the host brings this sign-in back.
+
 **The owner.** Open the address, enter the setup code, choose name and password. The code works once; remove `SETUP_CODE` anyway. If the owner ever forgets the password: put a new `SETUP_CODE` on the host (one that was never used), start the app again, and on the sign-in page choose *Forgot the password?*, *I am the owner*. That signs out every device and every connected app of the owner. Everybody else gets a link from the manager of the brand.
 
 **The team.** Invite the teams in Settings → Team: each person gets a link that works once. Somebody can be in several brands with a different role in each.

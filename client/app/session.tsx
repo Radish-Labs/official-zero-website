@@ -10,7 +10,7 @@ export type Me = {
   owner: boolean
   brands: { id: BrandId; name: string; role: Role; profit: boolean }[]
 }
-export type Session = { me: Me; mode: 'live' | 'local' | 'demo' | 'test'; build: string }
+export type Session = { me: Me; mode: 'live' | 'local' | 'demo' | 'test'; build: string; /** The accounts page in Executive, when people sign in with their account from there. */ accounts: string | null }
 
 export const SessionContext = createContext<Session | null>(null)
 export const BrandContext = createContext<BrandId | null>(null)

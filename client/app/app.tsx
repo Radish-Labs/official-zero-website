@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useReducer, useState, type Comp
 import { api, forgetAll } from './api.ts'
 import { navigate, useAddress } from './router.tsx'
 import { BrandContext, SessionContext, type Me, type Session } from './session.tsx'
-import { Brands, Door, Join, SetUp, SignIn } from './doors.tsx'
+import { Brands, Door, Enter, Join, SetUp, SignIn, SignedOut } from './doors.tsx'
 import { Coming, Shell } from './shell.tsx'
 import { onLang } from './lang.ts'
 import { keepLang, langChosen, t } from './i18n.ts'
@@ -38,8 +38,10 @@ const FULL: Record<string, { Place: Place; back: string }> = {
 const Consent = lazy(() => import('../features/agents/consent.tsx'))
 const Together = lazy(() => import('../features/overview/together.tsx'))
 
+type State = Omit<Session, 'me'> & { me: Me | null; setup: boolean }
+
 export function App() {
-  const [state, setState] = useState<{ me: Me | null; setup: boolean; mode: Session['mode']; build: string } | null>(null)
+  const [state, setState] = useState<State | null>(null)
   const [offline, setOffline] = useState(false)
   const [words, redraw] = useReducer((n: number) => n + 1, 0)
   const address = useAddress()
@@ -55,7 +57,11 @@ export function App() {
   }, [])
   useEffect(() => {
     void load()
-    const out = () => (forgetAll(), setState((old) => old && { ...old, me: null }))
+    // The server also says which sign-in is in use by now. Without an answer it is the one from before.
+    const out = () => {
+      forgetAll()
+      api('/api/me').then(setState, () => setState((old) => old && { ...old, me: null }))
+    }
     window.addEventListener('zfm:signed-out', out)
     window.addEventListener('zfm:me', load)
     const off = onLang(redraw)
@@ -81,19 +87,26 @@ const Offline = ({ again }: { again: () => void }) => (
   </Door>
 )
 
-function Route({ state, load }: { state: { me: Me | null; setup: boolean; mode: Session['mode']; build: string }; load: () => void }) {
+function Route({ state, load }: { state: State; load: () => void }) {
   const address = useAddress()
   const [path] = address.split('?')
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent)
+  if (state.accounts && !state.me) return parts[0] === 'signed-out' ? <SignedOut build={state.build} /> : <Enter build={state.build} />
+  if (parts[0] === 'signed-out' && state.me) return <Home />
   if (parts[0] === 'join' && parts[1]) return <Join token={parts[1]} build={state.build} done={load} />
   if (state.setup) return <SetUp build={state.build} done={load} />
   if (!state.me) return <SignIn build={state.build} done={load} />
-  const session: Session = { me: state.me, mode: state.mode, build: state.build }
+  const session: Session = { me: state.me, mode: state.mode, build: state.build, accounts: state.accounts }
   return (
     <SessionContext.Provider value={session}>
       <Inside parts={parts} me={state.me} />
     </SessionContext.Provider>
   )
+}
+
+function Home() {
+  useEffect(() => navigate('/', { replace: true }), [])
+  return null
 }
 
 function Inside({ parts, me }: { parts: string[]; me: Me }) {

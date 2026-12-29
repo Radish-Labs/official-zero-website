@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, forgetAll, send, useAction, useApi } from '../../app/api.ts'
-import { Door, Mark } from '../../app/doors.tsx'
+import { Door, Mark, signInAddress } from '../../app/doors.tsx'
 import { t, tn } from '../../app/i18n.ts'
 import { useMe, useSession } from '../../app/session.tsx'
 import { ROLE } from '../../app/shell.tsx'
@@ -54,8 +54,9 @@ function Question({ ask, query }: { ask: Ask; query: string }) {
   const [allow, allowing] = useAction(async () => go(await send('POST', '/api/agents/allow', { query, brands, scopes, days: Number(days), replace })), toastError)
   const [deny, denying] = useAction(async () => go(await send('POST', '/api/agents/deny', { query })), toastError)
   const [other, leaving] = useAction(async () => {
-    await api('/api/sign-out', { method: 'POST' })
+    const { next } = await api<{ next: string | null }>('/api/sign-out', { method: 'POST' })
     forgetAll()
+    if (next) return location.assign(signInAddress())
     window.dispatchEvent(new Event('zfm:signed-out'))
   }, toastError)
 
