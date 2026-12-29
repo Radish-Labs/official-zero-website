@@ -60,7 +60,7 @@ Hostinger stops the app when nobody uses it. This wakes it, so that posts, remin
 | Publish | Approver |
 | Social accounts | Manager |
 | See profit | Profit |
-| Admin, Master | Owner |
+| Master, or Admin with every box of Marketing ticked | Owner |
 
 `https://marketing.zerofoods.id` asks Executive by itself. A test copy keeps its own sign-in, because Executive sends people back to one address only; to try the accounts there, set `ACCOUNTS_URL` and add its address in Executive. A sign-in ends 90 days after it began. Marketing asks about once a minute whether it still counts, and only a clear no ends it, so nobody is signed out while Executive is down. Somebody who worked here before keeps their posts and history: they are found by email address, and whoever set up the accounts in Executive gets the owner's place. An app such as Claude goes on after its person has signed in once with the account.
 

@@ -42,7 +42,9 @@ function readPerson(body: Record<string, any>): Person | null {
     const role = ROLE_OF[String(said.access?.[`marketing-${brand}`] ?? '')]
     if (role) memberships[brand] = { role, profit: said.access[`marketing-${brand}-profit`] === 'read' }
   }
-  return { id: said.id, name: said.name.slice(0, 60), owner: body.owner === true, everything: said.master === true || said.admin === true, memberships, email: typeof body.email === 'string' ? body.email.trim().toLowerCase() : '' }
+  // An Admin has what is ticked, as Staff do. With every box ticked they get what belongs to all brands together too.
+  const whole = BRAND_IDS.every((brand) => memberships[brand]?.role === 'manager' && memberships[brand]?.profit)
+  return { id: said.id, name: said.name.slice(0, 60), owner: body.owner === true, everything: said.master === true || (said.admin === true && whole), memberships, email: typeof body.email === 'string' ? body.email.trim().toLowerCase() : '' }
 }
 
 export class Staff {
@@ -241,7 +243,7 @@ export class Staff {
       app.db.run('UPDATE users SET is_owner=? WHERE id=?', everything ? 1 : 0, userId)
       for (const brand of BRAND_IDS) touch({ db: app.db, brand }, 'team')
     }
-    // Masters and Admins have every brand. What they had as Staff stays written down in Executive.
+    // Every brand is theirs. What is ticked for them stays written down in Executive.
     if (everything) return
     const now = membershipsOf(app, userId)
     for (const brand of BRAND_IDS) {

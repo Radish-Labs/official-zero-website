@@ -172,10 +172,16 @@ test('each brand has its own level, and a change arrives within a minute', async
 
   account('putri').tier = 'admin'
   later(46)
+  assert.equal((await me(browser)).owner, false, 'an Admin has what is ticked')
+  assert.deepEqual(await brandsOf(browser), { zero: 'viewer', 'jenang-gemi': 'creator+profit' })
+  const ticked = account('putri').access
+  account('putri').access = Object.fromEntries(['zero', 'jenang-gemi', 'zfit'].flatMap((brand) => [[`marketing-${brand}`, 'manage'], [`marketing-${brand}-profit`, 'read']]))
+  later(46)
   const admin = await me(browser)
   assert.equal(admin.id, 'us_putri', 'the same account with more access')
   assert.deepEqual([admin.owner, admin.brands.length], [true, 3])
   delete account('putri').tier
+  account('putri').access = ticked
   later(46)
   assert.equal((await me(browser)).owner, false)
   assert.deepEqual(await brandsOf(browser), { zero: 'viewer', 'jenang-gemi': 'creator+profit' })
