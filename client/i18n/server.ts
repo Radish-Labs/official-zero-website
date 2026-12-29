@@ -139,6 +139,7 @@ export const server: Record<string, string> = {
   Scheduled: 'Terjadwal',
   Live: 'Tayang',
   Drafts: 'Draf',
+  'This is changed on the accounts page in Executive now.': 'Ini sekarang diubah di halaman akun di Executive.',
   Draft: 'Draf',
   'Not sent': 'Tidak tayang',
   Post: 'Posting',

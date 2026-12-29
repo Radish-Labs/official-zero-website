@@ -313,6 +313,8 @@ export function sweep(app: App) {
  * The one-time link that an app gets, so a file never has to pass through a chat. It is worth only as much as the app at this moment:
  * when its connection has ended, or its person may not add files here any more, the link is gone too.
  */
+/** The person of that app may have left by now. Executive is asked when its last answer is too old. */
+export const freshLink = (app: App, token: string) => app.staff.freshPerson(json<{ userId?: string }>(app.db.get<{ actor: string }>('SELECT actor FROM uploads WHERE token=?', sha256(token))?.actor ?? null, {}).userId)
 export function linkedUpload(app: App, token: string): { ctx: Ctx; row: Row } {
   const row = app.db.get('SELECT * FROM uploads WHERE token=? AND expires_at > ?', sha256(token), app.now())
   const agent = row && agentOf(app, JSON.parse(row.actor).id)

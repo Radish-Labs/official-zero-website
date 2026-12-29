@@ -9,6 +9,7 @@ import type { Ctx } from './ctx.ts'
 import { Tools } from './tools.ts'
 import type { Attention } from '../../shared/types.ts'
 import { install } from '../modules/index.ts'
+import { Staff } from '../modules/staff/service.ts'
 
 export type App = {
   config: Config
@@ -17,6 +18,8 @@ export type App = {
   jobs: Jobs
   /** Everything that Claude and ChatGPT can do. Modules register their own tools. */
   tools: Tools
+  /** The accounts in Executive, which open this dashboard too. */
+  staff: Staff
   /** What needs a person right now. Each module adds its own check; the overview and the assistant's briefing call them all. */
   attention: ((ctx: Ctx) => Attention[])[]
   now(): number
@@ -43,6 +46,7 @@ export function createApp(config: Config, now: () => number = Date.now): App {
     router: new Router(),
     jobs: null as unknown as Jobs,
     tools: null as unknown as Tools,
+    staff: null as unknown as Staff,
     attention: [],
     now,
     ctx: (actor, brand) => ({ app, db: app.db, actor, brand: brand as BrandId, now: now() }),
@@ -58,6 +62,7 @@ export function createApp(config: Config, now: () => number = Date.now): App {
   }
   app.jobs = new Jobs(app)
   app.tools = new Tools(app)
+  app.staff = new Staff(app)
   install(app)
   return app
 }

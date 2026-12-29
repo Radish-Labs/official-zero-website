@@ -17,7 +17,7 @@ export type World = {
   close(): Promise<void>
 }
 
-export async function openWorld(now = Date.parse('2026-12-28T03:00:00Z')): Promise<World> {
+export async function openWorld(now = Date.parse('2026-12-28T03:00:00Z'), more: Record<string, string> = {}): Promise<World> {
   const home = mkdtempSync(join(process.env.TEST_HOME ?? tmpdir(), 'zfm-agents-'))
   const web = join(home, 'web')
   const apps = await startApps(0)
@@ -25,7 +25,7 @@ export async function openWorld(now = Date.parse('2026-12-28T03:00:00Z')): Promi
   const server: Server = createServer((req, res) => void serve(kit!.app, req, res))
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const origin = `http://localhost:${(server.address() as AddressInfo).port}`
-  const env = { APP_MODE: 'test', APP_HOME: join(home, 'data'), APP_WEB: web, APP_ORIGIN: origin, ENDPOINT_APPS: apps.url }
+  const env = { APP_MODE: 'test', APP_HOME: join(home, 'data'), APP_WEB: web, APP_ORIGIN: origin, ENDPOINT_APPS: apps.url, ...more }
   const { mkdirSync } = await import('node:fs')
   mkdirSync(web, { recursive: true })
   mkdirSync(join(home, 'data'), { recursive: true })

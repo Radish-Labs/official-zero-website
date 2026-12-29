@@ -135,6 +135,8 @@ export async function changeProfile(app: App, actor: Actor, input: { name?: unkn
   requirePerson(actor)
   const user = app.db.get<User>('SELECT * FROM users WHERE id=?', actor.id)!
   const sensitive = input.login !== undefined || input.password !== undefined
+  // The language is the only thing that still belongs to this dashboard then.
+  if (sensitive || input.name !== undefined) app.staff.mustBeOff()
   if (sensitive) {
     // This person is inside already, so what strangers try at the door does not count here.
     limit(app.db, app.now(), 'password', user.id, 10, 15 * MINUTE)
@@ -171,6 +173,8 @@ export const devices = (app: App, actor: Actor) => {
 
 export function signOutDevice(app: App, actor: Actor, ref: string) {
   requirePerson(actor)
+  // Executive would let that device straight back in. The accounts page ends a sign-in everywhere.
+  app.staff.mustBeOff()
   for (const s of app.db.all<{ id: string }>('SELECT id FROM sessions WHERE user_id=?', actor.id)) {
     if (ref === 'others' ? s.id !== actor.sessionId : sha256('ref:' + s.id).slice(0, 20) === ref) app.db.run('DELETE FROM sessions WHERE id=?', s.id)
   }
@@ -183,10 +187,12 @@ export function team(ctx: Ctx) {
   const invited = new Map(ctx.db.all<Link>("SELECT * FROM invites WHERE used_at IS NULL AND kind='join' ORDER BY expires_at").filter((row) => stillGood(ctx.app, row)).map((row) => [row.user_id, row.expires_at]))
   // The usernames are for the people who run the team. Everybody else sees who is here.
   const manager = can(ctx.actor, ctx.brand, 'manage')
+  // With personal accounts, somebody without one cannot come in any more, so they are not in the team either.
+  const inside = ctx.app.staff.on ? 'AND u.staff_id IS NOT NULL' : ''
   const rows = ctx.db.all(
-    `SELECT u.id, u.name, u.login, u.is_owner, u.password IS NOT NULL AS joined, u.seen_at, m.role, m.profit
+    `SELECT u.id, u.name, u.login, u.is_owner, (u.password IS NOT NULL OR u.staff_id IS NOT NULL) AS joined, u.seen_at, m.role, m.profit
      FROM users u LEFT JOIN memberships m ON m.user_id = u.id AND m.brand_id = ?
-     WHERE u.disabled_at IS NULL AND (m.user_id IS NOT NULL OR u.is_owner = 1) ORDER BY u.is_owner DESC, u.name COLLATE NOCASE`,
+     WHERE u.disabled_at IS NULL AND (m.user_id IS NOT NULL OR u.is_owner = 1) ${inside} ORDER BY u.is_owner DESC, u.name COLLATE NOCASE`,
     ctx.brand,
   )
   return rows.map((r) => ({
@@ -231,6 +237,7 @@ function stillGood(app: App, link: Link): boolean {
 export function invite(ctx: Ctx, input: Terms & { login?: unknown; name?: unknown; known?: unknown }): { id: string; name: string } & Partial<NewLink> {
   guard(ctx, 'manage')
   requirePerson(ctx.actor)
+  ctx.app.staff.mustBeOff()
   const login = readLogin(input.login)
   const terms = readTerms(ctx, input)
   return ctx.db.tx(() => {
@@ -278,6 +285,7 @@ function manageable(ctx: Ctx, userId: string): User {
 export function newLink(ctx: Ctx, userId: string): NewLink {
   guard(ctx, 'manage')
   requirePerson(ctx.actor)
+  ctx.app.staff.mustBeOff()
   const user = manageable(ctx, userId)
   check(covers(rightsOfActor(ctx), membershipsOf(ctx.app, user.id)), '{name} may do more than you, here or in another brand, so only the owner can make a new link.', 403, { name: user.name })
   return ctx.db.tx(() => {
@@ -290,6 +298,7 @@ export function newLink(ctx: Ctx, userId: string): NewLink {
 export function changeMember(ctx: Ctx, userId: string, input: Terms) {
   guard(ctx, 'manage')
   requirePerson(ctx.actor)
+  ctx.app.staff.mustBeOff()
   const user = manageable(ctx, userId)
   check(user.id !== ctx.actor.id, 'Somebody else has to change your own access.', 403)
   const terms = readTerms(ctx, input, !!membershipsOf(ctx.app, user.id)[ctx.brand]?.profit)
@@ -303,6 +312,7 @@ export function changeMember(ctx: Ctx, userId: string, input: Terms) {
 export function removeMember(ctx: Ctx, userId: string) {
   guard(ctx, 'manage')
   requirePerson(ctx.actor)
+  ctx.app.staff.mustBeOff()
   const user = manageable(ctx, userId)
   check(user.id !== ctx.actor.id, 'Somebody else has to change your own access.', 403)
   ctx.db.tx(() => {

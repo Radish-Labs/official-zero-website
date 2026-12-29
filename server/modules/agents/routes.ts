@@ -9,7 +9,7 @@ import { MINUTE } from '../../../shared/time.ts'
 import { activity } from './activity.ts'
 import { register } from './clients.ts'
 import { OAuthError } from './errors.ts'
-import { endConnection, endGrants, getConnection, listCalls, listConnections, liveAgent, reduceConnection, resourceOf } from './grants.ts'
+import { endConnection, endGrants, freshToken, getConnection, listCalls, listConnections, liveAgent, reduceConnection, resourceOf } from './grants.ts'
 import { handle, originAllowed, unauthorized } from './mcp.ts'
 import { allow, askInfo, AskError, deny, readAsk, resourceMetadata, revoke, serverMetadata, token } from './oauth.ts'
 import { refusedPage } from './refused.ts'
@@ -67,6 +67,7 @@ export function agentRoutes(app: App) {
   const mcp = async (call: Call) => {
     // The key comes first, also for a plain GET: that is how some apps look for the sign-in.
     const given = String(call.req.headers.authorization ?? '').match(/^Bearer\s+(\S{1,200})$/i)?.[1]
+    if (given) await freshToken(app, given)
     const live = given ? liveAgent(app, given) : null
     if (!live) return unauthorized(app, !!given)
     const origin = call.req.headers.origin

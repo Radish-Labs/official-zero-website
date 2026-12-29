@@ -27,6 +27,8 @@ export type Config = {
   apps: Record<'youtube' | 'facebook', { id: string; secret: string }>
   /** Executive owns orders, costs and spend. Marketing reads them with one token and sends its campaign list with the other. */
   executive: { url: string; readToken: string; writeToken: string }
+  /** Executive also knows who works here: one account for all Zero Foods Dashboards. Empty means that Marketing keeps its own sign-in. */
+  accountsUrl: string
   /** Test and demo doubles for outside services. Refused in live mode. */
   endpoints: Record<string, string>
   build: string
@@ -61,6 +63,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (mode === 'live' && Object.keys(endpoints).length) throw new Error('ENDPOINT_… settings are for tests and the demo only')
   const executive = (env.EXECUTIVE_URL || '').trim().replace(/\/+$/, '')
   if (mode === 'live' && executive && !executive.startsWith('https://')) throw new Error('EXECUTIVE_URL must start with https://')
+  // Executive sends people back to one address only, so a test copy keeps its own sign-in unless somebody says otherwise.
+  const accounts = (env.ACCOUNTS_URL || (mode === 'live' && origin === 'https://marketing.zerofoods.id' ? 'https://admin.jenanggemi.com' : '')).trim().replace(/\/+$/, '')
+  const accountsUrl = accounts === 'off' ? '' : accounts
+  if (mode === 'live' && accountsUrl && !accountsUrl.startsWith('https://')) throw new Error('ACCOUNTS_URL must start with https://, or be off')
   return {
     mode,
     origin,
@@ -82,6 +88,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       facebook: { id: env.FACEBOOK_APP_ID || '', secret: env.FACEBOOK_APP_SECRET || '' },
     },
     executive: { url: executive, readToken: (env.EXECUTIVE_READ_TOKEN || '').trim(), writeToken: (env.EXECUTIVE_WRITE_TOKEN || '').trim() },
+    accountsUrl,
     endpoints,
     build: env.APP_BUILD || '1.0.0',
   }

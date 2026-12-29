@@ -1,6 +1,6 @@
 import type { App } from '../../core/app.ts'
 import { Reply, sameOrigin } from '../../core/http.ts'
-import { closedCookie, knownBrowser, maybeActor, openSession } from '../../core/sessions.ts'
+import { closedCookie, knownBrowser, maybeActor, openSession, sessionId } from '../../core/sessions.ts'
 import { sameText } from '../../core/ids.ts'
 import * as people from './service.ts'
 
@@ -9,36 +9,52 @@ const withCookie = (cookie: string | string[], body: unknown = { ok: true }) =>
 
 export function peopleRoutes(app: App) {
   const r = app.router
+  /** The sign-in from before the accounts in Executive. It is closed while those are switched on. */
+  const ownSignIn = async () => {
+    await app.staff.look()
+    app.staff.mustBeOff()
+  }
 
   // The first request of every visit: who is this, and does the dashboard still need an owner?
-  r.get('/api/me', 'public', ({ req }) => {
+  r.get('/api/me', 'public', async ({ req }) => {
+    await app.staff.fresh(req)
     const actor = maybeActor(app, req)
-    return { me: actor ? people.profile(app, actor) : null, setup: !actor && people.needsSetup(app), mode: app.config.mode, build: app.config.build }
+    // With personal accounts nobody signs in or sets anything up here: the browser goes to Executive and comes back.
+    const accounts = app.staff.on ? app.staff.accountsPage() : null
+    return { me: actor ? people.profile(app, actor) : null, setup: !actor && !accounts && people.needsSetup(app), accounts, mode: app.config.mode, build: app.config.build }
   })
   r.post('/api/sign-in', 'public', async (call) => {
     sameOrigin(app, call.req)
+    await ownSignIn()
     const id = await people.signIn(app, call.ip, await call.body(4000), knownBrowser(app, call.req))
     return withCookie(openSession(app, call.req, id))
   })
   r.post('/api/set-up', 'public', async (call) => {
     sameOrigin(app, call.req)
+    await ownSignIn()
     const id = await people.setUp(app, call.ip, await call.body(4000))
     return withCookie(openSession(app, call.req, id))
   })
   r.post('/api/recover', 'public', async (call) => {
     sameOrigin(app, call.req)
+    await ownSignIn()
     const owner = await people.recover(app, call.ip, await call.body(4000))
     return withCookie(openSession(app, call.req, owner.id), { login: owner.login })
   })
-  r.post('/api/sign-out', 'public', (call) => {
+  r.post('/api/sign-out', 'public', async (call) => {
     sameOrigin(app, call.req)
-    const actor = maybeActor(app, call.req)
-    if (actor) app.db.run('DELETE FROM sessions WHERE id=?', actor.sessionId)
-    return withCookie(closedCookie(app))
+    const session = sessionId(app, call.req)
+    const next = await app.staff.leave(session)
+    app.db.run('DELETE FROM sessions WHERE id=?', session)
+    return withCookie(closedCookie(app), { ok: true, next })
   })
-  r.get('/api/join/:token', 'public', ({ ip, params }) => people.readInvite(app, ip, params.token))
+  r.get('/api/join/:token', 'public', async ({ ip, params }) => {
+    await ownSignIn()
+    return people.readInvite(app, ip, params.token)
+  })
   r.post('/api/join/:token', 'public', async (call) => {
     sameOrigin(app, call.req)
+    await ownSignIn()
     const id = await people.useInvite(app, call.ip, call.params.token, await call.body(4000))
     return withCookie(openSession(app, call.req, id))
   })

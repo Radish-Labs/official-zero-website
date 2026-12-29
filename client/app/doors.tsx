@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, useAction, useApi } from './api.ts'
 import { Link, navigate } from './router.tsx'
 import { useSession } from './session.tsx'
@@ -42,6 +42,36 @@ const Go = ({ busy, label }: { busy: boolean; label: string }) => (
   </button>
 )
 
+/** The way to the sign-in in Executive, and back to this very page. */
+export const signInAddress = (to = location.pathname + location.search) => `/api/staff/start?to=${encodeURIComponent(to)}`
+
+/** With one account for all dashboards nobody signs in here. Whoever is signed in there is back before they notice. */
+export function Enter({ build }: { build: string }) {
+  // Should the way there and back ever end where it began, it stops here after three rounds, with a button.
+  const [stuck] = useState(() => {
+    const rounds = (sessionStorage.getItem('zfm:enter') ?? '').split(' ').filter((at) => Date.now() - Number(at) < 20_000)
+    sessionStorage.setItem('zfm:enter', [...rounds, Date.now()].join(' '))
+    return rounds.length >= 3
+  })
+  useEffect(() => {
+    if (!stuck) location.replace(signInAddress())
+  }, [stuck])
+  return stuck ? <SignedOut build={build} /> : null
+}
+
+export function SignedOut({ build }: { build: string }) {
+  const why = new URLSearchParams(location.search).get('why')
+  return (
+    <Door
+      title="Zero Foods Marketing"
+      note={why === 'unreachable' ? t('The accounts cannot be reached right now. Try again in a moment.') : t('That did not work. Try once more. If it happens again, allow cookies in this browser.')}
+      build={build}
+    >
+      <Button kind="main" tall onClick={() => location.assign(signInAddress('/'))}>{t('Sign in')}</Button>
+    </Door>
+  )
+}
+
 export function SignIn({ build, done }: { build: string; done: () => void }) {
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
@@ -52,7 +82,8 @@ export function SignIn({ build, done }: { build: string; done: () => void }) {
       await api('/api/sign-in', { body: { login, password } })
       done()
     },
-    (e) => (setWrong(e.message), setPassword('')),
+    // The accounts were switched on while this page was open.
+    (e) => (e.code === 'accounts' ? done() : setWrong(e.message), setPassword('')),
   )
   if (forgot) return <Forgot build={build} done={done} back={() => setForgot(false)} />
   return (

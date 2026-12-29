@@ -15,6 +15,8 @@ export const shell: Record<string, string> = {
   'Go to the start': 'Ke halaman awal',
 
   // Signing in
+  'The accounts cannot be reached right now. Try again in a moment.': 'Halaman akun sedang tidak bisa dihubungi. Coba lagi sebentar lagi.',
+  'That did not work. Try once more. If it happens again, allow cookies in this browser.': 'Belum berhasil. Coba sekali lagi. Kalau terjadi lagi, izinkan cookie di browser ini.',
   'Email or username': 'Email atau nama pengguna',
   Password: 'Kata sandi',
   'Sign in': 'Masuk',
@@ -110,6 +112,11 @@ export const shell: Record<string, string> = {
   'Remove {name}?': 'Keluarkan {name}?',
   Remove: 'Keluarkan',
   Save: 'Simpan',
+  'The same account opens all Zero Foods Dashboards.': 'Satu akun yang sama membuka semua dasbor Zero Foods.',
+  'Open the accounts page': 'Buka halaman akun',
+  'You invite people and choose what they may do on the accounts page.': 'Undang orang dan pilih yang boleh mereka lakukan di halaman akun.',
+  'Masters and Admins choose who works here and what they may do.': 'Master dan Admin memilih siapa yang bekerja di sini dan apa yang boleh dilakukan.',
+  'Your name, email, password and devices are on the accounts page.': 'Nama, email, kata sandi, dan perangkat Anda ada di halaman akun.',
   'Forgot the password?': 'Lupa kata sandi?',
   'Lost the link?': 'Link hilang?',
   'Make a link to choose a new one.': 'Buat link untuk memilih kata sandi baru.',
